@@ -790,7 +790,7 @@ The updater lands well before the release, so it gets tested against real releas
 
 **Every milestone:**
 - reads the design in §3 before starting, and the main docs it changes;
-- starts with a short build plan checked against the code (what changes per stage, the files, anything the code says differently from this plan), asks its questions in the question banner, and waits for my go before building;
+- starts with a short build plan checked against the code (what changes per stage, the files, anything the code says differently from this plan), asks its questions in the question banner, and waits for my go before building. When it adds or changes a screen, the banner asks one question per screen with two to four layout choices, each with a text mockup for Windows and Android in its preview, and I pick one before it's built. Every choice already follows DESIGN_SYSTEM; they differ in arrangement, not in quality;
 - runs `flutter analyze` on the changed paths and only the tests its section names;
 - writes its approved rules into the named docs;
 - updates the handoff;
