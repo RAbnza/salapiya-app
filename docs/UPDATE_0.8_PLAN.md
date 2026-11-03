@@ -790,6 +790,7 @@ The updater lands well before the release, so it gets tested against real releas
 
 **Every milestone:**
 - reads the design in §3 before starting, and the main docs it changes;
+- starts with a short build plan checked against the code (what changes per stage, the files, anything the code says differently from this plan), asks its questions in the question banner, and waits for my go before building;
 - runs `flutter analyze` on the changed paths and only the tests its section names;
 - writes its approved rules into the named docs;
 - updates the handoff;
