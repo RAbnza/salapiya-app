@@ -2,9 +2,11 @@
 
 Branch: `update/0.8` (from `main` at the `0.7.0` release, 3 November 2026).
 
-This is the working document for the next big update. Right now it holds my ideas and what I already know about each one. A planning session turns them into a design and a build order (the milestone list in §5). Each milestone is then built in its own session. This document stays the source of truth for the update until it ships. After that, its decisions move into the main docs and this file goes to `docs/archive/`, the same way the redesign roadmap did.
+This is my working document for the next big update. It started as a list of ideas with what I already knew about each one. I'm planning it in three stages, each reviewed before the next: an audit of the code behind every idea, then designs and rule changes, then the build order (the milestone list in §5). Each milestone is then built in its own session. This document stays the source of truth for the update until it ships. After that, its decisions move into the main docs and this file goes to `docs/archive/`, the same way the redesign roadmap did.
 
-The ideas below aren't final. The planning session can solidify them, push back on them, and suggest things I haven't thought of.
+The ideas aren't final. Planning can firm them up, push back on them and add things I hadn't thought of.
+
+**Where it stands.** The audit and the designs are done and their questions answered (3 November 2026). The designs are under each idea, with the rule changes, data and sync, and my own setup at the end of §3. The milestones and their order are in §5, approved the same day. Building starts with milestone 1, and §5's status column tracks progress.
 
 ## Contents
 
@@ -21,7 +23,7 @@ The ideas below aren't final. The planning session can solidify them, push back 
 - Turn a Shared Expenses group into a real shared space for a household or any group doing something together, not just a place to split bills. Right now my brothers and I plan our house renovation in Google Sheets; I want that to live in the app.
 - Clean up the parts of the app that grew awkward: quick actions on Android, where Profile and Settings live, where reminders live, landscape on Android, moving between tabs, and editing records after they exist.
 - Make signing in and opening the app feel safer and more like one app: Google sign-in inside the app, "Continue to Salapiya", and an optional app lock.
-- Make updating easy: the app tells me about new releases and, if possible, installs them itself.
+- Make updating easy: the app tells me about new releases and, if it can, installs them itself.
 - Keep everything consistent with the design system, so the new parts look like they were always there.
 
 ## 2. Ground rules
@@ -32,12 +34,61 @@ These come from the existing docs and still apply to everything in this update:
 - [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) for every screen and component: theme tokens only; light, dark and high contrast; Windows and Android share components. New components go into the kit and the component gallery.
 - The glossary in DESIGN_SYSTEM §7: Salapiya **tracks** money activity that happens elsewhere. It never lends, borrows, pays or moves money. That matters for group budgets and contributions; they're plans and records, not payments.
 - [DOMAIN_RULES.md](DOMAIN_RULES.md): exact money in centavos, corrections that keep history, no guessing. Where an idea here conflicts with a rule, the plan says so and proposes the rule change for my approval. Rules don't change quietly.
-- Offline first, profile isolation, and non-destructive migrations ([DATABASE.md](DATABASE.md)). Anything shared with a group also needs server-side changes (Supabase tables, RLS, PowerSync streams in `services/salapiya/p0/`), and the hosted backend is on a free tier ([ARCHITECTURE.md](ARCHITECTURE.md), [OPERATIONS_AND_RELEASE.md](OPERATIONS_AND_RELEASE.md)).
+- Offline first, profile isolation, and non-destructive migrations ([DATABASE.md](DATABASE.md)). Anything shared with a group also needs server work (Supabase tables, RLS, PowerSync streams in `services/salapiya/p0/`), and the hosted backend is on a free tier ([ARCHITECTURE.md](ARCHITECTURE.md), [OPERATIONS_AND_RELEASE.md](OPERATIONS_AND_RELEASE.md)).
 - Milestones are named by what they build ("Recurring budgets", "Groceries"), never by session number.
 
 ## 3. Ideas
 
-They're in no particular order. Working out the order is part of the plan (§5).
+They're in no particular order; working out the order is part of the plan (§5). Each idea has what I want, what's there now (corrected where my first notes were wrong), what I found in the code, and the design. The rule changes, data and sync, and setup for all of them are collected at the end of this section.
+
+### Findings that affect several ideas
+
+**Three kinds of records, three ways of syncing.** Every new feature has to land in one of these, and none of them suits lists you tick off.
+
+| Kind | Where it lives | How it syncs and what the server checks | Limits |
+| --- | --- | --- | --- |
+| Money: accounts, transactions, debts, cards, budgets, goals, recurring items | Immutable commands in `local_command`, `local_revision`, `local_posting` (`lib/local/local_store.dart`) | `p2_command`. The server replays each command through `salapiya_p2.plan`, a chain of wrappers: each migration renames the previous `plan` and adds a layer (for example `20261029004400_debt_schedule_cadence.sql`). | `p4_command` lets values carry any string keys (up to 512, each up to 20,000 characters), so new keys pass the contract check, but every rule the server enforces has to change in a new wrapper as well as in Dart. |
+| Life: tasks, events, learning, books, career | Append-only `life_revision`; each change is a new version (`lib/life/life_store.dart`) | `p5_command`. `salapiya_p5.validate` (`20261026003400_p5_private_life.sql`) accepts only the seven known kinds, each with a fixed field list. | 20,000 commands and 10,000 records per profile, for its whole life (`p5_submit_command`). A new kind needs a migration that replaces `validate`. |
+| Groups | One JSON document per group in `salapiya_p3.groups` | Every command rewrites the document, adds an activity entry, and republishes each member's copy plus every bill, settlement and activity entry as `p3_resource` rows (`salapiya_p3.publish`, `20261025001800_p3_incremental_entitled_projection.sql`). | 100 people, 1,000 bills, 1,000 settlements, 100 revisions per bill. |
+
+Groceries, meal prep and group lists are mostly ticking things off and small edits. On Life's model every tick is permanent history and counts towards the 20,000 lifetime cap; a weekly 30-item list uses about 1,500 of it a year on ticks alone. On the group model every tick rewrites and republishes the whole group to every member and adds to its activity forever. So they get a fourth kind, **lists**: non-money records that keep their current state and who changed it last, with version checks, but no permanent per-change history, in their own tables and stream. ARCHITECTURE §8.4 already allows record-version conflicts for non-financial entries; "corrections keep history" stays the rule for money. I approved this on 3 November 2026; its design is in [The lists kind](#the-lists-kind) below.
+
+**Free tier.** As OPERATIONS_AND_RELEASE lists it (checked 29 October 2026): Supabase 500 MB database, 5 GB egress, 1 GB file storage, a pause after a week idle; PowerSync 500 MB hosted, 2 GB synced a month, 50 peak connections, deactivation after a week idle. Lists and group tools are small text rows and fit easily. PowerSync's own docs still give 50 peak connections on the free plan; new connections past that get a 429 while existing ones keep syncing.
+
+**Editing is uneven** (feeds 3.17):
+- Budgets, goals, recurring items and every Life item already have Edit.
+- Debts and cards can be corrected only while nothing depends on them, in Dart (`planNativeFinance` in `lib/finance/finance_rules.dart`) and on the server (`20261026002400_p4_debt_authority.sql`, `20261026002100_p4_card_authority.sql`). A debt with a schedule or a payment can't be corrected at all.
+- Accounts and categories can't be renamed: a trigger (`local_account_metadata`) blocks any change but archiving, and `local_category` is immutable.
+- Groups have no rename on the server (`salapiya_p3.apply` has no such operation).
+
+**Tabs and quick actions are already central.** `AppTabs` (`lib/design_system/kit/tabs.dart`) is used by exactly the five section screens, so swiping (3.12) can live in one place. Android's + sheet (`showNewSheet` in `lib/app/shell.dart`) lists `newItemsFor(destination)`, the same list behind Windows' New menu, Quick create and Go to.
+
+**What the platforms allow for free** (checked 3 November 2026; details under each idea):
+
+| Need | Free? | What it takes |
+| --- | --- | --- |
+| Google sign-in inside the app on Android (3.15) | Yes | Either the native picker (`google_sign_in` 7.x, which uses Credential Manager, then `signInWithIdToken`; new dependency plus an Android OAuth client), or a Custom Tab over the app (no dependency, no setup). |
+| Browser tab closing itself on Windows (3.15) | Not reliably | Browsers only let a page close a tab it opened, or one with a single history entry. After Google's account page the tab has several. A "You can close this tab" page is possible. |
+| "Continue to Salapiya" (3.16) | Windows: no. Android: probably, with the native picker | Supabase's custom domain is a paid add-on on a paid plan. Brand verification is free but needs every authorized domain verified as mine, and `supabase.co` can't be. |
+| Update check from GitHub Releases (3.19) | Yes | The repo is public; `releases/latest` answered without sign-in on 3 November 2026. Unauthenticated limit: 60 requests an hour per IP. |
+| Installing updates in the app (3.19) | Yes | Android: the "install unknown apps" permission and the system installer (it always asks me to confirm). Windows: run the per-user Inno setup silently. |
+| App lock with fingerprint or Windows Hello (3.18) | Yes | `local_auth` (Flutter team; Windows support is the endorsed `local_auth_windows`). The PIN itself needs no new package. |
+| Richer Windows toasts (3.2) | Yes | `flutter_local_notifications`, already a dependency. |
+
+### The lists kind
+
+The shared foundation for Groceries (3.4), Meals (3.5), group lists, tasks, notes and the plan (3.6), and the shared profile picture (3.10).
+
+- **What it is.** A list (`kind`: `grocery`, `usual`, `food`, `dish`, `mealPlan`, `foodLog`, `groupList`, `groupTasks`, `groupNotes`, `groupPlan`, `billTemplate`) with items. A list belongs either to my profile or to a group, never both. Each list and item keeps its fields, a version, who created it and when, who changed it last and when, and an archived or deleted flag. There's no history of every change.
+- **Changes.** Every write names the version it started from. If the row moved on in the meantime, the change is refused and kept on this device as "Someone changed this first" with Keep theirs or Use mine. One exception: ticking or unticking an item (`done`) always applies, last tick wins, because two people ticking the same item mean the same thing.
+- **Deleting.** List items, tasks and notes can be deleted (a tombstone row so other devices learn about it). Lists are archived, then can be deleted. Nothing here is money, so this doesn't touch the corrections rule.
+- **Money stays separate.** Estimated prices, planned shares and calories are plain numbers on lists. Nothing in a list posts to the ledger or changes a group balance. Links to money records (an expense logged for a trip, a bill for a bought item) point at the real record, which is made through its normal form.
+- **Amounts.** Quantities, prices and nutrition are exact decimals stored as text, like money; nothing uses floating point.
+- **Local data.** New tables `list_doc` and `list_item` (plus `list_conflict` for refused changes), created by a non-destructive migration in `local_store.dart`, schema version 8. For a connected profile they're PowerSync-managed tables; for a local-only profile, ordinary tables that never sync.
+- **Server.** New tables `public.p8_list`, `public.p8_item`, `public.p8_member` (who is an active member of which group, kept up to date by a wrapper around `salapiya_p3.publish`) and `public.p8_avatar`, with forced RLS and SELECT-only grants. All writes go through one function, `p8_apply`, which checks the session (`salapiya_p0.require_current_session`), ownership or active membership, role where needed, the kind's fields and sizes, versions and caps, and is idempotent by operation id. Its receipts are kept 30 days, not forever, because they only guard retries.
+- **Streams.** `p8_personal_lists`, `p8_personal_items`, `p8_group_lists`, `p8_group_items`, `p8_avatars`, each with the same `p7_sync_session` check as today's streams; group rows only for active members.
+- **Caps.** Per profile and per group: 500 lists and 10,000 items. A note is up to 5,000 characters; other fields up to 2,000.
+- **Lifecycle.** Account erasure (`20261029003900_release_account_erasure.sql` and the later boundary migrations) deletes my personal lists and avatar and detaches my id from group rows, like other group evidence. Backups get a new optional `lists` section; older backups restore without it. Restoring a connected profile downloads its lists again.
 
 ### 3.1 Recurring budgets
 
@@ -45,19 +96,49 @@ They're in no particular order. Working out the order is part of the plan (§5).
 
 **What's there now.** A budget has a category, a limit and one period, from a start date to an end date (stored as `endExclusive`). See `lib/finance/planning_*.dart` and `lib/features/planning/`. DOMAIN_RULES V2-C rejects any overlap for the same category, including archived budgets, and says there's no rollover.
 
-**To settle.**
-- How a repeating budget relates to the one-period form: a schedule replacing the end date, or a series of periods made from one definition.
-- Whether "when my paycheck comes" ties to a recurring income from Planning, or stays a simple custom interval.
-- How it fits the overlap rule (consecutive periods are fine, overlapping ones aren't) and whether unspent money ever rolls over. Rollover would be a rule change.
-- What history looks like: each past period keeps its own result.
+**What I found.**
+- A budget is a money command (`financeType: budget`) checked in `planPlanning` (`lib/finance/planning_rules.dart`): expense category, limit (zero allowed), 1–366 days, net or gross, active or archived, and the overlap check. The server repeats all of it in `20261026002600_p4_planning_authority.sql`. Edit is a correction with a reason; budgets can't be reversed, only archived.
+- Recurring income, bills and subscriptions already exist (`financeType: recurrence`, `lib/finance/recurrence_rules.dart`, server `salapiya_p2.p4_dates`): daily, weekly or monthly, with an end date or a count, and occurrences generated in windows.
+- Affected elsewhere: the Planning tab and budget page (`planning_tab.dart`, `planning_pages.dart`, `planning_cards.dart`, `planning_data.dart`), the Overview's Budgets card and gauge, Reports' budget comparisons (`report_data.dart`), and `sameBudgetTerms`, which refuses totals across different periods.
+- If each period stays its own budget, consecutive periods never overlap and V2-C holds. Rollover would change V2-C.
+
+**Design.**
+- **One budget, many periods.** The budget form gets a Repeats field: Doesn't repeat (today's budget), Every month on day D (with the last valid day in short months), Twice a month on two days (15 and the last day by default, for payday), Every week from a weekday, or Every N days. Each period stays 1–366 days. Category, limit, and net or gross are as now; an optional end date stops it.
+- **Periods are worked out, not stored.** It's one record, `financeType: budgetSeries`. Its periods follow from the definition, so nothing is written on a schedule and nothing new syncs each month (V2-B's "no read inserts occurrences" stays true). A period's result is the existing whole-period comparison over that period's dates, from the immutable postings, as V2-C requires.
+- **Overlap.** A repeating budget covers one unbroken span, from its start to its end (or with no end). For the overlap rule the whole span counts as this category's budget, so a one-off budget for the same category inside it is refused, with a message that points at the repeating one. Consecutive periods inside the span can't overlap by construction.
+- **Changing it.** Edit asks "Starting when?": this period or the next. Earlier periods keep their old limit, because each edit is a new revision with a `from` date and a period uses the revision in force on its first day. A new repeat pattern starts at the next period. "Change only this period" stores a `budgetPeriod` record (the series, the period's first day, the limit and a reason).
+- **Stopping.** Stop repeating ends it after the current period. Archive works as for any budget: hidden from active summaries, history kept.
+- **Making an existing budget repeat.** Make it repeat starts a series the day after that budget ends, so nothing overlaps.
+- **Rollover: none.** Each finished period shows what was left as information ("₱1,240.50 left last period"); it never adds to the next limit. V2-C's no-rollover rule stays.
+- **Payday.** Twice a month covers the 15th and the last day. Tying a budget to a recurring income's dates isn't in 0.8: it would make the budget change whenever that income's rule changes.
+- **Screens.** The budget form (Repeats with an `OptionPicker` and help), the budget page (a Current period card, then Past periods as a table: period, limit, spent, left or over), Planning's list (the current period of each series), the Overview's Budgets card and Reports (each budget labelled with its own period, never one total across different periods).
+- **Data.** No new tables: new finance types `budgetSeries` and `budgetPeriod`. A server wrapper migration checks them as Dart does, including the span overlap against one-off budgets and other series. A series can be corrected with a reason, never reversed.
 
 ### 3.2 More detailed notifications on Windows
 
 **What I want.** The notifications on Windows should show much more detail.
 
-**What's there now.** Reminders show as Windows toasts (`lib/life/native_notifications.dart`), and the app has its own attention items and bell in the shell (`lib/app/shell_tools.dart`, `title_bar_tools.dart`).
+**What's there now.** Reminders show as Windows toasts (`lib/life/native_notifications.dart`), and the app has its own attention items and bell in the shell (`NotificationsButton` in `lib/app/shell_tools.dart`; `title_bar_tools.dart` holds the clock, not the bell).
 
-**To settle.** Which one I mean, or both: the Windows toasts (more text, what it's about, actions such as opening the item or snoozing), and/or the in-app notification panel. Keep the privacy rule that notifications don't expose sensitive amounts unless I allow it.
+**What I found.**
+- The toasts are short on purpose. Every one says "Salapiya reminder" and "You have something coming up. Open Salapiya to see it.", with the date only if I turn on Include the date. DESIGN_SYSTEM (Life: Reminders) says titles, amounts, company names, contacts and notes never show. So more detail is a rule change, and it has to be something I opt into.
+- The Windows toast is sent with an empty `WindowsNotificationDetails`: no buttons, no grouping, no second line. Tapping one already opens the item's page.
+- The bell only counts four things: payments to confirm, waiting to sync, signed out, sync needs review. Nothing that's due shows there.
+- Reminders cover Personal, Tasks, Learning, Books, Career, Debts, Cards and Recurring (`reminderModules` in `device_reminders.dart`), with the nearest 128 within 90 days scheduled.
+- `flutter_local_notifications` 22.3.3 is already in the app and supports Windows toast buttons and more text, so no new package.
+
+**Design.** Both the toasts and the bell, and Android's notifications get the same words (one code path; only the buttons are laid out differently).
+- **What may show** (per device, in Settings › Notifications):
+  - Private: today's words. Still the default.
+  - What it's about: the type and the item's title, for example "Debt payment due today · Car loan" or "Task due tomorrow · Renew passport". Career reads "Career follow-up", with no company.
+  - What it's about, with amounts: adds the amount, for example "₱3,500.00 due today".
+  - Notes, contacts and company names never show at any level. Include the date stays.
+- **Windows toast:** the type on the first line; the title and when on the second (the amount too if allowed); buttons Open, Snooze 1 hour and Dismiss. A toast has fired by definition, so Snooze keeps the existing "only once it has fired" rule. Tapping opens the item, as now.
+- **With the app lock on (3.18),** What may show is held at Private, because a notification shows on a locked screen.
+- **The bell becomes the notification panel**, with two groups:
+  - Needs attention: today's four rows, plus "Salapiya 0.9.0 is available" (3.19) and "Kuya confirmed a payment for you" (3.3).
+  - Coming up: overdue items and the next three days from the same sources as reminders (debt and card dues, recurring items, tasks, events, follow-ups, my group tasks, meal prep days), at most six rows, then See all (Life › Calendar). Amounts follow Hide amounts.
+- **Rule change:** R4.
 
 ### 3.3 Group admins in Shared Expenses
 
@@ -65,27 +146,120 @@ They're in no particular order. Working out the order is part of the plan (§5).
 
 **What's there now.** Groups have an owner and members (`lib/shared/`, `lib/features/finance/`, server SQL in `services/salapiya/p0/supabase/`). A reported payment stays pending until the recipient confirms it (DOMAIN_RULES Shared Expenses §28–30). The owner can only record a receipt for a manual (unregistered) participant, and that record notes it wasn't confirmed by the recipient (§36).
 
-**To settle.**
-- This changes a core rule, so it needs a clear design: a separate kind of confirmation, "confirmed by an admin for Brother 1", that shows who confirmed it and that the recipient didn't, can be disputed by the recipient, and appears in history.
-- Roles and permissions: main admin vs admin, who can promote or remove admins, and what happens when the main admin leaves (the existing owner-handoff rules).
-- Server authorization: the check must happen in the database, not just the app.
+**What I found.**
+- All group authority is in `salapiya_p3.apply` (`20261025000700_p3_shared_authority.sql`, wrapped by later p3 migrations). The document has one `owner`; each person's join intervals carry a role, `owner` or `member`. Owner-only operations: add a manual participant, invite, revoke, remove, transfer ownership, archive. The owner can also report a payment for a manual sender and confirm one for a manual recipient (marked `manual`).
+- PRODUCT_AND_FEATURES §9.2 already expects this: correcting someone else's bill is never quietly allowed, and "any exceptional admin handling needs its own attributed workflow, designed separately". Confirming for a registered recipient is the same kind of thing.
+- Client side: the owner checks are in `lib/shared/shared_data.dart`, `shared_lifecycle_tab.dart` (Manage Group) and `shared_pages.dart`; confirmation is in `shared_payments_tab.dart` and `shared_controller.dart`.
+- Affected: the to-confirm badge and bell count, pending aging, History and People.
+
+**Design.**
+- **Roles.** Main admin (today's owner; the data keeps the name `owner`), admins (a new `admins` list in the group), and members. The app says "Main admin" where it said "Owner".
+- **Who can do what:**
+
+  | Action | Main admin | Admin | Member |
+  | --- | --- | --- | --- |
+  | Everything members can do (bills, payments, lists, tasks, notes) | Yes | Yes | Yes |
+  | Invite, revoke invitations, add or rename manual participants | Yes | Yes | No |
+  | Rename the group, turn group tools on or off, edit the group plan (3.6) | Yes | Yes | No |
+  | Confirm a payment for its recipient | Yes, any time | Yes, any time | Only one they sent, after 3 days pending |
+  | Remove members, archive, make or remove admins, hand over the main admin role | Yes | No | No |
+
+- **Confirming for someone** ("Confirm for Brother 1"), decided 3 November 2026 (question 5):
+  - Only on a pending payment, never by its recipient (they confirm normally).
+  - **Admins** (the main admin included) can confirm any pending payment for its recipient at any time, including a payment they sent themselves. An admin has the highest authority in the group.
+  - **Members** can confirm a payment they sent themselves, but only once it has been pending three days, and never anyone else's.
+  - Either way it asks for a short note ("He told me he got it") and a tick that says the recipient hasn't confirmed it themselves.
+  - Plainly: this lets a sender mark their own payment as received without the recipient. What keeps it honest is the label, the recipient's notice, the recipient's dispute at any time, and the history. That trade-off is mine.
+- **What it records.** The payment becomes confirmed, with `onBehalf` (the recipient), `by` (who confirmed) and the note. It counts as confirmed in balances; that's the point. It never reads "Confirmed by recipient". It reads, with its own icon:
+  - "Confirmed by Kuya for Brother 1" when a third person, an admin, confirmed it;
+  - "Confirmed by the sender, an admin" when an admin confirmed their own payment;
+  - "Confirmed by the sender after 3 days" when a member did.
+- **The recipient's side.**
+  - Their bell shows "Kuya confirmed a payment for you" until they open it.
+  - They can Confirm it myself: their own confirmation is added and the label becomes "Confirmed by recipient".
+  - Or That's not right: it moves to disputed with a reason, balances go back as for any dispute, and it's settled through the existing transitions. The amount is never edited.
+- **History** shows each step: who, when, and the note.
+- **The main admin leaving** follows the existing rule: hand over first, to an admin or a member. If the main admin's account is deleted, the existing owner-loss policy applies. Admins keep their admin rights but get none of the main admin's.
+- **Server.** A new wrapper around `salapiya_p3.apply` adds operations `role` (main admin only), `rename`, `tools` and `plan`. It lets an admin, or a sender after three days pending (measured from the report's server time), resolve with `confirmed` on behalf, with the same source and balance checks a recipient's confirmation runs. It also adds the recipient's two follow-ups (confirm it myself; a confirmed-on-behalf payment moving to disputed). All checks are in the database; the Dart mirror only decides what to offer.
+- **Rule change:** R3.
 
 ### 3.4 Groceries (Life)
 
 **What I want.** A Groceries area in Life: shopping lists I can tick off as I buy things, so I can see what's bought and what isn't, plus anything else that helps when I'm going grocery shopping.
 
-**To settle.** Lists and items (name, quantity and unit, category or aisle, notes, an estimated price), checking items off, reusing a list or a "usual items" list, and whether finishing a trip can log the expense in Money. If it does, that has to go through the normal expense form, never a silent posting.
+**What's there now.** Nothing. The only grocery thing is the default expense category "Groceries" (`category-groceries`, `defaultLocalCategories` in `local_store.dart`).
+
+**What I found.**
+- On the Life model each tick is a permanent revision and counts towards the 20,000-command lifetime cap (see the findings above), so lists use the lists kind.
+- "Log this trip" fits the existing expense form: it can open Log expense with the Groceries category and the list's name filled in, and I enter the real total. Nothing posts by itself.
+- Estimated prices are plans, not money records, so they can live on the list without touching the ledger.
+- Affected: Life's tabs (`lifeTabs` in `lib/features/life/presentation/life_screen.dart`), Life preferences (show or hide a tab), the + sheet and New menu, Go to, and backups (lists have to be in them).
+
+**Design.**
+- **Where.** Life › Groceries. Header: "2 lists open". Cards: Next trip (the accent: the nearest open list, "12 of 20" and its estimated total), Your lists, Usual items.
+- **A list:** name, store (optional) and date (optional).
+- **An item:**
+  - name;
+  - amount (exact decimal) and unit: pc, g, kg, ml, L, pack, dozen, or my own word;
+  - aisle: Produce, Meat and seafood, Dairy and eggs, Bakery, Pantry, Frozen, Drinks, Household, Personal care, Other;
+  - a note, and an estimated price (exact ₱).
+- **Shopping view.**
+  - Items are grouped by aisle, with 48 targets.
+  - A tap ticks an item; ticked ones move to "In the cart" at the bottom.
+  - It shows the estimated total and what's in the cart.
+  - It works offline.
+- **Usual items.** One list per profile I pick from ("Add usual items", with checkboxes). Copy list starts the next trip from an old one.
+- **Done shopping.**
+  - It marks the list done and offers Move what's left to a new list.
+  - Log this trip opens Log expense with Groceries, the store as the title and today's date. The amount is left empty, with the estimate as a hint, because the receipt is the real figure.
+  - Saving links the expense to the list ("Logged · ₱2,345.60", which opens the expense). Nothing posts by itself.
+- **Price memory (S6).** The Foods catalog (shared with Meals, 3.5) remembers the last price, unit and store I gave an item; adding it again fills the estimate, which I can change.
+- **Calendar.** A list with a date shows on Life › Calendar under a new source, Groceries, which I can hide like the others.
+- **Moving to a group (S8).** Move to a group copies the list into a household group and archives mine; Copy to my lists goes the other way.
+- **Data.** Lists kind, personal scope (`grocery`, `usual`, `food`).
 
 ### 3.5 Meals, meal prep and calories (Life)
 
 **What I want.** A calorie tracker and meal prep plans. For example, I make a meal prep plan for a diet dish, list its ingredients with amounts (1 kg of something) and other useful notes, and when I'm ready there's a quick way to add those ingredients to a groceries list.
 
-This idea isn't solid yet. The planning session should design how it works and how it connects to Groceries and the rest of the app:
-- recipes or dishes with ingredients;
-- meal prep plans (which dishes, how many portions, which days);
-- a calorie and nutrition log;
-- "add ingredients to a grocery list", which merges amounts that are already on the list;
-- where nutrition numbers come from. They'd be entered by hand, since the app has no online food database and stays offline.
+The idea wasn't solid at first. The design below works out how it works and how it connects to Groceries and the rest of the app: dishes with ingredients, meal prep plans, a calorie and nutrition log, adding ingredients to a grocery list with amounts merged, and where nutrition numbers come from (entered by hand, since the app has no online food database and stays offline).
+
+**What I found.**
+- Nothing exists.
+- Merging amounts needs units I can add up exactly. Grams and kilograms, millilitres and litres, and pieces convert or add cleanly; "1 cup" and "a pinch" don't. Amounts are exact decimals, like money.
+- Calories and nutrients are hand-entered, so they're only as good as what I type. The app should never claim a total it can't add up.
+- Meal prep days could show on Life › Calendar, which already merges several sources.
+
+**Design.** Life › Meals, with three views in a segmented control: Plan, Dishes, Food log.
+- **Foods.** One catalog, shared with Groceries:
+  - name and default unit;
+  - calories, protein, carbs and fat per 100 g, per 100 ml or per piece, exact to one decimal;
+  - the last price.
+  - All typed by hand, once, then reused.
+- **Dishes.**
+  - Name, how many servings it makes, ingredients (food, amount, unit), steps and notes, and tags such as "diet".
+  - Per serving: calories and the three macros, worked out exactly when every ingredient has numbers and a unit that converts.
+  - Otherwise it says "Incomplete: 2 ingredients have no calories" and shows no total, rather than a total that's too low.
+- **Meal prep plans.**
+  - Name, the dates it covers and the cook day or days.
+  - Dishes with how many batches.
+  - Which meals they cover: breakfast, lunch, dinner or snack, on which days.
+  - It shows servings needed against servings made.
+- **Add ingredients to a grocery list.**
+  - Choose a list, or a new one.
+  - Review shows each line as merged, added, or kept separate:
+    - the same food in a compatible unit merges into one line (g with kg, ml with L, pc with pc);
+    - incompatible units stay as separate lines marked "from Chicken adobo".
+  - Confirm adds them, and each item remembers the plan it came from.
+- **Food log.**
+  - A day at a time, under Breakfast, Lunch, Dinner and Snacks.
+  - Each entry is a dish (servings), a food (amount), or a quick entry (a name and calories).
+  - The day's totals show against an optional daily target: calories, plus protein, carbs and fat if I set them.
+  - Week view: each day's total, and the average over the days that have entries.
+  - Log from plan adds today's planned meal.
+- **Calendar and reminders (S7).** Cook days and planned meals show on Life › Calendar under a source, Meals. A reminder type, Meals, covers cook days and is off by default.
+- **Words.** Arithmetic only: no health advice, no "good" or "bad" foods.
+- **Data.** Lists kind, personal scope (`food`, `dish`, `mealPlan`, `foodLog`).
 
 ### 3.6 Groups as a shared space
 
@@ -96,18 +270,76 @@ This idea isn't solid yet. The planning session should design how it works and h
 
 It isn't only for renovations. It should work for any group project or household.
 
-**To settle.**
-- Where this lives in the app (see 3.8) and what Shared Expenses becomes inside it.
-- Shared budgets and contribution plans that track what people put in, without the app paying or holding money.
-- Shared lists and tasks, and how they link to bills when something is actually bought.
-- Which parts sync to the group. That means new server tables, RLS, streams, and free-tier limits.
-- Suggestions for other group tools that are actually useful.
+**What I found.**
+- Groups only exist for connected profiles: creating or joining one needs Google sign-in (PRODUCT_AND_FEATURES §9.1). Anything new in a group inherits that, and manual participants can be named on items but can't act.
+- Lists and tasks can't go in the group document (every tick would republish the whole group to everyone). They need their own server tables with group-scoped RLS, a stream filtered by current membership, and a decision on what former members keep (PRODUCT_AND_FEATURES §9.5).
+- A shared budget and contribution plan are planning records, not money. "Brother 1 has put in ₱20,000" can only come from something recorded. The app never holds the money, so the words have to say "recorded", never "in the fund".
+- Linking a list item to a bill when it's bought fits the existing Add shared expense flow.
+- Affected: the Shared Expenses frame (`lib/shared/shared_screen.dart`, `shared_header.dart`, `shared_hub.dart`), its tabs, the group chooser and default group, and the sidebar and dock (3.8).
+
+**Design.**
+- **Where.** The section is renamed Groups (3.8). Creating a group asks what it's for (Splitting bills, A household, or A project or trip); that only decides which tools start on. Admins change tools later in Manage Group.
+- **Tools.**
+  - Expenses is always on: today's Bills, Payments, Balances, My Records and History, unchanged.
+  - Lists, Tasks, Plan and Notes are optional.
+- **Tabs.** Home · Bills · Payments · Balances · Lists · Tasks · Plan · Notes · People · My Records · History · Manage Group. Home and each tool's tab show only when a tool is on, so a bill-splitting group keeps today's seven tabs.
+- **Home.**
+  - What needs me: payments to confirm, tasks assigned to me.
+  - Plan progress and open list items.
+  - Recent activity.
+- **Lists** (the renovation wishlist, household shopping).
+  - Each item has a name, amount and unit, estimated price, a link, who's handling it (anyone, manual participants included), a status (To buy, Bought or Not doing), a priority and notes.
+  - Add as shared expense opens Add shared expense with the name and estimate filled in. Saving the bill marks the item Bought and links it.
+  - A group grocery list uses Life's shopping view.
+- **Tasks.**
+  - Each task has a title, who's doing it, a due date, done or not, and notes.
+  - My tasks with a due date show in my Calendar and reminders, under a new type, Group tasks.
+- **Plan** (the shared budget and contributions):
+  - A target ("Renovation, ₱500,000"), with optional lines (Materials, Labor, Appliances).
+  - Each member's planned share: equal, exact amounts, or percentages turned into exact centavos with the remainder rule of DOMAIN_RULES §49.
+  - **Spent on the plan:** bills tagged to it.
+  - **Recorded contributions:** confirmed payments tagged as a contribution to it, per person, against each planned share.
+  - **Still planned:** list items still To buy, at their estimates.
+  - Contributions are ordinary payments between members (usually to whoever is holding the money), tagged to the plan. Balances stay correct with no new money rules.
+  - The words are "planned share" and "recorded contributions"; never "fund balance", "pool" or "wallet".
+- **Notes (S5).** A title, text up to 5,000 characters and links, pinned ones first.
+- **Recurring shared bills (S3).**
+  - A bill template with a repeat (monthly on a day, or weekly).
+  - Each due period shows on Home and Bills as "Rent for November is ready to add". Adding it opens the normal form, filled in.
+  - It never adds itself.
+- **Permissions.**
+  - Any active member adds and edits list items, tasks and notes, and deletes what they added.
+  - Admins can edit or delete any of them, and edit the Plan.
+  - Manual participants can be assigned but can't act.
+- **Former members** lose access to lists, tasks, notes, the plan and templates when they leave, because none of them is money. Their money history stays as now.
+- **Data and server:**
+  - the lists kind in group scope;
+  - a `plan` tag on bills and payments, which `salapiya_p3.apply` has to accept (its allowed keys per operation are fixed today);
+  - the `tools` setting in the group document.
+- **Rule change:** R9.
 
 ### 3.7 Android quick actions
 
 **What I want.** The Android + button should offer what each section actually has. In Money, for example: add a budget, add a savings goal, add a card, import a file, and the rest. If that's too many, group them into categories that open their own choices, or suggest a better pattern if that would be clumsy for a normal user.
 
-**What's there now.** The + sheet in the Android shell (`lib/app/shell.dart` and the Overview quick actions), with the calculator added during the redesign.
+**What's there now.** The + sheet in the Android shell (`showNewSheet` in `lib/app/shell.dart`), with the calculator added during the redesign as its last row. The Overview's quick actions are Windows only; Android's Overview has none.
+
+**What I found.**
+- The sheet lists `newItemsFor(destination)`: Overview and Money share one list (Log expense, Log income, Log a transfer, Log a debt payment, Log a card payment in Money only, Add shared expense, Add task). Debts has three, Shared Expenses two, Life two to five. Nothing for budgets, goals, cards, recurring items, imports or files.
+- The same list feeds Windows' New menu, the sidebar's Quick create (first three) and Go to's New group, so adding items changes all four. A production allow-list in `newItemsFor` also has to grow.
+- Items that need the first download (`_needDownload`) are hidden until it's done; new items need the same check.
+
+**Design.** One scrolling sheet per section, grouped under small headings. Choices that open more choices are the clumsy part, so there's no second level; headings keep a long list easy to scan. The first group is the section's everyday logging, and Calculator stays the last row.
+
+| Section | Groups and actions |
+| --- | --- |
+| Overview | Log expense, Log income, Log a transfer, Log a debt payment, Split a bill (S4), Add task, Add to groceries |
+| Money | **Log:** expense, income, transfer, card payment, debt payment · **Plan:** Add a budget, Add a savings goal, Add a recurring item · **Cards and accounts:** Add a card, Add an account · **Import and files:** Import a file, Attach a file |
+| Debts | Log a debt payment, Add a debt, Log a new loan |
+| Groups | Add shared expense, Split a bill, Log a payment between members, then Add to a list, Add a task, Add a note when those tools are on |
+| Life | Add task, Add event, Add to groceries, Log food, Add a dish, Add a learning goal, Add a book, Add an application (a hidden tab hides its actions) |
+
+Windows' New menu gets the same groups as menu sections, Quick create keeps the first three, and Go to lists them all. Each action opens the form that already exists in its tab; the production allow-list and the first-download check cover the new ones.
 
 ### 3.8 How the app is organized
 
@@ -115,19 +347,89 @@ It isn't only for renovations. It should work for any group project or household
 
 **What's there now.** Five sections: Overview, Money, Debts, Shared Expenses, Life (`AppDestination` in `lib/prototype/scenarios.dart`). Overview has Summary, Spending, Debts & Dues, Accounts & Activity.
 
+**What I found.**
+- The five sections were an approved decision (ARCHITECTURE D09), so changing them is a decision for the log.
+- Life already has six tabs (Calendar, Tasks, Reminders, Learning, Books, Career; any but Reminders can be hidden).
+- The Android dock fits five labelled items; at large text the labels already drop (`ShellBottomBar.labelMinWidth`). A sixth destination would crowd it.
+- The section list is in `AppDestination`, `sectionTabs` in `shell.dart`, the sidebar and rail, the dock, Go to, and the five screens' tab lists.
+
+**Design.**
+
+| Option | Sections | For | Against |
+| --- | --- | --- | --- |
+| **A (recommended)** | Overview, Money, Debts, Groups, Life | Still five, so the dock and sidebar don't change shape. Groups says what the section has become. Groceries and Meals sit with the rest of my everyday life. | Life grows by two tabs (less one: Reminders moves out). |
+| B | Overview, Money, Debts, Groups, Home (Groceries, Meals), Life | Food gets its own place. | Six on the dock crowds it on a phone. A household's things end up split between Home and Groups. |
+| C | Overview, Money (with Debts), Groups, Home, Life | Five again. | Undoes D09's decision to keep Debts prominent. |
+
+I chose A on 3 November 2026. With A:
+- **Groups** is the renamed Shared Expenses: "Groups" on the dock too. Only words change; `AppDestination.shared`, routes and table names stay.
+- **Life:** Calendar, Tasks, Groceries, Meals, Learning, Books, Career. Every tab can be hidden in Life preferences, now Calendar too, since Reminders has left.
+- **Reminders** move to Settings › Notifications (3.14). Recurring budgets stay in Money › Planning. App lock goes in Settings › Security; updates in Help and the bell.
+- **Overview: no new tab.** It answers where my money stands and what's due, and calories and lists don't belong in that five-second view.
+  - Summary's Shared Expenses card becomes Groups: payments to confirm, the default group's plan progress, my open tasks.
+  - Next up in Life adds my group tasks and meal prep days.
+- **Rule change:** R8.
+
 ### 3.9 Android landscape
 
 **What I want.** In landscape, the + button sits next to the floating navigation bar, and the two are centred together as one group, not with the + pushed to the edge.
 
+**What's there now.** `ShellBottomBar` (`lib/app/shell_navigation.dart`) is a column: the + button, end-aligned, above the dock, which is centred and capped at `Space.dockMaxWidth`. In landscape the dock stays centred and the + sits at its right edge, above it.
+
+**What I found.** It's a layout change in one widget. The page's bottom padding is measured from the dock's height (`dockHeight`), so it adjusts on its own. The tests that find `shell-new` and `floating-dock-surface` keep working if the keys stay.
+
+**Design.** When the window is wider than it is tall, the dock and the + button sit in one row, `Space.sm` apart, centred together; the dock keeps its maximum width and the + is centred on its height. Portrait doesn't change.
+
 ### 3.10 Profile picture
 
-**What I want.** I can set a profile picture, with sensible limits on file size, type and dimensions.
+**What I want.** I can set a profile picture, with sensible limits on file size, type and dimensions. Besides uploading my own, I can pick one of several pictures built into the app.
 
-**To settle.** Where it's stored (local only, like attachments today, or synced), what other group members see, and how it's included in backups.
+**What I found.**
+- The profile's name lives in `local_profile` and doesn't sync (DESIGN_SYSTEM, Profile and settings). In a group, members see the display name stored in the group document.
+- Attachments are encrypted on the device and never leave it; backups hold no files (DESIGN_SYSTEM, Life: Documents; OPERATIONS_AND_RELEASE accepted limitations).
+- No new package is needed: `file_picker` is already in, and Flutter can decode, shrink and re-encode an image itself. Material's icons are bundled with Flutter, so built-in pictures need no new assets either.
+- Where it shows: the sidebar's profile card, the rail, the Android profile button (`ProfileInitial`), Profile and settings, and, if shared, group People and bills.
+
+**Design.**
+- **Three choices** in Settings › Profile › Picture: my initial (today's look, still the default), a built-in picture, or a photo.
+- **Built-in pictures.**
+  - Twelve icons in eight colours: cat, dog, leaf, sun, moon, star, coffee, book, music, bicycle, house and heart, with the final set chosen in the milestone.
+  - The icons are Material's, drawn on a tinted circle.
+  - The colours come from the chart series tokens, so they work in light and dark; high contrast draws an outline instead of a fill.
+  - Each is stored as a short id, like `icon:leaf:3`.
+- **Photo.**
+  - PNG, JPEG or WebP, up to 10 MB, at least 128 × 128 and at most 8,000 on a side. The size is read from the file's header before it's decoded.
+  - A square crop step (drag and zoom), a new kit component.
+  - Saved as a 256 × 256 PNG.
+- **Stored on this device.** The built-in choice goes in the profile's preferences, and the photo in a new `profile_picture` table in the encrypted database. Backups include both, in a new optional section.
+- **In groups: off by default.**
+  - Show my picture in my groups shares a built-in picture as its id, and a photo as a 96 × 96 PNG of at most 32 KB.
+  - It goes through a `p8_avatar` row that only members of my active groups receive.
+  - Turning it off deletes the server copy.
+  - Without it, members see my initial, as now.
+- **Shows in:** the profile card, the rail, Android's profile button, Settings, and, for members who share, People, payer chips and History in groups.
 
 ### 3.11 Profile and Settings
 
 **What I want.** Settings is in the sidebar, and there's also "Profile and settings" when I click my profile name on Windows. Sort this out so there's one clear place for each thing.
+
+**What I found.**
+- Both open the same page. On Windows, the profile card's menu has Profile and settings, Connection, Devices, Backup & recovery; the sidebar footer has Settings and Help, which open the same page on Profile and on Help. Android has the profile button in the app bar.
+- The page's tabs are Profile, Connection, Devices, Backup & recovery, Help. Theme and Hide amounts are on Profile; Life preferences and Reminders are links out of it (Reminders goes to Life's tab).
+- So it's one page with several doors and some settings that live elsewhere. The fix is in where things sit and what each door is called, not new screens.
+
+**Design.**
+- **One page, now called Settings.** Tabs:
+  - Profile: name, picture, appearance, Hide amounts, default group.
+  - Notifications: the reminder settings from Life, What may show, update notices.
+  - Security: app lock.
+  - Connection, Devices, Backup & recovery: as now.
+  - Help: with About, the version and Check for updates.
+- **Doors.** Each is a shortcut into that one page:
+  - Windows' profile card shows the picture and name. Its menu: Profile, Connection, Devices, Backup & recovery, and Lock now when the lock is on.
+  - The sidebar footer's Settings opens Profile, and Help opens Help.
+  - Android's profile button opens Settings.
+- **Words.** "Profile and settings" becomes "Settings" in the title, Go to and links. Life preferences stay with Life, linked from Profile's defaults.
 
 ### 3.12 Swiping between tabs on Android
 
@@ -135,13 +437,33 @@ It isn't only for renovations. It should work for any group project or household
 
 **What's there now.** Section tabs are the app's own (no `TabBarView`), so swiping has to be added to that, and it mustn't fight with horizontal scrolling inside a tab (charts, tables, the week strip).
 
+**What I found.** `AppTabs` is used by the Overview, Money, Debts, Shared Expenses and Life screens, each holding the selected tab itself.
+
+**Design.** A kit component, `SwipeTabs`, wraps the tab body in those five screens:
+- **Gesture.** A quick horizontal fling (at least 600 logical px a second), or a drag past a third of the width, goes to the next or previous shown tab.
+- **No fighting.** Anything inside that scrolls sideways wins: Flutter gives the gesture to the innermost scrollable first.
+- **Limits.** Android only, since Windows has the keyboard and pointer. It stops at the first and last tab and never crosses into another section. Hidden Life tabs are skipped.
+- **Motion and history.** A 160 ms slide, instant with reduced motion. The tab row scrolls the new tab into view, and the shell's history records it as it does a tap.
+- **Screen readers** still use the tabs as buttons.
+- **Gallery.** It gets a component gallery entry.
+
 ### 3.13 One-time debt payments
 
-**What I want.** When I schedule a debt, I can say it's paid back in one go, for example in a month, instead of setting it up as monthly with a single payment. I'm not sure a separate option is better than "monthly, 1 payment", so the plan should decide.
+**What I want.** When I schedule a debt, I can say it's paid back in one go, for example in a month, instead of setting it up as monthly with a single payment. I wasn't sure a separate option is better than "monthly, 1 payment", so the plan had to decide.
 
 **What's there now.** A debt schedule's frequency is weekly, monthly, yearly or custom (every N days), in `debtScheduleFrequencies` and `validateDebtCadence` in `lib/finance/debt_rules.dart`. The explicit schedule rows are the real record; the frequency only describes them.
 
-**To settle.** A "one payment" choice (a single due date and amount) vs keeping the existing options and making the one-payment case easier to pick. Either way, nothing about how payments and dues work changes.
+**What I found.** The server checks the same list in `20261029004400_debt_schedule_cadence.sql`, so a new choice needs a wrapper migration too. "Monthly, 1 payment" already works; it reads oddly and asks how often, which doesn't apply.
+
+**Design.** A separate choice.
+- **The form.** The schedule form starts with "How do you pay it back?": In one payment, or In installments.
+  - In one payment asks only for the due date and the amount (defaulting to what's owed). It saves `frequency: once` with exactly one schedule row.
+  - In installments keeps weekly, monthly, yearly and custom.
+- **Pages** print "One payment on 3 Dec".
+- **Existing schedules.** "Monthly, 1 payment" schedules stay valid and read as they do now.
+- **Payments and dues** work exactly as before.
+- **Checks.** Dart and the server's cadence wrapper accept `once` with exactly one row, no interval and no split mode.
+- **Rule change:** R6.
 
 ### 3.14 Where reminders live
 
@@ -149,7 +471,18 @@ It isn't only for renovations. It should work for any group project or household
 
 **What's there now.** Life has a Reminders tab (`lib/life/reminders_tab.dart`, `reminder_page.dart`), and Calendar and Career link to it. Money and debt reminders show there too.
 
-**To settle.** Where reminders go (their own place, the bell or notification panel from 3.2, or Overview), how each section still shows its own upcoming items, and how this fits the new organization in 3.8.
+**What I found.**
+- Reminder types are Personal, Tasks, Learning, Books, Career, Debts, Cards and Recurring. The tab is really about this device's reminders: on or off, coming reminders, quiet hours, what may show, by type, what happened.
+- Each item's own page shows its reminder (`ReminderSummary`), and Profile's Reminders row jumps to Life's tab. `ReminderCenter` is a thin page Profile and settings can open.
+- The bell (3.2) doesn't show anything that's due; the Overview's Due and overdue card does for money, and Next up in Life does for Life.
+
+**Design.**
+- **New home.** Reminder settings move to Settings › Notifications, because they're about this device. The tab's cards move with them, and the new types (Group tasks, Meals) are added there.
+- **Life's Reminders tab goes,** and with it the rule that it can't be hidden.
+- **The cross-section view** is the bell's Coming up (3.2).
+- **Each section keeps its own upcoming list:** the Overview's Due and overdue, Debts' Schedule, Life's Calendar and Groups' Home.
+- **Item pages** keep their Reminder card.
+- **Old links** (Go to's Reminders, Profile's Reminders row, `openLifeReminders`) all go to the new place.
 
 ### 3.15 Google sign-in that feels like part of the app
 
@@ -157,72 +490,986 @@ It isn't only for renovations. It should work for any group project or household
 - On Android, signing in with Google happens inside the app instead of switching to the browser.
 - On Windows, if it's possible, the browser tab closes itself after I pick an account. If it can't, leave it.
 
-**What's there now.** Sign-in uses Supabase's OAuth flow in the external browser (`signInWithOAuth` with `LaunchMode.externalApplication` in `lib/p0/auth_runtime.dart`), and the browser comes back to the app through the `dev.salapiya.p0://auth/callback` link.
+**What's there now.** Sign-in uses Supabase's OAuth flow in the external browser (`signInWithOAuth` with `LaunchMode.externalApplication` in `lib/p0/auth_runtime.dart`, `connectProofGoogle`), and the browser comes back to the app through the `dev.salapiya.p0://auth/callback` link. PKCE is on, and the session and PKCE verifier are kept in secure storage (`SecureSessionStorage`, `SecurePkceStorage`). `GoogleAuthProof` (`lib/p0/google_auth_proof.dart`) guards a single attempt and ignores late callbacks.
 
-**To settle.**
-- **Android:** the native Google account picker (Credential Manager or Google Sign-In handing an ID token to Supabase) vs an in-app browser tab. The native picker likely needs a new package and an Android OAuth client in Google Cloud.
-- **Windows:** whether the page the browser lands on can close itself (browsers usually only let a script close a tab it opened), or at least say "You can close this tab now".
-- Both keep the existing PKCE and session protections, and the existing accounts keep working.
+**What's possible for free.**
+- **Android, native picker.** Supabase's docs use `google_sign_in` for Flutter; from 7.x its Android side runs on Credential Manager. The app gets a Google ID token and hands it to `signInWithIdToken`. Setup: a Web OAuth client (I have one for Supabase already), an Android OAuth client with the SHA-1 of my release key (and the debug key for testing), and both client IDs in Supabase's Google provider, web first. Supabase checks a nonce by default: Google gets the hashed nonce and Supabase the raw one. Free, and a new dependency from the Flutter team.
+- **Android, Custom Tab.** The same OAuth flow with `LaunchMode.inAppBrowserView` opens Chrome as a sheet over the app. No dependency, no setup, PKCE unchanged, but it still looks like a browser and still shows the Supabase domain.
+- **Windows.** A page can only close a tab a script opened, or one with a single history entry. By the time Google's account page has redirected, the tab has several, so closing itself will almost always be refused. What does work is the app listening on `127.0.0.1` for the redirect and showing "You're signed in. You can close this tab.", which also removes the browser's "Open Salapiya?" prompt. Supabase's allow-list examples all use a fixed port, so it would be one fixed port with the current link as the fallback.
+
+**Design.**
+- **Android uses the native picker** (approved 3 November 2026).
+  - It uses `google_sign_in` 7.x if it passes a nonce through to Credential Manager. If it doesn't, a small Kotlin channel calls Credential Manager directly, as in Supabase's own Android sample; that's Gradle libraries (`androidx.credentials`, `googleid`), not a pub package.
+  - Either way, "Skip nonce check" stays off.
+  - The app makes a random nonce, gives Google its SHA-256 and gives Supabase the raw one.
+  - The account list shows every time, like today's `prompt=select_account`.
+  - `GoogleAuthProof`'s single-attempt guard wraps it.
+  - If Google Play services are missing or the picker fails, the browser flow is the fallback.
+- **Existing accounts.** The same Google account signs in as the same Supabase user, because Supabase matches the Google identity, so existing profiles and devices keep working. The lookup, review and enrollment steps after sign-in don't change.
+- **Session.** It stays in `SecureSessionStorage`, and the ID token is never stored. The browser flow keeps PKCE exactly as now.
+- **Windows: left as it is,** because the tab can't reliably close itself. The local "You can close this tab" page is S12, not planned.
+- **Package rule.** `google_sign_in` is maintained by the Flutter team and bundles no assets. It's needed because Credential Manager can't be reached from Dart. Sign-in is online anyway, so offline use isn't affected.
 
 ### 3.16 "Continue to Salapiya" on Google's sign-in screen
 
 **What I want.** Google's screen says "continue to uxnyxhwqshqpvinvopiv.supabase.co". It should say "Continue to Salapiya", but only if I don't have to pay for it. If it needs a paid plan, leave it.
 
-**To settle.** Find the free way, if there is one. A custom domain on Supabase is a paid add-on. Signing in with Google's own ID token (the native picker in 3.15) usually shows the app name from the Google Cloud consent screen instead of the Supabase domain, which might solve this for free at least on Android. Check what Windows would show, and what the consent screen needs (app name, logo, possibly Google's verification).
+**What's possible for free.**
+- Google shows the redirect URL's domain unless the brand is verified. Supabase's docs give two fixes: a custom domain, which is "a paid add-on for projects on a paid plan", and brand verification in Google's Branding page, which takes a few business days.
+- Brand verification itself is free, but it needs a home page and privacy policy on a domain I own, and Google expects every authorized domain to be verified as mine in Search Console. `supabase.co` has to be an authorized domain for the browser flow and I can't verify it, so this most likely fails. Others have reported exactly that, and I found no official answer either way.
+- The native Android picker (3.15) has no redirect to show, so it's the likely free fix on Android.
+- Windows has no native Google picker (`google_sign_in` doesn't support Windows), so it keeps showing the Supabase domain.
+
+**Design.**
+- **Android.** The consent screen's app name becomes Salapiya in Google Cloud. The picker's wording gets checked on a phone in the sign-in milestone.
+- **Windows** keeps "continue to uxnyxhwqshqpvinvopiv.supabase.co".
+- **Nothing paid.** No custom domain, no paid plan.
 
 ### 3.17 Editing debts and other records
 
 **What I want.** After creating a debt, I can change its name or its type. If that's already possible, it's too hidden; it should be easy to find, for example in the ⋯ menu. The same goes for other records that are hard to edit.
 
-**What's there now.** The debt's ⋯ menu (`debt-more` in `lib/finance/debt_screen.dart`) has Update amounts, Break down a payment, Log a lender charge or waiver, Log an early payoff and View record. It has no rename and no type change. Financial records change through corrections that keep history (DOMAIN_RULES), so an edit here has to be a correction, not an overwrite.
+**What's there now.** The debt's ⋯ menu (`debt-more` in `lib/finance/debt_screen.dart`) has Edit schedule or Set schedule, Update amounts, Break down a payment, Log a lender charge or waiver, Log an early payoff and View record. It has no rename and no type change. Financial records change through corrections that keep history (DOMAIN_RULES), so an edit here has to be a correction, not an overwrite.
 
-**To settle.** Which details of a debt can change after it's created (name, lender, type, notes) and which can't without a full correction. Put Edit in the ⋯ menu of each record type. List the other records (accounts, cards, budgets, goals, groups, Life items) that are hard to edit today.
+**What I found.**
+- It isn't hidden; it's blocked. A debt's correction is refused once anything depends on it ("Other records depend on this one. Reverse those first."), and almost every debt has a schedule or a payment. The server refuses it too.
+- A debt's name, lender, type (`debtType`) and notes are labels only: no rule or total reads them. Only amounts and dates do.
+- The same block hits cards. Accounts and categories have no edit at all. Groups have no rename.
+- Records that already edit fine: budgets, goals, recurring items, Life items, bills (by their creator).
+
+**Design.**
+- **A details change, not a correction.** A new money command, `recordDetails`, points at a record and changes only its labels.
+  - The record itself, and everything that depends on it, stay exactly as they are.
+  - Every screen shows the latest labels.
+  - The record's Edit history lists each change, with what it was before and an optional reason.
+  - It needs the current version, like any edit.
+- **What can change:**
+
+  | Record | Can change | Stays (needs a correction or can't change) |
+  | --- | --- | --- |
+  | Debt | Name, lender, type, notes | Amounts, dates, schedule (Edit schedule), payments |
+  | Card | Name, issuer, notes | Credit limit and statement facts |
+  | Account | Name, institution, notes | Type and starting date |
+  | Category | Name (still unique, ignoring case) | Income or expense |
+  | Group | Name (main admin and admins) | — |
+  | Manual participant | Name (main admin and admins) | — |
+
+- **Where.** Every record type gets Edit details, or Edit where a full edit exists, in its ⋯ menu: debts, cards, accounts, categories, budgets, goals, recurring items, groups (Manage Group) and Life items (already in More).
+- **Server.** `recordDetails` goes into a new `plan` wrapper. The record has to be current and of an allowed type, only the allowed keys can change, and names stay unique where they are today (cards, categories).
+- **Card limits** aren't labels (utilization reads them) and need their own design. Not in 0.8.
+- **Rule change:** R5.
 
 ### 3.18 App lock
 
 **What I want.** I can turn on a PIN to lock the app, so it's more secure.
 
-**To settle.**
-- When it locks (on launch, after time in the background) and what's hidden until it's unlocked, including the preview in the app switcher.
-- How the PIN is stored safely (never in plain text, with limits on attempts).
-- What happens if I forget it, without weakening the existing encrypted profile and recovery rules.
-- Whether Windows Hello or fingerprint can unlock it too. That would probably need a package such as `local_auth`, which follows the UI package rule.
+**What I found.**
+- ARCHITECTURE §11 already plans for this: "An optional biometric or system app lock is a convenience and access control, separate from encryption and recovery", and no database key may come from a short PIN. So the lock sits in front of the app; the database key stays in the OS credential store as now.
+- The PIN can be stored as a slow salted hash with `cryptography`, already a dependency, never as text.
+- Fingerprint and Windows Hello: `local_auth`, from the Flutter team; Windows uses the endorsed `local_auth_windows`. On Android it needs `MainActivity` to become a `FlutterFragmentActivity`, a one-line change in `MainActivity.kt` that has to be checked against the file-opening channel already there.
+- Android can hide the app-switcher preview. Windows has no app-switcher snapshot to hide, but the lock screen has to cover the window when it locks.
+- The backup secret already masks itself when the app leaves the foreground, so the lifecycle hooks exist.
+
+**Design.**
+- **Turning it on.**
+  - Settings › Security › App lock: choose a 6-digit PIN and enter it again.
+  - Then optionally Unlock with fingerprint, or Windows Hello on Windows.
+  - Off by default.
+- **When it locks:**
+  - on every launch;
+  - after a time in the background: Immediately, 1 minute (the default), 5 or 15 minutes;
+  - from Lock now in the profile menu.
+- **While locked.**
+  - A lock screen covers everything: the logo, "Salapiya is locked" and the PIN pad (or the fingerprint or Windows Hello prompt).
+  - No name, amount or record shows.
+  - On Windows the title bar's window controls stay usable, so the window can still be moved or closed.
+  - Sync, reminders and downloads keep running.
+  - A notification tap or a sign-in link opens its page only after unlocking.
+- **App-switcher preview.** Android 13 and later hide it (`setRecentsScreenshotEnabled(false)`), which still allows screenshots. Older versions use the secure-window flag, which blocks screenshots too, and only while the lock is on.
+- **How the PIN is kept.**
+  - PBKDF2-HMAC-SHA256 with a random 16-byte salt and an iteration count tuned to take about half a second on the device (at least 200,000).
+  - The salt, count and hash go in `flutter_secure_storage` under the profile: Windows Credential Manager and Android Keystore.
+  - It's never in the database, never in a backup, never synced, and set on each device separately.
+- **Wrong PINs.**
+  - After 5 wrong tries, a 30-second wait, doubling up to an hour.
+  - The count is in secure storage, so restarting the app doesn't reset it.
+  - Nothing is ever wiped.
+- **If I forget it:**
+  - With fingerprint or Windows Hello on: unlock with that, then set a new PIN.
+  - A connected profile: Forgot PIN → sign in with Google again, with the profile's own account. Then set a new PIN.
+  - A local-only profile without fingerprint or Windows Hello: the only way back is to remove the profile on this device and restore it from a backup. The lock screen says so before I turn the lock on.
+- **What it doesn't do.** The lock is access control for someone holding my unlocked phone or PC. The database is still protected by its own encryption key in the OS store, as now, and the setup screen says plainly that the lock doesn't change that.
+- **Package rule.** `local_auth` is maintained by the Flutter team, works offline and bundles no assets. It's needed only for fingerprint and Windows Hello; the PIN works without it.
+- **Rule change:** R10.
 
 ### 3.19 Check for updates inside the app
 
-**What I want.** Starting with the release after this update, the app checks GitHub Releases for a newer version and tells me when there is one. If it's possible, I can also download and install the update from inside the app, so publishing a release on GitHub is all I have to do. I don't know yet how this should work, so the plan should work it out.
+**What I want.** Starting with the release after this update, the app checks GitHub Releases for a newer version and tells me when there is one. If it's possible, I can also download and install the update from inside the app, so publishing a release on GitHub is all I have to do.
 
 **What's there now.** Updates are manual: download the new Windows installer or APK from the release and install it over the old one. The installers are on [GitHub Releases](https://github.com/RAbnza/salapiya-app/releases) (from `0.7.0`), with `SHA256SUMS.txt`. The Windows installer is unsigned. The APK is signed with my existing release key, so a newer versionCode updates in place. OPERATIONS_AND_RELEASE §16 says "do not build a custom updater before demonstrating a need", and the accepted limitations list a custom updater as out of scope. This idea changes that decision.
 
-**To settle.**
-- **Checking:** where the app reads the latest release from (the public GitHub API, which has rate limits without sign-in), how often it checks (on launch, once a day, manually from Help), and that it only checks when online and never sends anything about me or my data. It needs a setting to turn it off.
-- **Telling me:** where the notice shows, what it says (version and the release notes), and that it never interrupts something I'm in the middle of.
-- **Android:** downloading the APK and handing it to Android's installer. That needs the "install unknown apps" permission. Android checks that the signature matches, so only my signed builds can update it.
-- **Windows:** downloading the installer, checking it against `SHA256SUMS.txt` before running it, then closing the app and running setup over the existing install. Check whether an unsigned installer makes this awkward, and what SmartScreen does.
-- **Safety:** only downloads from this repository's releases, over HTTPS, with the hash checked. It never downgrades, and it suggests a backup before installing. If anything fails, the current install stays as it is.
-- **Releases:** the naming and version conventions the checker relies on (tag `salapiya-vX.Y.Z`, asset names, versionCode), written down so future releases follow them.
-- Whether it can be built entirely in this update, or the check ships first and in-app install later.
+**What I found.**
+- The `0.7.0` release (tag `salapiya-v0.7.0`) has three assets: `Salapiya-0.7.0-android.apk` (88 MB, every ABI in one), `Salapiya-0.7.0-windows-x64-setup.exe` (17 MB) and `SHA256SUMS.txt`. `https://api.github.com/repos/RAbnza/salapiya-app/releases/latest` returns them without sign-in. One check a day is far below the 60-an-hour limit.
+- The app's version is `salapiyaReleaseVersion` in `lib/app/release_identity.dart` (`0.7.0+9`), kept equal to `pubspec.yaml` by `scripts/salapiya/verify-release-source.py`.
+- Windows: the Inno script (`apps/salapiya/windows/packaging/salapiya.iss`) installs per user (`PrivilegesRequired=lowest`), so no UAC prompt, closes the running app (`CloseApplications=yes`) and refuses downgrades. It can run silently. A file the app downloads itself doesn't carry the browser's "downloaded from the internet" mark, so SmartScreen usually won't ask, which is why the app has to do the checking.
+- Android: `REQUEST_INSTALL_PACKAGES` in the manifest, the per-app "Install unknown apps" switch, and the APK handed to the system installer through the `FileProvider` the app already has (`${applicationId}.files`). Android always shows its own confirmation and refuses a different signature or a lower versionCode. A few lines in `MainActivity.kt`; no package.
+- `SHA256SUMS.txt` sits in the same release as the files it describes, so it only proves the download wasn't damaged.
+- Today's `scripts/salapiya/test-windows-installer.ps1` still expects 0.6.1+8 (open item from the 0.7.0 release).
+
+**Design.** All of it ships in 0.8: the check first, then installing, in that order in the build.
+- **What the app trusts.**
+  - Each release gets two more assets: `salapiya-release.json` and its signature, `salapiya-release.json.sig`.
+  - The manifest lists the version, the build number, and each file's name, platform, ABI, size and SHA-256.
+  - The signature is Ed25519, made with a key only I hold (approved 3 November 2026). The app carries the public key and checks the signature with `cryptography`.
+  - The app installs nothing the signed manifest doesn't list, with a matching size and hash. `SHA256SUMS.txt` stays for checking by hand.
+- **Checking.**
+  - Once a day at most, when the app opens or comes back, only when online.
+  - Also on demand: Help › About › Check for updates.
+  - One GET to the `releases/latest` endpoint, with no account, no identifiers and only a plain `User-Agent: Salapiya`. It sends the last ETag, so an unchanged answer doesn't count against the limit.
+  - Drafts and pre-releases are ignored, because `releases/latest` skips them.
+  - Turned off with Check for updates automatically in Settings › Notifications (on by default).
+- **Telling me.**
+  - A row in the bell ("Salapiya 0.9.0 is available") and a card in Help › About.
+  - What's new opens a page with the release notes as plain text; no web content is rendered.
+  - Never a pop-up in the middle of something.
+- **Never downgrades.** It compares build numbers and offers only a newer one. Android and the Windows installer refuse a downgrade too.
+- **Before installing.**
+  - It suggests saving a backup first, with a link to Backup & recovery.
+  - Waiting changes still upload after the update, because they're saved on the device; the notice says so.
+- **Android.**
+  1. Download the APK to the app's private cache and check its size and hash against the signed manifest.
+  2. If needed, explain the "Install unknown apps" switch and open it.
+  3. Hand the APK to the system installer.
+  - Android asks me to confirm, checks the signature and keeps my data.
+  - Any failure deletes the download and says what happened; the installed app doesn't change.
+- **Windows.**
+  1. Download the setup to `%LOCALAPPDATA%\Salapiya\updates` and check it the same way.
+  2. Install and restart finishes pending writes, closes the database, and starts setup with `/SILENT /SUPPRESSMSGBOXES /NORESTART` plus a `/RELAUNCH` flag. A new `[Run]` entry in `salapiya.iss` uses that flag to open Salapiya when setup finishes.
+  3. The app then quits.
+  - If setup fails, Inno rolls its file changes back and the old install stays. My records live in app data, which setup doesn't touch.
+  - The download is deleted afterwards.
+- **Smaller Android downloads (S10).** Each release adds an arm64-only APK built with `--target-platform android-arm64`, with the same versionCode as the universal one. The app picks it on an arm64 phone. Flutter's `--split-per-abi` isn't used: it changes versionCodes per ABI, which would break updating between the two kinds.
+- **Release conventions,** written into OPERATIONS_AND_RELEASE:
+  - tag `salapiya-vX.Y.Z`;
+  - assets `Salapiya-X.Y.Z-android.apk`, `Salapiya-X.Y.Z-android-arm64.apk`, `Salapiya-X.Y.Z-windows-x64-setup.exe`, `SHA256SUMS.txt`, `salapiya-release.json` and `.sig`;
+  - the build number always goes up;
+  - a release isn't marked latest until every asset is uploaded.
+  - A script, `scripts/salapiya/sign-release.mjs`, writes and signs the manifest. It uses Node's built-in Ed25519, so no new package, and reads the private key from a path outside the repo.
+- **If I lose the key,** the app can't verify new releases. I install one release by hand, carrying a new public key, and keep the new key. The runbook says so.
+- **Package rule:** none needed. Downloads use `dart:io`, verifying uses `cryptography`, and installing uses the existing `FileProvider` and Inno setup.
+- **Rule change:** R7.
+
+### Questions for me
+
+1. **Lists without per-change history.** Answered 3 November 2026: yes.
+2. **How far calories go.** Answered: per-ingredient nutrition entered once and reused, with protein, carbs and fat.
+3. **Android sign-in.** Answered: the native picker.
+4. **A release signing key for the updater.** Answered: yes.
+5. **An admin confirming a payment they sent.** Answered: admins can confirm for the recipient any time, their own payments included, and members can confirm a payment they sent after three days pending. The recipient can dispute either at any time (3.3).
+6. **How the app is organized.** Answered: option A (3.8).
+
+### Rule changes for my approval
+
+I approved all ten on 3 November 2026 (R1 with the audit, R2–R10 with the designs). Each one is written into the doc named in the table during its milestone, not before.
+
+| # | Rule | Changes | Proposed wording, in short |
+| --- | --- | --- | --- |
+| R1 | Lists kind (approved 3 November 2026) | ARCHITECTURE §8.4, DATABASE, a new DOMAIN_RULES section "Lists" | Non-money lists keep current state with version checks and no per-change history. Ticks apply last-wins. Items, tasks and notes can be deleted. Nothing in a list posts money or changes a balance. |
+| R2 | Repeating budgets | DOMAIN_RULES V2-C | A budget can repeat. Its periods follow each other with no gaps and are worked out from its definition, never stored. For the overlap rule its whole span is one budget. A period uses the definition in force on its first day. Still no rollover. |
+| R3 | Admins and confirming for someone | DOMAIN_RULES Shared §28, §30, §36, §50; PRODUCT_AND_FEATURES §9.2, §9.5 | Groups have a main admin (the owner) and admins. An admin can confirm any pending payment for its recipient at any time, their own included. A member can confirm a payment they sent once it has been pending three days. Each needs a note, and is recorded and shown as confirmed by that person for the recipient, never as the recipient's confirmation. The recipient can confirm it themselves or dispute it at any time. Main-admin-only actions are listed. |
+| R4 | What notifications may show | DESIGN_SYSTEM Life: Reminders (and its new place in Settings) | Titles and amounts show only at the level I choose per device. The default stays Private. Company names, contacts and notes never show. With the app lock on, it stays Private. |
+| R5 | Details changes | DOMAIN_RULES (corrections), DATABASE §5.2 | Labels (debt name, lender, type and notes; card name, issuer and notes; account name, institution and notes; category name; group and manual participant names) change through a details record that keeps the earlier labels. Amounts, dates and links still change only through corrections. |
+| R6 | One-payment debts | DOMAIN_RULES "Debt payment scheduling and urgency" | A schedule can be `once`: exactly one row, no interval, no split mode. |
+| R7 | In-app updater | OPERATIONS_AND_RELEASE §16 and accepted limitations | The app checks GitHub Releases once a day and installs only what my signed manifest lists, never a downgrade. "No custom updater" is withdrawn. |
+| R8 | Sections | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7 | Shared Expenses is called Groups. Life gains Groceries and Meals. Reminders move to Settings. Five sections stay. |
+| R9 | Group tools | PRODUCT_AND_FEATURES §9.2, §9.5; DOMAIN_RULES Shared §3, §46 | Groups can have lists, tasks, notes, a plan and bill templates. Contributions are payments tagged to the plan. Former members lose access to the non-money tools and keep their money history. |
+| R10 | App lock | ARCHITECTURE §11 | Optional per-device PIN, hashed in OS secure storage, never synced or backed up. Fingerprint and Windows Hello are optional. A forgotten PIN is reset by fingerprint or Windows Hello, a fresh Google sign-in, or removing and restoring the profile. |
+
+### Data and sync at a glance
+
+| Feature | Local data | Syncs | Server work |
+| --- | --- | --- | --- |
+| Lists kind (foundation) | `list_doc`, `list_item`, `list_conflict`; schema 8 | Yes, own streams | `p8_*` tables, `p8_apply`, RLS, five streams, `p3` publish wrapper for `p8_member`, erasure and backup |
+| Recurring budgets (3.1) | New finance types, no tables | With money commands | `plan` wrapper: `budgetSeries`, `budgetPeriod`, span overlap |
+| Notifications (3.2) | Device preference | No | None |
+| Group admins (3.3) | None (group document) | With the group | `apply` wrapper: `role`, `rename`, admin `resolve`, recipient follow-ups |
+| Groceries (3.4), Meals (3.5) | Lists kind | Yes (personal) | None beyond the lists kind's kinds and fields |
+| Groups space (3.6) | Lists kind (group scope) | Yes (group) | `apply` wrapper: `tools`, `plan` tag on `bill`, `correct` and `report` |
+| Quick actions (3.7), landscape (3.9), swipe (3.12) | None | No | None |
+| Organization (3.8), Settings (3.11), reminders (3.14) | None | No | None |
+| Profile picture (3.10) | `profile_picture` table, preference | Only if shared | `p8_avatar` row and stream |
+| One-payment debts (3.13) | None | With money commands | Cadence wrapper accepts `once` |
+| Google sign-in (3.15) | None | — | Supabase config only |
+| Details changes (3.17) | New finance type `recordDetails` | With money commands | `plan` wrapper: `recordDetails`; `apply` wrapper: `rename` |
+| App lock (3.18) | Secure storage only | No | None |
+| Updater (3.19) | Download folder, last check and ETag on the device | No | None (GitHub release assets) |
+
+**Free-tier effect.** Lists rows are a few hundred bytes. A household's ticks and edits come to a few thousand rows a year, well inside 500 MB hosted, and PowerSync only sends changed rows. Shared photos are capped at 32 KB each. Nothing here needs Supabase Storage.
+
+### Setup I do myself
+
+- **Google Cloud:**
+  - an Android OAuth client for `dev.salapiya.salapiya`, with the SHA-1 of my release key and of the debug key;
+  - the consent screen's app name set to Salapiya.
+- **Supabase:**
+  - add the Android client ID to the Google provider's Client IDs, after the web one;
+  - leave Skip nonce check off;
+  - apply the new migrations through the existing path.
+- **PowerSync:** deploy the new streams with `node deploy-powersync.mjs --apply`, after the migrations.
+- **Release key:**
+  - generate the Ed25519 pair once;
+  - keep the private key offline and in my password manager, like the Android keystore;
+  - the public key goes into the app.
+- **GitHub:**
+  - keep `salapiya-app` public (the updater reads it without signing in);
+  - upload the manifest and signature with each release.
 
 ## 4. Open for suggestions
 
-The planning session should add ideas that fit the goals in §1, mark them as suggestions, and leave them for my approval. Good places to look: groceries and meals, group tools, and anything that makes everyday logging faster.
+Ideas that fit the goals in §1, from the audit, mostly where I asked for them: groceries and meals, group tools, and anything that makes everyday logging faster. I approved S1–S11 on 3 November 2026. Those folded into an idea are designed there; the rest are designed below the table.
+
+| # | Suggestion | Why | Status |
+| --- | --- | --- | --- |
+| S1 | **Log again.** A "Log again" action on recent expenses and incomes that opens the form filled in, dated today. | Most of what I log repeats (fare, lunch, load). One tap instead of a full form, and still the normal form and review. | Approved |
+| S2 | **Suggestions from what I logged before.** Typing a title I've used suggests its last category and account; nothing is filled without me choosing it. | Faster logging with no guessing rule broken: it's a suggestion, not a default. | Approved |
+| S3 | **Recurring shared bills.** Rent, internet and electricity split the same way every month. Each period makes a draft bill that a member reviews and adds. | The most common household case. Never posts by itself. | Approved; in 3.6 |
+| S4 | **Quick split.** Add shared expense from the + button with the default group and an equal split already chosen, two taps to save. | DOMAIN_RULES Shared §4 already imagines it. Makes a group as fast as a private expense. | Approved |
+| S5 | **Group notes and links.** A small board in a group for quotes, contractor numbers, measurements and links. | For the renovation, those now live in chat and the spreadsheet. | Approved; in 3.6 |
+| S6 | **Price memory for groceries.** An item remembers the last price I entered (and where), and a list shows an estimated total. | Planning a trip without typing prices every time. Estimates only, never money records. | Approved; in 3.4 |
+| S7 | **Meals on the Calendar.** Meal prep days and planned meals show in Life › Calendar. | One place for the week, and the Calendar already merges several sources. | Approved; in 3.5 |
+| S8 | **Share a list with a group.** A personal grocery list can be moved into a household group, and back. | Same list kind either way, so it's cheap, and it's what a household actually does. | Approved; in 3.4 |
+| S9 | **Launcher shortcuts.** Long-press the Android icon for Log expense, Groceries and Add task; the Windows taskbar jump list for the same. | Faster logging from outside the app. DESIGN_SYSTEM already lists these as ideas waiting for approval. | Approved |
+| S10 | **Smaller Android updates.** Publish an arm64 APK next to the universal one, and have the updater pick the right one. | The universal APK is 88 MB; an arm64 one is a fraction of that on mobile data. | Approved; in 3.19 |
+| S11 | **Rename accounts and categories.** The same details change as 3.17, so an account or category can be renamed without touching its history. | Today neither can be renamed at all. | Approved; in 3.17 |
+| S12 | **"You can close this tab" on Windows.** The local redirect page from 3.15. | Removes the browser's "Open Salapiya?" prompt. I said to leave Windows sign-in if the tab can't close itself, so this stays a suggestion. | Not approved |
+
+**S1, Log again.**
+- A ⋯ action on rows in Money › Activity and the Overview's Recent activity, for expenses, incomes, transfers and card purchases.
+- It opens the same form with the title, amount, category, account and card filled in, dated today. Notes and attachments aren't copied.
+- The usual review and save. Nothing is saved without me.
+
+**S2, suggestions while logging.**
+- When the title I type matches one I've logged before, a chip under it reads "Last time: Food & drink · GCash". A tap fills both.
+- It's worked out from my own records on the device, with nothing stored and nothing sent.
+
+**S4, Quick split.**
+- Split a bill in the + sheet opens a short sheet: what, how much, who paid (me by default), the group (the default group, or a choice), and an equal split among all active members.
+- Review, then save, as the existing `bill` command.
+- More choices opens the full Add shared expense with everything kept.
+
+**S9, launcher shortcuts.**
+- **Android.** Static shortcuts in `shortcuts.xml`: Log expense, Groceries and Add task. `MainActivity` passes the action through a channel, and an app lock (3.18) unlocks first.
+- **Windows.** Jump list tasks that start Salapiya with `--action=log-expense` and so on. This needs the runner to hand the action to the window that's already open. If that turns out to be more than a small runner change, the Windows half is dropped and noted.
 
 ## 5. Milestones
 
-*To be written by the planning session.*
+Fifteen milestones, each one working session. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
+- the shared pieces come first: where things live (sections, Settings, the + sheet, swiping) and the lists kind;
+- the risky server work comes early: lists, group admins and Google sign-in, before most features;
+- each feature comes after the pieces it stands on.
 
-Each milestone gets a name for what it builds and a short scope, and is built in one working session, in stages if it's big. The table keeps the order and the status:
+The updater lands well before the release, so it gets tested against real releases before 0.8 ships with it.
 
-| Milestone | Scope | Depends on | Status |
-| --- | --- | --- | --- |
-| | | | |
+| # | Milestone | Scope | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Sections and Settings | Shared Expenses → Groups, Settings page and its doors, reminders out of Life (3.8, 3.11, 3.14) | — | Not started |
+| 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Not started |
+| 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Not started |
+| 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Not started |
+| 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Not started |
+| 6 | Recurring budgets and editing details | `budgetSeries` and `budgetPeriod`; `recordDetails` for debts, cards, accounts and categories; Edit in every ⋯ menu (3.1, 3.17, S11) | — | Not started |
+| 7 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3 | Not started |
+| 8 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 7 | Not started |
+| 9 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates, Overview's Groups card (3.6, S3, S5) | 3, 4, 7 | Not started |
+| 10 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts (3.13, S1, S2, S4, S9) | 2, 7 | Not started |
+| 11 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
+| 12 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
+| 13 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
+| 14 | Notifications | What may show, toast buttons, the bell's Coming up (3.2) | 1, 8, 9, 13 | Not started |
+| 15 | Releasing 0.8 | Version, docs, first signed release, plan archived | All | Not started |
 
-Each milestone's section below the table covers:
-- what it builds and why it comes at that point;
-- the screens, components and files involved;
-- local data and migrations, and server changes if anything is shared;
-- rule changes that need my approval;
-- the targeted tests and the manual checks for me.
+**Every milestone:**
+- reads the design in §3 before starting, and the main docs it changes;
+- runs `flutter analyze` on the changed paths and only the tests its section names;
+- writes its approved rules into the named docs;
+- updates the handoff;
+- ends with the manual checks for me;
+- ends with the kickoff prompt for the next milestone, written from where things actually stand: what changed, what's left over, setup I still owe, and any design or order change since this plan;
+- isn't committed until I approve the diff.
+
+A server milestone also lists what I deploy myself. Server tests run locally on PGlite (`node --test <file>` in `services/salapiya/p0`); the hosted tests are mine to run.
+
+### 1. Sections and Settings
+
+**Builds and why now.** The new places everything else moves into: Groups, Settings with its tabs, and reminders in Settings › Notifications. Later milestones add tabs and rows to these places rather than moving things twice.
+
+**Stages.**
+- **Groups words:** "Shared Expenses" becomes "Groups" in every user-facing string (dock, sidebar, Go to, headers, the Overview card title, Help). `AppDestination.shared`, routes and table names stay.
+- **Settings page:**
+  - "Profile and settings" becomes Settings, with tabs Profile, Notifications, Connection, Devices, Backup & recovery and Help. Security comes with the app lock (13).
+  - The doors: the profile card menu, the sidebar footer, Android's profile button.
+- **Reminders move:** Life's Reminders cards move to Settings › Notifications, and Life's tab goes. Go to, Profile's old Reminders row and `openLifeReminders` point to the new place. Calendar can now be hidden in Life preferences.
+
+**Screens, components, files.**
+- `lib/app/shell.dart`, `shell_navigation.dart`, `profile_utilities.dart`, `shell_tools.dart`.
+- `lib/profile/profile_page.dart`, `profile_tab.dart`, `help_data.dart`.
+- `lib/life/reminders_tab.dart`, `reminder_page.dart`, `life_hub.dart`, `life_settings.dart`.
+- `lib/features/life/presentation/life_screen.dart`, `lib/shared/shared_header.dart`, `lib/app/overview_cards.dart`.
+- Demo routes and gallery keep compiling.
+
+**Local data.** None. The Life preference that hides tabs keeps its stored key; Calendar just becomes hideable.
+
+**Server.** None.
+
+**Rules written.** R8 into ARCHITECTURE D09 and DESIGN_SYSTEM §2 (App shell, Profile and settings, Life: Reminders) and the §7 glossary.
+
+**Tests.**
+- `shell_test.dart`, `shell_navigation_test.dart`, `shell_parity_test.dart`.
+- `profile_tabs_test.dart`, `profile_test.dart`, `life_dashboard_test.dart`, `p5_reminders_test.dart`.
+- `consistency_sweep_test.dart`.
+- Each is updated where it asserts the old names or tabs.
+
+**Manual checks.**
+- Windows, sidebar: the dock and sidebar say Groups, and Groups' tabs are unchanged.
+- Windows: the profile card menu, the footer's Settings and Help, and Go to's "Reminders" all land on the right Settings tab.
+- Android: the profile button opens Settings. Settings › Notifications shows This device, Coming reminders, Quiet hours, What may show, By type and What happened, in the Android order.
+- Both: Life has no Reminders tab, hiding Calendar works, and a reminder notification tap still opens its item.
+- Light, dark and high contrast on one screen each.
+
+**Risks.** Many tests assert "Shared Expenses" or "Profile and settings". The renames are mechanical but wide, so the sweep and shell tests come first.
+
+### 2. Quick actions, landscape and swiping
+
+**Builds and why now.** The shell behaviours every later feature plugs into: grouped actions to add to, and swiping across the tabs that later milestones add.
+
+**Stages.**
+- **Grouped actions:** `newItemsFor` returns groups (a heading and items). The + sheet shows headings. Windows' New menu shows sections. Quick create keeps the first three and Go to keeps one entry per label. Only actions with existing forms go in now: Money's budget, goal, recurring item, card, account, import and attach file. The rest come with their features.
+- **Landscape:** `ShellBottomBar` puts the dock and + in one centred row when the window is wider than it is tall.
+- **Swiping:** the kit's `SwipeTabs`, a gallery entry, and its use in the Overview, Money, Debts, Groups and Life screens.
+
+**Screens, components, files.**
+- `lib/app/shell.dart` and `shell_navigation.dart`.
+- `lib/design_system/kit/swipe_tabs.dart` (new), `kit.dart` and `component_gallery.dart`.
+- The five section screens (`overview_dashboard.dart`, `money_screen.dart`, `debt_screen.dart`, `shared_screen.dart`, `life_screen.dart`).
+- DESIGN_SYSTEM §2 (App shell) and §5 (a SwipeTabs entry).
+
+**Local data.** None. **Server.** None. **Rules written.** None; the design-system entries are design, not rules.
+
+**Tests.**
+- `design_system_kit_test.dart`: SwipeTabs flings, edges, inner horizontal scroll winning, reduced motion.
+- `shell_parity_test.dart`: + sheet groups and the first-download check.
+- `floating_layout_test.dart`: landscape row.
+- `shell_navigation_test.dart`: history records swipes.
+
+**Manual checks.**
+- Android phone, portrait: the + sheet in Money shows four headed groups and Calculator last. Each new row opens its form.
+- Android phone, landscape: the dock and + are centred together, and the last list item clears them.
+- Android: swiping across Money's tabs, through Overview's charts (the chart wins), on Debts' tables, and on Life with a hidden tab.
+- Windows: New menu sections, and Ctrl+N focusing the first item.
+
+**Risks.** Swipes fighting `fl_chart` touch handling, or the week strip. The fallback is to exclude those areas from `SwipeTabs` explicitly.
+
+### 3. Lists
+
+**Builds and why now.** The lists kind end to end: the riskiest new server piece, then its local half. Groceries, Meals, group tools and shared pictures all build on it. No screen uses it yet, so 0.7 clients and today's screens are unaffected.
+
+**Stages.**
+- **Server tables and writes:**
+  - `p8_list`, `p8_item`, `p8_member`, `p8_avatar` and the `salapiya_p8` receipts, with forced RLS and SELECT-only grants.
+  - `p8_apply`, with field checks for every kind listed in [The lists kind](#the-lists-kind) (from the designs in §3), sizes, caps, versions, the last-wins tick, membership and role checks, and idempotent receipts kept 30 days. Defining every kind now means later feature milestones don't each need a migration.
+  - A wrapper around `salapiya_p3.publish` keeps `p8_member` current.
+- **Server streams and lifecycle:** five new streams in `sync-streams.yaml`; erasure and the deletion boundaries extended to `p8_*`.
+- **Local tables and store:**
+  - Schema 8 adds `list_doc`, `list_item` and `list_conflict`. The migration is non-destructive, and `local_schema` accepts 1–8.
+  - A `ListsStore` with typed reads, writes and conflict resolution, and kind definitions in pure Dart that mirror `p8_apply`.
+- **Sync and backups:**
+  - Connected profiles add the tables to the PowerSync schema and upload through the connector to `p8_apply`.
+  - A refused change goes to `list_conflict`, and Connection's "Changes to check" offers Keep theirs or Use mine.
+  - A `lists` section in the backup archive. Older archives restore without it.
+
+**Files.**
+- A new migration in `services/salapiya/p0/supabase/migrations/` (`…_p8_lists.sql`), `sync-streams.yaml` and a new `p8-lists-server.test.mjs`.
+- `lib/local/local_store.dart` and a new `lib/lists/` (store, model, kinds).
+- `lib/connected/connected_store.dart`, `connected_runtime.dart` and `command_connector.dart`.
+- `lib/local/local_profiles.dart` (`LocalBackup`).
+- `lib/profile/connection_tab.dart` and `connection_pages.dart`.
+
+**Local data.** Schema 8, as above.
+
+**Server.** All of the above. The publication adds the `p8_*` tables. Like earlier migrations, it refuses an unexpected publication scope rather than widening it.
+
+**Rules written.** R1 into ARCHITECTURE §8.4 and DATABASE (a new section for the `p8` tables and the local list tables), and a new DOMAIN_RULES section "Lists".
+
+**Tests.**
+- `node --test p8-lists-server.test.mjs` covers:
+  - owner-only personal rows;
+  - active-member-only group rows, and a former member losing them;
+  - role checks;
+  - version conflicts and the last-wins tick;
+  - caps and sizes;
+  - replay of the same operation id;
+  - the 30-day receipt pruning;
+  - erasure.
+- `node --test p3-server.test.mjs`, because `publish` is wrapped.
+- New `test/lists_store_test.dart`:
+  - migration from a schema 7 database;
+  - local-only writes;
+  - version conflicts and the last-wins tick;
+  - caps;
+  - a backup round trip, and an old archive restoring.
+- `p2_connected_test.dart` for the connector, and the backup restore cases in `onboarding_restore_test.dart`.
+
+**Manual checks.**
+- Mine, after the server stages:
+  - apply the migration to the hosted project;
+  - deploy the streams with `node deploy-powersync.mjs --apply`;
+  - run `node inspect-powersync.mjs` and `node inspect-health.mjs`;
+  - open 0.7.0 on both platforms: sync still says Synced, and nothing new shows.
+- With a debug build of this branch connected to the hosted project:
+  - a list written through a debug-only gallery button on Windows appears on the Android emulator;
+  - a conflicting edit shows in Connection's Changes to check;
+  - Save a backup and Check a backup list the lists.
+
+**Risks.**
+- PowerSync sends rows for tables a 0.7 client doesn't know. It should keep them aside, untyped. Checked by the 0.7 open above.
+- RLS through `p8_member` has to match the publish wrapper exactly, or a removed member keeps reading.
+- The upload path is new: today's uploads are command intents, and this is the first row-level CRUD. The command connector stays untouched for money and Life, and lists get their own upload branch.
+- **A good place to stop** if the session runs long: after the server stages. The app is unchanged until the local stages land.
+
+### 4. Group admins
+
+**Builds and why now.** The second piece of server risk, in group authority, which the group tools later depend on (who edits the plan, who turns tools on). It also stops a stuck pending payment from blocking a household.
+
+**Stages.**
+- **Server:**
+  - an `apply` wrapper with `role`, `rename` and admin or sender `resolve` on behalf;
+  - the recipient's follow-ups (confirm it myself; a confirmed-on-behalf payment moving to disputed);
+  - the three-day check, timed from the report's server timestamp.
+- **Dart rules:** the same rules in `shared_domain.dart` and `shared_data.dart`, deciding what's offered.
+- **Screens:**
+  - Manage Group: roles, Make admin and Remove admin, Rename group, renaming manual participants.
+  - Payments: Confirm for Brother 1, with its note and tick.
+  - Labels for who confirmed.
+  - The recipient's notice and Confirm it myself or That's not right.
+  - "Main admin" wording.
+
+**Files.**
+- A new migration (`…_p8_group_admins.sql`) and new cases in `p3-server.test.mjs`.
+- `lib/shared/shared_domain.dart`, `shared_data.dart`, `shared_people_data.dart`.
+- `shared_lifecycle_tab.dart`, `shared_payments_tab.dart`, `shared_pages.dart`, `shared_history_tab.dart`.
+- `lib/features/finance/application/shared_controller.dart`, and `shell_tools.dart` (the bell row).
+
+**Local data.** None. Roles and events live in the group document.
+
+**Server.** As above.
+
+**Rules written.** R3 into DOMAIN_RULES Shared §28, §30, §36, §50 and PRODUCT_AND_FEATURES §9.2, §9.5. The 3.17 part (group and participant renames) is noted for the DOMAIN_RULES details section that 6 creates.
+
+**Tests.**
+- `node --test p3-server.test.mjs`, covering:
+  - who can make admins;
+  - an admin confirming at once, their own payment included;
+  - a member refused before three days and allowed after;
+  - the recipient confirming over it or disputing it;
+  - renames;
+  - a removed admin losing rights.
+- `shared_data_test.dart`, `shared_b_people_test.dart`, `shared_form_test.dart`, `p3_shared_test.dart`.
+
+**Manual checks (two accounts, Windows and the Android emulator).**
+- Make the other account an admin, and confirm its pending payment on its behalf.
+- On the other account: the notice, then That's not right moves it to disputed.
+- As a member: a payment I sent offers Confirm only after three days, faked in the debug build's clock.
+- Labels read correctly in Payments and History.
+- Mine: apply the migration on the hosted project.
+
+**Risks.** `apply` has been wrapped several times, and a wrapper that intercepts `resolve` has to repeat the base checks exactly. The server tests cover each existing path through `resolve` again.
+
+### 5. Google sign-in on Android
+
+**Builds and why now.** Auth work with outside setup (mine, in Google Cloud and Supabase). Doing it early leaves time for setup problems, and it settles whether "Continue to Salapiya" is fixed on Android.
+
+**Stages.**
+- **Setup check:** confirm my Android OAuth client and the Supabase client IDs.
+- **Nonce path:** choose `google_sign_in` 7.x if it passes a nonce through, otherwise a Kotlin Credential Manager channel.
+- **Sign-in:** wire it into `GoogleAuthProof` with a nonce and `signInWithIdToken`, and fall back to the browser flow.
+- **Words:** the Google page's "Google opens in the browser" changes to match.
+
+**Files.**
+- `pubspec.yaml` (if `google_sign_in`), `lib/p0/auth_runtime.dart`, `google_auth_proof.dart`.
+- `lib/onboarding/google_page.dart`, `onboarding_data.dart`.
+- `lib/profile/connection_tab.dart`.
+- `android/app/src/main/kotlin/.../MainActivity.kt` and `build.gradle` (if the channel).
+
+**Local data.** None. **Server.** None (Supabase config only).
+
+**Rules written.** None. The package rule note (why the package is needed) goes into ARCHITECTURE §4 or §7.1.
+
+**Tests.** `p0_google_auth_test.dart`, extended with:
+- one attempt at a time;
+- a late result ignored;
+- the fallback when the picker fails;
+- the nonce passed raw to Supabase and hashed to Google, with a fake picker.
+
+**Manual checks (Android phone or an emulator with Google Play).**
+- Connect a local profile: the account sheet appears in the app, and the profile connects as before.
+- Sign in on a second device with the same account: it finds the existing profile.
+- Note the exact wording on the account sheet (3.16).
+- Turn off Google Play services in the emulator: the browser flow takes over.
+- Windows: sign-in unchanged.
+- Mine before the session: the Android OAuth client with the release and debug SHA-1s, and the Supabase client IDs.
+
+**Risks.**
+- `google_sign_in` 7's nonce support. The Kotlin channel is the fallback.
+- A debug-signed build needs its own SHA-1 registered.
+
+### 6. Recurring budgets and editing details
+
+**Builds and why now.** Two changes to money commands, each with its own `plan` wrapper on the server, built in one session because they share the planner's code and tests. Recurring budgets take a monthly chore off my list (§1). Editing details fixes "can't rename" across debts, cards, accounts and categories before features add more record types.
+
+**Stages.**
+- **Recurring budget rules and server:**
+  - `budgetSeries` and `budgetPeriod` in `planning_rules.dart`, with period generation in pure Dart, the span overlap check, and revisions in force from a `from` date;
+  - a `plan` wrapper with the same checks.
+- **Recurring budget screens:**
+  - the budget form's Repeats field;
+  - the budget page's Current period and Past periods;
+  - Make it repeat, Stop repeating, and Change only this period;
+  - Planning's list, the Overview's Budgets card and Reports.
+- **Details rules and server:**
+  - `recordDetails` in `finance_rules.dart`, and a label overlay in `LocalSnapshot`, so every screen reads the latest name;
+  - a `plan` wrapper, including name uniqueness for cards and categories.
+- **Edit details screens:**
+  - Edit details in the ⋯ menus of debts, cards, accounts and categories;
+  - budgets, goals and recurring items get their existing Edit moved into ⋯;
+  - Edit history shows label changes.
+
+**Files.**
+- `lib/finance/planning_rules.dart`, `planning_data.dart`, `planning_queries.dart`, `planning_pages.dart`, `planning_cards.dart`, `planning_tab.dart`.
+- `report_data.dart`, `lib/app/overview_data.dart`, `lib/features/planning/application/planning_controller.dart`.
+- `lib/finance/finance_rules.dart`, `lib/local/finance_domain.dart` (snapshot names).
+- `debt_screen.dart`, `debt_cards.dart`, `card_pages.dart`, `money_details.dart`, `money_editor.dart`, `record_facts.dart`.
+- New migrations (`…_p8_budget_series.sql`, `…_p8_record_details.sql`), and new `budget-series.test.mjs` and `record-details.test.mjs`.
+
+**Local data.** No tables: new finance types only. Renamed categories keep their unique-name check through the overlay; the `local_category` table stays immutable.
+
+**Server.** The two wrappers above.
+
+**Rules written.** R2 into DOMAIN_RULES V2-C. R5 into DOMAIN_RULES (a short "Details changes" section next to corrections) and DATABASE §5.2.
+
+**Tests.**
+- `planning_data_test.dart` and `p4_planning_test.dart`, covering:
+  - periods monthly with the last valid day, twice a month (15 and the last day), weekly, and every N days;
+  - spans and overlaps;
+  - edits from a period;
+  - one period's own limit;
+  - no rollover.
+- `report_data_test.dart` and `overview_dashboard_test.dart` (the Budgets card).
+- `p4_finance_test.dart`, `debt_screen_test.dart`, `money_data_test.dart`, `card_data_test.dart`.
+- `node --test budget-series.test.mjs record-details.test.mjs p4-debt-server.test.mjs` (the debt correction path must stay unchanged).
+
+**Manual checks.**
+- Windows: make Food repeat on the 15th and the last day. Planning shows the current period, and Past periods fill in once dates pass (the demo or backdated spending).
+- A one-off Food budget inside the span is refused, with the message.
+- Android: the same form at 200% text.
+- Windows: rename a debt that has payments, and change its type. The new name shows on Debts, Overview, Activity rows and Reports, and Edit history shows the old one.
+- Rename an account and a category, and check Money › Accounts and a budget.
+- A duplicate category name is refused on its field.
+- Android: the same, from the ⋯ menus.
+- Mine: apply both migrations.
+
+**Risks.**
+- Period arithmetic at month ends and leap days. It's pure Dart with exact dates, mirrored in SQL, and the tests check both against the same fixture.
+- Names are read in many places. The overlay has to sit where `account()` and `category()` are read, not on each screen, and the sweep catches any screen that reads raw values.
+- **A good place to stop:** after the recurring budget screens.
+
+### 7. Groceries
+
+**Builds and why now.** The first feature on the lists kind, and the simplest. It proves the kind end to end before Meals and group tools lean on it.
+
+**Stages.**
+- **Kinds:** `grocery`, `usual` and `food` (name, unit, last price and store) in the app.
+- **The tab:** Life › Groceries with Next trip, Your lists and Usual items.
+- **Lists:** the list page, the item form with an exact amount field and a unit picker, and the shopping view with aisles and In the cart.
+- **Done shopping:** Done shopping, Log this trip (it opens Log expense filled in and links the saved expense), and Move to a group (S8; it shows once group lists exist, in 9).
+- **Elsewhere:** Calendar's Groceries source; Add to groceries in the + sheet and Go to; the shortcut target reserved for 10.
+
+**Kit components.**
+- `QuantityField`: an exact decimal with a unit.
+- `CheckRow`: a 48-tall tick row with a strike-through and moving to the cart.
+
+**Files.** A new `lib/life/groceries_*.dart`, `life_screen.dart`, `life_hub.dart`, `calendar_tab.dart`, `lib/app/shell.dart` and the kit.
+
+**Local data.** Lists kind only. **Server.** None, unless a field changes from the design; then a small migration replaces `p8_apply`'s check for that kind. The same holds for 8 and 9.
+
+**Rules written.** The Lists section lists the grocery kinds. DESIGN_SYSTEM gets a "Life: Groceries" section, and the §7 glossary gets "Log this trip".
+
+**Tests.**
+- New `groceries_data_test.dart`: estimates, cart totals, price memory, exact amounts.
+- New `groceries_widgets_test.dart`: shopping view ticks, aisles, Done shopping, Log this trip opening a filled-in form.
+- `life_dashboard_test.dart` and `consistency_sweep_test.dart`.
+
+**Manual checks.**
+- Android phone: make a list from usual items, then shop it offline in airplane mode. Ticks stick, and the total of what's in the cart updates.
+- Done shopping, then Log this trip: the expense form is filled except the amount, and after saving the list shows "Logged".
+- Back online: the list appears on Windows.
+- Both themes and high contrast. 200% text in the shopping view.
+
+**Risks.** The shopping view's tap speed: a tick has to feel instant offline, so it's written locally first and synced later, as designed.
+
+### 8. Meals
+
+**Builds and why now.** All of Meals in one session: the exact maths of units and nutrition first, in pure Dart, then the screens and the links to Groceries, Calendar and reminders.
+
+**Stages.**
+- **Unit and nutrition maths:** g and kg, ml and L, pc; per 100 g, per 100 ml or per piece; exact decimals; incomplete totals; scaling by batches; merging compatible units.
+- **Foods and dishes:**
+  - nutrition fields on the `food` kind;
+  - the `dish` kind and its form (ingredients picked from Foods, amounts with `QuantityField`);
+  - the dish page with per-serving totals or the incomplete message;
+  - Life › Meals with its Plan, Dishes and Food log views.
+- **Meal prep:**
+  - the `mealPlan` kind and plan page (dishes, batches, cook days, meals covered, servings needed against made);
+  - Add ingredients to a grocery list, with the merge review.
+- **Food log:** the `foodLog` kind, the day view, quick entries, the daily target, the week view, and Log from plan.
+- **Calendar, reminders and actions:**
+  - a Meals source on the Calendar, and the Meals reminder type in Settings › Notifications (off by default);
+  - Log food and Add a dish in the + sheet.
+
+**Files.** A new `lib/life/meals_*.dart`, `lib/lists/` kinds, `groceries_*.dart` (merge), `calendar_tab.dart`, `device_reminders.dart` (`reminderModules`), `life_controller.dart` (agenda source).
+
+**Local data.** Lists kind. **Server.** None (the kinds exist from 3).
+
+**Rules written.** The Lists section adds the meal kinds and the "no total it can't add up" rule. DESIGN_SYSTEM gets a "Life: Meals" section.
+
+**Tests.**
+- New `meals_math_test.dart`:
+  - conversions;
+  - rounding only at display;
+  - servings;
+  - an ingredient with no numbers making a total incomplete;
+  - big amounts;
+  - merging g with kg, keeping incompatible units apart, scaling by batches.
+- New `meals_widgets_test.dart`.
+- `p5_agenda_test.dart` and `p5_reminders_test.dart`, for the new source and type.
+
+**Manual checks.**
+- Windows: add foods with nutrition, and a dish with four ingredients, one in kg and one in pc. Per-serving numbers look right by hand.
+- Remove one ingredient's calories: the dish says incomplete.
+- Android: plan a week of a diet dish (2 batches, lunches Monday to Friday), add its ingredients to an existing list that already has chicken in g, and check the review merges it.
+- Log today's lunch from the plan: the day's total and target bar update.
+- Cook day shows on the Calendar, and its reminder fires when turned on.
+- Android: the dish form at 200% text.
+
+**Risks.**
+- Scope creep: no barcode scanning, no food database, no micronutrients, as designed.
+- The merge review has to stay understandable with many lines. It groups lines as merged, added and kept separate.
+- **A good place to stop:** after foods and dishes.
+
+### 9. Groups as a shared space
+
+**Builds and why now.** Turns a group into a shared space, on top of the lists kind (3), roles (4) and the shopping view (7).
+
+**Stages.**
+- **Server:**
+  - the `tools` operation;
+  - the `plan` tag on `bill`, `correct` and `report` (allowed keys), in one `apply` wrapper.
+  - The group-scope kinds exist from 3.
+- **Tools, Home, Lists and Tasks:**
+  - "What's this group for?" sets the starting tools; Manage Group's tools switches are for admins.
+  - The Home tab.
+  - Lists, with statuses, who's handling it, and Add as shared expense (it fills the bill form and marks the item Bought with its link).
+  - Tasks; my tasks show on the Calendar and as a Group tasks reminder type.
+  - Move to a group and Copy to my lists (S8) go live.
+  - Add to a list and Add a task in the + sheet when the tools are on.
+- **Plan:**
+  - the Plan tab, with the target and lines;
+  - planned shares (equal, exact, or percentages with §49's remainder rule);
+  - Spent on the plan, Recorded contributions per person, and Still planned;
+  - "Part of a plan" and "This is a contribution" on the bill and payment forms.
+- **Notes, bill templates and Overview:**
+  - the Notes tab;
+  - Repeats on Add shared expense saves a template, and due periods show as "ready to add" on Home and Bills;
+  - Summary's Groups card shows to-confirm, plan progress and my open tasks;
+  - Next up in Life adds my group tasks and meal prep days.
+
+**Files.**
+- `lib/shared/shared_screen.dart`, `shared_header.dart`, `shared_hub.dart`, `shared_group_forms.dart`, `shared_lifecycle_tab.dart`.
+- `shared_bill_form.dart`, `shared_payment_form.dart`, `shared_data.dart`.
+- New `lib/shared/group_home_tab.dart`, `group_lists_tab.dart`, `group_tasks_tab.dart`, `group_plan_tab.dart`, `group_notes_tab.dart`.
+- `calendar_tab.dart`, `device_reminders.dart`, `lib/app/overview_cards.dart`, `overview_data.dart`.
+- A new migration (`…_p8_group_tools.sql`) and new cases in `p3-server.test.mjs` and `p8-lists-server.test.mjs`.
+
+**Local data.** Lists kind (group scope). **Server.** As above.
+
+**Rules written.** R9 into PRODUCT_AND_FEATURES §9.2, §9.5, DOMAIN_RULES Shared §3 and §46 (contributions are tagged payments), and the plan words in the §7 glossary.
+
+**Tests.**
+- `node --test p3-server.test.mjs p8-lists-server.test.mjs`.
+- New `group_tools_test.dart`: tabs per tools, permissions per role, Add as shared expense linking.
+- New `group_plan_data_test.dart`: shares in exact centavos, the remainder rule, spent and contributions from tagged records only, and an untagged bill not counting.
+- `shared_b_dashboard_test.dart`, `shared_form_test.dart`, `overview_dashboard_test.dart`.
+
+**Manual checks (two accounts).**
+- Make a household group with Lists, Tasks, Plan and Notes.
+- Both accounts tick the same item at once: it ends ticked, with no conflict.
+- Assign a task with a date to the other account: it shows in their Calendar.
+- Set up "Renovation ₱500,000" with three equal shares (₱166,666.67, ₱166,666.67 and ₱166,666.66).
+- Record a contribution payment to me and confirm it: Recorded contributions shows it, and balances look right.
+- Tag a bill to the plan: Spent on the plan moves.
+- Make the monthly rent template: the next period shows ready to add, and nothing adds itself.
+- Remove the other account from the group: their copy of the lists, tasks, notes and plan goes, and their bills stay.
+- A bill-splitting group still shows exactly today's seven tabs.
+- Overview's Groups card on both platforms.
+- Mine: apply the migration.
+
+**Risks.**
+- Tab count with every tool on (twelve). On Windows the sidebar tree gets long, so check it at 720 px tall.
+- Former members' rows have to vanish on the next sync.
+- The words around contributions. The glossary check in review makes sure nothing says "fund", "pool" or "wallet".
+- **A good place to stop:** after Lists and Tasks.
+
+### 10. One-payment debts and faster logging
+
+**Builds and why now.** Small, independent wins that need the grouped + sheet (2) and, for the Groceries shortcut, Groceries (7).
+
+**Stages.**
+- **One-payment debts:** `once` in `debt_rules.dart` and the cadence wrapper, and the schedule form's "How do you pay it back?".
+- **Log again (S1):** a ⋯ action on Activity rows and Recent activity.
+- **Logging suggestions (S2):** the title chip in the expense and income forms.
+- **Quick split (S4):** a sheet with More choices.
+- **Launcher shortcuts (S9):** Android `shortcuts.xml` and the `MainActivity` channel. Windows jump list tasks only if the runner can hand the action to the open window with a small change; otherwise noted and dropped.
+
+**Files.**
+- `lib/finance/debt_rules.dart`, `debt_screen.dart` (the schedule form).
+- `money_editor.dart`, `money_details.dart`, `financial_editor.dart`.
+- `lib/shared/shared_bill_form.dart` and a new quick split sheet.
+- `android/app/src/main/res/xml/shortcuts.xml`, `MainActivity.kt`, `windows/runner/` (if done).
+- A new migration and cases in `debt-schedule-cadence.test.mjs`.
+
+**Local data.** None. **Server.** The cadence wrapper accepts `once`.
+
+**Rules written.** R6 into DOMAIN_RULES "Debt payment scheduling and urgency".
+
+**Tests.**
+- `debt_schedule_test.dart`, `debt_payment_form_test.dart`, `money_form_test.dart` (Log again, suggestions), `shared_form_test.dart` (quick split).
+- `node --test debt-schedule-cadence.test.mjs`.
+
+**Manual checks.**
+- A friend's loan paid back in one go: the form asks only the date and amount, and the debt page says "One payment on ‹date›".
+- Log again on yesterday's fare: today's date, same amount, saved through review.
+- Type a title used before: the chip suggests and fills only on a tap.
+- Quick split from the + sheet in two taps.
+- Android: long-press the icon, then Log expense, Groceries and Add task. With the app lock (later, 13) it unlocks first.
+- Mine: apply the migration.
+
+**Risks.** The Windows jump list needs single-instance hand-off in the runner, which is why it's optional.
+
+### 11. Updates
+
+**Builds and why now.** The whole updater, checking then installing, early enough to be tested twice against a real pre-release before 0.8 ships with it. Settings and the bell (1) are where it shows.
+
+**Stages.**
+- **Manifest and check:**
+  - the manifest format, `scripts/salapiya/sign-release.mjs` (Node's Ed25519), and the public key in `lib/app/`;
+  - `lib/app/updates.dart`, with a daily check online only, ETag, the signature check, version comparison, ignoring anything not newer, and a debug-only override that points at a test URL.
+- **Showing it:**
+  - the bell row and the Help › About card;
+  - What's new as plain text;
+  - Check for updates in Help;
+  - Check for updates automatically in Settings › Notifications;
+  - the release conventions go into OPERATIONS_AND_RELEASE.
+- **Installing on Android:**
+  - the download to the private cache, then the hash and size check;
+  - `REQUEST_INSTALL_PACKAGES` and the "Install unknown apps" explanation;
+  - the hand-off through the existing `FileProvider` (a new `MainActivity.kt` method);
+  - picking the arm64 APK on arm64 phones.
+- **Installing on Windows:**
+  - the download to `%LOCALAPPDATA%\Salapiya\updates` and the check;
+  - Install and restart: finish writes, close the database, run setup silently with `/RELAUNCH`, then quit;
+  - the `.iss` `[Run]` entry for `/RELAUNCH`.
+- **Before installing and the release build:**
+  - the backup suggestion and the waiting-changes note;
+  - an arm64 APK at the same versionCode, through `--target-platform android-arm64`;
+  - `scripts/salapiya/test-windows-installer.ps1` expects the current version (the open item from 0.7.0).
+
+**Files.**
+- New `lib/app/updates.dart` and `scripts/salapiya/sign-release.mjs`.
+- `lib/profile/help_tab.dart`, `help_data.dart`, `lib/app/shell_tools.dart`, the Settings Notifications tab, `release_identity.dart`.
+- `MainActivity.kt`, `AndroidManifest.xml`.
+- `apps/salapiya/windows/packaging/salapiya.iss`, `scripts/salapiya/package-windows.ps1`, `test-windows-installer.ps1`.
+- OPERATIONS_AND_RELEASE (release conventions, the key-loss runbook, Windows and Android update steps).
+
+**Local data.** The last check time and ETag in `life_device` (device-only, not in backups). Downloads are deleted after.
+
+**Server.** None.
+
+**Rules written.** R7 into OPERATIONS_AND_RELEASE §16 and accepted limitations.
+
+**Tests.**
+- New `update_check_test.dart`, with fixtures and no network:
+  - a good signature passes;
+  - a tampered manifest, a wrong key or a missing asset fails;
+  - older or equal versions aren't offered;
+  - 304 and rate-limit handling;
+  - offline means no check;
+  - a failed download cleans up;
+  - a hash mismatch never hands off;
+  - the right asset is picked per platform and ABI.
+- `test-windows-installer.ps1` on a staging installer: a silent update over the installed version, relaunch, and a downgrade refused.
+
+**Manual checks.**
+- **Mine before the session:** generate the key pair and store the private key.
+- **Check:** sign a test manifest and serve it through the debug override. Windows and Android both show the bell row and the About card. A tampered file shows nothing. With the setting off, no request goes out (checked with the network log).
+- **Test builds.** Two builds of this branch, 0.7.80+10 and 0.7.81+11, with the debug override pointing at a pre-release that holds the second. They're installed only on the Android emulator and a spare Windows user account, never over my real installs. Their build numbers sit below 0.8.0's (20), so my real devices are never blocked.
+- **Windows:** from the first test build to the second, the app closes, updates and reopens on the same profile with records intact.
+- **Android emulator:** the permission prompt, then Android's install screen; afterwards the profile and data are intact.
+- **Interrupted download:** airplane mode mid-way, and nothing changes.
+- **Mine:** delete the pre-release afterwards.
+
+**Risks.**
+- A silent Windows update while sync is mid-write. The app closes the database before starting setup, and setup's `CloseApplications` stays as a backstop.
+- **A good place to stop:** after the check is shown. If installing isn't solid by the end, it waits for 0.9 and 0.8 ships with the check only. That's a decision for the log if it happens.
+
+### 12. Profile picture
+
+**Builds and why now.** Needs Settings › Profile (1) and, for sharing, `p8_avatar` (3). It's independent of the big features, so it fits here.
+
+**Stages.**
+- **Built-in pictures:** the twelve icons in eight token colours, with a high-contrast outline.
+- **Photo:**
+  - the photo picker with header-size checks;
+  - `ImageCropper`, a new kit component with drag and zoom and a gallery entry;
+  - a 256 × 256 PNG.
+- **Storage:** schema 9 adds `profile_picture`; the built-in choice goes in preferences; the backup section.
+- **Showing it:** the profile card, rail, Android profile button and Settings.
+- **Groups:** Show my picture in my groups, through `p8_avatar`, showing on People, payer chips and History for members who share.
+
+**Files.**
+- `lib/profile/profile_tab.dart`, new `lib/profile/picture_*.dart`.
+- `lib/design_system/kit/image_cropper.dart`, `lib/app/shell_navigation.dart` (`ProfileInitial`).
+- `lib/local/local_store.dart`, `local_profiles.dart`.
+- `lib/shared/shared_people_tab.dart`, `shared_cards.dart`.
+
+**Local data.** Schema 9: `profile_picture`.
+
+**Server.** None new (`p8_avatar` from 3).
+
+**Rules written.** DESIGN_SYSTEM Profile and settings (the picture, with its limits and privacy).
+
+**Tests.** New `profile_picture_test.dart`:
+- type, size and dimension limits;
+- crop output size;
+- a backup round trip;
+- sharing on then off removing the server copy (through a fake store).
+
+Plus `design_system_kit_test.dart` (cropper keyboard and touch) and `profile_tabs_test.dart`.
+
+**Manual checks.**
+- Windows: pick a 12 MP photo (refused if over 10 MB), crop it, and see it in the sidebar.
+- Android: pick a built-in picture in dark mode and in high contrast.
+- Turn on sharing: the other account sees it in People. Turn it off: it's gone there after sync.
+- Backup and restore keep the picture.
+
+**Risks.** Decoding a huge image can use a lot of memory. The size is checked from the header first, and decoding uses a target size.
+
+### 13. App lock
+
+**Builds and why now.** Late, so it locks the finished app. Notifications (14) need it to hold What may show at Private.
+
+**Stages.**
+- **PIN:** set and change it; the PBKDF2 hash and attempt counter in `flutter_secure_storage`.
+- **Lock screen:** it covers the shell, keeps Windows' controls, and queues notification taps and sign-in links until unlock.
+- **When it locks:** on launch, after the background time, and from Lock now in the profile menu.
+- **Fingerprint and Windows Hello:** `local_auth`, with `MainActivity` becoming `FlutterFragmentActivity` and the open-file channel checked.
+- **App-switcher preview:** hidden on Android 13 and later; the secure flag on older versions, only while the lock is on.
+- **Forgot PIN:** biometrics, a fresh Google sign-in for connected profiles, or the remove-and-restore explanation.
+- **Security tab** in Settings.
+
+**Files.**
+- `pubspec.yaml` (`local_auth`), new `lib/app/app_lock.dart`, `lib/profile/security_tab.dart`.
+- `lib/app.dart`, `lib/app/shell.dart` (Lock now), `MainActivity.kt`.
+- `lib/p0/google_auth_proof.dart` (re-auth for reset).
+
+**Local data.** Secure storage only. Nothing in the database or backups.
+
+**Server.** None.
+
+**Rules written.** R10 into ARCHITECTURE §11. DESIGN_SYSTEM gets a Security section.
+
+**Tests.** New `app_lock_test.dart`:
+- the hash and salt, never the PIN, stored;
+- the wait after 5 wrong tries, doubling to an hour, surviving a restart;
+- locking after each background time;
+- links queued until unlock;
+- forgot-PIN paths, with fakes.
+
+Plus `profile_tabs_test.dart`.
+
+**Manual checks.**
+- Android phone: turn it on with fingerprint. Leave the app for 2 minutes: it's locked, and the recents preview is blank. A wrong PIN 5 times shows the wait. Fingerprint unlocks.
+- Windows: Windows Hello unlocks; Lock now works; the window can still be moved and closed while locked.
+- Tap a reminder while locked: the item opens after unlocking.
+- Forgot PIN on a connected profile signs in again and sets a new PIN.
+
+**Risks.**
+- The `FlutterFragmentActivity` change touching the file-opening channel and app links. The open-file and sign-in callback flows are checked by hand in the session.
+- A wrong lifecycle state could lock someone out mid-form. Locking keeps the page and its draft under the lock screen.
+
+### 14. Notifications
+
+**Builds and why now.** Last among the features, because Coming up reads every source the others add (meal prep, group tasks) and What may show defers to the app lock.
+
+**Stages.**
+- **What may show:** the three levels in Settings › Notifications, the text builder (no notes, contacts or companies at any level), and held at Private while the app lock is on.
+- **Toasts:** Windows buttons Open, Snooze 1 hour and Dismiss; Android actions Open and Snooze.
+- **The bell:** Needs attention and Coming up (at most six rows, then See all), on both platforms.
+
+**Files.**
+- `lib/life/native_notifications.dart`, `device_reminders.dart`, `reminder_data.dart`.
+- `lib/app/shell_tools.dart`, `title_bar.dart` (the menu).
+- The Settings Notifications tab.
+
+**Local data.** The device preference in `life_device`.
+
+**Server.** None.
+
+**Rules written.** R4 into DESIGN_SYSTEM (Life: Reminders, now in Settings).
+
+**Tests.**
+- New `notification_text_test.dart`: every level for every reminder type; Career never shows a company; amounts only at the third level; Private while locked.
+- `p5_reminders_test.dart`, `shell_parity_test.dart`, `title_bar_test.dart` (the panel).
+
+**Manual checks.**
+- Windows: set What it's about, with amounts. A debt due today shows a toast with both lines and three buttons. Snooze brings it back in an hour.
+- Android: the same, and the lock screen shows the private version with the app lock on.
+- The bell's Coming up lists a due card, a task and a meal prep day, nearest first, with See all.
+- Hide amounts hides the bell's amounts.
+
+**Risks.** Windows toast buttons in an unpackaged app need the existing AUMID and toast CLSID, which stay unchanged (OPERATIONS_AND_RELEASE). A missing button is the failure, not a crash.
+
+### 15. Releasing 0.8
+
+**Builds and why now.** The release itself.
+
+**Stages.**
+- **Version:** 0.8.0+20 in `pubspec.yaml` and `release_identity.dart`, checked by `verify-release-source.py`. The build number jumps to 20 to stay well above the updater's test builds (10 and 11).
+- **Docs:**
+  - the README badge and roadmap;
+  - an OPERATIONS_AND_RELEASE release history entry;
+  - DEVELOPMENT_HISTORY;
+  - a check that every approved rule (R1–R10) is in its doc.
+- **Builds:** the Windows installer and both APKs (signed by me).
+- **Signing:** `SHA256SUMS.txt`, then `salapiya-release.json` signed with the release key.
+- **GitHub:** the release with every asset uploaded before it's marked latest.
+- **Archive:** move this plan to `docs/archive/` with its decisions folded into the main docs, and fix links to it.
+
+**Tests.** `verify-release-source.py`, `test-windows-installer.ps1`, and a link check over the docs. No full suite unless I ask for one.
+
+**Manual checks.**
+- Install 0.8.0 over 0.7.0 on Windows and Android: profile and records intact.
+- After publishing, a 0.8.0 install sees no update (equal version), and the release page shows every asset.
+
+**Risks.** 0.7.0 has no updater, so this one update is manual for anyone on 0.7.0. The release notes say so.
 
 ## 6. Decision log
 
@@ -231,3 +1478,14 @@ Each milestone's section below the table covers:
 | 2026-11-03 | Started the 0.8 update on `update/0.8`. Ideas captured in §3; the plan comes next. |
 | 2026-11-03 | Added ideas 3.13–3.18: one-time debt payments, where reminders live, in-app Google sign-in, "Continue to Salapiya", editing debts and other records, app lock. |
 | 2026-11-03 | Added idea 3.19: check for updates (and, if possible, install them) from GitHub Releases inside the app. This reverses the "no custom updater" decision in OPERATIONS_AND_RELEASE §16 once the plan is approved. |
+| 2026-11-03 | Approved the audit (stage 1). |
+| 2026-11-03 | Lists, groceries, meal prep and group lists and tasks use a new lists kind: current state with version checks, no per-change history. Money keeps its history rule. |
+| 2026-11-03 | Calories: nutrition entered once per ingredient and reused, with protein, carbs and fat; dishes and days add up by themselves. |
+| 2026-11-03 | Android sign-in uses the native Google picker, not a Custom Tab. |
+| 2026-11-03 | Releases get a signed manifest; I keep an Ed25519 signing key offline and the app installs only what it lists. |
+| 2026-11-03 | Approved suggestions S1–S11 into the plan. |
+| 2026-11-03 | Profile picture: built-in pictures to choose from as well as my own photo. |
+| 2026-11-03 | Group payments: admins can confirm any pending payment for its recipient at any time, their own included; members can confirm a payment they sent after three days pending. Always labelled with who confirmed, and the recipient can dispute it at any time. |
+| 2026-11-03 | Organization: option A. Five sections stay; Shared Expenses becomes Groups; Groceries and Meals go in Life; reminders move to Settings › Notifications; no new Overview tab. |
+| 2026-11-03 | Approved rule changes R2–R10 as written in §3. |
+| 2026-11-03 | Approved the build order in §5: fifteen milestones, the big ones in stages with a named place to stop. Planning is done; building starts with Sections and Settings. |
