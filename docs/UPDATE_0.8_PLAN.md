@@ -774,7 +774,7 @@ The updater lands well before the release, so it gets tested against real releas
 | # | Milestone | Scope | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Sections and Settings | Shared Expenses → Groups, Profile and Settings pages and their doors, reminders out of Life, the bell's panel (3.8, 3.11, 3.14, part of 3.2) | — | Done 7 November 2026 (approved after review changes) |
-| 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Not started |
+| 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Done 7 November 2026 (approved after a review change) |
 | 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Not started |
 | 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Not started |
 | 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Not started |
@@ -1494,3 +1494,5 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-07 | Built Sections and Settings. Groceries and Meals in Life wait for their own milestones, so R8 is written into D09 and DESIGN_SYSTEM now with them named as coming. Layouts picked: Settings › Profile and Notifications keep their grids, and the profile card menu is as designed. |
 | 2026-11-07 | Reviewed Sections and Settings. Profile and Settings became two pages (3.11 changed), and the bell's notification panel with Needs you and Coming up moved forward from milestone 14 into milestone 1. Milestone 14 keeps What may show, toast buttons and Coming up's newer sources. I'll approve each milestone before its next prompt is written. |
 | 2026-11-07 | Approved Sections and Settings with its review changes (Profile and Settings split, Backup & recovery in Settings, the bell's panel). Next: Quick actions, landscape and swiping. |
+| 2026-11-07 | Built Quick actions, landscape and swiping. What differs from 3.7 and 3.12: Money's groups drop Add shared expense and Add task, and its new rows use the forms' labels ("Add account", "Add a goal"); Add account, Import a file and Attach a file wait for the first download. `SwipeTabs` also covers Profile and Settings, and the bar and line charts are excluded with `NoTabSwipe`, because fl_chart's pan would lose to a swipe. Layouts picked are in DESIGN_SYSTEM's decision log. |
+| 2026-11-07 | Reviewed Quick actions, landscape and swiping: a short or empty tab swiped only on its content, so the whole section swipes now (`SwipeArea`). Approved. Next: Lists. |

@@ -247,12 +247,22 @@ class _ProfilePageState extends State<ProfilePage> {
               onSelected: (t) => tab.value = t,
             ),
             SizedBox(height: Space.cardGapOf(context)),
-            if (problem != null) ...[
-              InlineNotice(problem, tone: NoticeTone.error, live: true),
-              SizedBox(height: Space.cardGapOf(context)),
-            ],
-            if (showing) DemoStateBar(tab: shown, demo: demo!),
-            body(current, shown),
+            SwipeTabs<String>(
+              tabs: tabs,
+              selected: shown,
+              onSelected: (t) => tab.value = t,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (problem != null) ...[
+                    InlineNotice(problem, tone: NoticeTone.error, live: true),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (showing) DemoStateBar(tab: shown, demo: demo!),
+                  body(current, shown),
+                ],
+              ),
+            ),
           ],
         ),
       );

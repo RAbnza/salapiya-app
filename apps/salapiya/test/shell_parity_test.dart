@@ -406,6 +406,92 @@ void main() {
       // Once, though Money and Debts both offer it.
       expect(find.text('Log a debt payment'), findsOneWidget);
     });
+
+    List<String> sheetRows(WidgetTester tester) => [
+      for (final row in tester.widgetList<ListRow>(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ListRow),
+        ),
+      ))
+        row.title,
+    ];
+
+    androidTest('Money’s + sheet groups its actions under headings', (
+      tester,
+    ) async {
+      final session = await pumpDemo(tester);
+      await tapKey(tester, 'nav-money');
+      await tapKey(tester, 'shell-new');
+      expect(sheetRows(tester), [
+        'Log expense',
+        'Log income',
+        'Log a transfer',
+        'Log a card payment',
+        'Log a debt payment',
+        'Add a budget',
+        'Add a goal',
+        'Add a recurring item',
+        'Add a card',
+        'Add account',
+        'Import a file',
+        'Attach a file',
+        'Calculator',
+      ]);
+      // Each heading sits between its group and the one before.
+      for (final (heading, after, first) in [
+        ('Log', null, 'Log expense'),
+        ('Plan', 'Log a debt payment', 'Add a budget'),
+        ('Cards and accounts', 'Add a recurring item', 'Add a card'),
+        ('Import and files', 'Add account', 'Import a file'),
+      ]) {
+        final top = tester.getTopLeft(key('new-heading-$heading')).dy;
+        expect(top, lessThan(tester.getTopLeft(key('new-$first')).dy));
+        if (after != null) {
+          expect(top, greaterThan(tester.getTopLeft(key('new-$after')).dy));
+        }
+        expect(find.text(heading.toUpperCase()), findsOneWidget);
+      }
+      // A new row opens its form: the demo's page for it.
+      await tester.ensureVisible(key('new-Add a budget'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'new-Add a budget');
+      expect(shellOf(tester).pages.last.title, 'Add a budget');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // Overview has one group, so no heading.
+      await tapKey(tester, 'nav-overview');
+      await tapKey(tester, 'shell-new');
+      expect(find.byKey(const ValueKey('new-heading-Log')), findsNothing);
+      expect(sheetRows(tester).last, 'Calculator');
+      expect(sheetRows(tester), isNot(contains('Add a budget')));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Before the first download: no account, import or file rows, and
+      // their heading goes with them. Plans and cards stay, as on Money.
+      session.select(OverviewScenario.incomplete);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'nav-money');
+      await tapKey(tester, 'shell-new');
+      final now = sheetRows(tester);
+      for (final label in [
+        'Log expense',
+        'Add account',
+        'Import a file',
+        'Attach a file',
+      ]) {
+        expect(now, isNot(contains(label)));
+      }
+      expect(
+        now,
+        containsAll(['Log a card payment', 'Add a budget', 'Add a card']),
+      );
+      expect(key('new-heading-Import and files'), findsNothing);
+      expect(key('new-heading-Log'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('real build', () {

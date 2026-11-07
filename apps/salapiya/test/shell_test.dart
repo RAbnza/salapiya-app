@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/app/shell.dart' show NewItem;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/life/life_forms.dart';
@@ -226,7 +227,7 @@ void main() {
       // The sheet's title. Income's change line can say "New" too.
       expect(
         find.descendant(
-          of: find.byType(ModalScaffold<int>),
+          of: find.byType(ModalScaffold<NewItem>),
           matching: find.text('New'),
         ),
         findsOneWidget,

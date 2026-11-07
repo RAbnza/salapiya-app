@@ -217,6 +217,11 @@ class _Pane extends StatelessWidget {
             'One focal value per card.',
             const _Cards(),
           ),
+          (
+            'Tabs and swiping',
+            'On Android, swipe the card sideways; the chart keeps its drags.',
+            const _Tabs(),
+          ),
           ('List rows', 'Right side centered on the row.', const _Rows()),
           ('Status', 'Icon and words, never color alone.', const _Status()),
           ('Amounts', 'Formatted by the app; display only.', const _Amounts()),
@@ -261,6 +266,77 @@ class _Pane extends StatelessWidget {
 }
 
 String _php(int centavos) => DemoMoney.format(BigInt.from(centavos));
+
+/// `AppTabs` over a `SwipeTabs` body: a swipe does what a tap on the row
+/// does. Spending's chart is in a `NoTabSwipe`, and Activity's period
+/// control scrolls sideways at large text, so both win their own drags.
+class _Tabs extends StatefulWidget {
+  const _Tabs();
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  static const tabs = ['Summary', 'Spending', 'Activity'];
+  static const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const spent = [42000, 18050, 0, 63500, 27025, 91000, 15000];
+  String tab = tabs.first;
+  String period = 'Week';
+
+  void select(String next) => setState(() => tab = next);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AppTabs<String>(
+        tabs: [for (final t in tabs) (t, t)],
+        selected: tab,
+        onSelected: select,
+      ),
+      SizedBox(height: Space.cardGapOf(context)),
+      SwipeTabs<String>(
+        tabs: tabs,
+        selected: tab,
+        onSelected: select,
+        child: SurfaceCard(
+          title: tab,
+          caption: switch (tab) {
+            'Spending' => 'Drag across the bars for each day',
+            'Activity' => 'The period control scrolls at 200% text',
+            _ => 'A fling or a drag past a third changes tab',
+          },
+          child: switch (tab) {
+            'Spending' => OverviewBarChart(
+              values: [for (final v in spent) BigInt.from(v)],
+              label: (i) => days[i],
+              tooltip: (i) => '${days[i]} · ${_php(spent[i])}',
+              semanticsLabel: 'Spending by day',
+            ),
+            'Activity' => Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: MiniSegmented<String>(
+                label: 'Period',
+                options: const [
+                  ('Week', 'This week'),
+                  ('Month', 'This month'),
+                  ('Quarter', 'This quarter'),
+                  ('Year', 'This year'),
+                ],
+                selected: period,
+                onSelected: (v) => setState(() => period = v),
+              ),
+            ),
+            _ => const Text(
+              'Swiping stops at the first and last tab, and the reduced '
+              'motion switch makes it change without sliding.',
+            ),
+          },
+        ),
+      ),
+    ],
+  );
+}
 
 /// Equal-width cards with the grid-owned gap (§4).
 Widget _grid(BuildContext context, List<Widget> children) => LayoutBuilder(

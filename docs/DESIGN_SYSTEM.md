@@ -63,10 +63,11 @@ At text scale ≥ 150%, drop one column class.
 | Concern | Windows | Android |
 | --- | --- | --- |
 | Window chrome | A custom title bar across the full window width, above the sidebar and the app bar ([below](#windows-title-bar)). The native caption is removed; the sides and bottom keep the native frame. | System status bar. Top app bar with the section title (the logo mark leads it on Overview), Go to, the bell and the profile button, then a status row with the sync pill and Hide amounts ([Android parity](#android-parity-with-the-windows-title-bar)). |
-| Primary navigation | Sidebar panel flush with the window's left edge: logo, profile card, Go to, five destinations with their tabs, Needs attention, utilities ([App shell](#app-shell)) | Floating bottom dock with five labelled destinations (since 0.8 every name fits, so the dock no longer shortens Groups to "Shared"); a separate + action above it |
+| Primary navigation | Sidebar panel flush with the window's left edge: logo, profile card, Go to, five destinations with their tabs, Needs attention, utilities ([App shell](#app-shell)) | Floating bottom dock with five labelled destinations (since 0.8 every name fits, so the dock no longer shortens Groups to "Shared"); a separate + action above it, or beside it in landscape |
 | Back / forward | Title-bar buttons, Alt+← / Alt+→, mouse back/forward buttons | System back gesture or button; no forward |
+| Tabs | Click, or the keyboard on the tab row | Tap the tab row, or swipe the content sideways (`SwipeTabs`) |
 | Location | Breadcrumb in the app bar, below the title bar (Section › Tab › Page) | Screen title in the app bar (the dock's names on phones); tabs below it |
-| Create actions | "New" menu button in the shell header (Ctrl+N) | + button above the dock opens a bottom sheet |
+| Create actions | "New" menu button in the shell header (Ctrl+N), in headed sections | + button beside the dock opens a bottom sheet, grouped under headings |
 | Info control ([§6](#6-form-help-pattern)) | A tooltip on hover and keyboard focus; a click pins it as a popover | Tap opens an anchored popover |
 | Dialogs | Centered, width-bounded modal | Centered dialog for confirmations; bottom sheet for choices and short forms; full-screen page for long forms |
 | Forms | Centered column, max width bounded | Full width, scrolls, keyboard insets respected |
@@ -103,7 +104,7 @@ At text scale ≥ 150%, drop one column class.
   - **Then, scrolling when the window is short:**
     - **Profile card:** the initial and the name on one line. It opens the profile menu. The sync state is in the title bar; without the custom frame, the card shows it on a second line with its icon.
     - **The five destinations.** A separator (12 above and below) splits Overview, the dashboard, from the working sections. Money, Groups and Life show their tabs under them, joined by a crisp hairline tree. Only the current section is open (an accordion). Pressing it again folds its tabs. A tab row goes straight to that tab. The selected tab's fill stops short of the panel edge.
-    - **Quick create** (with the title bar): the current section's first three New actions as rows, one click each, the Windows counterpart of Android's + button. Overview and Money: Log expense, Log income, Log a transfer. Debts: Log a debt payment, Add a debt, Log a new loan. Life: Add task, Add event, Add a learning goal. Groups: Add shared expense, Log a payment between members. Hidden on the rail.
+    - **Quick create** (with the title bar): the current section's first three New actions as rows, one click each, the Windows counterpart of Android's + button. They're the first three of its groups in order, so grouping New in 0.8 didn't change them. Overview and Money: Log expense, Log income, Log a transfer. Debts: Log a debt payment, Add a debt, Log a new loan. Life: Add task, Add event, Add a learning goal. Groups: Add shared expense, Log a payment between members. Hidden on the rail.
     - **Needs attention** (without the title bar; with it, these rows are in the title bar's bell): rows built from existing counts, each going to where it's handled: "N payments to confirm" (Groups › Payments), "N waiting to sync" (Money, Life and group changes, as the sync status counts them; Profile › Connection), "Sync needs you to sign in" (signed out) and "Sync needs review" (Profile › Connection). With none, it shows "Nothing needs attention". Groups also shows the to-confirm count as a badge in both cases.
   - **Bottom, fixed:**
     - Settings (opens Settings › General) and Help (Settings › Help). Without the title bar, Hide amounts (a small switch) comes first; with it, Hide amounts is in the title bar.
@@ -123,6 +124,27 @@ At text scale ≥ 150%, drop one column class.
   - On Windows, Alt+← and the mouse back button go back through the history; Alt+→ and the mouse forward button go forward.
 - **History:** it holds destination and tab changes plus open pages, up to 50 steps. Forward only redoes destination and tab changes; it never reopens a closed page or form. Opening a page clears Forward.
 - **Create actions** use the glossary labels: "Log expense", "Log income", "Log a transfer", "Log a debt payment", "Add a debt", "Log a new loan", "Add task" and "Add event", per destination. The Windows menu opens with its first item focused, so Esc and the arrow keys reach it before an open page.
+  - **Groups** (`newGroupsFor` in `shell.dart`, since 0.8): each destination's actions come in groups, each with a heading. The + sheet, the New menu, Quick create, Go to and the Windows header's quick actions all read them, flattened where a list is wanted (`newItemsFor`). A section with one group shows no heading.
+  - **What each section offers.** Each action opens the form that already exists in its tab; actions for later features join with them.
+    - Overview: Log expense, Log income, Log a transfer, Log a debt payment, Add shared expense, Add task.
+    - Money:
+      - **Log:** Log expense, Log income, Log a transfer, Log a card payment, Log a debt payment.
+      - **Plan:** Add a budget, Add a goal, Add a recurring item.
+      - **Cards and accounts:** Add a card, Add account.
+      - **Import and files:** Import a file, Attach a file.
+    - Debts: Log a debt payment, Add a debt, Log a new loan.
+    - Groups: Add shared expense, Log a payment between members.
+    - Life: Add task, Add event, then Add a learning goal, Add a book and Add an application while their tabs show.
+  - **Money's labels** are its forms' own titles ("Add a goal", "Add account"). Money's rows open through `moneySourceOf`, so they're the same forms as Money's own header and cards. Money no longer offers Add shared expense or Add task: Groups, Life and the Overview do.
+  - **Headings** are the bell panel's eyebrows: `labelSmall` in `secondary`, upper case, headings to screen readers and never a focus stop.
+  - **The + sheet** (Android, `showNewSheet`): one scrolling list. A heading over each group, then a divider and Calculator, always the last row. Cancel stays fixed.
+  - **The New menu** (Windows, `newButton`): the same groups as sections, a heading over each and a divider between them. Ctrl+N still focuses the first item, and the arrow keys pass over the headings.
+  - Go to keeps one entry per label.
+- **Dock and + (Android, `ShellBottomBar`):**
+  - **Portrait:** the + sits above the dock at its end. The dock is centred and capped at `Space.dockMaxWidth`.
+  - **Landscape** (the window wider than it is tall): the dock and the + share one row, `Space.sm` apart and centred together. The dock keeps its maximum width, less what the + needs on a narrow window, and the + is centred on the dock's height. Labels follow the dock's own width.
+  - **Clearance:** the shell measures the bar and pads each destination by `pageBottom` plus its height, so the last item clears the one-row bar in landscape with nothing extra.
+  - Large text drops the labels in both, and the keyboard hides the bar.
 - **Navigation state for the title bar:** `ShellNavigation.of(context)` exposes:
   - `destination`, `tab` and `pages`;
   - `breadcrumb`, a list of `ShellCrumb(label, onSelected)`: `onSelected` goes back to that segment and is null for the current one;
@@ -183,12 +205,12 @@ I approved this on 2026-10-30 and built it after onboarding. Android gets the ti
 - **Calculator:** the + sheet's last row, "Calculator", opens it as a sheet (`showCalculatorSheet`, the same one amount fields use, without Use result) with Copy and Close, the same exact engine and "≈" rule.
 - **Date and calendar:** no clock (the status bar shows it). The date in Overview's header opens a calendar sheet with "Open Life › Calendar".
 - **States:**
-  - An unfinished first download: the pill reads "First download not finished" in the warning tone. Log expense, Log income, Log a transfer, Add shared expense and Log a payment between members open no form until it finishes, so the + sheet, Go to, the Windows New menu, Quick create and the quick actions don't offer them. Debt, card and Life actions stay.
+  - An unfinished first download: the pill reads "First download not finished" in the warning tone. Log expense, Log income, Log a transfer, Add shared expense and Log a payment between members open no form until it finishes, so the + sheet, Go to, the Windows New menu, Quick create and the quick actions don't offer them. Neither are Add account, Import a file and Attach a file, which Money itself offers only once its records are complete; a group left empty loses its heading. Debt, card, plan and Life actions stay.
   - Signed out: the pill says so and the bell adds "Sync needs you to sign in", which opens Connection.
   - Hidden amounts: the eye is crossed out and its tooltip reads "Show amounts".
   - A page open: the app bar, the status row and the dock hide, as before; pages have their own back row.
 - **Windows below 600** uses the same header: with the title bar, its menu button, the title, New and the profile, and nothing the bar already has; without it, the bell and the status row too.
-- **Unchanged:** system Back (no Forward), the + sheet as Quick create's counterpart, the dock. Amount fields have the calculator button with "Use result" (`AmountField`, §5); Career's salary fields don't, because a salary has its own currency.
+- **Unchanged:** system Back (no Forward), the + sheet as Quick create's counterpart. Since 0.8 the + sheet is grouped, and the dock has a landscape row ([App shell](#app-shell)). Amount fields have the calculator button with "Use result" (`AmountField`, §5); Career's salary fields don't, because a salary has its own currency.
 - **Ideas needing approval later:** Android launcher shortcuts and the Windows taskbar jump list (native code), and the Android 14+ predictive-back animation.
 - **Demo build:** shows the app bar, Go to, the bell (a payment to confirm, plus review or waiting in those scenarios), the calculator, Hide amounts and each scenario's pill. It can't show the real sync labels (Syncing, Signed out, Sync paused), the pill opening Connection, or the signed-out row.
 
@@ -1040,7 +1062,27 @@ Checkboxes are the stock widget, themed. Switches are `AppSwitch`: 20 tall on Wi
 - Underline tabs that switch between views of one page: `labelLarge` text, `secondary` (medium weight) or `primary` (semibold) when selected, with a 2 px `primary` underline on the row's `divider` hairline. 12 between tabs.
 - Each tab is `hitTarget` tall (32 on Windows, 48 on Android). The row scrolls sideways when it doesn't fit; text never shrinks.
 - Screen readers hear each tab as a selected or unselected button in a group. Each tab's key is `ValueKey(value)`.
-- Every section and Settings use it.
+- Every section, Profile and Settings use it. On Android their content also swipes ([below](#swiping-between-tabs-swipetabs-notabswipe)).
+
+### Swiping between tabs (`SwipeTabs`, `NoTabSwipe`)
+
+`kit/swipe_tabs.dart`, added in 0.8. It wraps what sits under an `AppTabs` row (its notices and the tab's body) and calls the same `onSelected` as the row, so a swipe does exactly what a tap does.
+
+- **Where:** Overview, Money, Debts, Groups (with a group open), Life, Profile and Settings. Android only (`enabled` defaults to touch: not Windows, where the keyboard and pointer choose).
+- **The whole section swipes** (`SwipeArea`): the shell wraps each section's scroll view, and `SectionPage` its page, in a `SwipeArea`. The `SwipeTabs` inside hands it the gesture, so a swipe starts anywhere in the section: the empty space below a short or empty tab, the gutters, beside the dock. The content that moves is still what's under the tab row. An area with no `SwipeTabs` in it does nothing.
+- **Gesture:** a fling of at least 600 logical px a second (`SwipeTabs.flingVelocity`), or a drag past a third of the width, goes to the next tab (leftward) or the previous one (rightward). It never leaves the section.
+- **Which tabs:** the ones on show, in order (`tabs`), so a tab hidden in Life preferences is skipped. It stops at the first and last.
+- **Feel:**
+  - The content follows the finger. When the swipe counts, the new tab slides in from the side the old one left by, over `Motion.short` (160) on `Motion.enter`. Otherwise it springs back.
+  - At the first or last tab the content gives at half the drag, at most `SwipeTabs.edgeTravel` (`Space.xxxl`, 48), and springs back.
+  - With reduced motion nothing moves; the tab just changes.
+- **What wins:**
+  - Anything inside that takes a sideways drag keeps it, because it's deeper in the hit path: a row that scrolls sideways (`MiniSegmented` or an amount line at large text), a slider, a text field (Activity's search and filters).
+  - A scroller whose content fits takes no drag, so the swipe passes through it. Taps (the week strip, the month grid, table rows) don't compete.
+  - `NoTabSwipe` marks a region whose drags never change tab. The bar and line charts use it, because fl_chart's pan needs a longer drag (36) than a horizontal swipe (18) and would always lose. The donut only takes taps, so a swipe across it still changes tab.
+  - The tab row sits outside the swipe area.
+- **History:** Money, Debts, Groups and Life report the new tab through `ShellNavigation.reportTab`, as a tap does, so history records the swipe and Back retraces it. Overview's tabs aren't in history, for taps or swipes. Profile and Settings keep their tab on the page.
+- **Screen readers:** the tab row's buttons, as before. The swipe area adds no semantics.
 
 ### List rows (`ListRow`, `ListGroup`)
 
@@ -1208,7 +1250,7 @@ A page opened from a section. Windows starts with the title; Android starts with
 ### Component gallery (debug only)
 
 - **Where:** `lib/design_system/kit/component_gallery.dart`. It runs only in debug builds started with `--dart-define=SALAPIYA_COMPONENTS=true`. `kDebugMode` is a constant `false` in release, so the gallery is compiled out and has no in-app entry.
-- **What it shows:** every component above, with light and dark side by side on wide windows. A toolbar switches the platform behavior (Windows or Android), the theme (Both, Light, Dark or High contrast), text size (100% or 200%) and reduced motion.
+- **What it shows:** every component above, with light and dark side by side on wide windows. "Tabs and swiping" puts `AppTabs` over a `SwipeTabs` card with three tabs: Spending has a bar chart that keeps its drags, and Activity a period control that scrolls at 200% text. Choose Android in the toolbar to swipe, and Reduced motion to see it change without sliding. A toolbar switches the platform behavior (Windows or Android), the theme (Both, Light, Dark or High contrast), text size (100% or 200%) and reduced motion.
 
 ## 6. Form help pattern
 
@@ -1818,4 +1860,9 @@ This inventory covers what the Overview can show without new domain logic. **Rea
 | 2026-11-07 | After reviewing Sections and Settings I split the page in two, because one page with every door made Profile and Settings the same place. **Profile** (the profile card's menu): Profile, Connection, Devices, Backup & recovery. **Settings** (the footer's Settings and Help): General, Notifications, Help. The Notifications row in Defaults went, since it's now a sibling tab. Opening one page closes the other. This supersedes the single-page rows above and the 3.11 design in the 0.8 plan. | Approved |
 | 2026-11-07 | Profile tab: This profile (8) beside At a glance (4), nothing else. Settings › General: Appearance (8) beside Hide amounts over Defaults (4). Android and Windows below 600: the profile button opens a sheet with the name and sync state, Profile's four rows, a divider, Settings and Help. Each picked from two layouts. | Approved |
 | 2026-11-07 | The bell became a notification panel, pulled forward from the Notifications milestone: "Notifications" with a settings button, Needs you (with where each is handled) and Coming up (overdue and the next three days, at most six, See all), round tinted icons, and "You're all caught up" when empty. The Notifications milestone keeps What may show, toast buttons and the newer sources. Picked from three layouts. | Approved |
+| 2026-11-07 | Grouped create actions (0.8 Quick actions, landscape and swiping): the + sheet has one scrolling list with eyebrow headings over Money's four groups, then a divider and Calculator last. The New menu has the same groups as sections, with headings and dividers. A section with one group has no heading. Each picked from three layouts. | Approved |
+| 2026-11-07 | Money's + sheet and New menu follow the 0.8 plan's groups and drop Add shared expense and Add task, which Groups, Life and the Overview offer. The new rows use the forms' own labels, "Add account" and "Add a goal", not the plan's "Add an account" and "Add a savings goal". Add account, Import a file and Attach a file wait for the first download, as Money's own buttons do. | Approved |
+| 2026-11-07 | Android landscape: the dock and the + share one row, the + after the dock, `Space.sm` apart, centred together. Portrait doesn't change. Picked from three layouts. | Approved |
+| 2026-11-07 | `SwipeTabs`: the content follows the finger, a fling or a drag past a third slides the next tab in (160 ms), and at the first or last tab it gives up to 48 and springs back. With reduced motion the tab just changes. Profile and Settings swipe too. Picked from three layouts. | Approved |
+| 2026-11-07 | After reviewing the swipe: a short or empty tab (Money › Cards with no cards) swiped only on its card. Now the whole section swipes, the empty space below the content included (`SwipeArea` around each section's scroll view and `SectionPage`). | Approved |
 | 2026-11-07 | Backup & recovery moved from Profile to Settings, after General, Notifications and before Help: a backup is something I manage about the app's data, like the other settings. Profile is Profile, Connection, Devices. At a glance keeps its Backup row, and links between the two pages swap them. The Android sheet lists Backup & recovery under Settings. | Approved |

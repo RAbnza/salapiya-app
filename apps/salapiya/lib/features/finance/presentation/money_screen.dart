@@ -32,6 +32,18 @@ const moneyTabs = [
   'Files',
 ];
 
+/// What Money reads and can do, for a real profile or the demo. The shell's
+/// New actions use it too, so they open the same forms as Money's own.
+MoneySource moneySourceOf(BuildContext context, PrototypeSession session) =>
+    switch (session.finance) {
+      final LocalFinancialController local => localMoneySource(
+        context,
+        local,
+        session,
+      ),
+      _ => demoMoneySource(context, session),
+    };
+
 class MoneyScreen extends StatefulWidget {
   const MoneyScreen({
     super.key,
@@ -144,14 +156,8 @@ class _MoneyScreenState extends State<MoneyScreen> {
     money.actions.exportCsv(from, to, filter.account, filter.category);
   }
 
-  MoneySource source(BuildContext context) => switch (c) {
-    final LocalFinancialController local => localMoneySource(
-      context,
-      local,
-      widget.session,
-    ),
-    _ => demoMoneySource(context, widget.session),
-  };
+  MoneySource source(BuildContext context) =>
+      moneySourceOf(context, widget.session);
 
   /// Pages closing change the shell's navigation, which brings this back to
   /// read the count again: that's when a draft may have come or gone.
@@ -191,50 +197,66 @@ class _MoneyScreenState extends State<MoneyScreen> {
             onSelected: select,
           ),
           SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          for (final n in moneyNotices(money)) ...[
-            n,
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          if (tab == 'Accounts')
-            AccountsTab(
-              key: const ValueKey('money-accounts-tab'),
-              source: money,
-              drafts: drafts,
-              onTab: select,
-              onDues: () => openDues(context),
-            )
-          else if (tab == 'Activity')
-            ActivityTab(
-              key: const ValueKey('money-activity-tab'),
-              source: money,
-              filter: activity,
-            )
-          else if (tab == 'Cards')
-            CardsTab(
-              key: const ValueKey('money-cards-tab'),
-              source: money,
-              onActivity: () => select(
-                'Activity',
-                filter: const ActivityFilter(type: ActivityType.cards),
-              ),
-            )
-          else if (tab == 'Planning')
-            PlanningTab(
-              key: const ValueKey('money-planning-tab'),
-              source: money,
-            )
-          else if (tab == 'Reports')
-            ReportsTab(
-              key: const ValueKey('money-reports-tab'),
-              source: money,
-              filter: report,
-              onFilter: (f) => setState(() => report = f),
-              onExport: (f) => exportReport(f, money),
-            )
-          else if (tab == 'Import')
-            ImportTab(key: const ValueKey('money-import-tab'), source: money)
-          else
-            FilesTab(key: const ValueKey('money-files-tab'), source: money),
+          SwipeTabs<String>(
+            tabs: moneyTabs,
+            selected: tab,
+            onSelected: select,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final n in moneyNotices(money)) ...[
+                  n,
+                  SizedBox(height: Space.cardGapOf(context)),
+                ],
+                if (tab == 'Accounts')
+                  AccountsTab(
+                    key: const ValueKey('money-accounts-tab'),
+                    source: money,
+                    drafts: drafts,
+                    onTab: select,
+                    onDues: () => openDues(context),
+                  )
+                else if (tab == 'Activity')
+                  ActivityTab(
+                    key: const ValueKey('money-activity-tab'),
+                    source: money,
+                    filter: activity,
+                  )
+                else if (tab == 'Cards')
+                  CardsTab(
+                    key: const ValueKey('money-cards-tab'),
+                    source: money,
+                    onActivity: () => select(
+                      'Activity',
+                      filter: const ActivityFilter(type: ActivityType.cards),
+                    ),
+                  )
+                else if (tab == 'Planning')
+                  PlanningTab(
+                    key: const ValueKey('money-planning-tab'),
+                    source: money,
+                  )
+                else if (tab == 'Reports')
+                  ReportsTab(
+                    key: const ValueKey('money-reports-tab'),
+                    source: money,
+                    filter: report,
+                    onFilter: (f) => setState(() => report = f),
+                    onExport: (f) => exportReport(f, money),
+                  )
+                else if (tab == 'Import')
+                  ImportTab(
+                    key: const ValueKey('money-import-tab'),
+                    source: money,
+                  )
+                else
+                  FilesTab(
+                    key: const ValueKey('money-files-tab'),
+                    source: money,
+                  ),
+              ],
+            ),
+          ),
         ],
       );
     },

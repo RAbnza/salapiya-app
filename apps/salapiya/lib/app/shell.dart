@@ -43,6 +43,10 @@ import '../shared/shared_pages.dart' show SharedFlows;
 /// the glossary label, and an icon.
 typedef NewItem = (String key, String label, IconData icon);
 
+/// Create actions under one heading. A section with a single group shows no
+/// heading (§2 App shell).
+typedef NewGroup = ({String? heading, List<NewItem> items});
+
 class SalapiyaShell extends StatefulWidget {
   const SalapiyaShell({super.key, required this.settings, this.session});
   final GallerySettings settings;
@@ -478,87 +482,192 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   void goTo() => showGoTo(context, goToEntries);
 
+  List<NewGroup> get newGroups => newGroupsFor(navigation.destination);
   List<NewItem> get newItems => newItemsFor(navigation.destination);
 
-  List<NewItem> newItemsFor(AppDestination destination) {
-    final List<NewItem> items = switch (destination) {
-      AppDestination.overview || AppDestination.money => [
-        ('Add expense', 'Log expense', Icons.remove_circle_outline),
-        ('Record income', 'Log income', Icons.add_circle_outline),
-        ('Transfer money', 'Log a transfer', Icons.swap_horiz),
+  /// Every create action of [destination], in order: what Quick create, Go
+  /// to and the Windows header's quick actions read.
+  List<NewItem> newItemsFor(AppDestination destination) => [
+    for (final group in newGroupsFor(destination)) ...group.items,
+  ];
+
+  /// The + sheet's and the New menu's groups. Only actions offered here
+  /// (the first download, the production build) are kept; a group left
+  /// empty goes.
+  List<NewGroup> newGroupsFor(AppDestination destination) {
+    const debtPayment = (
+      'Record debt payment',
+      'Log a debt payment',
+      Icons.event_note_outlined,
+    );
+    const everyday = <NewItem>[
+      ('Add expense', 'Log expense', Icons.remove_circle_outline),
+      ('Record income', 'Log income', Icons.add_circle_outline),
+      ('Transfer money', 'Log a transfer', Icons.swap_horiz),
+    ];
+    final List<NewGroup> groups = switch (destination) {
+      AppDestination.overview => [
         (
-          'Record debt payment',
-          'Log a debt payment',
-          Icons.event_note_outlined,
+          heading: null,
+          items: [
+            ...everyday,
+            debtPayment,
+            ('Add shared expense', 'Add shared expense', Icons.people_outline),
+            ('Add task', 'Add task', Icons.check_circle_outline),
+          ],
         ),
-        if (destination == AppDestination.money)
-          ('Pay credit card', 'Log a card payment', Icons.credit_card_outlined),
-        ('Add shared expense', 'Add shared expense', Icons.people_outline),
-        ('Add task', 'Add task', Icons.check_circle_outline),
+      ],
+      AppDestination.money => [
+        (
+          heading: 'Log',
+          items: [
+            ...everyday,
+            (
+              'Pay credit card',
+              'Log a card payment',
+              Icons.credit_card_outlined,
+            ),
+            debtPayment,
+          ],
+        ),
+        (
+          heading: 'Plan',
+          items: [
+            ('budget', formTitles['budget']!, Icons.pie_chart_outline),
+            ('savingsGoal', formTitles['savingsGoal']!, Icons.savings_outlined),
+            ('recurrence', formTitles['recurrence']!, Icons.repeat),
+          ],
+        ),
+        (
+          heading: 'Cards and accounts',
+          items: [
+            ('creditCard', formTitles['creditCard']!, Icons.add_card_outlined),
+            ('account', 'Add account', Icons.account_balance_wallet_outlined),
+          ],
+        ),
+        (
+          heading: 'Import and files',
+          items: [
+            ('import', 'Import a file', Icons.upload_file_outlined),
+            ('attach', 'Attach a file', Icons.attach_file),
+          ],
+        ),
       ],
       AppDestination.debts => [
-        ('Record payment', 'Log a debt payment', Icons.event_note_outlined),
-        ('Add existing debt', 'Add a debt', Icons.add),
-        ('Record borrowing', 'Log a new loan', Icons.account_balance_outlined),
+        (
+          heading: null,
+          items: [
+            ('Record payment', 'Log a debt payment', Icons.event_note_outlined),
+            ('Add existing debt', 'Add a debt', Icons.add),
+            (
+              'Record borrowing',
+              'Log a new loan',
+              Icons.account_balance_outlined,
+            ),
+          ],
+        ),
       ],
       AppDestination.shared => [
-        ('Add shared expense', 'Add shared expense', Icons.people_outline),
         (
-          'Report payment',
-          'Log a payment between members',
-          Icons.payments_outlined,
+          heading: null,
+          items: [
+            ('Add shared expense', 'Add shared expense', Icons.people_outline),
+            (
+              'Report payment',
+              'Log a payment between members',
+              Icons.payments_outlined,
+            ),
+          ],
         ),
       ],
       AppDestination.life => [
-        ('Add task', 'Add task', Icons.check_circle_outline),
-        ('Add event', 'Add event', Icons.event_outlined),
-        if (lifeHubOf(session).tabShown('Learning'))
-          ('Add a learning goal', 'Add a learning goal', Icons.school_outlined),
-        if (lifeHubOf(session).tabShown('Books'))
-          ('Add a book', 'Add a book', Icons.auto_stories_outlined),
-        if (lifeHubOf(session).tabShown('Career'))
-          ('Add an application', 'Add an application', Icons.work_outline),
+        (
+          heading: null,
+          items: [
+            ('Add task', 'Add task', Icons.check_circle_outline),
+            ('Add event', 'Add event', Icons.event_outlined),
+            if (lifeHubOf(session).tabShown('Learning'))
+              (
+                'Add a learning goal',
+                'Add a learning goal',
+                Icons.school_outlined,
+              ),
+            if (lifeHubOf(session).tabShown('Books'))
+              ('Add a book', 'Add a book', Icons.auto_stories_outlined),
+            if (lifeHubOf(session).tabShown('Career'))
+              ('Add an application', 'Add an application', Icons.work_outline),
+          ],
+        ),
       ],
     };
+    bool offered(NewItem item) =>
+        (session.complete || !_needDownload.contains(item.$1)) &&
+        (!session.production || _productionKeys.contains(item.$1));
     return [
-      for (final item in items)
-        if ((session.complete || !_needDownload.contains(item.$1)) &&
-            (!session.production ||
-                [
-                  'Add expense',
-                  'Record income',
-                  'Transfer money',
-                  'Record payment',
-                  'Record debt payment',
-                  'Add existing debt',
-                  'Record borrowing',
-                  'Pay credit card',
-                  'Add shared expense',
-                  'Report payment',
-                  'Add task',
-                  'Add event',
-                  'Add a learning goal',
-                  'Add a book',
-                  'Add an application',
-                ].contains(item.$1)))
-          item,
+      for (final group in groups)
+        if (group.items.where(offered).toList() case final items
+            when items.isNotEmpty)
+          (heading: group.heading, items: items),
     ];
   }
 
+  /// What the real build can open.
+  static const _productionKeys = {
+    'Add expense',
+    'Record income',
+    'Transfer money',
+    'Record payment',
+    'Record debt payment',
+    'Add existing debt',
+    'Record borrowing',
+    'Pay credit card',
+    'Add shared expense',
+    'Report payment',
+    'Add task',
+    'Add event',
+    'Add a learning goal',
+    'Add a book',
+    'Add an application',
+    ..._moneyForms,
+    'account',
+    'import',
+    'attach',
+  };
+
+  /// Money's forms on `MoneyActions.form`, by their operation.
+  static const _moneyForms = {
+    'budget',
+    'savingsGoal',
+    'recurrence',
+    'creditCard',
+  };
+
   /// These open no form until the first download has finished, so they
-  /// aren't offered before then.
+  /// aren't offered before then (Money offers its three only once its
+  /// records are complete).
   static const _needDownload = {
     'Add expense',
     'Record income',
     'Transfer money',
     'Add shared expense',
     'Report payment',
+    'account',
+    'import',
+    'attach',
   };
 
   void runNew(NewItem item) {
     final (key, label, _) = item;
     final content = navigation.navigatorKey.currentContext ?? context;
-    if (key == 'Add task') {
+    if (_moneyForms.contains(key)) {
+      moneySourceOf(content, session).actions.form(key, label);
+    } else if (key == 'account') {
+      moneySourceOf(content, session).actions.addAccount();
+    } else if (key == 'import') {
+      moneySourceOf(content, session).actions.importFile();
+    } else if (key == 'attach') {
+      moneySourceOf(content, session).actions.attachFile();
+    } else if (key == 'Add task') {
       editLifeEntry(content, session, LifeKind.task);
     } else if (key == 'Add event') {
       editPersonalEvent(content, session);
@@ -577,29 +686,54 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     }
   }
 
-  /// Android: the + button's bottom sheet, with the calculator at the end.
+  /// Android: the + button's bottom sheet. Each group under its heading
+  /// (none when there's only one), then the calculator after a divider.
   Future<void> showNewSheet() async {
-    final items = newItems;
-    const calculator = -1;
-    final chosen = await showAppSheet<int>(
+    final groups = newGroups;
+    const calculator = ('calculator', 'Calculator', Icons.calculate_outlined);
+    final chosen = await showAppSheet<NewItem>(
       context,
       title: 'New',
       primary: null,
       body: Builder(
-        builder: (context) => ListGroup(
-          leading: true,
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final (i, (_, label, icon)) in items.indexed)
-              ListRow(
-                title: label,
-                leading: icon,
-                onTap: () => Navigator.pop(context, i),
+            for (final (i, group) in groups.indexed) ...[
+              if (groups.length > 1 && group.heading != null)
+                _NewHeading(
+                  group.heading!,
+                  padding: EdgeInsets.fromLTRB(
+                    ListRow.horizontalPadding,
+                    i == 0 ? 0 : Space.md,
+                    ListRow.horizontalPadding,
+                    Space.xs,
+                  ),
+                ),
+              ListGroup(
+                leading: true,
+                children: [
+                  for (final item in group.items)
+                    ListRow(
+                      key: ValueKey('new-${item.$2}'),
+                      title: item.$2,
+                      leading: item.$3,
+                      onTap: () => Navigator.pop(context, item),
+                    ),
+                ],
               ),
-            ListRow(
-              key: const ValueKey('new-calculator'),
-              title: 'Calculator',
-              leading: Icons.calculate_outlined,
-              onTap: () => Navigator.pop(context, calculator),
+            ],
+            const Divider(height: Space.lg),
+            ListGroup(
+              leading: true,
+              children: [
+                ListRow(
+                  key: const ValueKey('new-calculator'),
+                  title: calculator.$2,
+                  leading: calculator.$3,
+                  onTap: () => Navigator.pop(context, calculator),
+                ),
+              ],
             ),
           ],
         ),
@@ -609,7 +743,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     if (chosen == calculator) {
       await showCalculatorSheet(context);
     } else {
-      runNew(items[chosen]);
+      runNew(chosen);
     }
   }
 
@@ -744,14 +878,29 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         previous.requestFocus();
       }
     },
+    // Sections with a heading and a divider between them; the arrow keys
+    // pass over the headings, which aren't focusable.
     menuChildren: [
-      for (final (i, item) in newItems.indexed)
-        MenuItemButton(
-          focusNode: i == 0 ? newFirstItem : null,
-          leadingIcon: Icon(item.$3),
-          onPressed: () => runNew(item),
-          child: Text(item.$2),
-        ),
+      for (final (g, group) in newGroups.indexed) ...[
+        if (g > 0) const Divider(height: Space.sm),
+        if (newGroups.length > 1 && group.heading != null)
+          _NewHeading(
+            group.heading!,
+            padding: const EdgeInsets.fromLTRB(
+              Space.md,
+              Space.sm,
+              Space.md,
+              Space.xs,
+            ),
+          ),
+        for (final (i, item) in group.items.indexed)
+          MenuItemButton(
+            focusNode: g == 0 && i == 0 ? newFirstItem : null,
+            leadingIcon: Icon(item.$3),
+            onPressed: () => runNew(item),
+            child: Text(item.$2),
+          ),
+      ],
     ],
     builder: (context, controller, _) {
       void toggle() => controller.isOpen ? controller.close() : openNewMenu();
@@ -1012,22 +1161,26 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         sizing: StackFit.expand,
         children: [
           for (final destination in AppDestination.values)
-            Scrollbar(
-              controller: scrolls[destination.index],
-              child: SingleChildScrollView(
-                key: PageStorageKey('destination-${destination.name}'),
+            // A section's tabs swipe from anywhere in it, the empty space
+            // below a short tab included.
+            SwipeArea(
+              child: Scrollbar(
                 controller: scrolls[destination.index],
-                // On Android the status row's spare height under the pill is
-                // most of the gap above the page; 4 more, as pages start
-                // (`SectionPage`), keeps it at large text, where the pill
-                // fills the row.
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  isDesktop(context) ? Space.pageTop(width) : Space.xs,
-                  inset,
-                  Space.pageBottom(width) + (showDock ? dockHeight : 0),
+                child: SingleChildScrollView(
+                  key: PageStorageKey('destination-${destination.name}'),
+                  controller: scrolls[destination.index],
+                  // On Android the status row's spare height under the pill is
+                  // most of the gap above the page; 4 more, as pages start
+                  // (`SectionPage`), keeps it at large text, where the pill
+                  // fills the row.
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    isDesktop(context) ? Space.pageTop(width) : Space.xs,
+                    inset,
+                    Space.pageBottom(width) + (showDock ? dockHeight : 0),
+                  ),
+                  child: section(destination),
                 ),
-                child: section(destination),
               ),
             ),
         ],
@@ -1245,6 +1398,28 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             ),
           );
         },
+      ),
+    ),
+  );
+}
+
+/// A group's heading in the + sheet and the New menu: the bell panel's
+/// eyebrow. A heading to screen readers, never a focus stop.
+class _NewHeading extends StatelessWidget {
+  const _NewHeading(this.label, {required this.padding});
+  final String label;
+  final EdgeInsetsGeometry padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: ValueKey('new-heading-$label'),
+    padding: padding,
+    child: Semantics(
+      header: true,
+      child: Text(
+        label.toUpperCase(),
+        semanticsLabel: label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: CraftTheme.of(context).secondary),
       ),
     ),
   );
