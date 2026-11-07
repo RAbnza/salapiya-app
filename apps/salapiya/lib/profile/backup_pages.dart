@@ -319,6 +319,7 @@ class _BackupCheckPageState extends State<BackupCheckPage> {
                     FactRow('Saved', manilaWhen(found.created)),
                     FactRow('Records', '${found.records}'),
                     FactRow('Life history', '${found.lifeVersions} versions'),
+                    FactRow('Lists', listsLine(found.lists, found.listItems)),
                     FactRow('Saved drafts', '${found.drafts}'),
                     FactRow('Files', filesLine(found.filesListed)),
                     if (found.connected)

@@ -256,6 +256,7 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
         moneyReview: 2,
         sharedReview: 1,
         lifeReview: 1,
+        listsReview: 1,
       ),
       ConnectionPhase.synced => ConnectionFacts(
         bound: 'connected',
@@ -303,6 +304,26 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
           ),
         ];
 
+  /// A sample refused list change, on Needs review only.
+  List<ListCheckRow> get listChecks => shown != ConnectionPhase.needsReview
+      ? const []
+      : const [
+          ListCheckRow(
+            id: '00000000-0000-4000-8000-000000000003',
+            title: 'Sunday market',
+            where: 'Grocery list',
+            reason:
+                'Someone changed this first, so yours wasn’t saved on the '
+                'service.',
+            changed: [
+              ('Name', 'Weekly groceries', 'Sunday market'),
+              ('Store', 'SM', 'Puregold'),
+            ],
+            same: [('Date', '9 Nov 2026')],
+            canUseMine: true,
+          ),
+        ];
+
   int get files => backup == DemoBackup.noFiles ? 0 : 3;
 
   @override
@@ -329,6 +350,11 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
   Future<void> signOut() async => said('This device signs out here.');
   @override
   Future<void> send(String id) async => said('The change goes out here.');
+  @override
+  Future<void> keepTheirs(String id) async =>
+      said('Their copy stays, and yours is dropped here.');
+  @override
+  Future<void> useMine(String id) async => said('Yours goes over theirs here.');
 
   @override
   Future<List<Map<String, dynamic>>> devices() async {
@@ -425,6 +451,8 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
     filesListed: files,
     connected: true,
     thisProfile: true,
+    lists: 3,
+    listItems: 45,
   );
   @override
   Future<BackupNote?> lastBackup() async => switch (backup) {

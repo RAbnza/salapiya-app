@@ -101,8 +101,12 @@ PowerSync's exact queue, transaction and checkpoint behaviour, and its support f
 | Record archived/deleted remotely while offline edits exist | Enforce the transition currently allowed and keep the draft or conflict; nothing comes back to life on its own. |
 | Member removed before an offline command uploads | Recheck current membership and deny new group writes; local private evidence stays available. |
 | Unrelated new bill advances group state | Don't reject every independent create just because a global version changed; validate the dependencies actually affected. Scope version changes carefully. |
+| Two devices or two group members edit the same list or item | The later edit names the version it started from and is refused. Mine stays on this device under Profile › Connection › Lists to check, with Keep theirs or Use mine. |
+| Two people tick or untick the same item | The tick always applies; the last one to reach the service wins, and it never refuses an edit. |
 
 Monetary fields, posted journals, settlement transitions, schedule versions and provider facts never auto-merge. For non-financial entries, start with explicit record-version conflicts; merging field by field could come later.
+
+Lists (0.8, rule R1) are the first non-financial kind built that way. A list or item keeps only its current state, with a version, who created it and who changed it last, and no history of every change. Ticks apply last-wins. Items, tasks and notes can be deleted, and a list can be deleted once it's archived. Nothing in a list posts money or changes a balance; a link to a money record points at the real record, made through its own form. "Corrections keep history" stays the rule for money. The tables, `p8_apply` and the local tables are in [DATABASE](DATABASE.md#lists-the-p8-tables-and-local-schema-8), and the rules in [DOMAIN_RULES](DOMAIN_RULES.md#lists).
 
 #### 8.5 Read consistency and user-facing status
 

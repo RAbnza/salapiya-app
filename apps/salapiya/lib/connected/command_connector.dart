@@ -18,6 +18,7 @@ class FinancialConnector extends PowerSyncBackendConnector {
     required this.submit,
     this.submitShared,
     this.submitLife,
+    this.submitLists,
     this.changed,
   });
   final LocalStore store;
@@ -26,6 +27,9 @@ class FinancialConnector extends PowerSyncBackendConnector {
   final SubmitFinancialCommand submit;
   final SubmitFinancialCommand? submitShared;
   final SubmitFinancialCommand? submitLife;
+
+  /// Lists go to `p8_apply`, on their own branch.
+  final SubmitFinancialCommand? submitLists;
   final void Function()? changed;
 
   factory FinancialConnector.supabase(
@@ -58,6 +62,27 @@ class FinancialConnector extends PowerSyncBackendConnector {
             'profile_id': store.owner,
             'outcome': 'rejected',
             'reason': 'Command identity or payload requires review.',
+          };
+        }
+      },
+      submitLists: (id, payload) async {
+        if (client.auth.currentUser?.id != actor) {
+          throw StateError('Reauthentication required');
+        }
+        try {
+          return Map<String, dynamic>.from(
+            await client.rpc(
+              'p8_apply',
+              params: {'operation_id': id, 'operation_payload': payload},
+            ) as Map,
+          );
+        } on PostgrestException catch (e) {
+          if (!(e.code?.startsWith('22') ?? false)) rethrow;
+          return {
+            'id': id,
+            'owner_id': actor,
+            'outcome': 'rejected',
+            'reason': 'invalid',
           };
         }
       },
@@ -142,6 +167,25 @@ class FinancialConnector extends PowerSyncBackendConnector {
           entry.id,
           actor,
           await submitShared!(entry.id, payload),
+        );
+        continue;
+      }
+      if (entry.table == 'p8_transport' && entry.op == UpdateType.put) {
+        final payload = entry.opData?['payload'] as String;
+        final change = ListOp.decode(entry.id, payload);
+        if (change.scope == 'personal'
+            ? change.profile != store.owner
+            : change.profile.isNotEmpty) {
+          throw StateError('List change differs from this profile');
+        }
+        if (await store.foldIntoListConflict(change)) continue;
+        if (submitLists == null) {
+          throw StateError('List transport unavailable');
+        }
+        await store.recordListReceipt(
+          change,
+          actor,
+          await submitLists!(entry.id, payload),
         );
         continue;
       }

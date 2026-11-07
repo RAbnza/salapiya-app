@@ -362,6 +362,7 @@ class _Review extends StatelessWidget {
           FactRow('Profile', b.name),
           FactRow('Records', '${b.records}'),
           FactRow('Life history', '${b.lifeVersions} versions'),
+          FactRow('Lists', listsLine(b.lists, b.listItems)),
           FactRow('Saved drafts', '${b.drafts}'),
           if (b.connected) ...[
             if (b.email != null) FactRow('Google account', b.email!),

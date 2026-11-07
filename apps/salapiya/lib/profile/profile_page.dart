@@ -134,6 +134,7 @@ class _ProfilePageState extends State<ProfilePage> {
     actions: actions,
     listenable: changes,
     demoReviews: demo?.reviews ?? const [],
+    demoListChecks: demo?.listChecks ?? const [],
     demoFiles: demo?.files,
     hub: widget.hub,
     goTo: widget.goTo,

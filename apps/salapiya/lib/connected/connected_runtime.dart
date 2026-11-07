@@ -49,8 +49,16 @@ class ConnectedRuntime extends ChangeNotifier {
       );
   GoogleAuthProof? flow;
   Future<void>? _authOpening;
-  StreamSubscription<dynamic>? _downloads, _intents, _status, _lifeChanges;
+  StreamSubscription<dynamic>? _downloads,
+      _intents,
+      _status,
+      _lifeChanges,
+      _listChanges;
   int lifePendingCount = 0, lifeReviewCount = 0;
+
+  /// List changes waiting to upload, and refused ones to check.
+  int listPendingCount = 0, listReviewCount = 0;
+  List<ListCheck> listChecks = [];
   int sharedPendingCount = 0,
       sharedReviewCount = 0,
       needMyConfirmation = 0,
@@ -80,7 +88,10 @@ class ConnectedRuntime extends ChangeNotifier {
     }
     if (binding!['phase'] == 'restored') return 'Needs review';
     if (!complete) return 'First download not finished';
-    if (reviewCount > 0 || sharedReviewCount > 0 || lifeReviewCount > 0) {
+    if (reviewCount > 0 ||
+        sharedReviewCount > 0 ||
+        lifeReviewCount > 0 ||
+        listReviewCount > 0) {
       return 'Needs review';
     }
     if (sessionExpired ||
@@ -101,7 +112,11 @@ class ConnectedRuntime extends ChangeNotifier {
         status?.downloadError != null) {
       return 'Waiting for connection';
     }
-    return pendingCount + sharedPendingCount + lifePendingCount > 0
+    return pendingCount +
+                sharedPendingCount +
+                lifePendingCount +
+                listPendingCount >
+            0
         ? 'Waiting for connection'
         : 'Synced';
   }
@@ -185,6 +200,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     _attached = store;
     _downloads = store.db
@@ -201,6 +217,17 @@ class ConnectedRuntime extends ChangeNotifier {
         .watch('''SELECT id,state||coalesce(reason,'') AS token FROM life_intent
       UNION ALL SELECT id,payload FROM p5_command
       UNION ALL SELECT intent_id,recorded_at FROM life_review_resolution''')
+        .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
+        .listen((_) => unawaited(refresh()));
+    // Totals, not rows: a list can hold 10,000 items.
+    _listChanges = store.db
+        .watch(
+          '''SELECT (SELECT count(*)||':'||coalesce(sum(change_no),0) FROM p8_list) AS lists,
+      (SELECT count(*)||':'||coalesce(sum(change_no),0) FROM p8_item) AS items,
+      (SELECT count(*) FROM list_doc WHERE sync='pending') AS docs_waiting,
+      (SELECT count(*) FROM list_item WHERE sync='pending') AS items_waiting,
+      (SELECT count(*) FROM list_conflict WHERE resolved_at IS NULL) AS checks''',
+        )
         .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
         .listen((_) => unawaited(refresh()));
     // Queue-stat notifications may follow our own ordinary SQLite writes.
@@ -240,6 +267,14 @@ class ConnectedRuntime extends ChangeNotifier {
       await store.reconcileShared();
       await store.reconcileLife();
       await store.publishLocalLife();
+      await store.reconcileLists(
+        complete: store.db.currentStatus.hasSynced == true,
+      );
+      await store.publishLocalLists();
+      final lists = await store.listCounts();
+      listPendingCount = lists.waiting;
+      listReviewCount = lists.toCheck;
+      listChecks = lists.toCheck == 0 ? [] : await store.listChecks();
       final lifeIntents = await store.lifeIntents();
       lifePendingCount = lifeIntents
           .where((r) => ['pending', 'accepted'].contains(r['state']))
@@ -662,6 +697,10 @@ class ConnectedRuntime extends ChangeNotifier {
           );
         }
         await store.publishLocalLife();
+        await store.publishLocalLists();
+        await store.reconcileLists(
+          complete: store.db.currentStatus.hasSynced == true,
+        );
         life.initialComplete = true;
         await life.reload();
         // This timestamp follows a current authenticated boundary read plus
@@ -816,6 +855,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     await _refreshQueue;
     await _attached?.db.disconnect();
@@ -830,6 +870,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     await _refreshQueue;
     await _attached?.db.disconnect();
@@ -851,6 +892,8 @@ class ConnectedRuntime extends ChangeNotifier {
     _attached = null;
     binding = cloud = null;
     pendingCount = reviewCount = lifePendingCount = lifeReviewCount = 0;
+    listPendingCount = listReviewCount = 0;
+    listChecks = [];
     sharedPendingCount = sharedReviewCount = 0;
     reviews = [];
     error = null;

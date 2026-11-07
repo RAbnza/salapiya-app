@@ -620,6 +620,100 @@ void main() {
     });
   });
 
+  group('a list change to check', () {
+    testWidgets('shows on its own card and the Lists row, apart from money', (
+      tester,
+    ) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      final row = actions.listChecks.single;
+      expect(key('connection-list-checks'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('connection-list-checks'),
+          matching: find.text(row.title),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('connection-reviews'),
+          matching: find.text(row.title),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: key('waiting-lists'),
+          // Short subtitles keep together with non-breaking spaces.
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data?.replaceAll(' ', ' ') == '1 to check',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Keep theirs and Use mine each go under its own id', (
+      tester,
+    ) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      final row = actions.listChecks.single;
+      await tester.tap(key('list-check-${row.id}'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListChangePage), findsOneWidget);
+      expect(key('list-change-why'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('list-change-what'),
+          matching: find.text('Weekly groceries'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('list-change-what'),
+          matching: find.text('Sunday market'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(key('list-keep-theirs'));
+      await tester.pump();
+      await tester.tap(key('list-use-mine'));
+      await tester.pump();
+      expect(actions.chosen, ['theirs ${row.id}', 'mine ${row.id}']);
+      clean(tester, 'list change page');
+    });
+
+    testWidgets('fits on a phone at 200% in both themes', (tester) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      for (final brightness in Brightness.values) {
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Connection'),
+          platform: android,
+          width: 320,
+          text: 2,
+          brightness: brightness,
+        );
+        final row = key('list-check-${actions.listChecks.single.id}');
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(key('list-keep-theirs'), findsOneWidget);
+        clean(tester, 'list change at 320, $brightness');
+      }
+    });
+  });
+
   group('Devices', () {
     testWidgets('lists after the first frame, this device first', (
       tester,
@@ -915,6 +1009,40 @@ void main() {
           .isNotEmpty,
     );
 
+    testWidgets(
+      'What’s in a backup names lists, and where group lists come from',
+      (tester) async {
+        final d = demo();
+        final actions = DemoProfile(d.session);
+        addTearDown(actions.dispose);
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Backup & recovery'),
+        );
+        final inside = key('backup-inside');
+        expect(
+          find.descendant(of: inside, matching: find.text('Lists')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: inside,
+            matching: find.textContaining(
+              'Group lists come back from the group',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: inside,
+            matching: find.textContaining('history, lists, waiting'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('a save goes through its steps and clears the secret', (
       tester,
     ) async {
@@ -1165,6 +1293,20 @@ void main() {
           expect(find.text('It’s a backup of this profile'), findsOneWidget);
           expect(find.text('Rendel'), findsOneWidget);
           expect(find.text('No files listed'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: key('backup-contents'),
+              matching: find.text('Lists'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: key('backup-contents'),
+              matching: find.text('None'),
+            ),
+            findsOneWidget,
+          );
           // No raw time, format number or profile id.
           expect(find.textContaining('T0'), findsNothing);
           expect(find.textContaining('format'), findsNothing);
@@ -1476,6 +1618,17 @@ class _Colliding extends FakeActions {
 }
 
 /// Records every send, as a retry after a lost answer would make.
+class _Choosing extends DemoProfile {
+  _Choosing(super.session) {
+    phase = ConnectionPhase.needsReview;
+  }
+  final chosen = <String>[];
+  @override
+  Future<void> keepTheirs(String id) async => chosen.add('theirs $id');
+  @override
+  Future<void> useMine(String id) async => chosen.add('mine $id');
+}
+
 class _Sending extends DemoProfile {
   _Sending(super.session) {
     phase = ConnectionPhase.needsReview;
