@@ -765,7 +765,14 @@ void validateLifeView(Map<String, dynamic> prefs) {
   }
   LifeTime.zone(prefs['timezone'] as String);
   for (final entry in (prefs['tabs'] as Map).entries) {
-    if (!['Tasks', 'Learning', 'Books', 'Career'].contains(entry.key) ||
+    // Calendar can be hidden since Reminders moved to Settings (0.8).
+    if (![
+          'Calendar',
+          'Tasks',
+          'Learning',
+          'Books',
+          'Career',
+        ].contains(entry.key) ||
         entry.value is! bool) {
       lifeReject('Unsupported Life navigation preference.');
     }

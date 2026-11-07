@@ -971,7 +971,7 @@ void main() {
             tester,
             find.descendant(
               of: find.byType(ShellBreadcrumb),
-              matching: find.text('Shared Expenses'),
+              matching: find.text('Groups'),
             ),
           );
           expect(

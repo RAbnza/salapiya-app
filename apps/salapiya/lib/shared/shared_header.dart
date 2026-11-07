@@ -71,7 +71,7 @@ class SharedHeader extends StatelessWidget {
         );
       }
       final title = PageHeader(
-        count == 0 ? 'Shared Expenses' : 'Choose a group',
+        count == 0 ? 'Groups' : 'Choose a group',
         caption: count == 0
             ? 'As of $date'
             : 'As of $date · $count ${count == 1 ? 'group' : 'groups'}',

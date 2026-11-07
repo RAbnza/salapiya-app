@@ -174,9 +174,15 @@ void main() {
 
   testWidgets('Android pages hide the app bar and dock', (tester) async {
     await pumpShell(tester, const Size(412, 900));
+    // The profile button opens a sheet: Profile's tabs, then Settings and
+    // Help.
     await tester.tap(find.byKey(const ValueKey('shell-profile')));
     await tester.pumpAndSettle();
-    expect(crumbs(tester), ['Overview', 'Profile and settings']);
+    expect(find.byKey(const ValueKey('profile-menu-Settings')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-menu-Help')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('profile-menu-Profile')));
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Overview', 'Profile']);
     expect(find.byKey(const ValueKey('floating-dock-surface')), findsNothing);
     expect(find.byKey(const ValueKey('shell-profile')), findsNothing);
 
@@ -230,7 +236,7 @@ void main() {
     expect(find.text('1 payment to confirm'), findsOneWidget);
     await tester.tap(find.text('1 payment to confirm'));
     await tester.pumpAndSettle();
-    expect(crumbs(tester), ['Shared Expenses', 'Household', 'Payments']);
+    expect(crumbs(tester), ['Groups', 'Household', 'Payments']);
 
     await tester.tap(find.byKey(const ValueKey('shell-hide-amounts')));
     await tester.pumpAndSettle();
@@ -242,16 +248,9 @@ void main() {
     // The profile card opens its menu.
     await tester.tap(find.byKey(const ValueKey('shell-profile')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('profile-menu-Profile and settings')),
-    );
+    await tester.tap(find.byKey(const ValueKey('profile-menu-Profile')));
     await tester.pumpAndSettle();
-    expect(crumbs(tester), [
-      'Shared Expenses',
-      'Household',
-      'Payments',
-      'Profile and settings',
-    ]);
+    expect(crumbs(tester), ['Groups', 'Household', 'Payments', 'Profile']);
     expect(tester.takeException(), isNull);
   }, variant: windows);
 

@@ -137,7 +137,7 @@ void main() {
     }
   });
 
-  test('Shared Expenses’ messages use the glossary (§7)', () {
+  test('Groups’ messages use the glossary (§7)', () {
     const jargon = [
       'allocation',
       'axis',

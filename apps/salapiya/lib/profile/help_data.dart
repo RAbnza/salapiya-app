@@ -1,7 +1,8 @@
 import '../prototype/scenarios.dart' show AppDestination;
 
-/// Where an answer's link goes.
-typedef HelpLink = ({String label, AppDestination destination, String? tab});
+/// Where an answer's link goes. With no destination, [tab] is one of
+/// Settings' own tabs.
+typedef HelpLink = ({String label, AppDestination? destination, String? tab});
 
 /// One question on the Help tab.
 class HelpEntry {
@@ -131,13 +132,13 @@ const helpTopics = [
           'matched are looked at.',
     ),
   ]),
-  HelpTopic('Shared Expenses', [
+  HelpTopic('Groups', [
     HelpEntry(
       'Does Salapiya move money between members?',
       'No. It tracks who owes whom. Payments happen elsewhere, and one counts '
           'once the person who received it confirms.',
       link: (
-        label: 'Open Shared Expenses',
+        label: 'Open Groups',
         destination: AppDestination.shared,
         tab: null,
       ),
@@ -167,9 +168,9 @@ const helpTopics = [
       'Do reminders turn on by themselves?',
       'No. You turn them on for each device.',
       link: (
-        label: 'Open Reminders',
-        destination: AppDestination.life,
-        tab: 'Reminders',
+        label: 'Open Notifications',
+        destination: null,
+        tab: 'Notifications',
       ),
     ),
     HelpEntry(

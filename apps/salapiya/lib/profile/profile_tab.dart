@@ -4,11 +4,11 @@ import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart' show LocalRuleException;
-import '../prototype/scenarios.dart' show AppDestination;
 import 'profile_data.dart';
 import 'profile_source.dart';
 
-/// "Who is this profile, and how is it set up?"
+/// Profile: "Who is this profile, and where is it kept?" How the app behaves
+/// is on Settings' General tab ([GeneralTab]).
 class ProfileTab extends StatelessWidget {
   const ProfileTab({
     super.key,
@@ -27,6 +27,37 @@ class ProfileTab extends StatelessWidget {
 
   /// The demo's scenario controls. They're no part of a real profile.
   final Widget? demoTools;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = _ThisProfile(source: source);
+    final glance = _AtAGlance(
+      source: source,
+      onTab: onTab,
+      backup: !noteLoaded
+          ? 'Not available yet'
+          : note == null
+          ? 'No backup on this device yet'
+          : 'Last backup ${manilaWhen(note!.at)}',
+    );
+    return DashboardGrid(
+      key: const ValueKey('profile-grid'),
+      cards: isDesktop(context)
+          ? [
+              (profile, 8, 12),
+              (glance, 4, 12),
+              ?(demoTools == null ? null : (demoTools!, 12, 12)),
+            ]
+          : null,
+      stacked: [profile, glance, ?demoTools],
+    );
+  }
+}
+
+/// Settings › General: "How does the app look and behave on this device?"
+class GeneralTab extends StatelessWidget {
+  const GeneralTab({super.key, required this.source});
+  final ProfileSource source;
 
   Future<void> chooseGroup(
     BuildContext context,
@@ -62,21 +93,12 @@ class ProfileTab extends StatelessWidget {
     final groups = hub == null
         ? null
         : defaultGroupChoices(hub.source(), hub.defaultGroup);
-    final profile = _ThisProfile(source: source);
-    final glance = _AtAGlance(
-      source: source,
-      onTab: onTab,
-      backup: !noteLoaded
-          ? 'Not available yet'
-          : note == null
-          ? 'No backup on this device yet'
-          : 'Last backup ${manilaWhen(note!.at)}',
-    );
     final appearance = _Appearance(source: source);
     final privacy = _Privacy(source: source);
+    // Notifications is a tab beside this one, so it has no row here.
     final defaults = OverviewCard(
       key: const ValueKey('profile-defaults'),
-      title: 'Defaults and more settings',
+      title: 'Defaults',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -98,13 +120,6 @@ class ProfileTab extends StatelessWidget {
                 subtitle: 'What shows in Life and on the Calendar',
                 onTap: source.openLifeSettings,
               ),
-              if (source.goTo case final go?)
-                AdaptiveRow(
-                  key: const ValueKey('profile-reminders'),
-                  title: 'Reminders',
-                  subtitle: 'What reminds you on this device',
-                  onTap: () => go(AppDestination.life, 'Reminders'),
-                ),
             ],
           ),
           const ListEnd(),
@@ -112,18 +127,14 @@ class ProfileTab extends StatelessWidget {
       ),
     );
     return DashboardGrid(
-      key: const ValueKey('profile-grid'),
+      key: const ValueKey('settings-grid'),
       cards: isDesktop(context)
           ? [
-              (profile, 8, 12),
-              (glance, 4, 12),
-              (appearance, 6, 12),
-              (privacy, 6, 12),
-              (defaults, 12, 12),
-              ?(demoTools == null ? null : (demoTools!, 12, 12)),
+              (appearance, 8, 12),
+              (SideStack(top: privacy, rest: defaults), 4, 12),
             ]
           : null,
-      stacked: [profile, glance, appearance, privacy, defaults, ?demoTools],
+      stacked: [appearance, privacy, defaults],
     );
   }
 }

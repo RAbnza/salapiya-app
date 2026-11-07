@@ -167,7 +167,7 @@ Before building starts, add narrowly scoped pointers or ADRs to the current hand
 | D06 | Continue with Google can retrieve an existing profile directly | Approved; no empty profile created first. |
 | D07 | Synchronize private data as well as groups | Approved; one person using several devices is core scope. |
 | D08 | All existing implemented financial capabilities launch together | Approved; replaces the earlier financial deferrals. Building in stages isn't cutting scope. |
-| D09 | Overview, Money, Debts, Shared Expenses, Life | Approved; Debts is prominent, and Life stays even though the name is finance-focused. |
+| D09 | Overview, Money, Debts, Groups, Life | Approved; Debts is prominent, and Life stays even though the name is finance-focused. In 0.8 (R8, approved 3 November 2026) Shared Expenses became Groups, since a group is becoming more than a place to split bills; reminders moved to Settings › Notifications; Groceries and Meals join Life when they're built. Still five sections, and `AppDestination.shared`, routes and tables keep their names. |
 | D10 | Calendar/reminders, Tasks/Learning/Books and Career essentials at launch | Approved; meaningful wider personal use from the start. |
 | D11 | Custom tracker builder/migrations, deep Career/tracker analytics later | Approved as deferred; the preset and history design underneath stays compatible. |
 | D12 | Flutter, SQLite, Supabase and PowerSync baseline | Approved for planning, gated on real proof of platform support, integrity and cost; no native acceptance before that. |

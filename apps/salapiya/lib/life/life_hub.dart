@@ -68,6 +68,9 @@ class LifeHub extends ChangeNotifier {
   /// Goes to a Life tab; the shell sets this.
   ValueChanged<String>? openTab;
 
+  /// Opens a Settings tab, such as Notifications; the shell sets this.
+  ValueChanged<String>? openSettings;
+
   /// The day on show.
   String selected(String today) => _selected ?? today;
 
@@ -225,11 +228,11 @@ void openDebtDue(DebtsSource debts, String schedule) {
 Widget lifeReminderControls(PrototypeSession session, AgendaItem item) =>
     ReminderSummary(session: session, item: item);
 
-/// Reminders, on its tab; or as a page outside the shell.
+/// Reminders, on Settings › Notifications; or as a page outside the shell.
 void openLifeReminders(BuildContext context, PrototypeSession session) {
-  final open = lifeHubOf(session).openTab;
+  final open = lifeHubOf(session).openSettings;
   if (open != null) {
-    open('Reminders');
+    open('Notifications');
     return;
   }
   openDemoPage<void>(

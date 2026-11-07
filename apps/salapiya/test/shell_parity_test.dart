@@ -137,25 +137,26 @@ void main() {
       expect(find.byTooltip('Hide amounts'), findsOneWidget);
     });
 
-    androidTest('phones use the dock names; wider screens the full name', (
+    androidTest('Groups keeps its name on phones and wider screens', (
       tester,
     ) async {
       await pumpDemo(tester);
       await tapKey(tester, 'nav-shared');
       final heading = find.descendant(
         of: find.byType(SalapiyaShell),
-        matching: find.text('Shared'),
+        matching: find.text('Groups'),
       );
       expect(heading, findsWidgets);
-      tester.view.physicalSize = const Size(720, 900);
-      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(SalapiyaShell),
-          matching: find.text('Shared Expenses'),
+          matching: find.text('Shared'),
         ),
-        findsWidgets,
+        findsNothing,
       );
+      tester.view.physicalSize = const Size(720, 900);
+      await tester.pumpAndSettle();
+      expect(heading, findsWidgets);
     });
 
     androidTest('at large text the title drops under the actions', (
@@ -203,9 +204,7 @@ void main() {
       }
     });
 
-    androidTest('the pill opens Profile and settings in the demo', (
-      tester,
-    ) async {
+    androidTest('the pill opens Settings in the demo', (tester) async {
       await pumpDemo(tester);
       await tapKey(tester, 'shell-sync');
       await tester.pump();
@@ -222,7 +221,7 @@ void main() {
       await tapKey(tester, 'shell-goto');
       await tester.pump();
       expect(key('goto-field'), findsOneWidget);
-      for (final group in ['Sections', 'Tabs', 'New', 'Profile and settings']) {
+      for (final group in ['Sections', 'Tabs', 'New', 'Profile', 'Settings']) {
         expect(key('goto-group-$group'), findsOneWidget, reason: group);
       }
       expect(find.byType(ListEnd), findsOneWidget);
@@ -272,12 +271,37 @@ void main() {
       await pumpDemo(tester);
       expect(find.byTooltip('Notifications, 1 need attention'), findsOneWidget);
       await tapKey(tester, 'shell-notifications');
-      expect(find.text('Needs attention'), findsOneWidget);
+      expect(find.text('NEEDS YOU'), findsOneWidget);
       await tapKey(tester, 'notice-1 payment to confirm');
-      expect(find.text('Needs attention'), findsNothing);
+      expect(find.text('NEEDS YOU'), findsNothing);
       final shell = shellOf(tester);
       expect(shell.destination, AppDestination.shared);
       expect(shell.tab, 'Payments');
+    });
+
+    androidTest('Coming up lists what is due soon; See all opens Life', (
+      tester,
+    ) async {
+      await pumpDemo(tester);
+      await tapKey(tester, 'shell-notifications');
+      // The demo's sample is dated from today, so something is due soon.
+      expect(find.text('COMING UP'), findsOneWidget);
+      expect(key('coming-0'), findsOneWidget);
+      expect(key('coming-6'), findsNothing);
+      await tester.ensureVisible(key('notices-see-all'));
+      await tapKey(tester, 'notices-see-all');
+      expect(shellOf(tester).destination, AppDestination.life);
+    });
+
+    androidTest('its settings row opens Settings › Notifications', (
+      tester,
+    ) async {
+      await pumpDemo(tester);
+      await tapKey(tester, 'shell-notifications');
+      await tester.ensureVisible(key('notices-settings'));
+      await tapKey(tester, 'notices-settings');
+      expect(shellOf(tester).pages.single.title, 'Settings');
+      expect(key('life-reminders'), findsOneWidget);
     });
 
     androidTest('many rows, then Close', (tester) async {
@@ -288,7 +312,7 @@ void main() {
       expect(key('notice-Sync needs review'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      expect(find.text('Needs attention'), findsNothing);
+      expect(find.text('NEEDS YOU'), findsNothing);
       expect(shellOf(tester).destination, AppDestination.overview);
     });
   });
@@ -442,7 +466,7 @@ void main() {
       await shell(tester, (runtime) async {
         expect(find.byTooltip('Notifications'), findsOneWidget);
         await tapKey(tester, 'shell-notifications');
-        expect(find.text('Nothing needs attention'), findsOneWidget);
+        expect(key('notices-empty'), findsOneWidget);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
         expect(pill(runtime.connected.label), findsOneWidget);

@@ -430,6 +430,7 @@ I chose A on 3 November 2026. With A:
   - The sidebar footer's Settings opens Profile, and Help opens Help.
   - Android's profile button opens Settings.
 - **Words.** "Profile and settings" becomes "Settings" in the title, Go to and links. Life preferences stay with Life, linked from Profile's defaults.
+- **Changed after review (7 November 2026).** One page with every door made Profile and Settings the same place, so they became two pages. Profile (the profile card's menu): Profile, Connection, Devices. Settings (the footer's Settings and Help): General (appearance, Hide amounts, defaults), Notifications, Backup & recovery, Help; Security joins with the app lock. Android's profile button opens a sheet with both. DESIGN_SYSTEM §2 has the current design.
 
 ### 3.12 Swiping between tabs on Android
 
@@ -772,7 +773,7 @@ The updater lands well before the release, so it gets tested against real releas
 
 | # | Milestone | Scope | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Sections and Settings | Shared Expenses → Groups, Settings page and its doors, reminders out of Life (3.8, 3.11, 3.14) | — | Not started |
+| 1 | Sections and Settings | Shared Expenses → Groups, Profile and Settings pages and their doors, reminders out of Life, the bell's panel (3.8, 3.11, 3.14, part of 3.2) | — | Done 7 November 2026 (approved after review changes) |
 | 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Not started |
 | 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Not started |
 | 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Not started |
@@ -785,7 +786,7 @@ The updater lands well before the release, so it gets tested against real releas
 | 11 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
 | 12 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
 | 13 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
-| 14 | Notifications | What may show, toast buttons, the bell's Coming up (3.2) | 1, 8, 9, 13 | Not started |
+| 14 | Notifications | What may show, toast buttons, Coming up's newer sources (group tasks, meal prep, update notices); the panel itself came with 1 (3.2) | 1, 8, 9, 13 | Not started |
 | 15 | Releasing 0.8 | Version, docs, first signed release, plan archived | All | Not started |
 
 **Every milestone:**
@@ -795,7 +796,7 @@ The updater lands well before the release, so it gets tested against real releas
 - writes its approved rules into the named docs;
 - updates the handoff;
 - ends with the manual checks for me;
-- ends with the kickoff prompt for the next milestone, written from where things actually stand: what changed, what's left over, setup I still owe, and any design or order change since this plan;
+- once I've approved the build (and any changes my review asked for are built), ends with the kickoff prompt for the next milestone, written from where things actually stand: what changed, what's left over, setup I still owe, and any design or order change since this plan;
 - isn't committed until I approve the diff.
 
 A server milestone also lists what I deploy myself. Server tests run locally on PGlite (`node --test <file>` in `services/salapiya/p0`); the hosted tests are mine to run.
@@ -1490,3 +1491,6 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-03 | Organization: option A. Five sections stay; Shared Expenses becomes Groups; Groceries and Meals go in Life; reminders move to Settings › Notifications; no new Overview tab. |
 | 2026-11-03 | Approved rule changes R2–R10 as written in §3. |
 | 2026-11-03 | Approved the build order in §5: fifteen milestones, the big ones in stages with a named place to stop. Planning is done; building starts with Sections and Settings. |
+| 2026-11-07 | Built Sections and Settings. Groceries and Meals in Life wait for their own milestones, so R8 is written into D09 and DESIGN_SYSTEM now with them named as coming. Layouts picked: Settings › Profile and Notifications keep their grids, and the profile card menu is as designed. |
+| 2026-11-07 | Reviewed Sections and Settings. Profile and Settings became two pages (3.11 changed), and the bell's notification panel with Needs you and Coming up moved forward from milestone 14 into milestone 1. Milestone 14 keeps What may show, toast buttons and Coming up's newer sources. I'll approve each milestone before its next prompt is written. |
+| 2026-11-07 | Approved Sections and Settings with its review changes (Profile and Settings split, Backup & recovery in Settings, the bell's panel). Next: Quick actions, landscape and swiping. |

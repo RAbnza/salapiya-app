@@ -173,6 +173,7 @@ void main() {
     key: UniqueKey(),
     session: session,
     settings: settings,
+    settingsPage: settingsTabs.contains(tab),
     tab: ValueNotifier(tab),
     actions: actions,
   );
@@ -895,6 +896,7 @@ void main() {
       key: UniqueKey(),
       session: runtime.session!,
       settings: settings,
+      settingsPage: true,
       tab: ValueNotifier('Backup & recovery'),
       actions: actions,
     );
@@ -1252,6 +1254,7 @@ void main() {
             key: UniqueKey(),
             session: d.session,
             settings: d.settings,
+            settingsPage: settingsTabs.contains(tab),
             tab: ValueNotifier(tab),
           ),
         );
@@ -1263,6 +1266,7 @@ void main() {
           key: UniqueKey(),
           session: d.session,
           settings: d.settings,
+          settingsPage: true,
           tab: ValueNotifier('Help'),
         ),
       );

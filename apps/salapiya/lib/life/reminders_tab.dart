@@ -12,7 +12,8 @@ import 'native_notifications.dart';
 import 'reminder_data.dart';
 import 'reminder_page.dart';
 
-/// Reminders: what will remind me, when, and how do I change that?
+/// Reminders, on Settings › Notifications: what will remind me, when, and how
+/// do I change that?
 class LifeRemindersTab extends StatefulWidget {
   const LifeRemindersTab({super.key, required this.source, required this.hub});
   final LifeSource source;
@@ -533,7 +534,8 @@ class _LifeRemindersPageState extends State<LifeRemindersPage> {
   }
 }
 
-/// Reminders as a page, for when Life's tabs aren't on show.
+/// Reminders as a page, for when Settings isn't there to open (outside the
+/// shell). In the app they're Settings › Notifications.
 class ReminderCenter extends StatelessWidget {
   const ReminderCenter({super.key, required this.session});
   final PrototypeSession session;
@@ -541,7 +543,7 @@ class ReminderCenter extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, lifeHubOf(session)]),
     builder: (context, _) => SectionPage(
-      title: 'Reminders',
+      title: 'Notifications',
       child: LifeRemindersTab(
         source: lifeSource(context, session),
         hub: lifeHubOf(session),

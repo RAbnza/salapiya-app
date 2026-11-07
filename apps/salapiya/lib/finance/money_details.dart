@@ -1008,11 +1008,11 @@ class RecordDetailView extends StatelessWidget {
       if (can.shared) {
         final hub = SharedScope.maybeOf(context);
         notice = InlineNotice(
-          'This record is linked to Shared Expenses, so it’s changed there.',
+          'This record is linked to Groups, so it’s changed there.',
           action: hub == null
               ? null
               : AppButton.secondary(
-                  'Open in Shared Expenses',
+                  'Open in Groups',
                   key: const ValueKey('record-open-shared'),
                   onPressed: () =>
                       SharedFlows(hub).openLinked(context, r.values),

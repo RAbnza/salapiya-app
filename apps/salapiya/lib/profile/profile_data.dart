@@ -3,22 +3,23 @@ import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import '../shared/shared_data.dart';
 
-/// The tabs of Profile and settings, in order.
-const profileTabs = [
-  'Profile',
-  'Connection',
-  'Devices',
-  'Backup & recovery',
-  'Help',
-];
+/// The tabs of Profile, in order: who this profile is, its account and its
+/// sign-ins.
+const profileTabs = ['Profile', 'Connection', 'Devices'];
+
+/// The tabs of Settings, in order: how the app behaves on this device, and
+/// keeping a copy of its data.
+const settingsTabs = ['General', 'Notifications', 'Backup & recovery', 'Help'];
 
 /// What each tab is for, under the page's title.
 String profileCaption(String tab) => switch (tab) {
+  'General' => 'How the app looks and behaves on this device',
+  'Notifications' => 'Reminders on this device',
   'Connection' => 'Where your data is and whether it’s syncing',
   'Devices' => 'Which devices have your profile',
   'Backup & recovery' => 'Keeping a copy, and getting it back',
   'Help' => 'Answers to common questions',
-  _ => 'How this profile is set up',
+  _ => 'Who this profile is and where it’s kept',
 };
 
 /// Where the profile's records are kept, in a few words.

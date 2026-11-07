@@ -219,15 +219,31 @@ void main() {
               shellOf(tester).select(destination);
               await look('${destination.name} $state');
             }
-            // Profile and settings, the one entry that isn't a destination.
-            // Where it sits follows the width class, which large text drops.
-            final profile = [
+            // Profile and Settings, the two pages that aren't destinations.
+            // Where their doors sit follows the width class, which large
+            // text drops: the profile card's menu or the header button's
+            // sheet, and the sidebar footer (or the rail's cell) for Settings.
+            Future<void> tapNow(Finder finder) async {
+              await tester.tap(finder.first);
+              await tester.pumpAndSettle();
+            }
+
+            await tapNow(key('shell-profile'));
+            await tapNow(key('profile-menu-Profile'));
+            await look('profile $state');
+            shellOf(tester).select(AppDestination.overview);
+            await tester.pumpAndSettle();
+            final footer = [
               key('shell-settings'),
               find.byTooltip('Settings'),
-              key('shell-profile'),
-            ].firstWhere((f) => f.evaluate().isNotEmpty);
-            await tester.tap(profile.first);
-            await look('profile $state');
+            ].where((f) => f.evaluate().isNotEmpty);
+            if (footer.isNotEmpty) {
+              await tapNow(footer.first);
+            } else {
+              await tapNow(key('shell-profile'));
+              await tapNow(key('profile-menu-Settings'));
+            }
+            await look('settings $state');
             shellOf(tester).select(AppDestination.overview);
             await tester.pumpAndSettle();
           }
