@@ -10,6 +10,7 @@ import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
 import 'demo_routes.dart';
+import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
@@ -29,10 +30,12 @@ import '../finance/finance_screen.dart';
 import '../finance/money_editor.dart';
 import '../life/life_controller.dart';
 import '../life/life_domain.dart' show LifeType;
+import '../life/life_cards.dart' show lifeDetails, lifeIcon;
 import '../life/life_hub.dart';
 import '../life/career_forms.dart' show openApplicationForm;
 import '../life/progress_forms.dart' show openEntryForm;
 import '../local/finance_domain.dart' show civilToday;
+import '../profile/profile_data.dart' show settingsTabs;
 import '../shared/shared_hub.dart';
 import '../shared/shared_pages.dart' show SharedFlows;
 
@@ -52,8 +55,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   @override
   void initState() {
     super.initState();
-    lifeHubOf(session).openTab = (tab) =>
-        navigation.select(AppDestination.life, tab: tab);
+    final life = lifeHubOf(session);
+    life.openTab = (tab) =>
+        navigation.select(AppDestination.life, tab: lifeTab(tab));
+    life.openSettings = openSettings;
     navigation.places[AppDestination.shared] = () {
       final source = sharedHub.source();
       if (source.groups.length < 2 && !sharedHub.choosing) return null;
@@ -71,7 +76,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           if (item == null) {
             lifeHubOf(session)
                 .setProblem('This changed, so its reminder no longer applies.');
-            navigation.select(AppDestination.life, tab: 'Calendar');
+            navigation.select(AppDestination.life, tab: lifeTab('Calendar'));
             return;
           }
           openLifeSource(
@@ -109,16 +114,42 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     newFirstItem.dispose();
     sharedHub.dispose();
     profileTab.dispose();
+    settingsTab.dispose();
     if (widget.session == null) session.dispose();
     super.dispose();
   }
 
   void select(AppDestination destination) => navigation.select(destination);
 
+  /// [tab] if Life shows it on this device, or else the first tab it shows.
+  String lifeTab(String tab) {
+    final shown = lifeShownTabs(lifeHubOf(session));
+    return shown.contains(tab) ? tab : shown.first;
+  }
+
+  /// The bell's Coming up: what's overdue, then the next three days, from the
+  /// Calendar's own rows (so it follows Life's Show on Calendar switches).
+  /// Read when the panel opens.
+  List<ComingNotice> coming() {
+    final context = navigation.navigatorKey.currentContext ?? this.context;
+    final source = lifeSource(context, session);
+    return [
+      for (final r in source.rowsThrough(addCivilDays(source.today, 3)))
+        if (r.late || r.days >= 0)
+          ComingNotice(
+            r.title,
+            icon: lifeIcon(r),
+            detail: detailLine(lifeDetails(context, r)),
+            late: r.late,
+            onTap: () => source.actions.openRow(r),
+          ),
+    ];
+  }
+
   /// Life › Calendar, on today.
   void openCalendar() {
     lifeHubOf(session).select(civilToday());
-    navigation.select(AppDestination.life, tab: 'Calendar');
+    navigation.select(AppDestination.life, tab: lifeTab('Calendar'));
   }
 
   /// Opens [page] in the content area, so the Windows sidebar stays.
@@ -136,63 +167,156 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Overview links go to the section and tab that hold the source.
   void source(PreviewSource source) {
     if (source == PreviewSource.settlement) sharedHub.focusWaiting();
+    final tab = switch (source) {
+      PreviewSource.accounts => 'Accounts',
+      PreviewSource.activity => 'Activity',
+      PreviewSource.cards => 'Cards',
+      PreviewSource.planning || PreviewSource.electricity => 'Planning',
+      PreviewSource.reports => 'Reports',
+      PreviewSource.debt || PreviewSource.debtHistory => null,
+      PreviewSource.group => 'Bills',
+      PreviewSource.settlement => 'Payments',
+      PreviewSource.privateReview => 'My Records',
+      PreviewSource.task => 'Tasks',
+      PreviewSource.learning => 'Learning',
+      PreviewSource.books => 'Books',
+      PreviewSource.career => 'Career',
+      PreviewSource.agenda => 'Calendar',
+    };
     navigation.select(
       source.destination,
-      tab: switch (source) {
-        PreviewSource.accounts => 'Accounts',
-        PreviewSource.activity => 'Activity',
-        PreviewSource.cards => 'Cards',
-        PreviewSource.planning || PreviewSource.electricity => 'Planning',
-        PreviewSource.reports => 'Reports',
-        PreviewSource.debt || PreviewSource.debtHistory => null,
-        PreviewSource.group => 'Bills',
-        PreviewSource.settlement => 'Payments',
-        PreviewSource.privateReview => 'My Records',
-        PreviewSource.task => 'Tasks',
-        PreviewSource.learning => 'Learning',
-        PreviewSource.books => 'Books',
-        PreviewSource.career => 'Career',
-        PreviewSource.agenda => 'Calendar',
-      },
+      tab: tab != null && source.destination == AppDestination.life
+          ? lifeTab(tab)
+          : tab,
     );
   }
 
-  /// The tab Profile and settings shows.
+  /// The tab Profile shows, and the tab Settings shows.
   final profileTab = ValueNotifier('Profile');
+  final settingsTab = ValueNotifier('General');
 
-  /// Opens Profile and settings on [section]. If it's already on top, it
-  /// moves there and doesn't open a second copy.
-  void utilities([String section = 'Profile']) {
-    profileTab.value = section;
-    if (navigation.pages.lastOrNull?.name == 'profile') return;
-    open(
+  /// Opens Profile on [section]: who this profile is and where its data is.
+  void utilities([String section = 'Profile']) => _openPage(false, section);
+
+  /// Opens Settings on [section]: how the app behaves on this device.
+  void openSettings([String section = 'General']) => _openPage(true, section);
+
+  /// If the page is already on top, it moves to [section] and doesn't open a
+  /// second copy. The two pages don't stack: the other one closes first.
+  Future<void> _openPage(bool settingsPage, String section) async {
+    final name = settingsPage ? 'settings' : 'profile';
+    (settingsPage ? settingsTab : profileTab).value = section;
+    final top = navigation.pages.lastOrNull?.name;
+    if (top == name) return;
+    if (top == (settingsPage ? 'profile' : 'settings')) {
+      navigation.navigatorKey.currentState?.pop();
+      // [open] holds until its page has finished closing, which takes the
+      // page's exit transition; the other page is gone, so this one can open.
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+      opening = false;
+    }
+    await open(
       ProfileUtilities(
         settings: widget.settings,
         session: session,
-        tab: profileTab,
+        settingsPage: settingsPage,
+        tab: settingsPage ? settingsTab : profileTab,
         hub: sharedHub,
         goTo: (destination, tab) => navigation.select(destination, tab: tab),
+        // A link to the other page's tab swaps pages.
+        onOtherPage: (tab) =>
+            settingsTabs.contains(tab) ? openSettings(tab) : utilities(tab),
       ),
-      'profile',
-      title: 'Profile and settings',
+      name,
+      title: settingsPage ? 'Settings' : 'Profile',
     );
   }
 
   LocalSession? get local =>
       session is LocalSession ? session as LocalSession : null;
 
-  /// The sidebar's profile menu. The demo profile has no tabs.
-  List<SidebarLink> get profileLinks => [
+  /// Settings' doors at the end of the profile sheet (Android and Windows
+  /// below 600). On Windows the sidebar footer has Settings and Help, and Go
+  /// to has them all. The demo has no Backup & recovery row, as before.
+  List<SidebarLink> get settingsLinks => [
     (
-      label: 'Profile and settings',
-      icon: Icons.person_outline,
-      onSelected: utilities,
+      label: 'Settings',
+      icon: Icons.settings_outlined,
+      onSelected: openSettings,
     ),
+    if (local != null)
+      (
+        label: 'Backup & recovery',
+        icon: Icons.restore,
+        onSelected: () => openSettings('Backup & recovery'),
+      ),
+    (
+      label: 'Help',
+      icon: Icons.help_outline,
+      onSelected: () => openSettings('Help'),
+    ),
+  ];
+
+  /// Android, and Windows below 600: the profile button's sheet. The profile
+  /// on top, then the same doors as the Windows profile menu and the sidebar
+  /// footer.
+  Future<void> profileSheet() async {
+    final chosen = await showAppSheet<SidebarLink>(
+      context,
+      title: session.profile.name,
+      body: Builder(
+        builder: (sheet) {
+          ListRow row(SidebarLink link) => ListRow(
+            key: ValueKey('profile-menu-${link.label}'),
+            title: link.label,
+            leading: link.icon,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(sheet, link),
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  ProfileInitial(name: session.profile.name),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Text(
+                      status.label,
+                      style: Theme.of(sheet).textTheme.bodyMedium
+                          ?.copyWith(color: CraftTheme.of(sheet).secondary),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.sm),
+              ListGroup(
+                leading: true,
+                children: [for (final link in profileLinks) row(link)],
+              ),
+              const Divider(height: Space.lg),
+              ListGroup(
+                leading: true,
+                children: [for (final link in settingsLinks) row(link)],
+              ),
+            ],
+          );
+        },
+      ),
+      primary: null,
+      secondary: const ModalAction.cancel(label: 'Close'),
+    );
+    chosen?.onSelected();
+  }
+
+  /// The profile menu: shortcuts into Profile. The demo's has only Profile.
+  List<SidebarLink> get profileLinks => [
+    (label: 'Profile', icon: Icons.person_outline, onSelected: utilities),
     if (local != null)
       for (final (label, icon) in const [
         ('Connection', Icons.cloud_outlined),
         ('Devices', Icons.devices_outlined),
-        ('Backup & recovery', Icons.restore),
       ])
         (label: label, icon: icon, onSelected: () => utilities(label)),
   ];
@@ -224,10 +348,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         'History',
         'Manage Group',
       ],
-      AppDestination.life: [
-        for (final tab in lifeTabs)
-          if (lifeHubOf(session).tabShown(tab)) tab,
-      ],
+      AppDestination.life: lifeShownTabs(lifeHubOf(session)),
     };
   }
 
@@ -252,6 +373,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               : '$toConfirm payments to confirm',
           icon: Icons.how_to_reg_outlined,
           tone: PillTone.warning,
+          detail: 'Groups › Payments',
           onTap: () {
             sharedHub.focusWaiting();
             navigation.select(AppDestination.shared, tab: 'Payments');
@@ -261,12 +383,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         SidebarNotice(
           '$waiting waiting to sync',
           icon: Icons.cloud_upload_outlined,
+          detail: 'Profile › Connection',
           onTap: () => utilities('Connection'),
         ),
       if (local != null && !session.local && session.syncLabel == 'Signed out')
         SidebarNotice(
           'Sync needs you to sign in',
           icon: Icons.no_accounts_outlined,
+          detail: 'Profile › Connection',
           tone: PillTone.warning,
           onTap: () => utilities('Connection'),
         ),
@@ -274,6 +398,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         SidebarNotice(
           'Sync needs review',
           icon: Icons.error_outline,
+          detail: local?.lifeOnlyReview == true
+              ? 'Life › Changes to check'
+              : 'Profile › Connection',
           tone: PillTone.warning,
           // Only Life's edits: they're looked at in Life, not on Connection.
           onTap: () => local?.lifeOnlyReview == true
@@ -321,20 +448,30 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final link in profileLinks)
         GoToEntry(
           link.label,
-          where: link.label == 'Profile and settings'
-              ? null
-              : 'Profile and settings',
+          where: link.label == 'Profile' ? null : 'Profile',
           icon: link.icon,
-          group: 'Profile and settings',
+          group: 'Profile',
           onSelected: link.onSelected,
         ),
-      if (local != null)
+      for (final (label, icon, tab) in [
+        ('Settings', Icons.settings_outlined, 'General'),
+        ('Notifications', Icons.notifications_none, 'Notifications'),
+        // Reminders used to be a Life tab; this is where they went.
+        ('Reminders', Icons.notifications_none, 'Notifications'),
+        if (local != null)
+          ('Backup & recovery', Icons.restore, 'Backup & recovery'),
+        ('Help', Icons.help_outline, 'Help'),
+      ])
         GoToEntry(
-          'Help',
-          where: 'Profile and settings',
-          icon: Icons.help_outline,
-          group: 'Profile and settings',
-          onSelected: () => utilities('Help'),
+          label,
+          where: label == 'Settings'
+              ? null
+              : label == tab
+              ? 'Settings'
+              : 'Settings › $tab',
+          icon: icon,
+          group: 'Settings',
+          onSelected: () => openSettings(tab),
         ),
     ];
   }
@@ -694,13 +831,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         container: true,
         button: true,
         label: 'Profile and settings',
-        onTap: utilities,
+        onTap: profileSheet,
         excludeSemantics: true,
         child: SizedBox.square(
           dimension: hitTarget(context),
           child: Pressable(
             key: const ValueKey('shell-profile'),
-            onTap: utilities,
+            onTap: profileSheet,
             radius: Radii.pill,
             child: Center(child: ProfileInitial(name: session.profile.name)),
           ),
@@ -721,7 +858,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           tooltip: 'Go to',
           onPressed: goTo,
         ),
-      if (!(desktop && titleBar)) NotificationsButton(notices: notices),
+      if (!(desktop && titleBar))
+        NotificationsButton(
+          notices: notices,
+          coming: coming,
+          onSeeAll: openCalendar,
+          onSettings: () => openSettings('Notifications'),
+        ),
       profile,
     ];
     final bar = desktop
@@ -931,6 +1074,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               onStatus: syncDetails,
               onHideAmounts: session.togglePrivacy,
               onCalendar: () => openCalendar(),
+              coming: coming,
+              onNotificationSettings: () => openSettings('Notifications'),
+              calendar: lifeShownTabs(lifeHubOf(session)).contains('Calendar'),
             ),
             child: PopScope(
               canPop:
@@ -1008,10 +1154,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                           () =>
                                               widget.settings.themeMode = mode,
                                         ),
-                                    onSettings: utilities,
-                                    onHelp: () => utilities(
-                                      local == null ? 'Profile' : 'Help',
-                                    ),
+                                    onSettings: openSettings,
+                                    onHelp: () => openSettings('Help'),
                                     toggle: canExpand
                                         ? () => setState(
                                             () => expanded = !isExpanded,

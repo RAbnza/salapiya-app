@@ -13,8 +13,6 @@ import '../../../life/progress_forms.dart';
 import '../../../life/progress_pages.dart';
 import '../../../life/progress_tab.dart';
 import '../../../life/tasks_tab.dart';
-import '../../../life/reminder_data.dart' show setReminders;
-import '../../../life/reminders_tab.dart';
 import '../../../local/finance_domain.dart' show civilToday;
 import '../../../local/local_runtime.dart';
 
@@ -46,15 +44,19 @@ Future<void> editPersonalEvent(
   PersonalEvent? event,
 }) => openEventForm(context, s, id: event?.id);
 
-/// Life's tabs, in order. Calendar and Reminders can't be hidden.
-const lifeTabs = [
-  'Calendar',
-  'Tasks',
-  'Reminders',
-  'Learning',
-  'Books',
-  'Career',
-];
+/// Life's tabs, in order. Any can be hidden, as long as one stays.
+/// Reminders moved to Settings › Notifications.
+const lifeTabs = ['Calendar', 'Tasks', 'Learning', 'Books', 'Career'];
+
+/// The tabs Life shows on this device, in order. Never empty: Preferences
+/// keeps one on, and if a saved value hides them all, Calendar shows.
+List<String> lifeShownTabs(LifeHub hub) {
+  final shown = [
+    for (final t in lifeTabs)
+      if (hub.tabShown(t)) t,
+  ];
+  return shown.isEmpty ? const ['Calendar'] : shown;
+}
 
 class LifeScreen extends StatefulWidget {
   const LifeScreen({
@@ -82,10 +84,7 @@ class _LifeScreenState extends State<LifeScreen> {
     setState(() => tab = t);
   }
 
-  List<String> get visibleTabs => [
-    for (final t in lifeTabs)
-      if (hub.tabShown(t)) t,
-  ];
+  List<String> get visibleTabs => lifeShownTabs(hub);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -93,8 +92,9 @@ class _LifeScreenState extends State<LifeScreen> {
     builder: (context, _) {
       final source = lifeSource(context, s);
       final android = !isDesktop(context);
-      // A tab hidden in Preferences while open goes back to the Calendar.
-      final current = visibleTabs.contains(tab) ? tab : 'Calendar';
+      // A hidden tab, or one that's gone, falls back to the first one shown.
+      final shown = visibleTabs;
+      final current = shown.contains(tab) ? tab : shown.first;
       final today = source.today;
       final calendar = LifeCalendar(
         source.rowsThrough(lifeWindowEnd(today, today)),
@@ -134,24 +134,17 @@ class _LifeScreenState extends State<LifeScreen> {
               ? career.dueToday
               : calendar.onToday.length);
       final week = calendar.thisWeek.length;
-      final reminding = current == 'Reminders';
       // The Calendar's counts include money dues, which an unfinished
       // download leaves out, so its tiles read "Not available yet" and the
       // header counts nothing either.
       final unknown =
-          !source.complete &&
-          !reminding &&
-          !onTasks &&
-          entries == null &&
-          !onCareer;
+          !source.complete && !onTasks && entries == null && !onCareer;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LifeHeader(
             today: today,
-            caption: reminding
-                ? '${setReminders(source.reminders?.rows ?? const [])} set on this device'
-                : onTasks
+            caption: onTasks
                 ? '${tasks.toDo} to do'
                 : entries != null
                 ? entryType == LifeType.book
@@ -162,9 +155,7 @@ class _LifeScreenState extends State<LifeScreen> {
                 : unknown
                 ? null
                 : '$week ${week == 1 ? 'thing' : 'things'} this week',
-            actions: reminding
-                ? const []
-                : entryType != null
+            actions: entryType != null
                 ? [
                     (
                       label: ProgressWords.of(entryType).adding,
@@ -181,7 +172,7 @@ class _LifeScreenState extends State<LifeScreen> {
                     ),
                   ]
                 : widget.actions,
-            pill: reminding || unknown
+            pill: unknown
                 ? null
                 : late > 0
                 ? StatusPill(
@@ -198,10 +189,8 @@ class _LifeScreenState extends State<LifeScreen> {
                 : null,
             onPill: onTasks || entries != null || onCareer
                 ? null
-                : () {
-                    hub.select(today);
-                    if (current != 'Calendar') selectTab('Calendar');
-                  },
+                // Only the Calendar is left here, and it shows today.
+                : () => hub.select(today),
           ),
           // Android's header row is already a 48 target; keep the tabs close.
           SizedBox(height: android ? Space.xs : Space.lg),
@@ -239,9 +228,7 @@ class _LifeScreenState extends State<LifeScreen> {
             InlineNotice(hub.problem!, live: true),
             SizedBox(height: Space.cardGapOf(context)),
           ],
-          if (reminding)
-            LifeRemindersTab(source: source, hub: hub)
-          else if (current == 'Tasks')
+          if (current == 'Tasks')
             LifeTasksTab(
               source: source,
               hub: hub,

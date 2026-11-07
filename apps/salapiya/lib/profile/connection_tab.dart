@@ -279,7 +279,7 @@ class _Waiting extends StatelessWidget {
               AdaptiveRow(
                 key: const ValueKey('waiting-shared'),
                 leading: Icons.group_outlined,
-                title: 'Shared Expenses',
+                title: 'Groups',
                 // Nothing can clear these yet, so the row says where they
                 // are and the bell stays quiet.
                 subtitle: f.sharedReview == 0

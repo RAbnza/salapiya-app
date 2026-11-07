@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/profile/profile_data.dart' show profileCaption;
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
@@ -167,7 +168,7 @@ void main() {
     // The status opens the sync details (the demo has one settings page).
     await tester.tap(sync);
     await tester.pumpAndSettle();
-    expect(shellOf(tester).pages.single.title, 'Profile and settings');
+    expect(shellOf(tester).pages.single.title, 'Profile');
     expect(tester.takeException(), isNull);
     semantics.dispose();
   }, variant: windows);
@@ -473,10 +474,34 @@ void main() {
     );
     await tester.tap(bell);
     await tester.pumpAndSettle();
-    expect(find.text('NEEDS ATTENTION'), findsOneWidget);
+    expect(find.text('NEEDS YOU'), findsOneWidget);
+    expect(find.text('Groups › Payments'), findsOneWidget);
     await tapKey(tester, 'notice-1 payment to confirm');
     expect(shellOf(tester).destination, AppDestination.shared);
     expect(shellOf(tester).tab, 'Payments');
+
+    // The panel's gear opens Settings › Notifications; the profile card's
+    // menu opens Profile in its place, and the footer's Settings swaps back.
+    await tester.tap(bell);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'notices-settings');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.byKey(const ValueKey('life-reminders')), findsOneWidget);
+    await tapKey(tester, 'shell-profile');
+    await tapKey(tester, 'profile-menu-Profile');
+    expect(shellOf(tester).pages.single.title, 'Profile');
+    // Backup & recovery is on Settings, so At a glance's row swaps pages.
+    await tapKey(tester, 'glance-backup');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.text(profileCaption('Backup & recovery')), findsOneWidget);
+    await tapKey(tester, 'shell-profile');
+    await tapKey(tester, 'profile-menu-Profile');
+    expect(shellOf(tester).pages.single.title, 'Profile');
+    await tapKey(tester, 'shell-settings');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.text('Appearance'), findsOneWidget);
+    shellOf(tester).select(AppDestination.shared);
+    await tester.pumpAndSettle();
 
     // Quick create follows the section: Debts, then Overview.
     await tapKey(tester, 'nav-debts');

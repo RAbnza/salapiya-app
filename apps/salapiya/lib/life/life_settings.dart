@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../features/life/presentation/life_screen.dart'
+    show lifeShownTabs, lifeTabs;
 import '../prototype/scenarios.dart';
 import 'device_reminders.dart';
 import 'life_data.dart';
@@ -39,22 +41,26 @@ class _LifeSettingsState extends State<LifeSettings> {
       builder: (context, _) {
         final view = hub.view;
         final tabs = view['tabs'] as Map, calendar = view['calendar'] as Map;
+        final shown = lifeShownTabs(hub);
         final show = OverviewCard(
           key: const ValueKey('life-settings-tabs'),
           title: 'Show in Life',
-          caption: 'Hiding a tab keeps everything in it',
+          caption: 'Hiding a tab keeps everything in it. One always stays.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final tab in const ['Tasks', 'Learning', 'Books', 'Career'])
+              for (final tab in lifeTabs)
                 SwitchRow(
                   label: tab,
                   switchKey: ValueKey('life-setting-$tab'),
-                  value: tabs[tab] != false,
-                  onChanged: (v) => save(hub, {
-                    ...view,
-                    'tabs': {...tabs, tab: v},
-                  }),
+                  value: shown.contains(tab),
+                  // The last tab shown can't be hidden.
+                  onChanged: shown.length == 1 && shown.contains(tab)
+                      ? null
+                      : (v) => save(hub, {
+                          ...view,
+                          'tabs': {...tabs, tab: v},
+                        }),
                 ),
             ],
           ),

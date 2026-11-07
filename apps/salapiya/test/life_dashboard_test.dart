@@ -207,13 +207,18 @@ void main() {
   });
 
   group('Reminders', () {
+    // Settings › Notifications shows this tab; ReminderCenter is the same
+    // tab as a page.
     Widget reminders(PrototypeSession session) => Scaffold(
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.lg),
-        child: LifeScreen(
-          key: UniqueKey(),
-          session: session,
-          initial: 'Reminders',
+        child: ListenableBuilder(
+          listenable: Listenable.merge([session, lifeHubOf(session)]),
+          builder: (context, _) => LifeRemindersTab(
+            key: UniqueKey(),
+            source: lifeSource(context, session),
+            hub: lifeHubOf(session),
+          ),
         ),
       ),
     );
@@ -519,7 +524,9 @@ void main() {
       expect(hub.tabShown('Tasks'), isTrue);
     });
 
-    testWidgets('Reminders can’t be hidden, and Tasks can', (tester) async {
+    testWidgets('Tasks can be hidden, and Life has no Reminders tab', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       final hub = lifeHubOf(session);
@@ -539,8 +546,70 @@ void main() {
       );
       // The hidden tab it opened on falls back to the Calendar.
       expect(find.byKey(const ValueKey('Tasks')), findsNothing);
-      expect(find.byKey(const ValueKey('Reminders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('Reminders')), findsNothing);
       expect(find.text('Coming up'), findsOneWidget);
+    });
+
+    testWidgets('Calendar can be hidden, and the last tab stays', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final hub = lifeHubOf(session);
+      await hub.saveView({
+        ...hub.view,
+        'tabs': {
+          'Calendar': false,
+          'Tasks': true,
+          'Learning': false,
+          'Books': false,
+          'Career': false,
+        },
+      });
+      await app(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(child: LifeScreen(session: session)),
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      // It opened on the hidden Calendar, so the first tab shown is used.
+      expect(find.byKey(const ValueKey('Calendar')), findsNothing);
+      expect(find.byKey(const ValueKey('Tasks')), findsOneWidget);
+      expect(find.text('Next up'), findsOneWidget);
+
+      // Tasks is the last one shown, so its switch can't turn off.
+      await app(
+        tester,
+        LifeSettings(key: UniqueKey(), session: session),
+        platform: windows,
+        width: 1440,
+      );
+      final last = tester.widget<SwitchRow>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('life-setting-Tasks')),
+          matching: find.byType(SwitchRow),
+        ),
+      );
+      expect(last.onChanged, isNull);
+      final calendar = tester.widget<SwitchRow>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('life-setting-Calendar')),
+          matching: find.byType(SwitchRow),
+        ),
+      );
+      expect(calendar.value, isFalse);
+      expect(calendar.onChanged, isNotNull);
+
+      // Reminders was never a stored tab, so a value naming it is refused.
+      expect(
+        () => validateLifeView({
+          ...hub.view,
+          'tabs': {'Reminders': false},
+        }),
+        throwsA(anything),
+      );
     });
   });
 

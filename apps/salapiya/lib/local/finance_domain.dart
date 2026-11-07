@@ -318,7 +318,7 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
   if (['correction', 'reversal', 'refund'].contains(cmd.kind) &&
       value('source').isNotEmpty &&
       s.revision(value('source')).values.containsKey('sharedGroup')) {
-    reject('This record is linked to Shared Expenses, so it’s changed there.');
+    reject('This record is linked to Groups, so it’s changed there.');
   }
   BigInt amount(String key, {bool zero = false, bool signed = false}) {
     try {

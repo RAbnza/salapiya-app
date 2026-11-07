@@ -84,7 +84,7 @@ class _GooglePageState extends State<GooglePage> {
                 'device, or deleting the account.'
           : 'Salapiya found $found on this Google account. It downloads to '
                 'this device, and nothing here needs uploading. To undo this, '
-                'remove it in Profile and settings › Devices. Your account '
+                'remove it in Profile › Devices. Your account '
                 'isn’t affected.',
     );
     if (yes == true) await a.confirmConnection();

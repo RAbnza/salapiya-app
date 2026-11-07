@@ -33,12 +33,28 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens Profile and settings: directly from the header button, or through
-/// the sidebar's profile menu.
-Future<void> openProfile(WidgetTester tester) async {
-  await tapVisible(tester, find.byKey(const ValueKey('shell-profile')));
-  final item = find.byKey(const ValueKey('profile-menu-Profile and settings'));
-  if (item.evaluate().isNotEmpty) await tapVisible(tester, item);
+/// Opens Profile: through the sidebar's profile menu, or the header button's
+/// sheet (Android and Windows below 600). Android hides the header while a
+/// page is open, so an open page closes first.
+Future<void> openProfile(WidgetTester tester) =>
+    _throughProfile(tester, 'Profile');
+
+/// Opens Settings: the sidebar footer's Settings, or the header button's
+/// sheet.
+Future<void> openSettings(WidgetTester tester) async {
+  final footer = find.byKey(const ValueKey('shell-settings'));
+  if (footer.evaluate().isNotEmpty) return tapVisible(tester, footer);
+  await _throughProfile(tester, 'Settings');
+}
+
+Future<void> _throughProfile(WidgetTester tester, String row) async {
+  final button = find.byKey(const ValueKey('shell-profile'));
+  while (button.evaluate().isEmpty) {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  }
+  await tapVisible(tester, button);
+  await tapVisible(tester, find.byKey(ValueKey('profile-menu-$row')));
 }
 
 /// Shared native/widget acceptance journey; never captures screenshots.
@@ -158,11 +174,12 @@ Future<void> shellJourney(WidgetTester tester) async {
   expect(find.text('₱29,300.75'), findsNothing);
   await tester.tap(find.byKey(const ValueKey('shell-hide-amounts')));
   await tester.pumpAndSettle();
-  await openProfile(tester);
+  await openSettings(tester);
   await tapVisible(tester, find.text('Dark'));
   expect(settings.themeMode, ThemeMode.dark);
   await tapVisible(tester, find.byKey(const ValueKey('profile-reduce-motion')));
   expect(settings.reduceMotion, isTrue);
+  await openProfile(tester);
   await tapVisible(tester, find.byKey(const ValueKey('demo-craft-effects')));
   expect(settings.effects, isFalse);
   await tapVisible(tester, find.text('First-run preview'));

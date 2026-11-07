@@ -87,7 +87,7 @@ void planCard(FinanceRuleContext c) {
       if (purchase.values['card'] != card.actionId ||
           purchase.date.compareTo(c.date) > 0) {
         reject(
-          'Choose a purchase on this card, dated on or before the refund. A shared purchase is refunded in Shared Expenses.',
+          'Choose a purchase on this card, dated on or before the refund. A shared purchase is refunded in Groups.',
         );
       }
       c.total = c.money('amount');
@@ -124,9 +124,7 @@ void planCard(FinanceRuleContext c) {
       c.post('card_liability', c.total);
       if (sharedPurchase) {
         c.post('shared_clearing', -c.total);
-        c.effects.add(
-          'The card credit waits until you apply it in Shared Expenses.',
-        );
+        c.effects.add('The card credit waits until you apply it in Groups.');
       } else {
         c.expense(-c.total);
       }

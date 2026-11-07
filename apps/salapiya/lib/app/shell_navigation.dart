@@ -14,9 +14,9 @@ IconData destinationIcon(AppDestination destination) => switch (destination) {
   AppDestination.life => Icons.spa_outlined,
 };
 
-/// The dock label; screen readers still hear the full name.
-String dockLabel(AppDestination destination) =>
-    destination == AppDestination.shared ? 'Shared' : destination.label;
+/// The dock label. Every section's name fits the dock now that Shared
+/// Expenses is called Groups.
+String dockLabel(AppDestination destination) => destination.label;
 
 /// One page open over a destination, as the breadcrumb names it.
 @immutable
@@ -160,7 +160,8 @@ class ShellNavigation extends ChangeNotifier {
       ('money/transaction/', 'Transaction'),
       ('shared/bill/', 'Bill'),
       ('debt/', 'Debt'),
-      ('profile', 'Profile and settings'),
+      ('profile', 'Profile'),
+      ('settings', 'Settings'),
       ('life/', 'Life'),
     ]) {
       if (name.startsWith(prefix)) return label;
@@ -305,11 +306,15 @@ class SidebarNotice {
     this.label, {
     required this.icon,
     this.tone = PillTone.neutral,
+    this.detail,
     this.onTap,
   });
   final String label;
   final IconData icon;
   final PillTone tone;
+
+  /// Where it's handled, as the bell's second line ("Groups › Payments").
+  final String? detail;
   final VoidCallback? onTap;
 }
 
@@ -1321,17 +1326,11 @@ class _ProfileCard extends StatelessWidget {
         void toggle() =>
             controller.isOpen ? controller.close() : controller.open();
         final status = this.status;
-        final semantics = [
-          'Profile and settings',
-          name,
-          ?status?.label,
-        ].join(', ');
+        final semantics = ['Profile', name, ?status?.label].join(', ');
         if (compact) {
           return Center(
             child: Tooltip(
-              message: status == null
-                  ? 'Profile and settings'
-                  : 'Profile and settings · ${status.label}',
+              message: status == null ? 'Profile' : 'Profile · ${status.label}',
               child: Semantics(
                 container: true,
                 onTap: toggle,
@@ -1759,7 +1758,7 @@ class _GoToDialogState extends State<_GoToDialog> {
 }
 
 /// Android's Go to: a back arrow and the search field, then the entries in a
-/// card per group (Sections, Tabs, New, Profile and settings), closing with
+/// card per group (Sections, Tabs, New, Profile, Settings), closing with
 /// [ListEnd]. Typing filters inside the groups; empty ones go.
 class _GoToPage extends StatefulWidget {
   const _GoToPage(this.entries);

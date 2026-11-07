@@ -166,8 +166,7 @@ void main() {
         SalapiyaApp(settings: settings, session: session),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shell-profile')));
-      await tester.pumpAndSettle();
+      await openProfile(tester);
       for (final scenario in OverviewScenario.values) {
         session.select(scenario);
         await tester.pumpAndSettle();

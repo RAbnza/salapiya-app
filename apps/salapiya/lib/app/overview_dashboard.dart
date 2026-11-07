@@ -287,7 +287,10 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           d.day,
         ).toIso8601String().substring(0, 10),
       ),
-      primary: const ModalAction('Open Life › Calendar', value: true),
+      // A Calendar hidden in Life's preferences isn't offered.
+      primary: lifeShownTabs(lifeHubOf(widget.session)).contains('Calendar')
+          ? const ModalAction('Open Life › Calendar', value: true)
+          : null,
       secondary: const ModalAction.cancel(label: 'Close'),
     );
     if (go == true) {
@@ -658,7 +661,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         ? null
         : RowsCard(
             key: const ValueKey('overview-shared'),
-            title: 'Shared Expenses',
+            title: 'Groups',
             caption: 'What needs you in your groups',
             rows: source.shared,
             action: CardLink(

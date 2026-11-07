@@ -631,8 +631,8 @@ void main() {
       expect(find.bySemanticsLabel('Salapiya'), findsOneWidget);
       expect(find.textContaining('in one place'), findsOneWidget);
       expect(find.textContaining('never moves money'), findsOneWidget);
-      // The sample has a Shared Expenses card too.
-      for (final section in ['Money', 'Debts', 'Shared Expenses', 'Life']) {
+      // The sample has a Groups card too.
+      for (final section in ['Money', 'Debts', 'Groups', 'Life']) {
         expect(find.text(section), findsWidgets, reason: section);
       }
       await tester.tap(find.byKey(const ValueKey('greeting-start')));
@@ -713,7 +713,7 @@ void main() {
         size: const Size(360, 780),
       );
       expect(find.byKey(const ValueKey('greeting-preview')), findsNothing);
-      expect(find.text('Shared Expenses'), findsOneWidget);
+      expect(find.text('Groups'), findsOneWidget);
     });
 
     testWidgets('a screen too short still reaches everything', (tester) async {
@@ -756,7 +756,7 @@ void main() {
         scale: 2,
       );
       expect(find.byKey(const ValueKey('greeting-preview')), findsNothing);
-      expect(find.text('Shared Expenses'), findsOneWidget);
+      expect(find.text('Groups'), findsOneWidget);
     });
 
     testWidgets('a second press does nothing more', (tester) async {

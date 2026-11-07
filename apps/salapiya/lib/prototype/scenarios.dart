@@ -10,7 +10,7 @@ enum AppDestination {
   overview('Overview'),
   money('Money'),
   debts('Debts'),
-  shared('Shared Expenses'),
+  shared('Groups'),
   life('Life');
 
   const AppDestination(this.label);

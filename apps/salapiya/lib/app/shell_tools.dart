@@ -8,12 +8,45 @@ import 'shell_navigation.dart';
 // bell, the sync status and Hide amounts. The Windows title bar shows them as
 // compact pointer controls; Android's app bar and status row at touch size.
 
-/// The bell: what needs the user (payments to confirm, waiting to sync, sync
-/// needs review, signed out), each row going where it's handled. A menu on
-/// Windows, a bottom sheet on Android.
+/// Something due soon, for the bell's Coming up: an overdue or upcoming due,
+/// task or event, from the same rows as Life's Calendar.
+@immutable
+class ComingNotice {
+  const ComingNotice(
+    this.title, {
+    required this.icon,
+    required this.detail,
+    this.late = false,
+    this.onTap,
+  });
+  final String title, detail;
+  final IconData icon;
+  final bool late;
+  final VoidCallback? onTap;
+}
+
+/// The bell and its notification panel: Needs you (payments to confirm,
+/// waiting to sync, sync needs review, signed out) and Coming up (overdue and
+/// the next three days, at most six), each row going where it's handled. A
+/// panel under the bell on Windows, a bottom sheet on Android.
 class NotificationsButton extends StatelessWidget {
-  const NotificationsButton({super.key, required this.notices});
+  const NotificationsButton({
+    super.key,
+    required this.notices,
+    this.coming,
+    this.onSeeAll,
+    this.onSettings,
+  });
   final List<SidebarNotice> notices;
+
+  /// Read when the panel opens, so the shell doesn't work it out every frame.
+  final List<ComingNotice> Function()? coming;
+
+  /// Coming up's See all, and the panel's way to Settings › Notifications.
+  final VoidCallback? onSeeAll, onSettings;
+
+  /// Coming up's limit.
+  static const comingShown = 6;
 
   Widget bell(BuildContext context, VoidCallback onPressed) {
     final c = CraftTheme.of(context);
@@ -43,77 +76,295 @@ class NotificationsButton extends StatelessWidget {
   }
 
   Future<void> sheet(BuildContext context) async {
-    final c = CraftTheme.of(context);
-    final chosen = await showAppSheet<SidebarNotice>(
+    VoidCallback? chosen;
+    await showAppSheet<void>(
       context,
-      title: 'Needs attention',
-      body: notices.isEmpty
-          ? const EmptyState(
-              icon: Icons.check_circle_outline,
-              title: 'Nothing needs attention',
-              message: 'Payments to confirm and sync problems show here.',
-            )
-          : Builder(
-              builder: (sheet) => ListGroup(
-                leading: true,
-                children: [
-                  for (final notice in notices)
-                    ListRow(
-                      key: ValueKey('notice-${notice.label}'),
-                      title: notice.label,
-                      leading: notice.icon,
-                      leadingColor: StatusPill.colors(c, notice.tone).$1,
-                      onTap: () => Navigator.pop(sheet, notice),
-                    ),
-                ],
-              ),
-            ),
+      title: 'Notifications',
+      body: Builder(
+        builder: (sheet) => NotificationPanel(
+          notices: notices,
+          coming: coming?.call() ?? const [],
+          onSeeAll: onSeeAll,
+          onSettings: onSettings,
+          close: (then) {
+            chosen = then;
+            Navigator.pop(sheet);
+          },
+        ),
+      ),
       primary: null,
       secondary: const ModalAction.cancel(label: 'Close'),
     );
-    chosen?.onTap?.call();
+    chosen?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     if (!isDesktop(context)) return bell(context, () => sheet(context));
-    final c = CraftTheme.of(context);
     return MenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Space.md,
-            Space.sm,
-            Space.md,
-            Space.xs,
-          ),
-          child: Text(
-            'NEEDS ATTENTION',
-            style: Theme.of(context).textTheme.labelSmall
-                ?.copyWith(color: c.secondary),
+        // Built when it opens, so Coming up is current.
+        Builder(
+          builder: (context) => SizedBox(
+            width: Space.popoverMaxWidth,
+            child: NotificationPanel(
+              header: true,
+              notices: notices,
+              coming: coming?.call() ?? const [],
+              onSeeAll: onSeeAll,
+              onSettings: onSettings,
+              close: (then) {
+                MenuController.maybeOf(context)?.close();
+                then?.call();
+              },
+            ),
           ),
         ),
-        if (notices.isEmpty)
-          const MenuItemButton(
-            leadingIcon: Icon(Icons.check_circle_outline),
-            child: Text('Nothing needs attention'),
-          )
-        else
-          for (final notice in notices)
-            MenuItemButton(
-              key: ValueKey('notice-${notice.label}'),
-              leadingIcon: Icon(
-                notice.icon,
-                color: StatusPill.colors(c, notice.tone).$1,
-              ),
-              onPressed: notice.onTap,
-              child: Text(notice.label),
-            ),
       ],
       builder: (context, controller, _) => bell(
         context,
         () => controller.isOpen ? controller.close() : controller.open(),
+      ),
+    );
+  }
+}
+
+/// The bell's panel, the same on both platforms. Windows adds a header with
+/// a settings button ([header]); Android's sheet has the title, so its way to
+/// Settings is the last row.
+class NotificationPanel extends StatelessWidget {
+  const NotificationPanel({
+    super.key,
+    required this.notices,
+    required this.coming,
+    required this.close,
+    this.onSeeAll,
+    this.onSettings,
+    this.header = false,
+  });
+  final List<SidebarNotice> notices;
+  final List<ComingNotice> coming;
+
+  /// Closes the panel, then does what was chosen.
+  final void Function(VoidCallback? then) close;
+  final VoidCallback? onSeeAll, onSettings;
+  final bool header;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final pad = header ? Space.md : 0.0;
+    Widget eyebrow(String label) => Padding(
+      padding: EdgeInsets.fromLTRB(pad, Space.md, pad, Space.xs),
+      child: Text(label, style: text.labelSmall?.copyWith(color: c.secondary)),
+    );
+    final shown = coming.take(NotificationsButton.comingShown).toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: header ? Space.sm : 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (header)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.md,
+                Space.xs,
+                Space.xs,
+                0,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text('Notifications', style: text.titleSmall),
+                    ),
+                  ),
+                  if (onSettings != null)
+                    AppIconButton(
+                      key: const ValueKey('notices-settings'),
+                      icon: Icons.settings_outlined,
+                      tooltip: 'Notification settings',
+                      onPressed: () => close(onSettings),
+                    ),
+                ],
+              ),
+            ),
+          if (notices.isEmpty && shown.isEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: pad,
+                vertical: Space.lg,
+              ),
+              child: Column(
+                children: [
+                  _NoticeBadge(
+                    icon: Icons.check,
+                    tone: PillTone.success,
+                    large: true,
+                  ),
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    'You’re all caught up',
+                    key: const ValueKey('notices-empty'),
+                    style: text.titleSmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    'Payments to confirm, sync problems and what’s due soon '
+                    'show here.',
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          if (notices.isNotEmpty) ...[
+            eyebrow('NEEDS YOU'),
+            for (final n in notices)
+              _NoticeRow(
+                key: ValueKey('notice-${n.label}'),
+                icon: n.icon,
+                tone: n.tone,
+                title: n.label,
+                detail: n.detail,
+                inset: pad,
+                onTap: () => close(n.onTap),
+              ),
+          ],
+          if (shown.isNotEmpty) ...[
+            eyebrow('COMING UP'),
+            for (final (i, n) in shown.indexed)
+              _NoticeRow(
+                key: ValueKey('coming-$i'),
+                icon: n.icon,
+                tone: n.late ? PillTone.overdue : PillTone.information,
+                title: n.title,
+                detail: n.detail,
+                inset: pad,
+                onTap: () => close(n.onTap),
+              ),
+            if (onSeeAll != null)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: CardLink(
+                    coming.length > shown.length
+                        ? 'See all ${coming.length}'
+                        : 'See all',
+                    key: const ValueKey('notices-see-all'),
+                    onPressed: () => close(onSeeAll),
+                  ),
+                ),
+              ),
+          ],
+          if (!header && onSettings != null) ...[
+            const Divider(height: Space.lg),
+            _NoticeRow(
+              key: const ValueKey('notices-settings'),
+              icon: Icons.settings_outlined,
+              tone: PillTone.neutral,
+              title: 'Notification settings',
+              detail: null,
+              inset: 0,
+              onTap: () => close(onSettings),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A round, tinted icon, so each row reads at a glance.
+class _NoticeBadge extends StatelessWidget {
+  const _NoticeBadge({
+    required this.icon,
+    required this.tone,
+    this.large = false,
+  });
+  final IconData icon;
+  final PillTone tone;
+  final bool large;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final (ink, fill) = StatusPill.colors(c, tone);
+    final size = large ? Space.xxxl : Space.xxl;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: fill,
+        shape: BoxShape.circle,
+        border: c.highContrast ? Border.all(color: ink) : null,
+      ),
+      child: Icon(icon, size: large ? Space.xl : Space.lg, color: ink),
+    );
+  }
+}
+
+/// One row of the panel: the badge, a line, and where or when.
+class _NoticeRow extends StatelessWidget {
+  const _NoticeRow({
+    super.key,
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.detail,
+    required this.inset,
+    required this.onTap,
+  });
+  final IconData icon;
+  final PillTone tone;
+  final String title;
+  final String? detail;
+  final double inset;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      container: true,
+      label: [title, ?detail].join(', '),
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Pressable(
+        onTap: onTap,
+        radius: Radii.controlOf(context),
+        padding: EdgeInsets.symmetric(horizontal: inset, vertical: Space.sm),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: hitTarget(context) - Space.lg),
+          child: Row(
+            children: [
+              _NoticeBadge(icon: icon, tone: tone),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: text.titleSmall),
+                    if (detail != null)
+                      Text(
+                        detail!,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.sm),
+              Icon(Icons.chevron_right, size: Space.lg, color: c.secondary),
+            ],
+          ),
+        ),
       ),
     );
   }
