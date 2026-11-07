@@ -45,6 +45,263 @@ bool infoFocused() =>
     FocusManager.instance.primaryFocus?.debugLabel == 'InfoControl';
 
 void main() {
+  group('SwipeTabs', () {
+    const tabs = ['One', 'Two', 'Three'];
+    const bodyKey = ValueKey('swipe-body');
+    Finder body() => find.byKey(bodyKey);
+
+    Future<ValueNotifier<String>> pumpSwipe(
+      WidgetTester tester, {
+      TargetPlatform platform = TargetPlatform.android,
+      bool reduced = false,
+      Widget Function(String tab)? content,
+    }) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        harness(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => SwipeTabs<String>(
+                  tabs: tabs,
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                  child: SizedBox(
+                    key: bodyKey,
+                    height: Space.xxxl * 4,
+                    child: content?.call(tab) ?? Text(tab),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          platform: platform,
+        ),
+      );
+      return selected;
+    }
+
+    Future<void> fling(WidgetTester tester, Finder at, double dx) async {
+      await tester.fling(at, Offset(dx, 0), SwipeTabs.flingVelocity * 2);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a fling moves one tab either way and stops at the ends', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body());
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Two');
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Three');
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Three');
+      // Back where it was after giving a little at the end.
+      expect(tester.getTopLeft(body()), home);
+      for (final expected in ['Two', 'One', 'One']) {
+        await fling(tester, body(), Space.xxxl * 2);
+        expect(selected.value, expected);
+      }
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('a slow drag counts only past a third of the width', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body());
+      final third = tester.getSize(body()).width / 3;
+      await tester.timedDrag(
+        body(),
+        Offset(-third + Space.lg, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(selected.value, 'One');
+      expect(tester.getTopLeft(body()), home);
+      await tester.timedDrag(
+        body(),
+        Offset(-third - Space.xxl, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Two');
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('the content follows the finger and gives little at an end', (
+      tester,
+    ) async {
+      await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      final gesture = await tester.startGesture(tester.getCenter(body()));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(-Space.md, 0));
+        await tester.pump();
+      }
+      expect(tester.getTopLeft(body()).dx, lessThan(home - Space.xxxl));
+      for (var i = 0; i < 30; i++) {
+        await gesture.moveBy(const Offset(Space.md, 0));
+        await tester.pump();
+      }
+      // Past the first tab: resisted, and never more than edgeTravel.
+      final past = tester.getTopLeft(body()).dx - home;
+      expect(past, greaterThan(0));
+      expect(past, lessThanOrEqualTo(SwipeTabs.edgeTravel));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+    });
+
+    testWidgets(
+      'an inner sideways scroller and a NoTabSwipe keep their drags',
+      (tester) async {
+        var panned = 0;
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final selected = await pumpSwipe(
+          tester,
+          content: (_) => Column(
+            children: [
+              SizedBox(
+                key: const ValueKey('swipe-scroller'),
+                height: Space.xxxl,
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  scrollDirection: Axis.horizontal,
+                  child: const SizedBox(width: Space.formMaxWidth * 2),
+                ),
+              ),
+              // fl_chart's pan needs a longer drag than the swipe does.
+              NoTabSwipe(
+                child: GestureDetector(
+                  key: const ValueKey('swipe-chart'),
+                  // Hit like fl_chart's render box, which hits itself.
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (_) => panned++,
+                  child: const SizedBox(height: Space.xxxl, width: 1e6),
+                ),
+              ),
+              SizedBox(
+                key: const ValueKey('swipe-open'),
+                height: Space.xxxl,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (_) {},
+                ),
+              ),
+            ],
+          ),
+        );
+        await fling(tester, find.byKey(const ValueKey('swipe-scroller')), -100);
+        expect(selected.value, 'One');
+        expect(scroll.offset, greaterThan(0));
+        await fling(tester, find.byKey(const ValueKey('swipe-chart')), -100);
+        expect(selected.value, 'One');
+        expect(panned, greaterThan(0));
+        // The same pan without NoTabSwipe loses to the swipe.
+        await fling(tester, find.byKey(const ValueKey('swipe-open')), -100);
+        expect(selected.value, 'Two');
+      },
+    );
+
+    testWidgets('reduced motion changes the tab without moving anything', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester, reduced: true);
+      final home = tester.getTopLeft(body());
+      final gesture = await tester.startGesture(tester.getCenter(body()));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(-Space.md, 0));
+        await tester.pump();
+      }
+      expect(tester.getTopLeft(body()), home);
+      await gesture.up();
+      await tester.pump();
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Two');
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('under a SwipeArea, the empty space below swipes too', (
+      tester,
+    ) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      var panned = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SalapiyaTheme.build(
+            Brightness.light,
+            platform: TargetPlatform.android,
+          ),
+          home: Scaffold(
+            // Filled, as the shell's sections are.
+            body: SizedBox.expand(
+              child: SwipeArea(
+                child: SingleChildScrollView(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (context, tab, _) => SwipeTabs<String>(
+                      tabs: tabs,
+                      selected: tab,
+                      onSelected: (t) => selected.value = t,
+                      child: Column(
+                        children: [
+                          SizedBox(height: Space.xxxl, child: Text(tab)),
+                          NoTabSwipe(
+                            child: GestureDetector(
+                              key: const ValueKey('swipe-chart'),
+                              behavior: HitTestBehavior.opaque,
+                              onPanUpdate: (_) => panned++,
+                              child: const SizedBox(
+                                height: Space.xxxl,
+                                width: double.infinity,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Well below the content, which is two rows tall.
+      final empty =
+          tester.getCenter(find.byType(Scaffold)) +
+          const Offset(0, Space.xxxl * 2);
+      await tester.flingFrom(empty, const Offset(-100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Two');
+      await tester.flingFrom(empty, const Offset(100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(selected.value, 'One');
+      // A NoTabSwipe still keeps its drags under an area.
+      await fling(tester, find.byKey(const ValueKey('swipe-chart')), -100);
+      expect(selected.value, 'One');
+      expect(panned, greaterThan(0));
+    });
+
+    testWidgets('Windows keeps the tab row for choosing', (tester) async {
+      final selected = await pumpSwipe(
+        tester,
+        platform: TargetPlatform.windows,
+      );
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'One');
+    });
+  });
+
   group('a narrow row', () {
     Future<void> show(
       WidgetTester tester,

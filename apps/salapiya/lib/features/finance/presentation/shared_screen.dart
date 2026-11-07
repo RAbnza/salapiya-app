@@ -393,7 +393,12 @@ class _SharedScreenState extends State<SharedScreen> {
           else if (g == null)
             noGroup(source)
           else
-            body(source, g),
+            SwipeTabs<String>(
+              tabs: sharedTabs,
+              selected: tab,
+              onSelected: select,
+              child: body(source, g),
+            ),
         ],
       );
     },

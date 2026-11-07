@@ -22,4 +22,5 @@ export 'secret_field.dart';
 export 'states.dart';
 export 'status.dart';
 export 'surfaces.dart';
+export 'swipe_tabs.dart';
 export 'tabs.dart';

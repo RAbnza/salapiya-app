@@ -927,14 +927,24 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           onSelected: (t) => setState(() => tab = t),
         ),
         SizedBox(height: Space.cardGapOf(context) + Space.xs),
-        for (final n in notices) ...[
-          n,
-          SizedBox(height: Space.cardGapOf(context)),
-        ],
-        DashboardGrid(
-          key: ValueKey(('overview-grid', tab)),
-          cards: android ? null : wide,
-          stacked: stacked,
+        SwipeTabs<OverviewTab>(
+          tabs: OverviewTab.values,
+          selected: tab,
+          onSelected: (t) => setState(() => tab = t),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final n in notices) ...[
+                n,
+                SizedBox(height: Space.cardGapOf(context)),
+              ],
+              DashboardGrid(
+                key: ValueKey(('overview-grid', tab)),
+                cards: android ? null : wide,
+                stacked: stacked,
+              ),
+            ],
+          ),
         ),
       ],
     );

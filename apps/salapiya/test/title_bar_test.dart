@@ -279,6 +279,71 @@ void main() {
     semantics.dispose();
   }, variant: windows);
 
+  testWidgets('New shows Money’s sections; Ctrl+N focuses the first item', (
+    tester,
+  ) async {
+    await pumpApp(tester, const Size(1440, 900));
+    await tapKey(tester, 'nav-money');
+    final dividers = find.byType(Divider).evaluate().length;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    bool focused(String label) {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return false;
+      final item = tester.element(find.widgetWithText(MenuItemButton, label));
+      var found = context == item;
+      context.visitAncestorElements((e) => !(found = found || e == item));
+      return found;
+    }
+
+    final items = [
+      for (final e in find.byType(MenuItemButton).evaluate())
+        ((e.widget as MenuItemButton).child as Text).data!,
+    ];
+    expect(items, [
+      'Log expense',
+      'Log income',
+      'Log a transfer',
+      'Log a card payment',
+      'Log a debt payment',
+      'Add a budget',
+      'Add a goal',
+      'Add a recurring item',
+      'Add a card',
+      'Add account',
+      'Import a file',
+      'Attach a file',
+    ]);
+    // A heading above each section, a divider between them.
+    for (final heading in ['Log', 'Plan', 'Cards and accounts']) {
+      expect(find.text(heading.toUpperCase()), findsOneWidget);
+    }
+    expect(find.text('IMPORT AND FILES'), findsOneWidget);
+    expect(find.byType(Divider).evaluate().length - dividers, 3);
+    expect(focused('Log expense'), isTrue);
+    // The arrow keys go past the headings to the next items.
+    for (var i = 0; i < 5; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    }
+    await tester.pumpAndSettle();
+    expect(focused('Add a budget'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+
+    // Quick create keeps the first three.
+    for (final label in ['Log expense', 'Log income', 'Log a transfer']) {
+      expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
+    }
+    expect(
+      find.byKey(const ValueKey('quick-Log a card payment')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
   testWidgets('Tab goes through the bar in reading order, then the app', (
     tester,
   ) async {

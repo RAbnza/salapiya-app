@@ -7,6 +7,7 @@ import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/life/life_hub.dart' show lifeHubOf;
 import 'package:salapiya/features/finance/presentation/financial_editor.dart';
 import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
 import 'package:salapiya/prototype/scenarios.dart';
@@ -169,6 +170,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(shell.destination, AppDestination.overview);
     expect(find.text('Available money'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  testWidgets('A swipe changes tab as a tap does, and history records it', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = PrototypeSession();
+    addTearDown(session.dispose);
+    await tester.pumpWidget(SalapiyaApp(session: session));
+    await tester.pumpAndSettle();
+    final shell = shellOf(tester);
+    // On the content, below Activity's search field and filters, which keep
+    // their own drags.
+    Future<void> swipe(String tabs, double dx) async {
+      final row = tester.getRect(find.byKey(ValueKey(tabs)));
+      await tester.flingFrom(
+        Offset(row.center.dx, 900 - Space.xxxl * 4),
+        Offset(dx, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.byKey(const ValueKey('nav-money')));
+    await tester.pumpAndSettle();
+    await swipe('money-tabs', -Space.xxxl * 2);
+    expect(crumbs(tester), ['Money', 'Activity']);
+    await swipe('money-tabs', Space.xxxl * 2);
+    expect(crumbs(tester), ['Money', 'Accounts']);
+    // Back retraces the swipes, then the switch to Money.
+    await shell.goBack();
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Money', 'Activity']);
+    await shell.goBack();
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Money', 'Accounts']);
+    await shell.goBack();
+    await tester.pumpAndSettle();
+    expect(shell.destination, AppDestination.overview);
+
+    // Life skips a tab hidden in its preferences, and stops at the first.
+    final hub = lifeHubOf(session);
+    await hub.saveView({
+      ...hub.view,
+      'tabs': {...hub.view['tabs'] as Map, 'Tasks': false},
+    });
+    await tester.tap(find.byKey(const ValueKey('nav-life')));
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'Calendar');
+    await swipe('life-tabs', Space.xxxl * 2);
+    expect(shell.tab, 'Calendar');
+    await swipe('life-tabs', -Space.xxxl * 2);
+    expect(shell.tab, 'Learning');
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  testWidgets('A short tab swipes from the empty space below it too', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(412, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = PrototypeSession()..select(OverviewScenario.empty);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(SalapiyaApp(session: session));
+    await tester.pumpAndSettle();
+    final shell = shellOf(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-money')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('Cards')));
+    await tester.pumpAndSettle();
+    final dock = tester.getRect(
+      find.byKey(const ValueKey('floating-dock-surface')),
+    );
+    // Between the empty card and the + button, and in the gutter.
+    final below = Offset(Space.sm, dock.top - Space.xxxl * 3);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('money-cards-tab'))).bottom,
+      lessThan(below.dy),
+    );
+    await tester.flingFrom(below, const Offset(-Space.xxxl * 2, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'Planning');
+    await tester.flingFrom(below, const Offset(Space.xxxl * 2, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'Cards');
     expect(tester.takeException(), isNull);
   }, variant: android);
 

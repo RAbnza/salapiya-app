@@ -692,14 +692,24 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           onSelected: select,
         ),
         SizedBox(height: Space.cardGapOf(context) + Space.xs),
-        for (final n in notices) ...[
-          n,
-          SizedBox(height: Space.cardGapOf(context)),
-        ],
-        DashboardGrid(
-          key: ValueKey(('debts-grid', tab)),
-          cards: android ? null : wide,
-          stacked: stacked,
+        SwipeTabs<DebtsTab>(
+          tabs: DebtsTab.values,
+          selected: tab,
+          onSelected: select,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final n in notices) ...[
+                n,
+                SizedBox(height: Space.cardGapOf(context)),
+              ],
+              DashboardGrid(
+                key: ValueKey(('debts-grid', tab)),
+                cards: android ? null : wide,
+                stacked: stacked,
+              ),
+            ],
+          ),
         ),
       ],
     );

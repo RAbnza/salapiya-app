@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -1881,7 +1883,9 @@ class _GoToPageState extends State<_GoToPage> {
 }
 
 /// Android primary navigation: the + button and a floating dock with the five
-/// destinations. Labels hide (icons and tooltips stay) when the dock is
+/// destinations. In portrait the + sits above the dock at its end; when the
+/// window is wider than it is tall, the dock and the + share one row,
+/// centred together. Labels hide (icons and tooltips stay) when the dock is
 /// narrow or text is large.
 class ShellBottomBar extends StatelessWidget {
   const ShellBottomBar({
@@ -1901,60 +1905,89 @@ class ShellBottomBar extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final c = CraftTheme.of(context);
+      final window = MediaQuery.sizeOf(context);
+      final landscape = window.width > window.height;
+      const padding = EdgeInsets.fromLTRB(
+        Space.md,
+        Space.sm,
+        Space.md,
+        Space.lg,
+      );
+      // In landscape the + takes its width and a gap from the dock's row.
+      final dockWidth = landscape
+          ? math.max(
+              0.0,
+              math.min(
+                Space.dockMaxWidth,
+                box.maxWidth -
+                    padding.horizontal -
+                    Space.sm -
+                    hitTarget(context),
+              ),
+            )
+          : box.maxWidth;
       final labels =
-          box.maxWidth >= labelMinWidth &&
+          dockWidth >= labelMinWidth &&
           MediaQuery.textScalerOf(context).scale(Space.lg) / Space.lg < 1.5;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-          Space.md,
-          Space.sm,
-          Space.md,
-          Space.lg,
+      final add = AppIconButton(
+        key: const ValueKey('shell-new'),
+        icon: Icons.add,
+        tooltip: 'New',
+        variant: AppIconButtonVariant.filled,
+        onPressed: onNew,
+      );
+      final dock = DecoratedBox(
+        key: const ValueKey('floating-dock-surface'),
+        decoration: BoxDecoration(
+          color: c.raised,
+          borderRadius: BorderRadius.circular(Radii.overlay),
+          border: Border.all(color: c.divider),
+          boxShadow: c.overlayShadow,
         ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: Space.dockMaxWidth),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                AppIconButton(
-                  key: const ValueKey('shell-new'),
-                  icon: Icons.add,
-                  tooltip: 'New',
-                  variant: AppIconButtonVariant.filled,
-                  onPressed: onNew,
-                ),
-                const SizedBox(height: Space.sm),
-                DecoratedBox(
-                  key: const ValueKey('floating-dock-surface'),
-                  decoration: BoxDecoration(
-                    color: c.raised,
-                    borderRadius: BorderRadius.circular(Radii.overlay),
-                    border: Border.all(color: c.divider),
-                    boxShadow: c.overlayShadow,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(Space.xs),
-                    child: Row(
-                      children: [
-                        for (final destination in AppDestination.values)
-                          Expanded(
-                            child: _DockItem(
-                              key: ValueKey('nav-${destination.name}'),
-                              destination: destination,
-                              selected: selected == destination,
-                              label: labels,
-                              onPressed: () => select(destination),
-                            ),
-                          ),
-                      ],
-                    ),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.xs),
+          child: Row(
+            children: [
+              for (final destination in AppDestination.values)
+                Expanded(
+                  child: _DockItem(
+                    key: ValueKey('nav-${destination.name}'),
+                    destination: destination,
+                    selected: selected == destination,
+                    label: labels,
+                    onPressed: () => select(destination),
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
+        ),
+      );
+      return Padding(
+        padding: padding,
+        child: Center(
+          child: landscape
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(width: dockWidth, child: dock),
+                    const SizedBox(width: Space.sm),
+                    add,
+                  ],
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: Space.dockMaxWidth,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      add,
+                      const SizedBox(height: Space.sm),
+                      dock,
+                    ],
+                  ),
+                ),
         ),
       );
     },

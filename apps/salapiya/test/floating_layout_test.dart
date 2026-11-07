@@ -67,4 +67,54 @@ void main() {
       },
     );
   }
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('landscape puts the dock and + in one centred row: ${scale}x', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(892, 412);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(const SalapiyaApp());
+      await tester.pumpAndSettle();
+      final dock = tester.getRect(
+        find.byKey(const ValueKey('floating-dock-surface')),
+      );
+      final add = tester.getRect(find.byKey(const ValueKey('shell-new')));
+      // One row: the + after the dock, centred on its height.
+      expect(add.left, greaterThan(dock.right));
+      expect(add.center.dy, moreOrLessEquals(dock.center.dy, epsilon: 0.5));
+      // Centred together on the window.
+      final row = dock.expandToInclude(add);
+      expect(row.center.dx, moreOrLessEquals(892 / 2, epsilon: 0.5));
+      // The last item still ends above them.
+      final scroll = find.byKey(const PageStorageKey('destination-overview'));
+      final controller = tester
+          .widget<SingleChildScrollView>(scroll)
+          .controller!;
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.textContaining('Tala logged')).dy,
+        lessThan(row.top),
+      );
+
+      // Portrait keeps the + above the dock, at its end.
+      tester.view.physicalSize = const Size(412, 892);
+      await tester.pumpAndSettle();
+      final tall = tester.getRect(
+        find.byKey(const ValueKey('floating-dock-surface')),
+      );
+      final tallAdd = tester.getRect(find.byKey(const ValueKey('shell-new')));
+      expect(tallAdd.bottom, lessThan(tall.top));
+      expect(tallAdd.right, moreOrLessEquals(tall.right, epsilon: 0.5));
+      expect(tester.takeException(), isNull);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 }

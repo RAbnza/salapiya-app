@@ -5,6 +5,7 @@ import '../theme.dart';
 import 'dashboard.dart';
 import 'focus_ring.dart';
 import 'states.dart';
+import 'swipe_tabs.dart';
 
 /// Escape uses the current Navigator route so dialogs keep dismissal priority.
 class RouteEscape extends StatelessWidget {
@@ -104,25 +105,29 @@ class SectionPage extends StatelessWidget {
                   ],
                 ),
               Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    android ? Space.xs : Space.pageTop(width),
-                    gutter,
-                    Space.pageBottom(width),
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxWidth),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (info.isNotEmpty || actions.isNotEmpty) ...[
-                            heading,
-                            SizedBox(height: Space.cardGapOf(context)),
+                // Tabs on the page (Profile, Settings) swipe from anywhere
+                // on it, not only on their content.
+                child: SwipeArea(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      android ? Space.xs : Space.pageTop(width),
+                      gutter,
+                      Space.pageBottom(width),
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxWidth),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (info.isNotEmpty || actions.isNotEmpty) ...[
+                              heading,
+                              SizedBox(height: Space.cardGapOf(context)),
+                            ],
+                            child,
                           ],
-                          child,
-                        ],
+                        ),
                       ),
                     ),
                   ),
