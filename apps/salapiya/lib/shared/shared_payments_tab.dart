@@ -20,13 +20,16 @@ class SharedPaymentsTab extends StatelessWidget {
     required this.onBalances,
     required this.onPage,
     this.onPair,
+    this.onConfirmFor,
+    this.onConfirmMyself,
   });
   final SharedSource source;
   final SharedGroup group;
   final ValueChanged<SharedPaymentRow> onOpen;
 
   /// Null while there's no connection.
-  final ValueChanged<SharedPaymentRow>? onConfirm;
+  final ValueChanged<SharedPaymentRow>? onConfirm, onConfirmFor;
+  final ValueChanged<SharedPaymentRow>? onConfirmMyself;
 
   /// Null when this group can't take a new payment.
   final ValueChanged<String>? onLog;
@@ -147,10 +150,20 @@ class SharedPaymentsTab extends StatelessWidget {
       group: g,
       me: me,
       rows: openPayments(rows),
+      forYou: [
+        for (final p in rows)
+          if (p.role == PaymentRole.recipient &&
+              p.status == PaymentStatus.confirmed &&
+              p.confirmedForThem &&
+              !p.manual)
+            p,
+      ],
       amount: amount,
       available: loaded,
       onOpen: onOpen,
       onConfirm: onConfirm,
+      onConfirmFor: onConfirmFor,
+      onConfirmMyself: onConfirmMyself,
     );
     final between = SharedPairsCard(
       group: g,

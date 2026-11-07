@@ -586,6 +586,74 @@ void main() {
       expect(writer.sent.single.$3['acknowledge'], true);
     });
 
+    testWidgets('$name: Confirm for them needs a note and the tick', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final g = paying();
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      await answer(tester, hub, g, 'manual', PaymentAnswer.confirmFor);
+      expect(find.text('Confirm for Cy'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('payment-for-them-note')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Confirm for Cy').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Add a short note, so everyone can see why.'),
+        findsOneWidget,
+      );
+      expect(find.text('Tick this to confirm it for them.'), findsOneWidget);
+      expect(writer.sent, isEmpty);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-reason')),
+          matching: find.byType(TextField),
+        ),
+        'He told me he got it',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-manual')),
+          matching: find.byType(Checkbox),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Confirm for Cy').last);
+      await tester.pumpAndSettle();
+      expect(writer.sent.single.$3, {
+        'settlement': 'manual',
+        'state': 'confirmed',
+        'reason': 'He told me he got it',
+        'acknowledge': true,
+        'onBehalf': true,
+      });
+    });
+
+    testWidgets('$name: That’s not right needs a reason and disputes it', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final g = paying();
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      await answer(tester, hub, g, 'in', PaymentAnswer.notRight);
+      expect(find.textContaining('goes back to disputed'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-reason')),
+          matching: find.byType(TextField),
+        ),
+        'I never got it',
+      );
+      await tester.tap(find.text('Mark as disputed'));
+      await tester.pumpAndSettle();
+      expect(writer.sent.single.$3['state'], 'disputed');
+      expect(writer.sent.single.$3.containsKey('onBehalf'), isFalse);
+    });
+
     testWidgets('$name: a lost answer on Confirm is never a second command', (
       tester,
     ) async {

@@ -5,6 +5,7 @@
 - [Salapiya data model (product blueprint section 10)](#salapiya-data-model-product-blueprint-section-10) (from `docs/SALAPIYA_PRODUCT_AND_PLATFORM_BLUEPRINT.md`)
 - [Database Architecture](#database-architecture) (formerly `docs/reference/DATABASE_ARCHITECTURE.md`)
 - [Lists: the p8 tables and local schema 8](#lists-the-p8-tables-and-local-schema-8) (0.8)
+- [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1212,7 +1213,7 @@ Every public table has forced RLS, a SELECT-only grant to `authenticated` and th
 - **Payload.** At most 65,536 bytes. Every key is present: `contract` (8), `op` (`put`, `archive`, `delete`, `tick`), `target` (`list`, `item`, `avatar`), `scope`, `profile`, `group`, `list`, `record`, `kind`, `expectedVersion`, `fields`, `archived`, `done`, `recordedAt`.
 - **Retries.** A known operation id with the same payload gets its first answer back; with a different payload it's an error. Refusals are kept and replayed too.
 - **Checks, in order.** The session (`salapiya_p0.require_current_session`). For a personal list, a `p2_profile` the caller owns. For a group, a `p8_member` row and a group that isn't archived. The kind allowed in that scope. The role. The version. The fields. The caps.
-- **Roles.** In a group, any active member adds and edits items, tasks and notes, and the creator or an admin deletes them. Any member adds a list or a bill template, and the creator or an admin edits, archives or deletes it. A plan and its lines are for admins only. Anyone active can tick. Groups have only an owner until Group admins: `salapiya_p8.role_of` returns `owner` or `member`, and that milestone replaces that one function.
+- **Roles.** In a group, any active member adds and edits items, tasks and notes, and the creator or an admin deletes them. Any member adds a list or a bill template, and the creator or an admin edits, archives or deletes it. A plan and its lines are for admins only. Anyone active can tick. Since Group admins, `salapiya_p8.role_of` returns `owner` (the main admin), `admin` or `member`, so `p8_member` carries admins and `p8_apply` treats them as admins. Removing someone's admin role takes it away at the next publish.
 - **Versions.** Every `put`, `archive` and `delete` names the version it started from; `expectedVersion` 0 creates. A stale version is refused as `changed`, or `deleted` when the row is a tombstone. A `put` on a tombstone's current version brings it back, only on purpose. A list is archived before it's deleted, and deleting it removes its items. Deleting an item keeps a tombstone with empty fields so other devices learn about it.
 - **Ticks.** `tick` is for `grocery` and `groupTasks` items. It never checks or moves `version`, so a tick never refuses anyone's edit, and the last one to arrive wins. `change_no` moves on every write, ticks included; the app uses it to know when the download has caught up with its own change.
 - **Caps.** Per profile and per group: 500 lists and 10,000 items that aren't deleted. One `usual` and one `food` list per profile, and one `foodLog` per date.
@@ -1292,6 +1293,25 @@ A meal plan's start can't be after its end. Amounts stay text everywhere; arithm
 ### Backups
 
 A backup has an optional `lists` section: `{contract: 1, docs, items, conflicts}`. It holds my personal lists and items, group rows only while they wait to upload, and changes still to check. Group lists otherwise come back from the group. Restoring a local backup brings the rows back as they were. A connected backup's personal rows stand in as `synced` until the download replaces them, and anything that hadn't reached the service comes back as a change to check (`restored`), never sent again by itself. Older backups have no `lists` and restore without it. A 0.8 backup records `localSchema` 8, so 0.7 can't open it.
+
+## Group admins in the group document
+
+I built this in the Group admins milestone of 0.8 (rule R3). Everything lives in the group's JSON document in `salapiya_p3.groups`; there are no new tables and no local schema change. The migration is `20261107004600_p8_group_admins.sql`.
+
+- **`admins`.** A list of participant ids. The main admin is still `owner` and isn't in the list. A group written before this has no `admins` key and reads as having none; no stored document was rewritten, because each rewrite would need a version bump and an activity entry. `salapiya_p3.is_admin(doc, pid)` is true for someone on the list who is still active, registered, and not the main admin.
+- **Role history.** `role` appends `{adminAt, admin, actor}` to the person's `intervals`. It doesn't use `changedAt`, which 0.7 reads as an ownership change. Leaving, being removed or becoming the main admin takes the person off `admins`, so someone who comes back starts as a member.
+- **`apply`.** The earlier `apply` became `apply_admins_base`. The new one sends `role`, `rename`, `resolve` with `onBehalf`, and a recipient's answer to a payment confirmed for them to `salapiya_p3.apply_admin`; everything else goes to the base unchanged. `apply_admin` repeats the base frame: shape and key checks, the group lock, membership, archive and version checks, then the version, activity entry, publish and the 10 MiB bound. Needle-checked patches to `apply_v1` let admins run `manual`, `invite` and `revoke`, and log or record a payment for someone who isn't registered.
+- **Operations.**
+
+  | Op | Values | Who | Records |
+  | --- | --- | --- | --- |
+  | `role` | `participant`, `admin` | Main admin, open group | `admins`, an `adminAt` interval, activity `participant` and `admin` |
+  | `rename` | `name`, optional `participant` | Main admin and admins, open group | The group's or an unregistered person's name; activity `participant`, `from`, `to` |
+  | `resolve` + `onBehalf` | `settlement`, `state` `confirmed`, `reason` (the note), `acknowledge` `true`, `onBehalf` `true` | An admin any time; the sender once `events[0].at` is three days old by the server's clock; never the recipient; registered recipients only | State `confirmed`, and an event with `onBehalf` (recipient), `by` (who), `as` (`admin` or `sender`) |
+  | `resolve` follow-up | `settlement`, `state` `confirmed` or `disputed`, `reason` | The recipient, while the latest confirmation is on their behalf | `confirmed` adds their own event and stays confirmed; `disputed` needs a reason and takes it out of balances |
+
+- **Checks on behalf.** The same source and balance checks as the recipient's own confirmation, word for word: each allocation's revision is current and within what's owed, and an advance needs the report's `acknowledge`. Amounts never change.
+- **0.7 clients** ignore the new keys. A payment confirmed on behalf reads there as plain Confirmed.
 
 ## V1 CSV export contract
 

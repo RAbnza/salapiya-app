@@ -115,7 +115,7 @@ class _EveryoneCard extends StatelessWidget {
         'Left ${civilDay(m.left!)}'
       else if (m.joined != null)
         'Joined ${civilDay(m.joined!)}',
-      if (m.joined == null && m.left == null) 'Added by the owner',
+      if (m.joined == null && m.left == null) 'Added by an admin',
     ]);
     return OverviewCard(
       key: const ValueKey('people-everyone'),

@@ -827,7 +827,7 @@ void main() {
       expect(trip.data['owner'], isNot(trip.participant(demoActor)));
       expect(
         memberHistory(groups[2], groups[2].participant(demoActor)!).first.title,
-        'Became the owner',
+        'Became the main admin',
       );
       // Rosa left with a balance: it isn't forgiven.
       final rosa = sharedMembers(home, me).firstWhere((m) => !m.active);

@@ -151,6 +151,25 @@ test('roles: plans are for admins; lists for their creator or an admin; items fo
  await groupOp(a,'archive',{archived:false,reason:'Resume'});
 });
 
+test('admins: once the main admin makes b an admin they edit a plan and delete others\' items, and lose that with the role',async()=>{
+ const role=async()=>(await db.query('SELECT role FROM p8_member WHERE group_id=$1 AND member_id=$2',[g,b])).rows[0].role;
+ await groupOp(a,'role',{participant:pb,admin:true});
+ assert.equal(await role(),'admin');
+ const plan=randomUUID();
+ await ok(b,ours({list:plan,record:plan,kind:'groupPlan',fields:valid('groupPlan','list')}));
+ await ok(b,ours({target:'item',list:plan,record:randomUUID(),kind:'groupPlan',fields:valid('groupPlan','item')}));
+ const list=randomUUID(),item=randomUUID(),later=randomUUID();
+ await ok(a,ours({list,record:list,kind:'groupTasks',fields:valid('groupTasks','list')}));
+ await ok(a,ours({target:'item',list,record:item,kind:'groupTasks',fields:valid('groupTasks','item')}));
+ await ok(b,ours({list,record:list,kind:'groupTasks',expectedVersion:1,fields:{name:'Renamed by an admin'}}));
+ await ok(b,ours({op:'delete',target:'item',list,record:item,kind:'groupTasks',expectedVersion:1}));
+ await groupOp(a,'role',{participant:pb,admin:false});
+ assert.equal(await role(),'member');
+ await no(b,ours({list:plan,record:plan,kind:'groupPlan',expectedVersion:1,fields:valid('groupPlan','list')}),'access');
+ await ok(a,ours({target:'item',list,record:later,kind:'groupTasks',fields:valid('groupTasks','item')}));
+ await no(b,ours({op:'delete',target:'item',list,record:later,kind:'groupTasks',expectedVersion:1}),'access');
+});
+
 test('versions refuse a stale edit; the tick always applies, last arrival wins, and moves no version',async()=>{
  const list=randomUUID(),item=randomUUID();
  await ok(a,ours({list,record:list,kind:'grocery',fields:valid('grocery','list')}));

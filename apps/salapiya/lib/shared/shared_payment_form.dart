@@ -29,7 +29,7 @@ class SharedPaymentForm extends StatefulWidget {
   final SharedGroup group;
 
   /// Prefilled, from a row that says who's owed. The sender is set when the
-  /// owner logs for someone who isn't registered.
+  /// admin logs for someone who isn't registered.
   final String? sender, recipient;
   final String? draftId;
   static const title = 'Log a payment between members';
@@ -51,13 +51,13 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   String get op => 'report';
   late bool loading = widget.draftId != null;
   String? get me => group.participant(writer.actor ?? '');
-  bool get owner => me != null && group.data['owner'] == me;
+  bool get admin => me != null && group.active(me) && group.administers(me);
 
-  /// The rules let you log your own payment; the owner can log one for
+  /// The rules let you log your own payment; an admin can log one for
   /// someone who isn't registered.
   List<String> get senders => [
     ?me,
-    if (owner)
+    if (admin)
       for (final p in group.people.entries)
         if (p.key != me && p.value['kind'] != 'registered') p.key,
   ];
@@ -470,7 +470,19 @@ enum PaymentAnswer {
   ),
   dispute('Dispute this payment', 'disputed', 'Dispute'),
   cancel('Cancel this payment', 'cancelled', 'Cancel payment'),
-  undo('Undo confirmation', 'reversed', 'Undo confirmation');
+  undo('Undo confirmation', 'reversed', 'Undo confirmation'),
+
+  /// For the recipient: an admin any time, the sender after three days.
+  confirmFor('Confirm for them', 'confirmed', 'Confirm for them'),
+
+  /// The recipient's answers to a payment someone confirmed for them.
+  confirmMyself(
+    'Confirm it myself',
+    'confirmed',
+    'Confirm it myself',
+    needsReason: false,
+  ),
+  notRight('That’s not right', 'disputed', 'Mark as disputed');
 
   const PaymentAnswer(
     this.title,
@@ -480,6 +492,12 @@ enum PaymentAnswer {
   });
   final String title, state, action;
   final bool needsReason;
+
+  /// The title and button, with the recipient's name where it belongs.
+  String titleFor(SharedPaymentRow p) =>
+      this == confirmFor ? 'Confirm for ${p.to}' : title;
+  String actionFor(SharedPaymentRow p) =>
+      this == confirmFor ? 'Confirm for ${p.to}' : action;
 }
 
 /// Asks, and sends the answer. A short form, so a dialog on Windows and a
@@ -492,9 +510,16 @@ Future<bool> showPaymentAnswer(
   PaymentAnswer answer,
 ) async {
   final form = GlobalKey<_AnswerState>();
+  final source = hub.source();
+  final p = sharedPaymentRow(
+    group,
+    payment,
+    group.participant(source.actor ?? ''),
+    source.today,
+  );
   final done = await showAdaptiveModal<bool>(
     context,
-    title: answer.title,
+    title: answer.titleFor(p),
     purpose: ModalPurpose.choice,
     body: _Answer(
       key: form,
@@ -504,10 +529,12 @@ Future<bool> showPaymentAnswer(
       answer: answer,
     ),
     primary: ModalAction(
-      answer.action,
+      answer.actionFor(p),
       value: true,
       destructive:
-          answer == PaymentAnswer.cancel || answer == PaymentAnswer.undo,
+          answer == PaymentAnswer.cancel ||
+          answer == PaymentAnswer.undo ||
+          answer == PaymentAnswer.notRight,
       onPressed: () async => await form.currentState?.save() ?? false,
     ),
   );
@@ -538,6 +565,7 @@ class _AnswerState extends State<_Answer> {
 
   SharedGroup get g => widget.group;
   PaymentAnswer get answer => widget.answer;
+  bool get forThem => answer == PaymentAnswer.confirmFor;
 
   @override
   void dispose() {
@@ -549,20 +577,25 @@ class _AnswerState extends State<_Answer> {
   /// same command goes again, and the server answers from its receipt.
   Future<bool> save() async {
     final source = widget.hub.source();
-    final needsManual =
-        answer == PaymentAnswer.confirm &&
-        paymentChoices(
-          g,
-          widget.payment,
-          g.participant(source.actor ?? ''),
-        ).manual;
+    final needsTick =
+        forThem ||
+        (answer == PaymentAnswer.confirm &&
+            paymentChoices(
+              g,
+              widget.payment,
+              g.participant(source.actor ?? ''),
+            ).manual);
     final why = reason.text.trim();
     setState(() {
       reasonError = answer.needsReason && why.isEmpty
-          ? 'Say why, so everyone can see it.'
+          ? forThem
+                ? 'Add a short note, so everyone can see why.'
+                : 'Say why, so everyone can see it.'
           : null;
-      manualError = needsManual && !manual
-          ? 'Tick this to record it for them.'
+      manualError = needsTick && !manual
+          ? forThem
+                ? 'Tick this to confirm it for them.'
+                : 'Tick this to record it for them.'
           : null;
       problem = null;
     });
@@ -583,6 +616,7 @@ class _AnswerState extends State<_Answer> {
           'state': answer.state,
           'reason': why,
           'acknowledge': manual,
+          if (forThem) 'onBehalf': true,
         },
         version: g.version,
         id: command,
@@ -615,6 +649,11 @@ class _AnswerState extends State<_Answer> {
           (g.revision(b.key)['name'] as String, [source.amount(b.value)]),
       if (p.ahead > BigInt.zero) ('Paid ahead', [source.amount(p.ahead)]),
     ];
+    final confirming =
+        answer == PaymentAnswer.confirm || answer == PaymentAnswer.confirmFor;
+    final tick = forThem
+        ? '${p.to} hasn’t confirmed this themselves. I’m confirming it for them.'
+        : 'I’m recording this for ${p.to}. They didn’t sign in to confirm it.';
     return CompactForm(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -636,7 +675,7 @@ class _AnswerState extends State<_Answer> {
           Text(
             '${p.from} logged ${source.amount(p.amount)} to ${p.to == 'You' ? 'you' : p.to} on ${civilDay(p.date)}.',
           ),
-          if (bills.isNotEmpty && answer == PaymentAnswer.confirm) ...[
+          if (bills.isNotEmpty && confirming) ...[
             const SizedBox(height: Space.sm),
             SharedMoneyTable(
               label: 'Applied to',
@@ -648,12 +687,36 @@ class _AnswerState extends State<_Answer> {
             gap,
             const Text('No money moves back. Only the group’s records change.'),
           ],
-          if (answer == PaymentAnswer.confirm && choices.manual) ...[
+          if (answer == PaymentAnswer.confirmMyself) ...[
+            gap,
+            const Text(
+              'It stays confirmed, now by you. Nothing in the balances changes.',
+            ),
+          ],
+          if (answer == PaymentAnswer.notRight) ...[
+            gap,
+            const Text(
+              'It goes back to disputed and stops counting in balances. The sender can cancel it and log it again. The amount doesn’t change.',
+            ),
+          ],
+          if (answer.needsReason) ...[
+            gap,
+            HelpTextField(
+              key: const ValueKey('payment-reason'),
+              label: forThem ? 'Note' : 'Why',
+              controller: reason,
+              required: true,
+              readOnly: lost,
+              helper: forThem ? 'Everyone in the group sees it.' : null,
+              errorText: reasonError,
+            ),
+          ],
+          if (forThem ||
+              (answer == PaymentAnswer.confirm && choices.manual)) ...[
             gap,
             PersonCheck(
               key: const ValueKey('payment-manual'),
-              name:
-                  'I’m recording this for ${p.to}. They didn’t sign in to confirm it.',
+              name: tick,
               value: manual,
               onChanged: lost
                   ? (_) {}
@@ -670,15 +733,12 @@ class _AnswerState extends State<_Answer> {
                 ),
               ),
           ],
-          if (answer.needsReason) ...[
+          if (forThem) ...[
             gap,
-            HelpTextField(
-              key: const ValueKey('payment-reason'),
-              label: 'Why',
-              controller: reason,
-              required: true,
-              readOnly: lost,
-              errorText: reasonError,
+            Text(
+              '${p.to} gets a notice and can say it’s not right. It’s marked as confirmed by you, never by them.',
+              key: const ValueKey('payment-for-them-note'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
             ),
           ],
         ],

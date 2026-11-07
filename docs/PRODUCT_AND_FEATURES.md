@@ -269,12 +269,16 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Correct someone else's bill | Never quietly allowed. Ask for a correction or dispute it; any exceptional admin handling needs its own attributed workflow, designed separately |
 | Report own settlement | An active payer, with valid recipient and source references |
 | Confirm/dispute receipt | The registered recipient; never assumed because a sync succeeded |
-| Manual recipient confirmation | The owner, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
-| Invite/remove members, manage group, transfer ownership | The owner, online, with current permission and a reviewed action |
+| Confirm for the recipient (0.8) | An admin any time, their own payments included; the sender once it has been pending three days by server time. A note and a tick each time; recorded and shown as that person's confirmation for the recipient, who can confirm it themselves or dispute it |
+| Manual recipient confirmation | The main admin or an admin, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
+| Invite, revoke, add or rename people who aren't registered, rename the group | The main admin or an admin, online, with current permission |
+| Remove members, archive, make or remove admins, hand over the main admin role | The main admin, online, with current permission and a reviewed action |
 | Mutate another person's private ledger | No group role ever allows it |
 | Delete published financial facts | Use the allowed versioned corrections and reversals; removing something through the lifecycle is reviewed separately |
 
 The service checks bills submitted offline automatically; there's no new owner approval queue for every ordinary bill.
+
+Since 0.8 (rule R3) the owner is called the main admin on screen, and can make other registered members admins. The full table of who does what is DOMAIN_RULES Shared Expenses §50; confirming for someone is §30.
 
 #### 9.3 Invitations and manual participants
 
@@ -282,7 +286,7 @@ Invitation tokens stay short-lived, single-use and revocable, stored only as has
 
 Links have to work through the installed app's callback, or through a clear manual invite-code path, including when the app wasn't installed at the first click. Deep-link routing is part of platform acceptance. No automatic invitation email service is needed; copying or sharing securely is enough at first.
 
-Manual participants stay. Claiming one takes a nomination the owner approves explicitly, plus the recipient signing in and accepting or reviewing it. Never match by name automatically. Old manual-confirmation labels stay after a real person claims that participant.
+Manual participants stay. Claiming one takes a nomination an admin approves explicitly, plus the recipient signing in and accepting or reviewing it. Never match by name automatically. Old manual-confirmation labels stay after a real person claims that participant.
 
 #### 9.4 Settlements, corrections, refunds and private effects
 
@@ -297,6 +301,8 @@ In the same way, reporting a private settlement can record the actual cash once,
 The existing difference between what you're entitled to historically and access as a new member stays. Former members can see the records they were entitled to when they left, later corrections that concern them and the settlement resolution they're allowed; they don't get unrelated bills from afterwards. Sync subscriptions have to do exactly this, not just fetch every record in every group someone once joined.
 
 Removal stops new authorized group writes once the service processes it. Data already cached or downloaded can't be reliably recalled. Removing a member doesn't cancel their debt. Deleting an account pseudonymizes or detaches the identity as appropriate, while keeping the legitimate shared financial evidence under the declared policy.
+
+An admin who leaves or is removed loses the role and comes back as a member. The main admin still hands over before leaving, to an admin or a member, and becomes a member. If the main admin's account is deleted, the owner-loss policy applies as before: the group is archived, and admins keep their admin rights but none of the main admin's. Payments someone confirmed for a recipient keep that label after anyone leaves.
 
 Ownership can be transferred explicitly. A lost device on its own is solved by recovering the identity. If the owner is gone for good, owner-only administration freezes and the documented recovery or archive policy applies; members don't get to take over on their own say-so. If a deletion would leave a group without an owner, it ends in either a transfer or an archive, with access to entitled history kept. The exact admin recovery policy is an operational gate.
 ### 12. Files, imports, exports and backup/recovery

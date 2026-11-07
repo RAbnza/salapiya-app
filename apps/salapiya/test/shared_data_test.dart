@@ -575,6 +575,158 @@ void choiceTests() {
     }
   });
 
+  // Group admins, as the server decides them.
+  const l = '10000000-0000-4000-8000-00000000000a';
+  final people = {
+    a: person('Ana', user: 'me'),
+    b: person('Ben', user: 'ben'),
+    c: person('Cy', user: 'cy'),
+    l: person('Lola'),
+  };
+  SharedGroup admins(
+    SharedJson settlements, {
+    String owner = c,
+    List<String> list = const [],
+  }) =>
+      group(people: people, owner: owner, settlements: settlements)
+        ..data['admins'] = list;
+  final reported = DateTime.utc(2026, 10, 29, 1);
+  final early = reported.add(const Duration(days: 2, hours: 23));
+  final late = reported.add(const Duration(days: 3));
+  SharedJson confirmedFor(String by, String recipient, {bool sender = false}) =>
+      payment(b, recipient, '100', 'confirmed')
+        ..['events'] = [
+          {'state': 'pending', 'at': '2026-10-29 01:00:00+00'},
+          {
+            'state': 'confirmed',
+            'at': '2026-10-30 01:00:00+00',
+            'onBehalf': recipient,
+            'by': by,
+            'as': sender ? 'sender' : 'admin',
+            'reason': 'He told me',
+          },
+        ];
+
+  test('admins: an admin is on the list, still in, registered, and not the main admin', () {
+    final g = admins({}, list: [a, l, c]);
+    expect(g.isAdmin(a), isTrue);
+    expect(g.isAdmin(l), isFalse, reason: 'Not registered');
+    expect(g.isAdmin(c), isFalse, reason: 'The main admin');
+    expect(g.isMainAdmin(c), isTrue);
+    expect(g.administers(c), isTrue);
+    expect(group(people: people).admins, isEmpty, reason: 'An older group');
+    final gone = group(
+      people: {
+        ...people,
+        a: person('Ana', user: 'me', active: false),
+      },
+      owner: c,
+    )..data['admins'] = [a];
+    expect(gone.isAdmin(a), isFalse, reason: 'Left the group');
+  });
+
+  test('admins: confirm for the recipient: an admin any time, the sender after three days', () {
+    final pending = {'p': payment(a, b, '100', 'pending')};
+    // An admin, their own payment included.
+    final mine = paymentChoices(admins(pending, list: [a]), 'p', a, now: early);
+    expect(mine.confirmFor, isTrue);
+    expect(mine.confirmForFrom, isNull);
+    // A member who sent it: not yet, then yes, by the report's time.
+    final member = admins(pending);
+    expect(paymentChoices(member, 'p', a, now: early).confirmFor, isFalse);
+    expect(
+      paymentChoices(member, 'p', a, now: early).confirmForFrom,
+      reported.add(senderWait),
+    );
+    expect(paymentChoices(member, 'p', a, now: late).confirmFor, isTrue);
+    // Someone else's payment, never; the recipient answers as usual.
+    final theirs = {'p': payment(b, c, '100', 'pending')};
+    expect(paymentChoices(admins(theirs), 'p', a, now: late).any, isFalse);
+    final toMe = paymentChoices(
+      admins({'p': payment(b, a, '100', 'pending')}, list: [a]),
+      'p',
+      a,
+    );
+    expect(toMe.confirmFor, isFalse);
+    expect(toMe.confirm, isTrue);
+    // Someone who isn't registered: an admin uses the usual Confirm and tick.
+    final lola = admins({'p': payment(b, l, '100', 'pending')}, list: [a]);
+    expect(paymentChoices(lola, 'p', a).confirmFor, isFalse);
+    expect(paymentChoices(lola, 'p', a).confirm, isTrue);
+    expect(paymentChoices(lola, 'p', a).manual, isTrue);
+    expect(
+      paymentChoices(
+        admins({'p': payment(b, l, '100', 'pending')}),
+        'p',
+        a,
+      ).any,
+      isFalse,
+    );
+  });
+
+  test(
+    'admins: the recipient confirms it themselves or says it isn’t right',
+    () {
+      final g = admins({'p': confirmedFor(c, a)});
+      final mine = paymentChoices(g, 'p', a);
+      expect(mine.confirmMyself, isTrue);
+      expect(mine.notRight, isTrue);
+      expect(mine.undo, isFalse, reason: 'That’s not right answers it');
+      expect(
+        paymentChoices(g, 'p', b).any,
+        isFalse,
+        reason: 'The sender can’t',
+      );
+      expect(confirmedForMe(g, a).single.$1, 'p');
+      // Once they've confirmed it themselves it's ordinary again.
+      final settled = confirmedFor(c, a)
+        ..['events'] = [
+          ...(confirmedFor(c, a)['events'] as List),
+          {'state': 'confirmed', 'at': '2026-10-31 01:00:00+00'},
+        ];
+      final after = admins({'p': settled});
+      expect(paymentChoices(after, 'p', a).confirmMyself, isFalse);
+      expect(paymentChoices(after, 'p', a).undo, isTrue);
+      expect(confirmedForMe(after, a), isEmpty);
+    },
+  );
+
+  test(
+    'admins: labels say who confirmed it, never the recipient when they didn’t',
+    () {
+      String? line(SharedJson s, String me) => sharedPaymentRow(
+        admins({'p': s}, list: [a]),
+        'p',
+        me,
+        today,
+      ).confirmedBy;
+      expect(line(confirmedFor(c, a), b), 'Confirmed by Cy for Ana');
+      expect(line(confirmedFor(c, a), a), 'Confirmed by Cy for you');
+      expect(line(confirmedFor(b, a), c), 'Confirmed by the sender, an admin');
+      expect(
+        line(confirmedFor(b, a, sender: true), c),
+        'Confirmed by the sender after 3 days',
+      );
+      final row = sharedPaymentRow(
+        admins({'p': confirmedFor(c, a)}),
+        'p',
+        b,
+        today,
+      );
+      expect(row.confirmedForThem, isTrue);
+      expect(confirmedByFact(row), 'Cy, for Ana');
+      expect(
+        paymentEventTitle(
+          admins({}),
+          object((confirmedFor(c, a)['events'] as List).last),
+          a,
+        ),
+        'Confirmed by Cy for you',
+      );
+      expect(line(payment(b, a, '100', 'confirmed'), a), isNull);
+    },
+  );
+
   test('only the bill’s creator changes it, and not when archived', () {
     final dinner = bill([
       revision('r', 'Dinner', '2026-10-10', '100', {a: '100'}, {a: '100'}),

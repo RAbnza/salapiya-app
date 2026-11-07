@@ -7,6 +7,7 @@ import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_people_data.dart';
+import 'shared_person_pages.dart' show memberPill;
 
 /// "What can I do to this group as a whole, and what will that do?" Only what
 /// the server allows the user now is listed, with what each one does. The
@@ -21,11 +22,17 @@ class SharedLifecycleTab extends StatelessWidget {
     required this.onArchive,
     required this.onLeave,
     required this.onTask,
+    this.onRename,
+    this.onMakeAdmin,
+    this.onRemoveAdmin,
+    this.onPerson,
   });
   final SharedSource source;
   final SharedGroup group;
   final VoidCallback onTransfer, onRemove, onArchive, onLeave;
   final ValueChanged<SharedTask> onTask;
+  final VoidCallback? onRename, onMakeAdmin;
+  final ValueChanged<String>? onRemoveAdmin, onPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +47,17 @@ class SharedLifecycleTab extends StatelessWidget {
       onRemove: onRemove,
       onArchive: onArchive,
       onLeave: onLeave,
+      onRename: onRename,
     );
     final about = _AboutCard(group: g, me: me);
+    final admins = _AdminsCard(
+      group: g,
+      me: me,
+      choices: choices,
+      onMakeAdmin: onMakeAdmin,
+      onRemoveAdmin: onRemoveAdmin,
+      onPerson: onPerson,
+    );
     final tasks = source.complete
         ? sharedTasks(source, g, scope: SharedTaskScope.group)
         : const <SharedTask>[];
@@ -59,9 +75,10 @@ class SharedLifecycleTab extends StatelessWidget {
           : [
               (can, 7, 12),
               (about, 5, 12),
+              (admins, 12, 12),
               ?(work == null ? null : (work, 12, 12)),
             ],
-      stacked: [?work, can, about],
+      stacked: [?work, can, about, admins],
     );
   }
 }
@@ -75,28 +92,32 @@ class _CanCard extends StatelessWidget {
     required this.onRemove,
     required this.onArchive,
     required this.onLeave,
+    this.onRename,
   });
   final SharedGroup group;
   final String? me;
   final GroupChoices choices;
   final VoidCallback onTransfer, onRemove, onArchive, onLeave;
+  final VoidCallback? onRename;
 
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final g = group;
-    final owner = g.data['owner'] as String?;
+    final owner = g.mainAdmin;
     final ownerGone = owner != null && g.people[owner]?['kind'] == 'deleted';
     final note = ownerGone
-        ? 'The owner’s account was deleted, so this group stays archived. Nobody can restore it.'
+        ? 'The main admin’s account was deleted, so this group stays archived. Nobody can restore it.'
         : choices.mustHandOver
         ? choices.transfer
-              ? 'As the owner, you can’t leave. Make someone else the owner first.'
-              : 'As the owner, you can’t leave. Someone with an account has to join first, or you can archive the group.'
+              ? 'As the main admin, you can’t leave. Make someone else the main admin first.'
+              : 'As the main admin, you can’t leave. Someone with an account has to join first, or you can archive the group.'
         : !choices.any
         ? null
-        : 'Only the owner can change the group. If they’re away, everyone can still add bills, and nobody can take over as owner.';
+        : g.isAdmin(me)
+        ? 'Only the main admin removes people, archives the group or changes admins. Everyone can still add bills while they’re away.'
+        : 'Only admins change the group. If they’re away, everyone can still add bills, and nobody can take over as main admin.';
     return OverviewCard(
       key: const ValueKey('lifecycle-can'),
       title: 'What you can do',
@@ -105,7 +126,7 @@ class _CanCard extends StatelessWidget {
           ? const EmptyState(
               icon: Icons.logout,
               title: 'You’ve left this group',
-              message: 'Your earlier records stay here. To come back, ask the owner for a new invitation.',
+              message: 'Your earlier records stay here. To come back, ask an admin for a new invitation.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,9 +138,17 @@ class _CanCard extends StatelessWidget {
                       AdaptiveRow(
                         key: const ValueKey('lifecycle-transfer'),
                         leading: Icons.swap_horiz,
-                        title: 'Make someone else the owner',
+                        title: 'Make someone else the main admin',
                         subtitle: 'They run the group and you become a member.',
                         onTap: onTransfer,
+                      ),
+                    if (choices.rename && onRename != null)
+                      AdaptiveRow(
+                        key: const ValueKey('lifecycle-rename'),
+                        leading: Icons.edit_outlined,
+                        title: 'Rename this group',
+                        subtitle: 'Everyone sees the new name. History keeps the old one.',
+                        onTap: onRename,
                       ),
                     if (choices.remove)
                       AdaptiveRow(
@@ -179,7 +208,7 @@ class _AboutCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final g = group;
-    final owner = g.data['owner'] as String?;
+    final owner = g.mainAdmin;
     final joined = me == null ? null : sharedMember(g, me!);
     final started = [
       for (final e in g.data['activity'] as List)
@@ -200,12 +229,92 @@ class _AboutCard extends StatelessWidget {
                 ? 'Archived'
                 : 'Active',
           ),
-          if (owner != null) FactRow('Owner', personLabel(g, owner, me)),
+          if (owner != null) FactRow('Main admin', personLabel(g, owner, me)),
           if (joined != null && g.active(me))
             FactRow('You’re', joined.role.label),
           FactRow('People', '${g.people.length}'),
           if (started != null) FactRow('Started', civilDay(started)),
           const ListEnd(key: ValueKey('lifecycle-about-end')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Who runs the group: the main admin, then each admin. The main admin makes
+/// and removes admins here; everyone else reads it.
+class _AdminsCard extends StatelessWidget {
+  const _AdminsCard({
+    required this.group,
+    required this.me,
+    required this.choices,
+    this.onMakeAdmin,
+    this.onRemoveAdmin,
+    this.onPerson,
+  });
+  final SharedGroup group;
+  final String? me;
+  final GroupChoices choices;
+  final VoidCallback? onMakeAdmin;
+  final ValueChanged<String>? onRemoveAdmin, onPerson;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final g = group;
+    final rows = groupAdmins(g);
+    final canAdd =
+        choices.roles && onMakeAdmin != null && adminCandidates(g).isNotEmpty;
+    return OverviewCard(
+      key: const ValueKey('lifecycle-admins'),
+      title: 'Admins',
+      caption: rows.length <= 1
+          ? 'Only the main admin so far'
+          : '${rows.length} people run this group',
+      trailing: canAdd
+          ? CardLink(
+              'Make someone an admin',
+              key: const ValueKey('lifecycle-make-admin'),
+              onPressed: onMakeAdmin!,
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListGroup(
+            children: [
+              for (final m in rows)
+                AdaptiveRow(
+                  key: ValueKey('admin-${m.person}'),
+                  title: m.person == me ? '${m.name} (you)' : m.name,
+                  trailing: Wrap(
+                    spacing: Space.md,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      memberPill(m),
+                      if (choices.roles &&
+                          onRemoveAdmin != null &&
+                          m.role == MemberRole.admin)
+                        CardLink(
+                          'Remove',
+                          key: ValueKey('admin-remove-${m.person}'),
+                          chevron: false,
+                          onPressed: () => onRemoveAdmin!(m.person),
+                        ),
+                    ],
+                  ),
+                  onTap: onPerson == null ? null : () => onPerson!(m.person),
+                ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            'Admins invite and add people, rename the group and people who aren’t registered, and can confirm a payment for the person who received it. They get a notice and can say it’s not right.',
+            key: const ValueKey('lifecycle-admins-note'),
+            style: text.bodySmall?.copyWith(color: c.secondary),
+          ),
+          const ListEnd(key: ValueKey('lifecycle-admins-end')),
         ],
       ),
     );

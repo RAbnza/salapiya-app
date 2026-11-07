@@ -776,7 +776,7 @@ The updater lands well before the release, so it gets tested against real releas
 | 1 | Sections and Settings | Shared Expenses → Groups, Profile and Settings pages and their doors, reminders out of Life, the bell's panel (3.8, 3.11, 3.14, part of 3.2) | — | Done 7 November 2026 (approved after review changes) |
 | 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Done 7 November 2026 (approved after a review change) |
 | 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Done 7 November 2026 (approved; hosted migration and stream deploy are mine to run) |
-| 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Not started |
+| 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Done 8 November 2026 (approved; hosted migration is mine to run) |
 | 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Not started |
 | 6 | Recurring budgets and editing details | `budgetSeries` and `budgetPeriod`; `recordDetails` for debts, cards, accounts and categories; Edit in every ⋯ menu (3.1, 3.17, S11) | — | Not started |
 | 7 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3 | Not started |
@@ -967,6 +967,8 @@ A server milestone also lists what I deploy myself. Server tests run locally on 
 
 **Rules written.** R3 into DOMAIN_RULES Shared §28, §30, §36, §50 and PRODUCT_AND_FEATURES §9.2, §9.5. The 3.17 part (group and participant renames) is noted for the DOMAIN_RULES details section that 6 creates.
 
+**As built.** `tools` and `plan` stay in milestone 9: editing a plan is already admin-only through `p8_apply`, and `tools` needs a document field and screens that don't exist yet. Confirming on someone's behalf is for registered recipients; someone who isn't registered keeps the §36 path, now open to admins too. No stored group document was rewritten: a group without `admins` has none.
+
 **Tests.**
 - `node --test p3-server.test.mjs`, covering:
   - who can make admins;
@@ -1056,7 +1058,7 @@ A server milestone also lists what I deploy myself. Server tests run locally on 
 
 **Server.** The two wrappers above.
 
-**Rules written.** R2 into DOMAIN_RULES V2-C. R5 into DOMAIN_RULES (a short "Details changes" section next to corrections) and DATABASE §5.2.
+**Rules written.** R2 into DOMAIN_RULES V2-C. R5 into DOMAIN_RULES (a short "Details changes" section next to corrections) and DATABASE §5.2. Group and manual participant renames already exist (the `rename` operation from Group admins, with the old name in the activity entry); the details section lists them with the rest.
 
 **Tests.**
 - `planning_data_test.dart` and `p4_planning_test.dart`, covering:
@@ -1498,3 +1500,5 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-07 | Reviewed Quick actions, landscape and swiping: a short or empty tab swiped only on its content, so the whole section swipes now (`SwipeArea`). Approved. Next: Lists. |
 | 2026-11-07 | Built Lists. What differs from §3 and §5: `list_doc`, `list_item` and `list_conflict` are ordinary tables for every profile, and the service's rows arrive in read-only PowerSync views (`p8_list`, `p8_item`, `p8_avatar`) with changes going out through `p8_transport`, because every profile opens the same PowerSync schema and that's how money and Life already work. Ticks don't move `version` (a `change_no` does), so a tick never refuses an edit; the last tick to arrive wins. Groups have only an owner until Group admins, so admin-only means the owner for now (`salapiya_p8.role_of`). The debug test button is the last card on Profile › Connection, since the component gallery has no profile. Layouts picked are in DESIGN_SYSTEM's decision log. |
 | 2026-11-07 | Approved Lists. The hosted migration, stream deploy and 0.7.0 check are mine to run. Next: Group admins. |
+| 2026-11-07 | Built Group admins. What differs from §3.3 and §5: `tools` and `plan` wait for milestone 9; confirming on someone's behalf is for registered recipients, and admins also log and record payments for people who aren't registered; no stored group document was rewritten; role history uses `adminAt` intervals, because 0.7 reads `changedAt` as an ownership change; the bell's count comes from the shared hub, not the connected runtime. Layouts picked are in DESIGN_SYSTEM's decision log. |
+| 2026-11-08 | Approved Group admins, after looking through the demo (Nico is an admin there and confirmed one payment for me). The hosted migrations for Lists and Group admins are mine to run. Next: Google sign-in on Android. |

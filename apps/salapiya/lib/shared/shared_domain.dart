@@ -134,6 +134,61 @@ List<SharedEdge> matchSharedPositions(
   return out;
 }
 
+/// A payment confirmed for its recipient by someone else (0.8 Group admins),
+/// read from its events.
+class OnBehalf {
+  const OnBehalf({
+    required this.by,
+    required this.recipient,
+    required this.asSender,
+    required this.confirmedByRecipient,
+    this.note,
+    this.at,
+  });
+
+  /// Who confirmed it, and who it was confirmed for.
+  final String by, recipient;
+
+  /// The sender did it after three days, not as an admin.
+  final bool asSender;
+
+  /// The recipient has confirmed it themselves since.
+  final bool confirmedByRecipient;
+  final String? note, at;
+}
+
+/// The latest confirmation made for a payment's recipient, or null when
+/// nobody confirmed it for them.
+OnBehalf? onBehalfOf(SharedJson settlement) {
+  final events = [
+    for (final e in (settlement['events'] as List?) ?? const []) object(e),
+  ];
+  final i = events.lastIndexWhere(
+    (e) => e['state'] == 'confirmed' && e['onBehalf'] != null,
+  );
+  if (i < 0) return null;
+  final e = events[i];
+  return OnBehalf(
+    by: e['by'] as String,
+    recipient: e['onBehalf'] as String,
+    asSender: e['as'] == 'sender',
+    confirmedByRecipient: events
+        .skip(i + 1)
+        .any((x) => x['state'] == 'confirmed'),
+    note: e['reason'] as String?,
+    at: e['at'] as String?,
+  );
+}
+
+/// Mirrors `salapiya_p3.open_on_behalf`: confirmed for the recipient, and
+/// they haven't confirmed it themselves yet.
+bool openOnBehalf(SharedJson settlement) {
+  final behalf = onBehalfOf(settlement);
+  return settlement['state'] == 'confirmed' &&
+      behalf != null &&
+      !behalf.confirmedByRecipient;
+}
+
 class SharedGroup {
   SharedGroup(this.data);
   final SharedJson data;
@@ -149,6 +204,27 @@ class SharedGroup {
       people.entries.where((p) => p.value['user'] == user).firstOrNull?.key;
   bool active(String? person) =>
       person != null && people[person]?['active'] == true;
+
+  /// The main admin. The stored key is still `owner`.
+  String? get mainAdmin => data['owner'] as String?;
+
+  /// The other admins, as stored. A group from before Group admins has none.
+  List<String> get admins => [
+    for (final p in (data['admins'] as List?) ?? const []) p as String,
+  ];
+  bool isMainAdmin(String? person) => person != null && mainAdmin == person;
+
+  /// Mirrors `salapiya_p3.is_admin`: on the list, still in the group and
+  /// registered, and not the main admin.
+  bool isAdmin(String? person) =>
+      person != null &&
+      person != mainAdmin &&
+      admins.contains(person) &&
+      people[person]?['kind'] == 'registered' &&
+      people[person]?['active'] == true;
+
+  /// The main admin or an admin.
+  bool administers(String? person) => isMainAdmin(person) || isAdmin(person);
 
   /// The server stores a deleted account's name as "Deleted participant".
   /// That stays as stored; only what people read changes.

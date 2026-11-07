@@ -28,12 +28,12 @@ String owesWords(SharedGroup g, String sender, String recipient, String? me) =>
     ? '${g.personName(sender)} owes you'
     : '${g.personName(sender)} owes ${g.personName(recipient)}';
 
-/// Whether [me] may log a payment from [sender]: their own, or as the owner
+/// Whether [me] may log a payment from [sender]: their own, or as an admin
 /// for someone who isn't registered. Mirrors the server's `report` check.
 bool canLogFor(SharedGroup g, String sender, String? me) {
   if (me == null || !g.active(me)) return false;
   return sender == me ||
-      (g.data['owner'] == me && g.people[sender]?['kind'] != 'registered');
+      (g.administers(me) && g.people[sender]?['kind'] != 'registered');
 }
 
 enum PairRowKind { bill, payment }
@@ -382,7 +382,8 @@ List<PersonBill> personBills(SharedGroup g, String person) {
 
 /// What someone is in a group.
 enum MemberRole {
-  owner('Owner'),
+  owner('Main admin'),
+  admin('Admin'),
   member('Member'),
   notRegistered('Not registered'),
   deleted('Deleted account');
@@ -411,11 +412,11 @@ class SharedMember {
   String get can => !active && role != MemberRole.deleted
       ? 'Can’t add anything now. Keeps their earlier records and can still answer payments on them.'
       : switch (role) {
-          MemberRole.owner => 'Adds people, sends invitations, archives the group and answers for people who aren’t registered.',
-          MemberRole.member =>
-            'Adds bills, logs their own payments and answers payments to them.',
+          MemberRole.owner => 'Everything an admin does. Also makes admins, removes people, archives the group and hands over the main admin role.',
+          MemberRole.admin => 'Adds and renames people, sends invitations, renames the group, answers for people who aren’t registered, and confirms payments for the person who received them.',
+          MemberRole.member => 'Adds bills, logs their own payments and answers payments to them. Can confirm a payment they logged for the recipient once it has waited 3 days.',
           MemberRole.notRegistered =>
-            'Can’t sign in. The owner logs and answers payments for them.',
+            'Can’t sign in. An admin logs and answers payments for them.',
           MemberRole.deleted =>
             'This account is gone. Its bills and balance stay.',
         };
@@ -440,8 +441,10 @@ SharedMember sharedMember(SharedGroup g, String person) {
         ? MemberRole.deleted
         : p['kind'] != 'registered'
         ? MemberRole.notRegistered
-        : g.data['owner'] == person
+        : g.isMainAdmin(person)
         ? MemberRole.owner
+        : g.isAdmin(person)
+        ? MemberRole.admin
         : MemberRole.member,
     active: active,
     joined: stamp('joined'),
@@ -449,15 +452,17 @@ SharedMember sharedMember(SharedGroup g, String person) {
   );
 }
 
-/// The user, the owner, others by name, then people who left.
+/// The user, the main admin, admins, others by name, then people who left.
 List<SharedMember> sharedMembers(SharedGroup g, String? me) {
   int rank(SharedMember m) => m.person == me
       ? 0
       : !m.active
-      ? 3
+      ? 4
       : m.role == MemberRole.owner
       ? 1
-      : 2;
+      : m.role == MemberRole.admin
+      ? 2
+      : 3;
   return [for (final p in g.people.keys) sharedMember(g, p)]..sort((a, b) {
     final order = rank(a).compareTo(rank(b));
     return order != 0
@@ -496,7 +501,7 @@ List<MemberEvent> memberHistory(SharedGroup g, String person) {
               ? 'Account deleted'
               : i['actor'] == p['user']
               ? 'Left'
-              : 'Removed by the owner',
+              : 'Removed by the main admin',
           civilDayOf(i['left'] as String?),
           deleted ? null : reason,
         ),
@@ -504,9 +509,19 @@ List<MemberEvent> memberHistory(SharedGroup g, String person) {
     } else if (i.containsKey('changedAt')) {
       events.add(
         MemberEvent(
-          i['role'] == 'owner' ? 'Became the owner' : 'Stopped being the owner',
+          i['role'] == 'owner'
+              ? 'Became the main admin'
+              : 'Stopped being the main admin',
           civilDayOf(i['changedAt'] as String?),
           reason,
+        ),
+      );
+    } else if (i.containsKey('adminAt')) {
+      events.add(
+        MemberEvent(
+          i['admin'] == true ? 'Made an admin' : 'No longer an admin',
+          civilDayOf(i['adminAt'] as String?),
+          null,
         ),
       );
     }
@@ -517,7 +532,9 @@ List<MemberEvent> memberHistory(SharedGroup g, String person) {
 /// What the server lets the user do to a group now. It mirrors the server's
 /// `apply` checks, and the server still decides. Nothing here is offered and
 /// then refused: archived groups take only leave, transfer and restore, and
-/// the owner can't leave or be removed, so a group can't lose its owner.
+/// the main admin can't leave or be removed, so a group can't lose its main
+/// admin. Admins share people, invitations and the group's name; the rest
+/// stays the main admin's.
 class GroupChoices {
   const GroupChoices({
     this.addPeople = false,
@@ -527,42 +544,76 @@ class GroupChoices {
     this.restore = false,
     this.leave = false,
     this.mustHandOver = false,
+    this.rename = false,
+    this.roles = false,
   });
   final bool addPeople, remove, transfer, archive, restore, leave;
 
-  /// The owner has to make someone else the owner before they can leave.
+  /// The main admin has to make someone else the main admin before they can
+  /// leave.
   final bool mustHandOver;
+
+  /// Rename the group: an admin's, while it isn't archived.
+  final bool rename;
+
+  /// Make or remove admins: the main admin's, while it isn't archived.
+  final bool roles;
   bool get any =>
-      addPeople || remove || transfer || archive || restore || leave;
+      addPeople ||
+      remove ||
+      transfer ||
+      archive ||
+      restore ||
+      leave ||
+      rename ||
+      roles;
 }
 
-/// Who can be removed: anyone still in the group except the owner.
+/// Who can be removed: anyone still in the group except the main admin.
 List<SharedMember> removableMembers(SharedGroup g) => [
   for (final p in g.people.keys)
-    if (g.active(p) && p != g.data['owner']) sharedMember(g, p),
+    if (g.active(p) && !g.isMainAdmin(p)) sharedMember(g, p),
 ];
 
-/// Who can become the owner: registered members still in the group.
+/// Who can become the main admin: registered members still in the group.
 List<SharedMember> ownerCandidates(SharedGroup g) => [
   for (final p in g.people.entries)
     if (p.value['active'] == true &&
         p.value['kind'] == 'registered' &&
-        p.key != g.data['owner'])
+        !g.isMainAdmin(p.key))
       sharedMember(g, p.key),
+];
+
+/// Who can become an admin: registered members still in the group who
+/// aren't one yet. Mirrors the server's `role` check.
+List<SharedMember> adminCandidates(SharedGroup g) => [
+  for (final m in ownerCandidates(g))
+    if (!g.isAdmin(m.person)) m,
+];
+
+/// The main admin, then the admins.
+List<SharedMember> groupAdmins(SharedGroup g) => [
+  if (g.mainAdmin != null && g.people.containsKey(g.mainAdmin))
+    sharedMember(g, g.mainAdmin!),
+  for (final p in g.admins)
+    if (g.isAdmin(p)) sharedMember(g, p),
 ];
 
 GroupChoices groupChoices(SharedGroup g, String? me) {
   if (me == null || !g.active(me)) return const GroupChoices();
-  final owner = g.data['owner'] == me;
+  final owner = g.isMainAdmin(me);
+  final admin = g.administers(me);
   final open = !g.archived;
   return GroupChoices(
-    addPeople: owner && open && g.people.length < 100,
+    addPeople: admin && open && g.people.length < 100,
     remove: owner && open && removableMembers(g).isNotEmpty,
     transfer: owner && ownerCandidates(g).isNotEmpty,
     archive: owner && open,
     restore: owner && g.archived,
     leave: !owner,
     mustHandOver: owner,
+    rename: admin && open,
+    roles: owner && open,
   );
 }
 
@@ -572,25 +623,37 @@ class MemberChoices {
     this.remove = false,
     this.makeOwner = false,
     this.claim = false,
+    this.makeAdmin = false,
+    this.removeAdmin = false,
+    this.rename = false,
   });
   final bool remove, makeOwner;
 
   /// Invite someone with an account to take this person's place.
   final bool claim;
-  bool get any => remove || makeOwner || claim;
+  final bool makeAdmin, removeAdmin;
+
+  /// Rename someone who isn't registered.
+  final bool rename;
+  bool get any =>
+      remove || makeOwner || claim || makeAdmin || removeAdmin || rename;
 }
 
 MemberChoices memberChoices(SharedGroup g, String? me, String person) {
   final all = groupChoices(g, me);
   final p = object(g.people[person]);
+  final unclaimed = p['kind'] == 'manual' && p['user'] == null;
   return MemberChoices(
-    remove: all.remove && g.active(person) && person != g.data['owner'],
+    remove: all.remove && g.active(person) && !g.isMainAdmin(person),
     makeOwner:
         all.transfer &&
         g.active(person) &&
         p['kind'] == 'registered' &&
         person != me,
-    claim: all.addPeople && p['kind'] == 'manual' && p['user'] == null,
+    claim: all.addPeople && unclaimed,
+    makeAdmin: all.roles && adminCandidates(g).any((m) => m.person == person),
+    removeAdmin: all.roles && g.isAdmin(person),
+    rename: all.rename && unclaimed && g.active(person),
   );
 }
 
@@ -773,11 +836,13 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
             ? null
             : sharedPaymentRow(g, found.key, me, today);
         amount = p?.amount;
-        final state = found == null
+        final event = found == null
             ? null
             : ((found.value['events'] as List?) ?? const [])
                   .where((x) => x['id'] == id)
-                  .firstOrNull?['state'];
+                  .firstOrNull;
+        final state = event?['state'];
+        final forWhom = event?['onBehalf'] as String?;
         final verb = op == 'report'
             ? 'logged'
             : switch (state) {
@@ -787,7 +852,9 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
                 'reversed' => 'undid the confirmation of',
                 _ => 'answered',
               };
-        title = '$who $verb a payment${p == null ? '' : ': ${p.who}'}';
+        title = forWhom != null
+            ? '$who confirmed a payment for ${named(forWhom)}${p == null ? '' : ': ${p.who}'}'
+            : '$who $verb a payment${p == null ? '' : ': ${p.who}'}';
       case 'manual':
         kind = HistoryKind.people;
         title = '$who added someone who isn’t registered';
@@ -809,7 +876,19 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
       case 'transfer':
         kind = HistoryKind.people;
         final next = _personAt(g, 'changedAt', at, role: 'owner');
-        title = '$who made ${named(next)} the owner';
+        title = '$who made ${named(next)} the main admin';
+      case 'role':
+        kind = HistoryKind.people;
+        final person = e['participant'] as String?;
+        title = e['admin'] == true
+            ? '$who made ${named(person)} an admin'
+            : '$who removed ${named(person)} as an admin';
+      case 'rename':
+        final person = e['participant'] as String?;
+        kind = person == null ? HistoryKind.group : HistoryKind.people;
+        title = person == null
+            ? '$who renamed the group to ${e['to'] ?? 'a new name'}'
+            : '$who renamed ${e['from'] ?? 'someone'} to ${e['to'] ?? 'a new name'}';
       case 'identity_deleted':
         kind = HistoryKind.people;
         title = 'An account was deleted';
@@ -829,6 +908,8 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
         // The server's note for a deleted account is about its records.
         reason: op == 'identity_deleted'
             ? 'Its bills and balance stay.'
+            : op == 'rename' && e['participant'] == null && e['from'] != null
+            ? 'Was ${e['from']}'
             : e['reason'] as String?,
         amount: amount,
         bill: billId,

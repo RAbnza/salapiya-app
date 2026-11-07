@@ -137,6 +137,10 @@ class PrototypeSession extends ChangeNotifier {
   /// The group Shared Expenses opens on, when there are several.
   String? sharedDefaultGroup;
 
+  /// Payments confirmed for me by someone else that I've opened, so the bell
+  /// stops showing them. The newest 200.
+  Set<String> sharedSeenOnBehalf = {};
+
   bool get empty =>
       scenario == OverviewScenario.empty && finance.accounts.isEmpty;
   bool get complete => scenario != OverviewScenario.incomplete;

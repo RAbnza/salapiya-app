@@ -207,4 +207,195 @@ test('provider owner loss archives administration, retains immutable shared fact
  assert.deepEqual(after.bills,before.bills);assert.equal((await db.query('SELECT * FROM p3_group WHERE owner_id=$1',[a])).rows.length,0);
  await assert.rejects(submit(a,'archive',{archived:false,reason:'Stale deleted owner'}),/current session/);
 });
+
+// Group admins (0.8): a household of its own, so the group above stays as it is.
+const k=randomUUID(),m=randomUUID(),n=randomUUID(),r=randomUUID();
+for(const id of [k,m,n,r]){
+ await db.query('INSERT INTO auth.users VALUES($1,$2,now(),NULL,NULL)',[id,id+'@example.test']);
+ await db.query('INSERT INTO auth.sessions VALUES($1,$1)',[id]);
+ await db.query('INSERT INTO p2_profile VALUES($1,$2,$3,0)',[randomUUID(),id,'P3 admins']);
+}
+const h=randomUUID(),pk=randomUUID(),pmm=randomUUID(),pn=randomUUID(),pr=randomUUID(),pl=randomUUID();
+let hv=0;
+async function at(user,op,values={},id=randomUUID(),v=hv){
+ const payload=JSON.stringify({contract:3,group:h,op,version:v,values});
+ const result=(await asUser(user,tx=>tx.query('SELECT p3_submit_command($1,$2) AS r',[id,payload]))).rows[0].r;
+ if(result.outcome==='accepted')hv=Math.max(hv,result.version);
+ return result;
+}
+const yes=async(...args)=>{const x=await at(...args);assert.equal(x.outcome,'accepted',x.reason);return x;};
+const nope=async(reason,...args)=>{const x=await at(...args);assert.equal(x.outcome,'rejected');if(reason)assert.equal(x.reason,reason);return x;};
+const house=async()=>(await db.query('SELECT document FROM salapiya_p3.groups WHERE id=$1',[h])).rows[0].document;
+const owes=async(from,to,bill=null)=>(await db.query('SELECT salapiya_p3.due(salapiya_p3.edges(document),$2,$3,$4)::text AS d FROM salapiya_p3.groups WHERE id=$1',[h,from,to,bill])).rows[0].d;
+const memberRole=async user=>(await db.query('SELECT role FROM p8_member WHERE group_id=$1 AND member_id=$2',[h,user])).rows[0]?.role;
+async function welcome(by,user,participant,display){
+ const token=randomBytes(32).toString('hex');
+ await yes(by,'invite',{email:user+'@example.test',hash:hash(token)});
+ await yes(user,'accept',{token,consent:true,display,participant});
+}
+// Moves a payment's report back in time, the way three real days would. The
+// triggers guard stored events, so they're off for this one update only.
+async function reportedAgo(payment,interval){
+ await db.exec('ALTER TABLE salapiya_p3.groups DISABLE TRIGGER p3_group_source_constraints;ALTER TABLE salapiya_p3.groups DISABLE TRIGGER p3_group_event');
+ await db.query(`UPDATE salapiya_p3.groups SET document=jsonb_set(document,ARRAY['settlements',$2,'events','0','at'],to_jsonb((clock_timestamp()-$3::interval)::text)) WHERE id=$1`,[h,payment,interval]);
+ await db.exec('ALTER TABLE salapiya_p3.groups ENABLE TRIGGER p3_group_source_constraints;ALTER TABLE salapiya_p3.groups ENABLE TRIGGER p3_group_event');
+}
+const split=(paid,shares)=>({name:'Shared',date:'2026-11-07',total:String(Object.values(paid).reduce((x,y)=>x+Number(y),0)),paid,shares,method:'exact'});
+let behalf,ownPayment,lateSender,lolo;
+
+test('admins: only the main admin makes or removes one; admins invite, add and rename people; the rest stays the main admin\'s',async()=>{
+ await yes(k,'create',{name:'Household',participant:pk,display:'Kuya'});
+ await welcome(k,m,pmm,'Ate');await welcome(k,n,pn,'Bunso');await welcome(k,r,pr,'Brother 1');
+ await yes(k,'manual',{participant:pl,name:'Lolo'});
+ assert.equal((await house()).admins,undefined,'A group from before has no admins');
+ assert.equal(await memberRole(m),'member');
+ await nope('Main admin required',n,'role',{participant:pmm,admin:true});
+ await nope('Choose an active registered member',k,'role',{participant:pl,admin:true});
+ await nope('Choose an active registered member',k,'role',{participant:pk,admin:true});
+ await nope('Role unchanged',k,'role',{participant:pmm,admin:false});
+ await yes(k,'role',{participant:pmm,admin:true});
+ let d=await house();
+ assert.deepEqual(d.admins,[pmm]);assert.equal(d.people[pmm].intervals.at(-1).admin,true);assert.ok(d.people[pmm].intervals.at(-1).adminAt);
+ assert.deepEqual({op:d.activity.at(-1).op,participant:d.activity.at(-1).participant,admin:d.activity.at(-1).admin},{op:'role',participant:pmm,admin:true});
+ assert.equal(await memberRole(m),'admin');
+ await nope('Role unchanged',k,'role',{participant:pmm,admin:true});
+ await nope('Main admin required',m,'role',{participant:pn,admin:true});
+ // What changes hands: invitations and people who aren't registered.
+ const token=randomBytes(32).toString('hex'),invitation=randomUUID();
+ await yes(m,'invite',{email:'later@example.test',hash:hash(token)},invitation);
+ await yes(m,'revoke',{invitation});
+ await nope('Admin required',n,'invite',{email:'nope@example.test',hash:hash(randomBytes(32).toString('hex'))});
+ await nope('Admin required; participant limit 100',n,'manual',{participant:randomUUID(),name:'Not mine to add'});
+ const tita=randomUUID();await yes(m,'manual',{participant:tita,name:'Tita'});
+ await yes(m,'rename',{name:'Our household'});
+ d=await house();assert.equal(d.name,'Our household');
+ assert.deepEqual([d.activity.at(-1).from,d.activity.at(-1).to],['Household','Our household']);
+ await yes(m,'rename',{participant:pl,name:'Lolo Ben'});
+ d=await house();assert.equal(d.people[pl].name,'Lolo Ben');assert.equal(d.activity.at(-1).participant,pl);
+ await nope('Name unchanged',m,'rename',{participant:pl,name:'Lolo Ben'});
+ await nope('Rename someone who isn\'t registered',m,'rename',{participant:pr,name:'Not theirs to rename'});
+ await nope('Admin required',n,'rename',{name:'A member can\'t'});
+ await nope('Unsupported group fields',m,'rename',{name:'Extra',reason:'no'});
+ // What stays the main admin's.
+ await nope('Transfer ownership before exit; current authority required',m,'remove',{participant:pn,reason:'Not an admin\'s call'});
+ await nope('Owner required',m,'archive',{archived:true,reason:'Not an admin\'s call'});
+ await nope('Transfer to an active registered member',m,'transfer',{participant:pmm,reason:'No'});
+ await yes(k,'archive',{archived:true,reason:'Pause'});
+ await nope('Group is archived',m,'rename',{name:'While archived'});
+ await nope('Group is archived',k,'role',{participant:pn,admin:true});
+ await yes(k,'archive',{archived:false,reason:'Resume'});
+ assert.equal((await house()).people[tita].kind,'manual');
+});
+
+test('confirming for the recipient: an admin at once, their own payment included; a member only after three days, by server time',async()=>{
+ await yes(r,'bill',split({[pr]:'900'},{[pmm]:'300',[pn]:'300',[pr]:'300'}));
+ behalf=randomUUID();await yes(n,'report',{sender:pn,recipient:pr,date:'2026-11-07',amount:'300',mode:'full'},behalf);
+ const values={settlement:behalf,state:'confirmed',reason:'He told me he got it',acknowledge:true,onBehalf:true};
+ await nope('Required text: reason',m,'resolve',{...values,reason:' '});
+ await nope('Acknowledge the recipient has not confirmed',m,'resolve',{...values,acknowledge:false});
+ await nope('Unsupported group fields',m,'resolve',{...values,extra:true});
+ await nope('Recipient confirms directly',r,'resolve',values);
+ assert.equal(await owes(pn,pr),'300');
+ await yes(m,'resolve',values);
+ let s=(await house()).settlements[behalf];
+ assert.equal(s.state,'confirmed');
+ assert.deepEqual({onBehalf:s.events.at(-1).onBehalf,by:s.events.at(-1).by,as:s.events.at(-1).as,reason:s.events.at(-1).reason,actor:s.events.at(-1).actor},{onBehalf:pr,by:pmm,as:'admin',reason:'He told me he got it',actor:m});
+ assert.equal(await owes(pn,pr),'0','It counts in balances');
+ await nope('Invalid settlement transition',m,'resolve',values);
+ // An admin's own payment.
+ ownPayment=randomUUID();await yes(m,'report',{sender:pmm,recipient:pr,date:'2026-11-07',amount:'300',mode:'full'},ownPayment);
+ await nope('Admin, or the sender after three days pending, required',n,'resolve',{...values,settlement:ownPayment});
+ await yes(m,'resolve',{...values,settlement:ownPayment,reason:'I sent it by GCash'});
+ s=(await house()).settlements[ownPayment];
+ assert.deepEqual([s.state,s.events.at(-1).by,s.events.at(-1).as],['confirmed',pmm,'admin']);
+ // A member who sent it: only after three days, by the server's clock.
+ await yes(r,'bill',split({[pr]:'600'},{[pn]:'300',[pr]:'300'}));
+ lateSender=randomUUID();await yes(n,'report',{sender:pn,recipient:pr,date:'2026-11-07',amount:'300',mode:'full'},lateSender);
+ const late={...values,settlement:lateSender,reason:'I paid him in cash'};
+ await nope('Admin, or the sender after three days pending, required',n,'resolve',late);
+ await reportedAgo(lateSender,'2 days 23 hours');
+ await nope('Admin, or the sender after three days pending, required',n,'resolve',late);
+ await reportedAgo(lateSender,'3 days 1 minute');
+ await yes(n,'resolve',late);
+ s=(await house()).settlements[lateSender];
+ assert.deepEqual([s.state,s.events.at(-1).by,s.events.at(-1).as,s.events.at(-1).onBehalf],['confirmed',pn,'sender',pr]);
+ // Someone who isn't registered keeps §36's path, now for admins too.
+ await yes(k,'bill',split({[pl]:'400'},{[pl]:'200',[pn]:'200'}));
+ lolo=randomUUID();await yes(n,'report',{sender:pn,recipient:pl,date:'2026-11-07',amount:'200',mode:'full'},lolo);
+ await nope('Unregistered recipient uses manual confirmation',m,'resolve',{...values,settlement:lolo});
+ await nope('Recipient authority required',n,'resolve',{settlement:lolo,state:'confirmed',acknowledge:true});
+ await nope('Manual receipt is unverified; explicit acknowledgement required',m,'resolve',{settlement:lolo,state:'confirmed',acknowledge:false});
+ await yes(m,'resolve',{settlement:lolo,state:'confirmed',acknowledge:true});
+ s=(await house()).settlements[lolo];assert.deepEqual([s.state,s.manual,s.events.at(-1).actor],['confirmed',true,m]);
+ await yes(m,'bill',split({[pmm]:'200'},{[pl]:'200'}));
+ await nope('Sender authority required',n,'report',{sender:pl,recipient:pmm,date:'2026-11-07',amount:'200',mode:'full'});
+ await yes(m,'report',{sender:pl,recipient:pmm,date:'2026-11-07',amount:'200',mode:'full'});
+});
+
+test('the recipient confirms it themselves, or says it isn\'t right and it goes back to disputed',async()=>{
+ await nope('Recipient authority required',n,'resolve',{settlement:behalf,state:'disputed',reason:'The sender can\'t answer for him'});
+ await yes(r,'resolve',{settlement:behalf,state:'confirmed'});
+ let s=(await house()).settlements[behalf];
+ assert.equal(s.state,'confirmed');assert.equal(s.events.at(-1).actor,r);assert.equal(s.events.at(-1).onBehalf,undefined);
+ assert.equal(await owes(pn,pr),'0');
+ // Once he's confirmed it himself it's an ordinary confirmed payment again.
+ await nope('Invalid settlement transition',r,'resolve',{settlement:behalf,state:'disputed',reason:'Too late for this path'});
+ await nope('Invalid settlement transition',r,'resolve',{settlement:behalf,state:'confirmed'});
+ assert.equal(await owes(pmm,pr),'0');
+ await nope('Required text: reason',r,'resolve',{settlement:ownPayment,state:'disputed',reason:''});
+ await yes(r,'resolve',{settlement:ownPayment,state:'disputed',reason:'I never got this'});
+ s=(await house()).settlements[ownPayment];
+ assert.equal(s.state,'disputed');assert.equal(s.amount,'300');
+ assert.equal(await owes(pmm,pr),'300','A dispute takes it out of balances');
+ await nope('Invalid settlement transition',m,'resolve',{settlement:ownPayment,state:'confirmed',reason:'Again',acknowledge:true,onBehalf:true});
+ await yes(m,'resolve',{settlement:ownPayment,state:'cancelled',reason:'Logging it again'});
+ assert.equal((await house()).settlements[ownPayment].state,'cancelled');
+});
+
+test('confirming for someone runs the same source and balance checks as the recipient\'s own confirmation',async()=>{
+ const bill=randomUUID();await yes(r,'bill',split({[pr]:'1000'},{[pn]:'500',[pr]:'500'}),bill);
+ const revision=(await house()).bills[bill].revisions.at(-1).id;
+ const changed=randomUUID();
+ await yes(n,'report',{sender:pn,recipient:pr,date:'2026-11-07',mode:'selected',amount:'500',allocations:{[bill]:{amount:'500',revision}}},changed);
+ await yes(r,'correct',{bill,revision,reason:'Fixed the date',...split({[pr]:'1000'},{[pn]:'500',[pr]:'500'}),date:'2026-11-06'});
+ const direct=await nope(null,r,'resolve',{settlement:changed,state:'confirmed'});
+ const forThem=await nope(null,m,'resolve',{settlement:changed,state:'confirmed',reason:'He said yes',acknowledge:true,onBehalf:true});
+ assert.equal(direct.reason,'Payment source changed; cancel and review');assert.equal(forThem.reason,direct.reason);
+ await yes(n,'resolve',{settlement:changed,state:'cancelled',reason:'Bill changed'});
+ // Owed on the bill, but less overall once Bunso pays for Brother 1's share elsewhere.
+ const current=(await house()).bills[bill].revisions.at(-1).id;
+ const payment=randomUUID();
+ await yes(n,'report',{sender:pn,recipient:pr,date:'2026-11-07',mode:'selected',amount:'500',allocations:{[bill]:{amount:'500',revision:current}}},payment);
+ await yes(n,'bill',split({[pn]:'300'},{[pr]:'300'}));
+ const direct2=await nope(null,r,'resolve',{settlement:payment,state:'confirmed'});
+ const forThem2=await nope(null,m,'resolve',{settlement:payment,state:'confirmed',reason:'He said yes',acknowledge:true,onBehalf:true});
+ assert.equal(direct2.reason,'Relationship changed; review advance');assert.equal(forThem2.reason,direct2.reason);
+});
+
+test('a removed or departed admin loses their rights and comes back as a member; handing over takes the new main admin off the list',async()=>{
+ await yes(k,'role',{participant:pn,admin:true});
+ assert.equal(await memberRole(n),'admin');
+ await yes(n,'leave',{participant:pn,reason:'Moving out'});
+ let d=await house();assert.ok(!d.admins.includes(pn));assert.equal(await memberRole(n),undefined);
+ await nope('Current membership required',n,'invite',{email:'x@example.test',hash:hash(randomBytes(32).toString('hex'))});
+ await welcome(m,n,pn,'Bunso');
+ assert.equal(await memberRole(n),'member');
+ await nope('Admin required',n,'invite',{email:'y@example.test',hash:hash(randomBytes(32).toString('hex'))});
+ await yes(k,'role',{participant:pmm,admin:false});
+ assert.equal(await memberRole(m),'member');
+ await nope('Admin required',m,'invite',{email:'z@example.test',hash:hash(randomBytes(32).toString('hex'))});
+ await nope('Admin required',m,'rename',{name:'No longer'});
+ await yes(k,'role',{participant:pmm,admin:true});
+ await yes(k,'remove',{participant:pmm,reason:'Moved abroad'});
+ d=await house();assert.ok(!d.admins.includes(pmm));
+ await nope('Current membership required',m,'rename',{name:'Gone'});
+ // Handing over: the new main admin leaves the list; the old one becomes a member.
+ await yes(k,'role',{participant:pr,admin:true});
+ await yes(k,'transfer',{participant:pr,reason:'Brother 1 runs it now'});
+ d=await house();assert.equal(d.owner,pr);assert.ok(!d.admins.includes(pr));
+ assert.equal(await memberRole(r),'owner');assert.equal(await memberRole(k),'member');
+ await nope('Admin required',k,'rename',{name:'Not mine now'});
+ await yes(r,'role',{participant:pk,admin:true});
+ assert.equal(await memberRole(k),'admin');
+});
 after(()=>db.close());

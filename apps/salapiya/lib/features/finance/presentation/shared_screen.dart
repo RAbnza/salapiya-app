@@ -249,6 +249,12 @@ class _SharedScreenState extends State<SharedScreen> {
         onConfirm: source.online
             ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirm)
             : null,
+        onConfirmFor: source.online
+            ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirmFor)
+            : null,
+        onConfirmMyself: source.online
+            ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirmMyself)
+            : null,
         onLog: open
             ? (person) => flows.logPayment(context, g, recipient: person)
             : null,
@@ -329,6 +335,10 @@ class _SharedScreenState extends State<SharedScreen> {
         if (me != null) flows.leave(context, g, me);
       },
       onTask: (t) => flows.openTask(context, g, t),
+      onRename: () => flows.rename(context, g),
+      onMakeAdmin: () => flows.role(context, g, admin: true),
+      onRemoveAdmin: (p) => flows.role(context, g, admin: false, person: p),
+      onPerson: (p) => flows.openPerson(context, g, p),
     );
   }
 
