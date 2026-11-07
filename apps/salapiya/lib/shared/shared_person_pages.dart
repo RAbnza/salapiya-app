@@ -377,11 +377,12 @@ Widget memberPill(SharedMember m) => !m.active && m.role != MemberRole.deleted
         m.role.label,
         icon: switch (m.role) {
           MemberRole.owner => Icons.verified_user_outlined,
+          MemberRole.admin => Icons.admin_panel_settings_outlined,
           MemberRole.member => Icons.person_outline,
           MemberRole.notRegistered => Icons.person_off_outlined,
           MemberRole.deleted => Icons.no_accounts_outlined,
         },
-        tone: m.role == MemberRole.owner
+        tone: m.role == MemberRole.owner || m.role == MemberRole.admin
             ? PillTone.information
             : PillTone.neutral,
       );
@@ -658,7 +659,7 @@ class _PersonPage extends StatelessWidget {
           ? const EmptyState(
               icon: Icons.history,
               title: 'Nothing recorded',
-              message: 'Added by the owner, with no account of their own.',
+              message: 'Added by an admin, with no account of their own.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -709,12 +710,35 @@ class _PersonPage extends StatelessWidget {
                   onPressed: () => flows.invite(context, g, person: person),
                   child: const Text('Invite them to take this place'),
                 ),
+              if (choices.rename)
+                MenuItemButton(
+                  key: const ValueKey('person-rename'),
+                  leadingIcon: const Icon(Icons.edit_outlined),
+                  onPressed: () => flows.rename(context, g, person: person),
+                  child: const Text('Rename'),
+                ),
+              if (choices.makeAdmin)
+                MenuItemButton(
+                  key: const ValueKey('person-make-admin'),
+                  leadingIcon: const Icon(Icons.admin_panel_settings_outlined),
+                  onPressed: () =>
+                      flows.role(context, g, admin: true, person: person),
+                  child: const Text('Make admin'),
+                ),
+              if (choices.removeAdmin)
+                MenuItemButton(
+                  key: const ValueKey('person-remove-admin'),
+                  leadingIcon: const Icon(Icons.remove_moderator_outlined),
+                  onPressed: () =>
+                      flows.role(context, g, admin: false, person: person),
+                  child: const Text('Remove admin'),
+                ),
               if (choices.makeOwner)
                 MenuItemButton(
                   key: const ValueKey('person-make-owner'),
                   leadingIcon: const Icon(Icons.swap_horiz),
                   onPressed: () => flows.transfer(context, g, person: person),
-                  child: const Text('Make them the owner'),
+                  child: const Text('Make them the main admin'),
                 ),
               if (choices.remove)
                 MenuItemButton(

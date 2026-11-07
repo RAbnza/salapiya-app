@@ -269,7 +269,7 @@ void main() {
   group('the bell', () {
     androidTest('a sheet whose rows go where each is handled', (tester) async {
       await pumpDemo(tester);
-      expect(find.byTooltip('Notifications, 1 need attention'), findsOneWidget);
+      expect(find.byTooltip('Notifications, 2 need attention'), findsOneWidget);
       await tapKey(tester, 'shell-notifications');
       expect(find.text('NEEDS YOU'), findsOneWidget);
       await tapKey(tester, 'notice-1 payment to confirm');
@@ -306,9 +306,10 @@ void main() {
 
     androidTest('many rows, then Close', (tester) async {
       await pumpDemo(tester, scenario: OverviewScenario.review);
-      expect(find.byTooltip('Notifications, 2 need attention'), findsOneWidget);
+      expect(find.byTooltip('Notifications, 3 need attention'), findsOneWidget);
       await tapKey(tester, 'shell-notifications');
       expect(key('notice-1 payment to confirm'), findsOneWidget);
+      expect(key('notice-Nico confirmed a payment for you'), findsOneWidget);
       expect(key('notice-Sync needs review'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();

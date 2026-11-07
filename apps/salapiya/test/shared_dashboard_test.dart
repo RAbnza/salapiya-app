@@ -379,8 +379,22 @@ void main() {
       expect(find.text('Confirmed this month'), findsOneWidget);
       expect(find.text('If all are confirmed'), findsOneWidget);
       final waiting = find.byKey(const ValueKey('shared-waiting'));
+      // One waiting for the user, and one Nico confirmed for them.
       expect(
         find.descendant(of: waiting, matching: find.text('Tala → You')),
+        findsNWidgets(2),
+      );
+      final forYou = find.byKey(const ValueKey('shared-for-you'));
+      expect(
+        find.descendant(of: forYou, matching: find.text('Tala → You')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: waiting, matching: find.text('Confirmed for you')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: waiting, matching: find.text('Confirm for Nico')),
         findsOneWidget,
       );
       expect(
@@ -748,26 +762,31 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a confirmed-by-owner payment says who didn’t sign in', (
-      tester,
-    ) async {
-      final session = PrototypeSession();
-      addTearDown(session.dispose);
-      final hub = SharedHub(session);
-      addTearDown(hub.dispose);
-      final g = hub.source().groups.first;
-      final manual = sharedPaymentRows(
-        g,
-        g.participant(demoActor),
-        civilToday(),
-      ).firstWhere((p) => p.manual);
-      await page(
-        tester,
-        SharedPaymentPage(hub: hub, group: g.id, payment: manual.id),
-      );
-      expect(find.textContaining('didn’t sign in'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    testWidgets(
+      'a payment from someone unregistered never says the owner confirmed it',
+      (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        final hub = SharedHub(session);
+        addTearDown(hub.dispose);
+        final g = hub.source().groups.first;
+        final manual = sharedPaymentRows(
+          g,
+          g.participant(demoActor),
+          civilToday(),
+        ).firstWhere((p) => p.manual);
+        await page(
+          tester,
+          SharedPaymentPage(hub: hub, group: g.id, payment: manual.id),
+        );
+        // Its recipient is registered, so the server would never mark it as
+        // confirmed for them: it reads as the recipient's own confirmation.
+        expect(find.textContaining('owner'), findsNothing);
+        expect(find.text('Confirmed for them'), findsNothing);
+        expect(find.byKey(const ValueKey('payment-about')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('a shareable list has its period, the totals and every row', (
       tester,
@@ -998,6 +1017,161 @@ void main() {
           }
           await reading;
           expect(saved!['sharedDefaultGroup'], first);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          var closed = false;
+          final closing = (() async {
+            await runtime.close();
+            runtime.dispose();
+            settings.dispose();
+            await f.close();
+          })().whenComplete(() => closed = true);
+          for (var i = 0; i < 300 && !closed; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+          }
+          expect(closed, isTrue);
+          await closing;
+        }
+      },
+    );
+  });
+
+  group('confirmed for you', () {
+    testWidgets(
+      'the bell, the Payments card and the page notice, until I open it',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final f = (await tester.runAsync(LocalFixture.open))!;
+        final settings = GallerySettings();
+        final runtime = LocalRuntime(
+          LocalProfiles(f.directory, MemoryProfileVault()),
+          settings,
+        );
+        final actor = newLocalId();
+        const id = '00000000-0000-4000-8000-00000000000c';
+        const me = '00000000-0000-4000-8000-0000000000a1';
+        const kuya = '00000000-0000-4000-8000-0000000000a2';
+        const ben = '00000000-0000-4000-8000-0000000000a3';
+        Map<String, dynamic> someone(String name, String user) => {
+          'name': name,
+          'user': user,
+          'active': true,
+          'kind': 'registered',
+        };
+        final document = jsonEncode({
+          'id': id,
+          'name': 'Household',
+          'owner': kuya,
+          'version': 3,
+          'complete': true,
+          'archived': false,
+          'people': {
+            me: someone('Ana', actor),
+            kuya: someone('Kuya', 'kuya-user'),
+            ben: someone('Ben', 'ben-user'),
+          },
+          'bills': <String, dynamic>{},
+          'settlements': {
+            's1': {
+              'id': 's1',
+              'sender': ben,
+              'recipient': me,
+              'amount': '50000',
+              'date': '2026-11-04',
+              'allocations': <String, dynamic>{},
+              'advance': '50000',
+              'acknowledge': true,
+              'state': 'confirmed',
+              'manual': false,
+              'events': [
+                {
+                  'state': 'pending',
+                  'actor': 'ben-user',
+                  'at': '2026-11-04 01:00:00+00',
+                },
+                {
+                  'id': 'e2',
+                  'state': 'confirmed',
+                  'actor': 'kuya-user',
+                  'reason': 'He told me he got it',
+                  'at': '2026-11-05 01:00:00+00',
+                  'manual': false,
+                  'onBehalf': me,
+                  'by': kuya,
+                  'as': 'admin',
+                },
+              ],
+            },
+          },
+          'activity': const <dynamic>[],
+        });
+        try {
+          await tester.runAsync(() async {
+            await f.store.stageConnection(
+              actor,
+              'synthetic@example.test',
+              newLocalId(),
+            );
+            await f.store.db.execute(
+              "UPDATE connected_profile SET phase='connected'",
+            );
+            await f.store.db.execute(
+              'INSERT INTO p3_group(id,owner_id,group_id,version,document) VALUES(?,?,?,?,?)',
+              ['$id:$actor', actor, id, 3, document],
+            );
+            await runtime.activate(f.store);
+          });
+          await tester.pumpWidget(
+            SalapiyaApp(
+              production: true,
+              settings: settings,
+              localRuntime: runtime,
+            ),
+          );
+          await localSettle(tester);
+          final bell = find.text('Kuya confirmed a payment for you');
+          await localWait(tester, () => bell.evaluate().isNotEmpty);
+          await localTap(tester, bell);
+          // One payment: the bell opens it, with the notice and both answers.
+          final notice = find.byKey(const ValueKey('payment-for-you'));
+          await localWait(tester, () => notice.evaluate().isNotEmpty);
+          expect(
+            find.textContaining('Kuya confirmed this for you on'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('“He told me he got it”'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('payment-confirmMyself')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('payment-notRight')),
+            findsOneWidget,
+          );
+          expect(find.text('Confirmed for you'), findsWidgets);
+          expect(find.text('Kuya, for you'), findsOneWidget);
+          expect(find.text('Confirmed by recipient'), findsNothing);
+          // Opened: the bell stops listing it; Payments still does.
+          await localSettle(tester);
+          expect(runtime.session!.sharedSeenOnBehalf, {'s1'});
+          expect(bell, findsNothing);
+          await localTap(
+            tester,
+            find.byKey(const ValueKey('nav-shared-Payments')),
+          );
+          expect(find.byKey(const ValueKey('for-you-s1')), findsOneWidget);
+          expect(find.text('Confirmed for you'), findsWidgets);
+          expect(tester.takeException(), isNull);
         } finally {
           debugDefaultTargetPlatformOverride = null;
           await tester.pumpWidget(const SizedBox.shrink());

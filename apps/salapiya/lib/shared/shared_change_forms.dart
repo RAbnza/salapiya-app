@@ -85,10 +85,19 @@ class _ChangeForm extends StatefulWidget {
 }
 
 class _TextAnswer {
-  const _TextAnswer(this.label, this.check, {this.helper, this.fieldKey});
+  const _TextAnswer(
+    this.label,
+    this.check, {
+    this.helper,
+    this.fieldKey,
+    this.initial = '',
+  });
   final String label;
   final String? helper;
   final String? fieldKey;
+
+  /// What the field starts with, such as the name being changed.
+  final String initial;
 
   /// What's wrong with [value], or null when it's fine.
   final String? Function(String value) check;
@@ -104,7 +113,8 @@ class _Answers {
 class _ChangeFormState extends State<_ChangeForm> {
   /// Made when the form opens. A refusal is the only thing that replaces it.
   String command = newLocalId();
-  final reason = TextEditingController(), text = TextEditingController();
+  final reason = TextEditingController();
+  late final text = TextEditingController(text: widget.text?.initial);
   String? person;
   String? reasonError, textError, personError, problem;
   bool lost = false, stale = false;
@@ -265,7 +275,7 @@ Future<bool> _open(
   return done == true;
 }
 
-/// Add a person: someone with no account, who the owner answers for.
+/// Add a person: someone with no account, who an admin answers for.
 Future<bool> showAddPerson(BuildContext context, SharedHub hub, SharedGroup g) {
   // One id for this person, so a lost answer can't add them twice.
   final participant = newLocalId();
@@ -403,7 +413,8 @@ String _balance(SharedGroup g, String person, SharedHub hub) {
       : 'They still owe ${amount(-b.position)}.';
 }
 
-/// Leave the group. The owner can't: the tab says so and doesn't offer this.
+/// Leave the group. The main admin can't: the tab says so and doesn't offer
+/// this.
 Future<bool> showLeave(
   BuildContext context,
   SharedHub hub,
@@ -472,7 +483,7 @@ Future<bool> showRemove(
   );
 }
 
-/// Make someone else the owner. Without [person] it asks who.
+/// Make someone else the main admin. Without [person] it asks who.
 Future<bool> showTransfer(
   BuildContext context,
   SharedHub hub,
@@ -481,25 +492,94 @@ Future<bool> showTransfer(
 }) => _open(
   context,
   title: person == null
-      ? 'Make someone else the owner'
-      : 'Make ${g.personName(person)} the owner?',
-  action: 'Make owner',
+      ? 'Make someone else the main admin'
+      : 'Make ${g.personName(person)} the main admin?',
+  action: 'Make main admin',
   form: (key) => _ChangeForm(
     key: key,
     hub: hub,
     group: g,
     op: 'transfer',
     people: person == null ? ownerCandidates(g) : null,
-    peopleLabel: 'New owner',
+    peopleLabel: 'New main admin',
     effects: const _Effects(
-      changes: 'They add people, send invitations and archive the group. You become a member, and only they can make you the owner again.',
-      stays: 'Every bill, payment and balance.',
+      changes: 'They make admins, remove people and archive the group. You become a member, and only they can make you an admin or the main admin again.',
+      stays: 'Every bill, payment and balance. The other admins stay admins.',
     ),
     reason: true,
-    reasonLabel: 'Why you’re changing the owner',
+    reasonLabel: 'Why you’re changing the main admin',
     values: (a) => {'reason': a.reason, 'participant': person ?? a.person},
   ),
 );
+
+/// Make someone an admin, or stop them being one. Without [person] it asks
+/// who. The server takes no reason for this.
+Future<bool> showRole(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g, {
+  required bool admin,
+  String? person,
+}) {
+  final name = person == null ? null : g.personName(person);
+  return _open(
+    context,
+    title: admin
+        ? (name == null ? 'Make someone an admin' : 'Make $name an admin?')
+        : 'Remove $name as an admin?',
+    action: admin ? 'Make admin' : 'Remove admin',
+    destructive: !admin,
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'role',
+      people: person == null ? adminCandidates(g) : null,
+      peopleLabel: 'Who',
+      effects: _Effects(
+        changes: admin
+            ? 'They can invite and add people, rename the group and people who aren’t registered, and confirm a payment for the person who received it.'
+            : '${name ?? 'They'} can’t do what only admins do. They stay in the group as a member.',
+        stays: 'Every bill, payment and balance. Payments they confirmed for someone stay marked that way.',
+      ),
+      values: (a) => {'participant': person ?? a.person, 'admin': admin},
+    ),
+  );
+}
+
+/// Rename the group, or [person] when they aren't registered. The earlier
+/// name stays in the history.
+Future<bool> showRename(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g, {
+  String? person,
+}) {
+  final was = person == null ? g.name : g.personName(person);
+  return _open(
+    context,
+    title: person == null ? 'Rename this group' : 'Rename $was',
+    action: 'Rename',
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'rename',
+      text: _TextAnswer(
+        'Name',
+        (v) => v.isEmpty
+            ? 'Enter a name.'
+            : v == was
+            ? 'That’s already the name.'
+            : null,
+        helper: 'Everyone in the group sees the new name. History keeps the old one.',
+        fieldKey: 'rename-name',
+        initial: was,
+      ),
+      values: (a) => {'name': a.text, 'participant': ?person},
+    ),
+  );
+}
 
 /// Archive a group, or restore it. The action follows from where it stands,
 /// so this can't send the state the group is already in.

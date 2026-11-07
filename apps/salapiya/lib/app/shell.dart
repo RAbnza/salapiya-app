@@ -37,7 +37,9 @@ import '../life/progress_forms.dart' show openEntryForm;
 import '../local/finance_domain.dart' show civilToday;
 import '../profile/profile_data.dart' show settingsTabs;
 import '../shared/shared_hub.dart';
-import '../shared/shared_pages.dart' show SharedFlows;
+import '../shared/shared_cards.dart' show confirmedForIcon;
+import '../shared/shared_data.dart' show personLabel;
+import '../shared/shared_pages.dart' show SharedFlows, unopenedForMe;
 
 /// A create action: a fixed key (it also names the route, `action/<key>`),
 /// the glossary label, and an icon.
@@ -369,6 +371,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final waiting = local == null
         ? (session.pending ? 1 : 0)
         : local.pendingCount + local.runtime.connected.sharedPendingCount;
+    // Payments someone confirmed for me, until I open or answer them.
+    final forMe = unopenedForMe(sharedHub);
     return [
       if (toConfirm > 0)
         SidebarNotice(
@@ -381,6 +385,25 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           onTap: () {
             sharedHub.focusWaiting();
             navigation.select(AppDestination.shared, tab: 'Payments');
+          },
+        ),
+      if (forMe.isNotEmpty)
+        SidebarNotice(
+          forMe.length == 1
+              ? '${personLabel(forMe.single.$1, forMe.single.$3.by, null)} confirmed a payment for you'
+              : '${forMe.length} payments confirmed for you',
+          icon: confirmedForIcon,
+          tone: PillTone.information,
+          detail: 'Groups › Payments',
+          onTap: () async {
+            final (g, payment, _) = forMe.first;
+            final one = forMe.length == 1;
+            sharedHub.choose(g.id);
+            await navigation.select(AppDestination.shared, tab: 'Payments');
+            final content = navigation.navigatorKey.currentContext;
+            if (!one || content == null || !content.mounted) return;
+            if (navigation.hasPages) return;
+            SharedFlows(sharedHub).openPayment(content, g, payment);
           },
         ),
       if (waiting > 0)

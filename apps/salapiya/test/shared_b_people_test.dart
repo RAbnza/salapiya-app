@@ -139,6 +139,123 @@ void main() {
     });
   });
 
+  group('admins', () {
+    SharedGroup run({List<String> admins = const [b], bool archived = false}) =>
+        crew(archived: archived)..data['admins'] = admins;
+
+    test(
+      'an admin shares people and the name; the rest stays the main admin’s',
+      () {
+        final x = groupChoices(run(), b);
+        expect(x.addPeople && x.rename && x.leave, isTrue);
+        expect(x.remove || x.transfer || x.archive || x.roles, isFalse);
+        expect(memberChoices(run(), b, c).claim, isTrue);
+        expect(memberChoices(run(), b, c).rename, isTrue);
+        expect(memberChoices(run(), b, a).any, isFalse);
+        expect(
+          canLogFor(run(), c, b),
+          isTrue,
+          reason: 'For someone unregistered',
+        );
+        expect(canLogFor(crew(), c, b), isFalse);
+        expect(groupChoices(run(archived: true), b).rename, isFalse);
+      },
+    );
+
+    test('only the main admin makes or removes admins, of registered members still in', () {
+      expect(adminCandidates(crew()).map((m) => m.person), [b]);
+      expect(adminCandidates(run()), isEmpty);
+      expect(memberChoices(crew(), a, b).makeAdmin, isTrue);
+      expect(memberChoices(run(), a, b).removeAdmin, isTrue);
+      expect(memberChoices(run(), a, b).makeAdmin, isFalse);
+      expect(
+        memberChoices(crew(), a, c).makeAdmin,
+        isFalse,
+        reason: 'Unregistered',
+      );
+      expect(memberChoices(crew(), a, d).makeAdmin, isFalse, reason: 'Left');
+      expect(memberChoices(run(archived: true), a, b).removeAdmin, isFalse);
+      expect(groupChoices(crew(), a).roles, isTrue);
+    });
+
+    test('roles read as Main admin and Admin; someone who left isn’t one', () {
+      expect(sharedMember(run(), a).role.label, 'Main admin');
+      expect(sharedMember(run(), b).role, MemberRole.admin);
+      expect(sharedMember(run(), b).role.label, 'Admin');
+      expect(sharedMember(run(admins: [d]), d).role, MemberRole.member);
+      expect(groupAdmins(run()).map((m) => m.person), [a, b]);
+      expect(sharedMembers(run(), null).take(2).map((m) => m.person), [a, b]);
+    });
+
+    test('history names roles and renames, and keeps the old name', () {
+      final g = SharedGroup({
+        ...run().data,
+        'activity': [
+          {
+            'id': '1',
+            'op': 'role',
+            'actor': 'me',
+            'at': '2026-11-01 01:00:00+00',
+            'participant': b,
+            'admin': true,
+          },
+          {
+            'id': '2',
+            'op': 'role',
+            'actor': 'me',
+            'at': '2026-11-02 01:00:00+00',
+            'participant': b,
+            'admin': false,
+          },
+          {
+            'id': '3',
+            'op': 'rename',
+            'actor': 'ben',
+            'at': '2026-11-03 01:00:00+00',
+            'participant': null,
+            'from': 'Crew',
+            'to': 'Our crew',
+          },
+          {
+            'id': '4',
+            'op': 'rename',
+            'actor': 'ben',
+            'at': '2026-11-04 01:00:00+00',
+            'participant': c,
+            'from': 'Cy',
+            'to': 'Cyrus',
+          },
+        ],
+      });
+      final rows = historyRows(g, a, '2026-11-07');
+      expect(rows.map((r) => r.title), [
+        'Ben renamed Cy to Cyrus',
+        'Ben renamed the group to Our crew',
+        'You removed Ben as an admin',
+        'You made Ben an admin',
+      ]);
+      expect(rows[1].reason, 'Was Crew');
+      final made = SharedGroup({
+        ...run().data,
+        'people': {
+          ...run().people,
+          b: person(
+            'Ben',
+            user: 'ben',
+            intervals: [
+              {'joined': '2026-10-01 01:00:00+00', 'role': 'member'},
+              {'adminAt': '2026-11-01 01:00:00+00', 'admin': true},
+            ],
+          ),
+        },
+      });
+      expect(memberHistory(made, b).map((e) => e.title), [
+        'Made an admin',
+        'Joined',
+      ]);
+    });
+  });
+
   group('invitations', () {
     SharedJson sent(String id, String at) => {
       'id': id,
@@ -335,7 +452,7 @@ void main() {
       });
       expect(historyRows(g, a, today).map((r) => r.title), [
         'You removed Cy',
-        'You made Ben the owner',
+        'You made Ben the main admin',
         'Ben joined',
       ]);
     });
@@ -653,6 +770,63 @@ void main() {
       });
     }
 
+    testWidgets('Make admin offers registered members, and takes no reason', (
+      tester,
+    ) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRole(x, h, g, admin: true),
+      );
+      expect(
+        tester
+            .widget<OptionPicker<String>>(
+              find.byKey(const ValueKey('change-person')),
+            )
+            .options
+            .map((o) => o.value),
+        {b},
+      );
+      expect(find.byKey(const ValueKey('change-reason')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(writer.sent, isEmpty);
+    });
+
+    testWidgets('Remove admin sends who and false', (tester) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRole(x, h, g, admin: false, person: b),
+        g: crew()..data['admins'] = [b],
+      );
+      expect(find.text('Remove Ben as an admin?'), findsOneWidget);
+      await press(tester, 'Remove admin');
+      expect(writer.sent.single.$2, 'role');
+      expect(writer.sent.single.$3, {'participant': b, 'admin': false});
+    });
+
+    testWidgets('Rename starts from the name and refuses the same one', (
+      tester,
+    ) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRename(x, h, g, person: c),
+      );
+      expect(find.text('Rename Cy'), findsOneWidget);
+      await press(tester, 'Rename');
+      expect(find.text('That’s already the name.'), findsOneWidget);
+      expect(writer.sent, isEmpty);
+      await type(tester, 'rename-name', 'Cyrus');
+      await press(tester, 'Rename');
+      expect(writer.sent.single.$2, 'rename');
+      expect(writer.sent.single.$3, {'name': 'Cyrus', 'participant': c});
+    });
+
+    testWidgets('Rename the group sends only the name', (tester) async {
+      final writer = await open(tester, (x, h, g) => showRename(x, h, g));
+      await type(tester, 'rename-name', 'Our crew');
+      await press(tester, 'Rename');
+      expect(writer.sent.single.$3, {'name': 'Our crew'});
+    });
+
     testWidgets('Revoke sends the invitation, with no reason', (tester) async {
       final writer = await open(
         tester,
@@ -696,7 +870,10 @@ void main() {
       await type(tester, 'change-reason', 'Because');
       writer.failNext = const LocalRuleException('Owner required');
       await press(tester, 'Archive group');
-      expect(find.text('Only the group’s owner can do this.'), findsOneWidget);
+      expect(
+        find.text('Only the group’s main admin can do this.'),
+        findsOneWidget,
+      );
       await press(tester, 'Archive group');
       expect(writer.sent.first.$5, isNot(writer.sent.last.$5));
     });
@@ -855,9 +1032,25 @@ void main() {
         expect(find.byKey(const ValueKey('lifecycle-leave')), findsNothing);
         expect(find.byKey(const ValueKey('lifecycle-restore')), findsNothing);
         expect(
-          find.textContaining('As the owner, you can’t leave.'),
+          find.textContaining('As the main admin, you can’t leave.'),
           findsOneWidget,
         );
+        // The demo's Household has Nico as an admin.
+        expect(find.byKey(const ValueKey('lifecycle-rename')), findsOneWidget);
+        expect(find.byKey(const ValueKey('lifecycle-admins')), findsOneWidget);
+        expect(find.text('Main admin'), findsWidgets);
+        expect(find.text('Admin'), findsOneWidget);
+        expect(find.textContaining('owner'), findsNothing);
+        final admins = find.byKey(const ValueKey('lifecycle-admins'));
+        final remove = find.descendant(
+          of: admins,
+          matching: find.textContaining('Remove'),
+        );
+        expect(remove, findsOneWidget);
+        await tester.ensureVisible(remove);
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(find.text('Remove Nico as an admin?'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

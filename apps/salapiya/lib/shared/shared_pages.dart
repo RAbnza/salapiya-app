@@ -10,6 +10,7 @@ import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
 import '../finance/money_data.dart' show lastMonthEnd;
 import '../local/finance_domain.dart';
+import '../local/local_runtime.dart' show LocalSession;
 import '../prototype/scenarios.dart' show AppDestination;
 import 'shared_balances_tab.dart' show balancesUnavailable;
 import 'shared_bill_form.dart';
@@ -41,6 +42,37 @@ abstract class SharedPrivateActions {
     String key,
     String mode,
   );
+}
+
+/// Payments someone else confirmed for me that I haven't opened or answered,
+/// across every group, newest confirmation first. The bell lists them.
+List<(SharedGroup g, String payment, OnBehalf behalf)> unopenedForMe(
+  SharedHub hub,
+) {
+  final source = hub.source();
+  final seen = hub.session.sharedSeenOnBehalf;
+  final rows = [
+    for (final g in source.groups)
+      for (final (id, behalf) in confirmedForMe(
+        g,
+        g.participant(source.actor ?? ''),
+      ))
+        if (!seen.contains(id)) (g, id, behalf),
+  ];
+  return rows..sort((a, b) => (b.$3.at ?? '').compareTo(a.$3.at ?? ''));
+}
+
+/// Notes that I've opened [payment], so the bell stops listing it. Saved with
+/// the profile's settings; the newest 200 are kept.
+void markOpenedForMe(SharedHub hub, String payment) {
+  final seen = hub.session.sharedSeenOnBehalf;
+  if (seen.contains(payment)) return;
+  seen.add(payment);
+  while (seen.length > 200) {
+    seen.remove(seen.first);
+  }
+  final local = hub.session;
+  if (local is LocalSession) local.runtime.settings.change(() {});
 }
 
 /// Why a create action is off, or null when it's on.
@@ -97,6 +129,17 @@ class SharedFlows {
       change(context, () => showArchive(context, hub, g));
   void leave(BuildContext context, SharedGroup g, String me) =>
       change(context, () => showLeave(context, hub, g, me));
+  void role(
+    BuildContext context,
+    SharedGroup g, {
+    required bool admin,
+    String? person,
+  }) => change(
+    context,
+    () => showRole(context, hub, g, admin: admin, person: person),
+  );
+  void rename(BuildContext context, SharedGroup g, {String? person}) =>
+      change(context, () => showRename(context, hub, g, person: person));
 
   /// Says so before a form opens that couldn't finish.
   Future<bool> _online(BuildContext context) async {
@@ -1086,8 +1129,10 @@ String activityLabel(String? op) => switch (op) {
   'accept' => 'Someone joined',
   'leave' => 'Someone left',
   'remove' => 'Someone removed',
-  'transfer' => 'Owner changed',
+  'transfer' => 'Main admin changed',
   'archive' => 'Group archived or restored',
+  'role' => 'Admins changed',
+  'rename' => 'Renamed',
   _ => 'Group changed',
 };
 
@@ -1125,10 +1170,8 @@ class SharedGroupPage extends StatelessWidget {
             FactRow('People', '${g.people.length}'),
             FactRow('Bills', '${g.bills.length}'),
             FactRow(
-              'Owner',
-              g.data['owner'] == null
-                  ? 'Nobody'
-                  : personLabel(g, g.data['owner'] as String, me),
+              'Main admin',
+              g.mainAdmin == null ? 'Nobody' : personLabel(g, g.mainAdmin!, me),
             ),
             if (g.complete)
               FactRow('Group spending', source.amount(g.spending)),
@@ -1187,7 +1230,10 @@ class SharedGroupPage extends StatelessWidget {
         title: g.name,
         caption: [
           '${g.people.length} ${g.people.length == 1 ? 'person' : 'people'}',
-          if (g.data['owner'] == me && me != null) 'You’re the owner',
+          if (g.isMainAdmin(me))
+            'You’re the main admin'
+          else if (g.isAdmin(me))
+            'You’re an admin',
         ].join(' · '),
         status: left
             ? const StatusPill('You’ve left', icon: Icons.logout)
@@ -1251,16 +1297,6 @@ class SharedGroupPage extends StatelessWidget {
     },
   );
 }
-
-/// A payment event in plain words.
-String paymentEventLabel(String? state) => switch (state) {
-  'pending' => 'Logged',
-  'confirmed' => 'Confirmed',
-  'disputed' => 'Disputed',
-  'cancelled' => 'Cancelled',
-  'reversed' => 'Confirmation undone',
-  _ => 'Changed',
-};
 
 /// One payment: what it does, what it's applied to and what's happened to it.
 class SharedPaymentPage extends StatelessWidget {
@@ -1360,8 +1396,17 @@ class _PaymentPage extends StatelessWidget {
           FactRow('Status', paymentStatusLabel(p)),
           if (p.waitingDays != null)
             FactRow('Waiting', waitedFor(p.waitingDays!)),
-          if (p.manual)
-            FactRow('Confirmed by', 'The owner. ${p.to} didn’t sign in.'),
+          if (confirmedByFact(p) != null)
+            FactRow('Confirmed by', confirmedByFact(p)!),
+          if (p.status == PaymentStatus.confirmed &&
+              (p.behalf?.note ?? '').isNotEmpty &&
+              !(p.behalf?.confirmedByRecipient ?? true))
+            FactRow('Their note', p.behalf!.note!),
+          if (choices.confirmForFrom != null)
+            FactRow(
+              'Confirm for ${p.to}',
+              'From ${civilDay(civilDayOf(choices.confirmForFrom!.toIso8601String())!)}',
+            ),
         ],
       ),
     );
@@ -1412,7 +1457,7 @@ class _PaymentPage extends StatelessWidget {
             children: [
               for (final e in ((s['events'] as List?) ?? const []).reversed)
                 AdaptiveRow(
-                  title: paymentEventLabel(e['state'] as String?),
+                  title: paymentEventTitle(g, object(e), me),
                   subtitle: [
                     ?civilDayOf(e['at'] as String?)?.let(civilDay),
                     if ((e['reason'] as String? ?? '').isNotEmpty)
@@ -1455,18 +1500,43 @@ class _PaymentPage extends StatelessWidget {
         ),
     ];
     Widget answer(PaymentAnswer answer, {bool primary = false}) => billAction(
-      answer.title,
+      answer.titleFor(p),
       key: ValueKey('payment-${answer.name}'),
       primary: primary,
       online: source.online,
       onPressed: () => flows.answer(context, g, id, answer),
     );
+    // Someone confirmed this for me: say who and why, and let me answer.
+    final behalf = p.behalf;
+    final notice = !choices.confirmMyself || behalf == null
+        ? null
+        : InlineNotice(
+            key: const ValueKey('payment-for-you'),
+            '${(behalf.note ?? '').isEmpty ? '' : '“${behalf.note}” '}Is that right? If it is, confirm it yourself. If not, it goes back to disputed.',
+            title:
+                '${personLabel(g, behalf.by, me)} confirmed this for you${civilDayOf(behalf.at) == null ? '' : ' on ${civilDay(civilDayOf(behalf.at)!)}'}',
+            action: Wrap(
+              spacing: Space.sm,
+              runSpacing: Space.sm,
+              children: [
+                answer(PaymentAnswer.confirmMyself, primary: true),
+                answer(PaymentAnswer.notRight),
+              ],
+            ),
+          );
+    if (choices.confirmMyself) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => markOpenedForMe(hub, id),
+      );
+    }
     return SectionPage(
       title: p.who,
       caption: 'Payment between members · ${civilDay(p.date)}',
       status: paymentPill(p),
       actions: [
         if (choices.confirm) answer(PaymentAnswer.confirm, primary: true),
+        if (choices.confirmFor)
+          answer(PaymentAnswer.confirmFor, primary: !choices.confirm),
         if (choices.dispute) answer(PaymentAnswer.dispute),
         if (choices.undo) answer(PaymentAnswer.undo),
         if (choices.cancel) answer(PaymentAnswer.cancel),
@@ -1477,16 +1547,25 @@ class _PaymentPage extends StatelessWidget {
             items: menu,
           ),
       ],
-      child: DashboardGrid(
-        cards: isDesktop(context)
-            ? [
-                (effect, 8, 12),
-                (about, 4, 12),
-                (applied, 6, 12),
-                (history, 6, 12),
-              ]
-            : null,
-        stacked: [effect, about, applied, history],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (notice != null) ...[
+            notice,
+            SizedBox(height: Space.cardGapOf(context)),
+          ],
+          DashboardGrid(
+            cards: isDesktop(context)
+                ? [
+                    (effect, 8, 12),
+                    (about, 4, 12),
+                    (applied, 6, 12),
+                    (history, 6, 12),
+                  ]
+                : null,
+            stacked: [effect, about, applied, history],
+          ),
+        ],
       ),
     );
   }

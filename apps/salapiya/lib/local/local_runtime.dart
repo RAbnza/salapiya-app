@@ -91,6 +91,10 @@ class LocalRuntime extends ChangeNotifier {
         'Local only · encrypted storage';
     session!.hideAmounts = preferences['hideAmounts'] == 'true';
     session!.sharedDefaultGroup = preferences['sharedDefaultGroup'];
+    session!.sharedSeenOnBehalf = {
+      for (final id in (preferences['sharedSeenOnBehalf'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
@@ -112,6 +116,9 @@ class LocalRuntime extends ChangeNotifier {
       'textScale': '${settings.textScale}',
       'hideAmounts': '${s.hideAmounts}',
       'sharedDefaultGroup': ?s.sharedDefaultGroup,
+      'sharedSeenOnBehalf': ?(s.sharedSeenOnBehalf.isEmpty
+          ? null
+          : s.sharedSeenOnBehalf.join(',')),
     };
     final name = s.profile.name;
     _preferences = _preferences

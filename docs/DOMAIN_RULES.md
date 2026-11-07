@@ -774,7 +774,9 @@ The user has to explicitly acknowledge the advance or reverse position that resu
 
 ### 28. Reported versus confirmed settlement
 
-For registered participants, saying money was sent isn't the same as the recipient confirming it. A reported settlement stays pending until the recipient confirms they got it. A pending settlement stays visible, keeps its allocations, doesn't reduce confirmed group balances, and can affect a separately labelled projected balance.
+For registered participants, saying money was sent isn't the same as the recipient confirming it. A reported settlement stays pending until the recipient confirms they got it, or someone confirms it for them under §30. A pending settlement stays visible, keeps its allocations, doesn't reduce confirmed group balances, and can affect a separately labelled projected balance.
+
+Since 0.8 (rule R3) a group has a main admin (the owner; the data still says `owner`) and can have admins. A confirmation made for the recipient counts in balances like theirs, but it's always recorded and shown as that person's confirmation for them, never as the recipient's.
 
 ### 29. Sender view for pending settlement
 
@@ -820,6 +822,14 @@ Groceries                 PHP 400
 ```
 
 Confirming it changes the current confirmed balance that applies.
+
+**Confirming for the recipient** (0.8, R3). One brother says "yes, I got it" and never taps confirm, and it blocks everything, so a pending payment can be confirmed for its registered recipient:
+
+- an admin (the main admin included) can do it at any time, a payment they sent themselves included;
+- the sender can do it once the payment has been pending three days, timed from the report's server time, and never for anyone else's payment;
+- the recipient never uses this; they confirm as usual.
+
+Each needs a short note and a tick saying the recipient hasn't confirmed it themselves. The record keeps who confirmed it (`by`), who for (`onBehalf`) and the note, and reads "Confirmed by Kuya for Brother 1", "Confirmed by the sender, an admin" or "Confirmed by the sender after 3 days", never "Confirmed by recipient". The recipient gets a notice and can confirm it themselves (it stays confirmed, now by them) or say it isn't right, which moves it to disputed with a reason so balances go back as for any dispute. From there it's settled through the existing transitions. The amount is never edited. It runs the same source and balance checks as the recipient's own confirmation. Plainly: this lets a sender mark their own payment as received without the recipient; the label, the notice, the recipient's dispute and the history keep it honest. That trade-off is mine.
 
 ### 31. Pending settlement reporting
 
@@ -873,6 +883,8 @@ A recipient who disagrees with a reported settlement can dispute it. A disputed 
 ### 36. Manual/nonregistered settlement confirmation
 
 A manual participant can't confirm with an authenticated account. A manual confirmation records who entered it, the type of confirmation, and the fact that confirmation by an authenticated recipient wasn't possible. That limitation is shown clearly.
+
+Since 0.8 the main admin and admins both enter it, and log a payment from someone who isn't registered. It reads "Confirmed by Kuya for Lola, who can't sign in". Confirming on someone's behalf (§30) is only for registered recipients; someone who isn't registered keeps this path.
 
 ### 37. Private ledger integration
 
@@ -1049,6 +1061,18 @@ Who gets the extra centavo is saved and explained. Rounding never quietly loses 
 ### 50. Security rules
 
 Shared-expense security checks: active group membership; the participant's role; that foreign references are scoped to the group; invitation authority; settlement authority; correction authority; what former members can still see historically; and that nothing leaks from private workspaces. Group tables need group-scoped RLS, and private adoption tables stay private workspace records.
+
+Roles since 0.8 (R3), all checked by the server:
+
+| Action | Main admin | Admin | Member |
+| --- | --- | --- | --- |
+| Everything members can do (bills, payments, lists, tasks, notes) | Yes | Yes | Yes |
+| Invite, revoke invitations, add or rename people who aren't registered, log or record their payments | Yes | Yes | No |
+| Rename the group | Yes | Yes | No |
+| Confirm a payment for its recipient (§30) | Yes, any time | Yes, any time | Only one they sent, after 3 days pending |
+| Remove members, archive, make or remove admins, hand over the main admin role | Yes | No | No |
+
+An admin who leaves or is removed loses the role, and comes back as a member. Handing over makes the old main admin a member; the new one leaves the admins list. If the main admin's account is deleted, the owner-loss policy still applies: the group is archived, and admins keep their admin rights but get none of the main admin's. Turning group tools on or off and the plan come with Groups as a shared space.
 
 ### 51. Leaving a group
 
@@ -1455,7 +1479,7 @@ A list has a kind (`grocery`, `usual`, `food`, `dish`, `mealPlan`, `foodLog`, `g
 - Any active member adds and edits items, tasks and notes. The one who added it, or an admin, deletes it.
 - Any active member adds a list or a bill template. The one who added it, or an admin, edits, archives or deletes it.
 - Only admins add or change a plan and its lines.
-- Until Group admins, the owner is the only admin.
+- Admins are the main admin and the people they make admins (Shared Expenses §50). Losing the role takes these rights away at once.
 - A former member loses the group's lists, tasks, notes and plan at once. Their money history in the group stays as before.
 - An archived group's lists can be read but not changed.
 

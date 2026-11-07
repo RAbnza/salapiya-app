@@ -278,6 +278,7 @@ class _Group {
     String amount, {
     List<(String state, String? reason)> states = const [],
     bool manual = false,
+    String? confirmedFor,
   }) {
     final minor = parsePhp(amount);
     final applied = group.settlementAllocation(sender, recipient, minor);
@@ -297,7 +298,9 @@ class _Group {
       by: people[sender]['kind'] == 'registered' ? sender : owner,
     );
     for (final (state, reason) in states) {
-      final by = state == 'cancelled' ? sender : recipient;
+      // [confirmedFor] is an admin who confirmed it for the recipient.
+      final behalf = state == 'confirmed' ? confirmedFor : null;
+      final by = state == 'cancelled' ? sender : behalf ?? recipient;
       final event = nextId;
       events.add({
         'id': event,
@@ -306,6 +309,11 @@ class _Group {
         'reason': reason,
         'at': at(offset),
         'manual': manual,
+        if (behalf != null) ...{
+          'onBehalf': recipient,
+          'by': behalf,
+          'as': 'admin',
+        },
       });
       log(
         'resolve',
@@ -343,6 +351,9 @@ List<SharedGroup> demoSharedGroups(String today, {bool empty = false}) {
     _lola: ('Lola Ines', 'manual'),
     _rosa: ('Rosa', 'registered'),
   });
+  // Nico helps run it: an admin, so the roles show. No money changes.
+  home.data['admins'] = [_nico];
+  home._interval(_nico, {'adminAt': home.at(-200), 'admin': true});
   const adults = [_amihan, _nico, _tala];
   const everyone = [_amihan, _nico, _tala, _lola];
   // Rosa left with a balance: leaving doesn't forgive it.
@@ -372,7 +383,15 @@ List<SharedGroup> demoSharedGroups(String today, {bool empty = false}) {
     {_amihan: '1699.00'},
     exact: {_amihan: '699.00', _nico: '500.00', _tala: '500.00'},
   );
-  home.payment(_tala, _amihan, -25, '400.00', states: [('confirmed', null)]);
+  // Nico, an admin, confirmed this one for the user, who hasn't yet.
+  home.payment(
+    _tala,
+    _amihan,
+    -25,
+    '400.00',
+    states: [('confirmed', 'Tala showed me the GCash receipt')],
+    confirmedFor: _nico,
+  );
   home.payment(
     _nico,
     _amihan,

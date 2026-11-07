@@ -225,7 +225,7 @@ class _JoinGroupState extends State<_JoinGroup> {
             if (claim != null)
               FactRow(
                 'You’ll be',
-                '${g.personName(claim)}. Earlier payments confirmed by the owner stay unconfirmed by you.',
+                '${g.personName(claim)}. Earlier payments an admin confirmed for them stay marked that way.',
               ),
           ],
         ),
@@ -272,7 +272,7 @@ class _JoinGroupState extends State<_JoinGroup> {
           controller: code,
           required: true,
           readOnly: lost,
-          helper: 'Paste the whole code the owner shared with you.',
+          helper: 'Paste the whole code the admin shared with you.',
           errorText: codeError,
         ),
         SizedBox(height: CompactForm.fieldGap(context)),
