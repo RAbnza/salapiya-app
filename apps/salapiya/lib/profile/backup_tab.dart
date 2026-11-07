@@ -153,8 +153,8 @@ class BackupTab extends StatelessWidget {
         children: [
           const FactRow(
             'In it',
-            'Money and Life records and their history, waiting changes, '
-                'saved drafts and settings',
+            'Money and Life records and their history, lists, waiting '
+                'changes, saved drafts and settings',
           ),
           const FactRow(
             'Not in it',
@@ -166,6 +166,11 @@ class BackupTab extends StatelessWidget {
             'Groups',
             'A record of what happened. It doesn’t bring back a place in a '
                 'group',
+          ),
+          const FactRow(
+            'Lists',
+            'Your lists and changes to check. Group lists come back from '
+                'the group',
           ),
         ],
       ),

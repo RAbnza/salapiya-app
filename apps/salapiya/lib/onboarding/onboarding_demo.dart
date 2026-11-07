@@ -203,6 +203,8 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
         thisProfile: false,
         email: connected ? 'amihan@example.com' : null,
         toCheck: connected ? 6 : 0,
+        lists: older ? null : 3,
+        listItems: older ? null : 45,
       ),
       alreadyHere: state == DemoFirstRun.restoreHere,
     );

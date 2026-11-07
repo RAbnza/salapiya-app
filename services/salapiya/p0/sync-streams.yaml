@@ -28,3 +28,18 @@ streams:
   p3_private_evidence_review:
     auto_subscribe: true
     query: SELECT * FROM p3_private_review WHERE owner_id = auth.user_id() AND owner_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id())
+  p8_personal_lists:
+    auto_subscribe: true
+    query: SELECT * FROM p8_list WHERE owner_id = auth.user_id() AND owner_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id())
+  p8_personal_items:
+    auto_subscribe: true
+    query: SELECT * FROM p8_item WHERE owner_id = auth.user_id() AND owner_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id())
+  p8_group_lists:
+    auto_subscribe: true
+    query: SELECT * FROM p8_list WHERE group_id IN (SELECT group_id FROM p8_member WHERE member_id = auth.user_id() AND member_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id()))
+  p8_group_items:
+    auto_subscribe: true
+    query: SELECT * FROM p8_item WHERE group_id IN (SELECT group_id FROM p8_member WHERE member_id = auth.user_id() AND member_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id()))
+  p8_avatars:
+    auto_subscribe: true
+    query: SELECT * FROM p8_avatar WHERE group_id IN (SELECT group_id FROM p8_member WHERE member_id = auth.user_id() AND member_id IN (SELECT owner_id FROM p7_sync_session WHERE id = auth.parameter('session_id') AND owner_id = auth.user_id()))

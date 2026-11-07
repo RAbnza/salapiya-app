@@ -1,0 +1,345 @@
+/// The lists kind (0.8, rule R1): what each kind of list may hold.
+///
+/// This mirrors `salapiya_p8.kind` and `salapiya_p8.field` in the p8
+/// migration value for value, and `contracts/salapiya/p8_lists.json` checks
+/// that both give the same answer. Every value is a string; exact decimals
+/// stay text and nothing here does arithmetic. Lengths count characters the
+/// way PostgreSQL does (code points), and "line" values refuse control
+/// characters and outer spaces, as `btrim` sees them.
+library;
+
+class ListKind {
+  const ListKind({
+    required this.scopes,
+    required this.list,
+    this.item = const {},
+    this.items = true,
+    this.tick = false,
+    this.single,
+    this.adminOnly = false,
+  });
+
+  /// `personal`, `group` or both.
+  final Set<String> scopes;
+
+  /// Field name to format, for the list and for its items.
+  final Map<String, String> list, item;
+  final bool items, tick, adminOnly;
+
+  /// `profile`: one per profile. `date`: one per date in a profile.
+  final String? single;
+  Map<String, String> fieldsOf(String target) => target == 'list' ? list : item;
+}
+
+/// Per profile and per group, counting rows that aren't deleted.
+const maxLists = 500, maxItems = 10000;
+
+const _aisles =
+    'enum:|produce|meat|dairy|bakery|pantry|frozen|drinks|household|personalCare|other';
+const _shopping = {
+  'name': 'name',
+  'amount': 'qty',
+  'unit': 'unit',
+  'aisle': _aisles,
+  'notes': 'long',
+  'price': 'peso',
+  'food': 'ref',
+};
+
+const listKinds = <String, ListKind>{
+  'grocery': ListKind(
+    scopes: {'personal', 'group'},
+    tick: true,
+    list: {
+      'name': 'name',
+      'store': 'label',
+      'date': 'day',
+      'notes': 'long',
+      'status': 'enum:open|done',
+      'source': 'ref',
+    },
+    item: {..._shopping, 'from': 'ref', 'position': 'position'},
+  ),
+  'usual': ListKind(
+    scopes: {'personal'},
+    single: 'profile',
+    list: {'name': 'name'},
+    item: {..._shopping, 'position': 'position'},
+  ),
+  'food': ListKind(
+    scopes: {'personal'},
+    single: 'profile',
+    list: {'name': 'name'},
+    item: {
+      'name': 'name',
+      'unit': 'unit',
+      'basis': 'enum:100g|100ml|piece',
+      'calories': 'nutri',
+      'protein': 'nutri',
+      'carbs': 'nutri',
+      'fat': 'nutri',
+      'price': 'peso',
+      'priceUnit': 'unit',
+      'store': 'label',
+    },
+  ),
+  'dish': ListKind(
+    scopes: {'personal'},
+    list: {
+      'name': 'name',
+      'servings': 'count',
+      'steps': 'long',
+      'notes': 'long',
+      'tags': 'tags',
+    },
+    item: {
+      'food': 'ref',
+      'name': 'name',
+      'amount': 'qty',
+      'unit': 'unit',
+      'position': 'position',
+    },
+  ),
+  'mealPlan': ListKind(
+    scopes: {'personal'},
+    list: {
+      'name': 'name',
+      'start': 'day',
+      'end': 'day',
+      'cookDays': 'days',
+      'notes': 'long',
+    },
+    item: {
+      'dish': 'ref',
+      'batches': 'count',
+      'meals': 'meals',
+      'position': 'position',
+    },
+  ),
+  'foodLog': ListKind(
+    scopes: {'personal'},
+    single: 'date',
+    list: {
+      'date': 'date',
+      'targetCalories': 'nutri',
+      'targetProtein': 'nutri',
+      'targetCarbs': 'nutri',
+      'targetFat': 'nutri',
+    },
+    item: {
+      'meal': 'enum:breakfast|lunch|dinner|snack',
+      'type': 'enum:dish|food|quick',
+      'ref': 'ref',
+      'servings': 'qty',
+      'amount': 'qty',
+      'unit': 'unit',
+      'name': 'label',
+      'calories': 'nutri',
+      'protein': 'nutri',
+      'carbs': 'nutri',
+      'fat': 'nutri',
+      'plan': 'ref',
+    },
+  ),
+  'groupList': ListKind(
+    scopes: {'group'},
+    list: {'name': 'name', 'notes': 'long'},
+    item: {
+      'name': 'name',
+      'amount': 'qty',
+      'unit': 'unit',
+      'price': 'peso',
+      'link': 'url',
+      'handler': 'ref',
+      'status': 'enum:toBuy|bought|notDoing',
+      'priority': 'enum:high|normal|low',
+      'notes': 'long',
+      'bill': 'ref',
+      'position': 'position',
+    },
+  ),
+  'groupTasks': ListKind(
+    scopes: {'group'},
+    tick: true,
+    list: {'name': 'name'},
+    item: {
+      'title': 'name',
+      'assignee': 'ref',
+      'due': 'day',
+      'notes': 'long',
+      'position': 'position',
+    },
+  ),
+  'groupNotes': ListKind(
+    scopes: {'group'},
+    list: {'name': 'name'},
+    item: {'title': 'name', 'text': 'long', 'links': 'urls', 'pinned': 'flag'},
+  ),
+  'groupPlan': ListKind(
+    scopes: {'group'},
+    adminOnly: true,
+    list: {
+      'name': 'name',
+      'target': 'peso',
+      'shareMode': 'enum:equal|exact|percent',
+      'shares': 'shares',
+    },
+    item: {'name': 'name', 'amount': 'peso', 'position': 'position'},
+  ),
+  'billTemplate': ListKind(
+    scopes: {'group'},
+    items: false,
+    list: {
+      'title': 'name',
+      'amount': 'peso',
+      'payer': 'ref',
+      'split': 'enum:equal|exact|percent',
+      'repeat': 'enum:monthly|weekly',
+      'day': 'dayOfPeriod',
+      'category': 'label',
+      'notes': 'long',
+      'start': 'day',
+    },
+  ),
+};
+
+final _control = RegExp(r'[\x01-\x1f\x7f]');
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+);
+final _qty = RegExp(r'^(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?$');
+final _peso = RegExp(r'^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$');
+final _nutri = RegExp(r'^(0|[1-9][0-9]{0,5})(\.[0-9])?$');
+final _count = RegExp(r'^[1-9][0-9]{0,3}$');
+final _position = RegExp(r'^(0|[1-9][0-9]{0,8})$');
+final _dayOfPeriod = RegExp(r'^([1-9]|[12][0-9]|3[01])$');
+final _meal = RegExp(
+  r'^[0-9]{4}-[0-9]{2}-[0-9]{2}:(breakfast|lunch|dinner|snack)$',
+);
+final _share = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}=(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$',
+);
+final _urlStart = RegExp(r'^https?://[^/@ \t\n\v\f\r]+');
+final _urlUser = RegExp(r'^https?://[^/]*@');
+final _space = RegExp(r'[ \t\n\v\f\r]');
+
+int _chars(String x) => x.runes.length;
+bool _trimmed(String x) => !x.startsWith(' ') && !x.endsWith(' ');
+
+/// A civil date between 1900 and 2200, as the server's `salapiya_p8.day`.
+bool listDay(String v) {
+  if (!RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(v) ||
+      v.compareTo('1900-01-01') < 0 ||
+      v.compareTo('2200-12-31') > 0) {
+    return false;
+  }
+  final parts = v.split('-').map(int.parse).toList();
+  final d = DateTime.utc(parts[0], parts[1], parts[2]);
+  return d.year == parts[0] && d.month == parts[1] && d.day == parts[2];
+}
+
+bool _url(String v) =>
+    _urlStart.hasMatch(v) && !_urlUser.hasMatch(v) && !_space.hasMatch(v);
+
+/// One value against its format.
+bool listValueOk(String format, String x) {
+  // PostgreSQL text can't hold NUL, so the server can never store it.
+  if (x.contains('\u0000')) return false;
+  if (_chars(x) > (format == 'long' ? 5000 : 2000)) return false;
+  if (const {'name', 'label', 'unit'}.contains(format) &&
+      (!_trimmed(x) || _control.hasMatch(x))) {
+    return false;
+  }
+  switch (format) {
+    case 'name':
+      return _chars(x) >= 1 && _chars(x) <= 200;
+    case 'label':
+      return _chars(x) <= 200;
+    case 'unit':
+      return _chars(x) <= 20;
+    case 'text' || 'long':
+      return true;
+    case 'qty':
+      return x.isEmpty || _qty.hasMatch(x);
+    case 'peso':
+      return x.isEmpty || _peso.hasMatch(x);
+    case 'nutri':
+      return x.isEmpty || _nutri.hasMatch(x);
+    case 'count':
+      return _count.hasMatch(x);
+    case 'position':
+      return x.isEmpty || _position.hasMatch(x);
+    case 'date':
+      return listDay(x);
+    case 'day':
+      return x.isEmpty || listDay(x);
+    case 'ref':
+      return x.isEmpty || _uuid.hasMatch(x);
+    case 'url':
+      return x.isEmpty || _url(x);
+    case 'flag':
+      return x == 'true' || x == 'false';
+    case 'dayOfPeriod':
+      return x.isEmpty || _dayOfPeriod.hasMatch(x);
+    case 'urls' || 'tags' || 'days' || 'meals' || 'shares':
+      if (x.isEmpty) return true;
+      final parts = x.split(format == 'urls' ? '\n' : ',');
+      for (final part in parts) {
+        final fine = switch (format) {
+          'urls' => _url(part),
+          'tags' =>
+            _chars(part) >= 1 &&
+                _chars(part) <= 40 &&
+                _trimmed(part) &&
+                !_control.hasMatch(part),
+          'days' => listDay(part),
+          'meals' => _meal.hasMatch(part) && listDay(part.substring(0, 10)),
+          _ => _share.hasMatch(part),
+        };
+        if (!fine) return false;
+      }
+      return parts.length <=
+          switch (format) {
+            'urls' => 10,
+            'tags' => 20,
+            'days' => 62,
+            'meals' => 124,
+            _ => 100,
+          };
+  }
+  if (format.startsWith('enum:')) {
+    return format.substring(5).split('|').contains(x);
+  }
+  return false;
+}
+
+/// Whether [fields] is exactly what [kind] holds for [target] (`list` or
+/// `item`): every key, nothing else, each a string in its format.
+bool listFieldsOk(String kind, String target, Map<String, Object?>? fields) {
+  final wanted = listKinds[kind]?.fieldsOf(target) ?? const {};
+  if (wanted.isEmpty ||
+      fields == null ||
+      fields.length != wanted.length ||
+      !wanted.keys.every(fields.containsKey)) {
+    return false;
+  }
+  for (final MapEntry(:key, value: format) in wanted.entries) {
+    final value = fields[key];
+    if (value is! String || !listValueOk(format, value)) return false;
+  }
+  if (kind == 'mealPlan' && target == 'list') {
+    final start = fields['start'] as String, end = fields['end'] as String;
+    if (start.isNotEmpty && end.isNotEmpty && start.compareTo(end) > 0) {
+      return false;
+    }
+  }
+  if (kind == 'billTemplate' &&
+      fields['repeat'] == 'weekly' &&
+      (fields['day'] as String).isNotEmpty &&
+      int.parse(fields['day'] as String) > 7) {
+    return false;
+  }
+  return true;
+}
+
+bool listId(String value) => _uuid.hasMatch(value);

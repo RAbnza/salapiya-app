@@ -1,0 +1,294 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFile,readdir} from 'node:fs/promises';
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes,createHash} from 'node:crypto';
+
+const db=new PGlite();
+await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;
+ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb$$;
+ CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz);
+ CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL);
+ GRANT USAGE ON SCHEMA public,auth TO authenticated,anon;`);
+// The hosted publication holds exactly the nine earlier tables when this
+// migration runs; build the same one so the scope guard and ADD TABLE run.
+const files=(await readdir(new URL('supabase/migrations/',import.meta.url))).filter(f=>f.endsWith('.sql')).sort();
+for(const file of files){
+ if(file==='20261107004500_p8_lists.sql')
+  await db.exec('CREATE PUBLICATION powersync FOR TABLE public.p0_profile,public.p0_accepted,public.p2_profile,public.p2_command,public.p3_group,public.p3_resource,public.p3_private_review,public.p5_command,public.p7_sync_session');
+ await db.exec(await readFile(new URL('supabase/migrations/'+file,import.meta.url),'utf8'));
+}
+const fixture=JSON.parse(await readFile(new URL('../../../contracts/salapiya/p8_lists.json',import.meta.url),'utf8'));
+
+const users={},profiles={};
+for(const name of ['a','b','c','d']){
+ const id=randomUUID(),profile=randomUUID();users[name]=id;profiles[name]=profile;
+ await db.query('INSERT INTO auth.users VALUES($1,$2,now(),NULL,NULL)',[id,id+'@example.test']);
+ await db.query('INSERT INTO auth.sessions VALUES($1,$1)',[id]);
+ await db.query('INSERT INTO p2_profile VALUES($1,$2,$3,0)',[profile,id,'P8 synthetic']);
+}
+const {a,b,c,d}=users;
+const asUser=(user,fn,extra={})=>db.transaction(async tx=>{
+ await tx.exec('SET LOCAL ROLE authenticated');
+ await tx.query("SELECT set_config('request.jwt.claim.sub',$1,true),set_config('request.jwt.claims',$2,true)",[user,JSON.stringify({sub:user,session_id:user,...extra})]);
+ return fn(tx);
+});
+const rpc=(user,name,args=[],extra={})=>asUser(user,tx=>tx.query(`SELECT public.${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) AS r`,args),extra).then(r=>r.rows[0].r);
+const canonical=v=>JSON.stringify((function sort(x){return Array.isArray(x)?x.map(sort):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sort(x[k])])):x;})(v));
+const valid=(kind,target)=>structuredClone(fixture.valid[kind][target]);
+function payload(p){
+ return canonical({contract:8,op:'put',target:'list',scope:'personal',profile:'',group:'',list:'',record:'',kind:'',
+  expectedVersion:0,fields:null,archived:null,done:null,recordedAt:new Date().toISOString(),...p});
+}
+const apply=(user,p,id=randomUUID())=>rpc(user,'p8_apply',[id,payload(p)]);
+const ok=async(user,p,id)=>{const r=await apply(user,p,id);assert.equal(r.outcome,'accepted',r.reason);return r;};
+const no=async(user,p,reason)=>{const r=await apply(user,p);assert.equal(r.outcome,'rejected');if(reason)assert.equal(r.reason,reason);return r;};
+const mine=(user,extra)=>({scope:'personal',profile:profiles[Object.keys(users).find(k=>users[k]===user)],...extra});
+const read=(user,table)=>asUser(user,tx=>tx.query(`SELECT * FROM public.${table}`)).then(r=>r.rows);
+
+// One group: a owns it and b joins, through the existing p3 commands.
+const g=randomUUID(),pa=randomUUID(),pb=randomUUID(),pd=randomUUID();let groupVersion=0;
+async function groupOp(user,op,values){
+ const r=await rpc(user,'p3_submit_command',[randomUUID(),JSON.stringify({contract:3,group:g,version:groupVersion,op,values})]);
+ assert.equal(r.outcome,'accepted',r.reason);groupVersion=r.version;return r;
+}
+async function join(user,participant,display){
+ const token=randomBytes(32).toString('hex');
+ await groupOp(a,'invite',{email:user+'@example.test',hash:createHash('sha256').update(token).digest('hex')});
+ await groupOp(user,'accept',{token,consent:true,display,participant});
+}
+await groupOp(a,'create',{name:'P8 household',participant:pa,display:'Person A'});
+await join(b,pb,'Person B');
+const ours=extra=>({scope:'group',group:g,...extra});
+
+function fromCase(kind,target,set){
+ const base=structuredClone(fixture.valid[kind]?.[target]??{});
+ for(const [key,value] of Object.entries(set)){
+  if(value===null)delete base[key];
+  else if(typeof value==='object'&&'repeat' in value)base[key]=value.repeat.repeat(value.times);
+  else if(typeof value==='object'&&'number' in value)base[key]=value.number;
+  else base[key]=value;
+ }
+ return base;
+}
+
+test('every kind: the shared fixture gets the same answer from SQL as from Dart',async()=>{
+ for(const [kind,targets] of Object.entries(fixture.valid))for(const target of Object.keys(targets))
+  await db.query('SELECT salapiya_p8.check_fields($1,$2,$3)',[kind,target,fixture.valid[kind][target]]);
+ for(const row of fixture.cases){
+  const fields=fromCase(row.kind,row.target,row.set);
+  let accepted=true;
+  try{await db.query('SELECT salapiya_p8.check_fields($1,$2,$3)',[row.kind,row.target,fields]);}catch{accepted=false;}
+  assert.equal(accepted,row.ok,`${row.kind}/${row.target} ${JSON.stringify(row.set)}`);
+ }
+});
+
+test('forced RLS, SELECT-only grants and the publication',async()=>{
+ const forced=(await db.query("SELECT relname,relforcerowsecurity f FROM pg_class WHERE relname IN ('p8_list','p8_item','p8_member','p8_avatar') AND relnamespace='public'::regnamespace")).rows;
+ assert.equal(forced.length,4);assert.ok(forced.every(r=>r.f));
+ for(const sql of ["INSERT INTO p8_member VALUES('x',gen_random_uuid(),gen_random_uuid(),'p','member',false)",'UPDATE p8_list SET archived=true','DELETE FROM p8_item','SELECT * FROM salapiya_p8.receipt','SELECT * FROM salapiya_p8.avatar'])
+  await assert.rejects(asUser(a,tx=>tx.query(sql)),/permission denied/,sql);
+ await assert.rejects(asUser(a,tx=>tx.query('SELECT salapiya_p8.sync_members($1)',[g])),/permission denied/);
+ const published=(await db.query("SELECT tablename FROM pg_publication_tables WHERE pubname='powersync' ORDER BY tablename")).rows.map(r=>r.tablename);
+ assert.deepEqual(published,['p0_accepted','p0_profile','p2_command','p2_profile','p3_group','p3_private_review','p3_resource','p5_command','p7_sync_session','p8_avatar','p8_item','p8_list','p8_member']);
+});
+
+test('membership follows the group document: owner and member, nobody else',async()=>{
+ const rows=(await db.query('SELECT member_id,participant,role FROM p8_member WHERE group_id=$1 ORDER BY role',[g])).rows;
+ assert.deepEqual(rows.map(r=>[r.member_id,r.participant,r.role]),[[b,pb,'member'],[a,pa,'owner']]);
+ assert.deepEqual((await read(b,'p8_member')).map(r=>r.member_id),[b]);
+ assert.equal((await read(c,'p8_member')).length,0);
+});
+
+test('personal rows: only the owner of the profile reads or writes them',async()=>{
+ const list=randomUUID(),item=randomUUID();
+ await ok(a,mine(a,{list,record:list,kind:'grocery',fields:valid('grocery','list')}));
+ await ok(a,mine(a,{target:'item',list,record:item,kind:'grocery',fields:valid('grocery','item')}));
+ assert.equal((await read(a,'p8_list')).filter(r=>r.id===list).length,1);
+ assert.equal((await read(a,'p8_item')).filter(r=>r.id===item).length,1);
+ assert.equal((await read(c,'p8_list')).length,0);assert.equal((await read(c,'p8_item')).length,0);
+ await no(c,{...mine(a,{}),target:'item',list,record:randomUUID(),kind:'grocery',fields:valid('grocery','item')},'access');
+ await no(c,mine(c,{target:'item',list,record:randomUUID(),kind:'grocery',fields:valid('grocery','item')}),'access');
+ await no(a,mine(a,{list:randomUUID(),record:randomUUID(),kind:'grocery',fields:valid('grocery','list')}),'invalid');
+ await no(a,{...mine(a,{}),group:g,list:randomUUID(),kind:'grocery',fields:valid('grocery','list')},'invalid');
+ const fresh=randomUUID();
+ await no(a,mine(a,{list:fresh,record:fresh,kind:'groupList',fields:valid('groupList','list')}),'invalid');
+});
+
+test('group rows: active members read and write them, outsiders get nothing',async()=>{
+ const list=randomUUID(),item=randomUUID();
+ await ok(b,ours({list,record:list,kind:'groupList',fields:valid('groupList','list')}));
+ await ok(b,ours({target:'item',list,record:item,kind:'groupList',fields:valid('groupList','item')}));
+ for(const user of [a,b])assert.equal((await read(user,'p8_item')).filter(r=>r.id===item).length,1);
+ assert.equal((await read(c,'p8_list')).length,0);
+ await no(c,ours({target:'item',list,record:randomUUID(),kind:'groupList',fields:valid('groupList','item')}),'access');
+ const dish=randomUUID();
+ await no(a,ours({list:dish,record:dish,kind:'dish',fields:valid('dish','list')}),'invalid');
+ const row=(await db.query('SELECT * FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.equal(row.owner_id,null);assert.equal(row.profile_id,null);assert.equal(row.group_id,g);assert.equal(row.created_by,b);
+});
+
+test('roles: plans are for admins; lists for their creator or an admin; items for any member, deleted by their creator or an admin',async()=>{
+ const plan=randomUUID();
+ await no(b,ours({list:plan,record:plan,kind:'groupPlan',fields:valid('groupPlan','list')}),'access');
+ await ok(a,ours({list:plan,record:plan,kind:'groupPlan',fields:valid('groupPlan','list')}));
+ await no(b,ours({target:'item',list:plan,record:randomUUID(),kind:'groupPlan',fields:valid('groupPlan','item')}),'access');
+ const list=randomUUID(),item=randomUUID(),theirs=randomUUID();
+ await ok(a,ours({list,record:list,kind:'groupTasks',fields:valid('groupTasks','list')}));
+ await ok(a,ours({target:'item',list,record:item,kind:'groupTasks',fields:valid('groupTasks','item')}));
+ await no(b,ours({list,record:list,kind:'groupTasks',expectedVersion:1,fields:{name:'Renamed by B'}}),'access');
+ await ok(b,ours({target:'item',list,record:item,kind:'groupTasks',expectedVersion:1,fields:{...valid('groupTasks','item'),title:'Edited by B'}}));
+ await no(b,ours({op:'delete',target:'item',list,record:item,kind:'groupTasks',expectedVersion:2}),'access');
+ await ok(b,ours({target:'item',list,record:theirs,kind:'groupTasks',fields:valid('groupTasks','item')}));
+ await ok(a,ours({op:'delete',target:'item',list,record:theirs,kind:'groupTasks',expectedVersion:1}));
+ await ok(a,ours({op:'tick',target:'item',list,record:item,kind:'groupTasks',expectedVersion:0,done:true}));
+ // An archived group reads but doesn't write.
+ await groupOp(a,'archive',{archived:true,reason:'Pause'});
+ assert.equal((await db.query('SELECT bool_and(archived) x FROM p8_member WHERE group_id=$1',[g])).rows[0].x,true);
+ await no(b,ours({target:'item',list,record:randomUUID(),kind:'groupTasks',fields:valid('groupTasks','item')}),'access');
+ assert.ok((await read(b,'p8_item')).some(r=>r.id===item));
+ await groupOp(a,'archive',{archived:false,reason:'Resume'});
+});
+
+test('versions refuse a stale edit; the tick always applies, last arrival wins, and moves no version',async()=>{
+ const list=randomUUID(),item=randomUUID();
+ await ok(a,ours({list,record:list,kind:'grocery',fields:valid('grocery','list')}));
+ await ok(a,ours({target:'item',list,record:item,kind:'grocery',fields:valid('grocery','item')}));
+ const edit=name=>ours({target:'item',list,record:item,kind:'grocery',expectedVersion:1,fields:{...valid('grocery','item'),name}});
+ assert.equal((await ok(a,edit('Brown eggs'))).version,2);
+ await no(b,edit('White eggs'),'changed');
+ await no(b,ours({target:'item',list,record:item,kind:'grocery',fields:valid('grocery','item')}),'changed');
+ const tick=(user,done)=>ok(user,ours({op:'tick',target:'item',list,record:item,kind:'grocery',expectedVersion:0,done}));
+ const first=await tick(a,true),second=await tick(b,false);
+ assert.equal(first.version,2);assert.equal(second.version,2);assert.ok(second.change_no>first.change_no);
+ let row=(await db.query('SELECT * FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.equal(row.done,false);assert.equal(row.done_by,b);assert.equal(row.version,2);
+ await ok(b,ours({target:'item',list,record:item,kind:'grocery',expectedVersion:2,fields:{...valid('grocery','item'),name:'After ticks'}}));
+ const groupItem=(await db.query("SELECT list_id,id FROM p8_item WHERE kind='groupList' AND NOT deleted LIMIT 1")).rows[0];
+ await no(a,ours({op:'tick',target:'item',list:groupItem.list_id,record:groupItem.id,kind:'groupList',expectedVersion:0,done:true}),'invalid');
+ // Items keep a tombstone; deleting it again or editing the old version says it's gone.
+ await ok(a,ours({op:'delete',target:'item',list,record:item,kind:'grocery',expectedVersion:3}));
+ row=(await db.query('SELECT * FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.equal(row.deleted,true);assert.deepEqual(row.fields,{});assert.equal(row.done,false);
+ await no(b,ours({target:'item',list,record:item,kind:'grocery',expectedVersion:3,fields:valid('grocery','item')}),'deleted');
+ await no(b,ours({op:'tick',target:'item',list,record:item,kind:'grocery',expectedVersion:0,done:true}),'deleted');
+ await ok(b,ours({target:'item',list,record:item,kind:'grocery',expectedVersion:4,fields:valid('grocery','item')}));
+ // A list is archived before it's deleted, and its items go with it.
+ await no(a,ours({op:'delete',list,record:list,kind:'grocery',expectedVersion:1}),'invalid');
+ await ok(a,ours({op:'archive',list,record:list,kind:'grocery',expectedVersion:1,archived:true}));
+ await no(b,ours({target:'item',list,record:randomUUID(),kind:'grocery',fields:valid('grocery','item')}),'changed');
+ await ok(a,ours({op:'delete',list,record:list,kind:'grocery',expectedVersion:2}));
+ assert.equal((await db.query('SELECT count(*)::int n FROM p8_item WHERE list_id=$1',[list])).rows[0].n,0);
+ await no(b,ours({target:'item',list,record:randomUUID(),kind:'grocery',fields:valid('grocery','item')}),'deleted');
+});
+
+test('caps and sizes: 500 lists, 10,000 items, one usual and food list, one food log a day, 64 KB a request',async()=>{
+ const p=profiles.d;
+ await db.query(`INSERT INTO p8_list SELECT gen_random_uuid(),'personal',$1,$2,NULL,'grocery',1,1,$3,false,false,$1,now(),$1,now() FROM generate_series(1,499)`,[d,p,valid('grocery','list')]);
+ const last=randomUUID();
+ await ok(d,mine(d,{list:last,record:last,kind:'grocery',fields:valid('grocery','list')}));
+ const over=randomUUID();
+ await no(d,mine(d,{list:over,record:over,kind:'grocery',fields:valid('grocery','list')}),'full');
+ await ok(d,mine(d,{list:last,record:last,kind:'grocery',expectedVersion:1,fields:{...valid('grocery','list'),name:'Edits still fit'}}));
+ await db.query(`INSERT INTO p8_item SELECT gen_random_uuid(),$3,'personal',$1,$2,NULL,'grocery',1,1,$4,false,NULL,NULL,false,false,$1,now(),$1,now() FROM generate_series(1,10000)`,[d,p,last,valid('grocery','item')]);
+ await no(d,mine(d,{target:'item',list:last,record:randomUUID(),kind:'grocery',fields:valid('grocery','item')}),'full');
+ await db.query('DELETE FROM p8_list WHERE owner_id=$1',[d]);
+ for(const kind of ['usual','food']){
+  const one=randomUUID(),two=randomUUID();
+  await ok(d,mine(d,{list:one,record:one,kind,fields:valid(kind,'list')}));
+  await no(d,mine(d,{list:two,record:two,kind,fields:valid(kind,'list')}),'full');
+ }
+ const day=randomUUID(),again=randomUUID(),next=randomUUID();
+ await ok(d,mine(d,{list:day,record:day,kind:'foodLog',fields:valid('foodLog','list')}));
+ await no(d,mine(d,{list:again,record:again,kind:'foodLog',fields:valid('foodLog','list')}),'full');
+ await ok(d,mine(d,{list:next,record:next,kind:'foodLog',fields:{...valid('foodLog','list'),date:'2026-11-09'}}));
+ const big=randomUUID();
+ await no(d,mine(d,{list:big,record:big,kind:'grocery',fields:{...valid('grocery','list'),notes:'n'.repeat(5001)}}),'invalid');
+ await assert.rejects(rpc(d,'p8_apply',[randomUUID(),'x'.repeat(65537)]),/size/);
+});
+
+test('an operation id replays its first answer and never applies twice',async()=>{
+ const list=randomUUID(),id=randomUUID();
+ const body=payload(mine(a,{list,record:list,kind:'dish',fields:valid('dish','list')}));
+ const first=await rpc(a,'p8_apply',[id,body]);
+ assert.deepEqual(await rpc(a,'p8_apply',[id,body]),first);
+ assert.equal((await db.query('SELECT version FROM p8_list WHERE id=$1',[list])).rows[0].version,1);
+ await assert.rejects(rpc(a,'p8_apply',[id,body.replace('Chicken adobo','Pork adobo')]),/payload mismatch/);
+ const refusedId=randomUUID(),refused=payload(mine(a,{list,record:list,kind:'dish',fields:valid('dish','list')}));
+ const r=await rpc(a,'p8_apply',[refusedId,refused]);assert.equal(r.reason,'changed');
+ assert.deepEqual(await rpc(a,'p8_apply',[refusedId,refused]),r);
+ assert.equal((await rpc(a,'p8_apply',[randomUUID(),'{"contract":8}'])).reason,'invalid');
+ assert.equal((await rpc(a,'p8_apply',[randomUUID(),'not json'])).reason,'invalid');
+});
+
+test('receipts and tombstones older than 30 days are pruned by the next request',async()=>{
+ const oldId=randomUUID(),recentId=randomUUID(),list=randomUUID(),item=randomUUID();
+ const body=payload(mine(a,{list,record:list,kind:'grocery',fields:valid('grocery','list')}));
+ await rpc(a,'p8_apply',[oldId,body]);
+ await ok(a,mine(a,{target:'item',list,record:item,kind:'grocery',fields:valid('grocery','item')}),recentId);
+ await ok(a,mine(a,{op:'delete',target:'item',list,record:item,kind:'grocery',expectedVersion:1}));
+ await db.query("UPDATE salapiya_p8.receipt SET recorded_at=now()-interval '31 days' WHERE id=$1",[oldId]);
+ await db.query("UPDATE p8_item SET updated_at=now()-interval '31 days' WHERE id=$1",[item]);
+ const otherOld=randomUUID();
+ await rpc(b,'p8_apply',[otherOld,payload(mine(b,{list:randomUUID(),kind:'grocery'}))]);
+ await db.query("UPDATE salapiya_p8.receipt SET recorded_at=now()-interval '31 days' WHERE id=$1",[otherOld]);
+ await ok(a,mine(a,{list,record:list,kind:'grocery',expectedVersion:1,fields:{...valid('grocery','list'),name:'Pruning run'}}));
+ const ids=(await db.query('SELECT id FROM salapiya_p8.receipt')).rows.map(r=>r.id);
+ assert.ok(!ids.includes(oldId));assert.ok(ids.includes(recentId));
+ assert.ok(ids.includes(otherOld),"another account's receipts wait for its own next request");
+ assert.equal((await db.query('SELECT count(*)::int n FROM p8_item WHERE id=$1',[item])).rows[0].n,0);
+ // A pruned receipt's retry meets the version check instead.
+ assert.equal((await rpc(a,'p8_apply',[oldId,body])).reason,'changed');
+});
+
+test('shared pictures: members of my active groups receive them; turning sharing off deletes every copy',async()=>{
+ const icon={...mine(b,{}),target:'avatar',op:'put',fields:{picture:'icon:leaf:3'}};
+ await ok(b,icon);
+ assert.deepEqual((await read(a,'p8_avatar')).map(r=>[r.owner_id,r.picture]),[[b,'icon:leaf:3']]);
+ assert.equal((await read(c,'p8_avatar')).length,0);
+ await no(b,icon,'changed');
+ const png=size=>{const x=Buffer.alloc(40);Buffer.from('89504e470d0a1a0a0000000d49484452','hex').copy(x);x.writeUInt32BE(size,16);x.writeUInt32BE(size,20);return 'png:'+x.toString('base64');};
+ await ok(b,{...icon,expectedVersion:1,fields:{picture:png(96)}});
+ await no(b,{...icon,expectedVersion:2,fields:{picture:png(97)}},'invalid');
+ await no(b,{...icon,expectedVersion:2,fields:{picture:'png:'+Buffer.alloc(32769).toString('base64')}},'invalid');
+ await no(b,{...icon,expectedVersion:2,fields:{picture:'https://example.com/me.png'}},'invalid');
+ await ok(b,{...icon,op:'delete',expectedVersion:2,fields:null});
+ assert.equal((await db.query('SELECT count(*)::int n FROM p8_avatar WHERE owner_id=$1',[b])).rows[0].n,0);
+ await ok(b,{...icon,expectedVersion:0});
+});
+
+test('a removed member loses the group\'s rows and writes at once; their own rows stay theirs',async()=>{
+ assert.ok((await read(b,'p8_list')).some(r=>r.group_id===g));
+ await groupOp(a,'remove',{participant:pb,reason:'Moved out'});
+ assert.equal((await db.query('SELECT count(*)::int n FROM p8_member WHERE member_id=$1',[b])).rows[0].n,0);
+ assert.equal((await read(b,'p8_list')).filter(r=>r.group_id===g).length,0);
+ assert.equal((await read(b,'p8_item')).filter(r=>r.group_id===g).length,0);
+ assert.equal((await read(a,'p8_avatar')).length,0);
+ const list=(await db.query("SELECT id FROM p8_list WHERE group_id=$1 AND kind='groupList' LIMIT 1",[g])).rows[0].id;
+ await no(b,ours({target:'item',list,record:randomUUID(),kind:'groupList',fields:valid('groupList','item')}),'access');
+ assert.ok((await read(a,'p8_item')).some(r=>r.group_id===g));
+ assert.ok((await db.query('SELECT count(*)::int n FROM p8_item WHERE group_id=$1 AND created_by=$2',[g,b])).rows[0].n>0);
+});
+
+test('erasure deletes my personal lists, receipts and pictures and takes my id off group rows',async()=>{
+ await join(d,pd,'Person D');
+ const list=randomUUID(),groupList=randomUUID(),item=randomUUID();
+ await ok(d,mine(d,{list,record:list,kind:'dish',fields:valid('dish','list')}));
+ await ok(d,mine(d,{target:'item',list,record:randomUUID(),kind:'dish',fields:valid('dish','item')}));
+ await ok(d,ours({list:groupList,record:groupList,kind:'groupNotes',fields:valid('groupNotes','list')}));
+ await ok(d,ours({target:'item',list:groupList,record:item,kind:'groupNotes',fields:valid('groupNotes','item')}));
+ await ok(d,{...mine(d,{}),target:'avatar',op:'put',fields:{picture:'icon:sun:1'}});
+ const recent={amr:[{method:'oauth',timestamp:Math.floor(Date.now()/1000)}]};
+ assert.equal((await rpc(d,'p7_delete_account',['DELETE CONNECTED ACCOUNT'],recent)).application_deleted,true);
+ for(const [table,column] of [['p8_list','owner_id'],['p8_item','owner_id'],['salapiya_p8.receipt','owner_id'],['p8_avatar','owner_id'],['salapiya_p8.avatar','owner_id'],['p8_member','member_id']])
+  assert.equal((await db.query(`SELECT count(*)::int n FROM ${table} WHERE ${column}=$1`,[d])).rows[0].n,0,table);
+ for(const column of ['created_by','updated_by','done_by'])
+  assert.equal((await db.query(`SELECT count(*)::int n FROM p8_item WHERE ${column}=$1`,[d])).rows[0].n,0,column);
+ const kept=(await db.query('SELECT * FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.equal(kept.created_by,null);assert.equal(kept.fields.title,'Contractor');
+ assert.equal((await db.query('SELECT created_by FROM p8_list WHERE id=$1',[groupList])).rows[0].created_by,null);
+ assert.equal((await db.query('SELECT count(*)::int n FROM p2_profile WHERE owner_id=$1',[d])).rows[0].n,0);
+});
+
+after(()=>db.close());

@@ -2,7 +2,152 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../local/finance_domain.dart' show LocalRuleException;
 import 'profile_source.dart';
+
+/// One refused list change. Keep theirs drops mine; Use mine puts mine over
+/// theirs as a new change from their version. Nothing here is money.
+class ListChangePage extends StatefulWidget {
+  const ListChangePage({super.key, required this.id, required this.current});
+  final String id;
+  final ProfileSource Function() current;
+  @override
+  State<ListChangePage> createState() => _ListChangePageState();
+}
+
+class _ListChangePageState extends State<ListChangePage> {
+  bool busy = false;
+  String? error;
+
+  Future<void> choose(Future<void> Function(String id) action) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await action(widget.id);
+    } on LocalRuleException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error = 'That didn’t go through. Your change is still here.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = widget.current();
+    return ListenableBuilder(
+      listenable: start.listenable,
+      builder: (context, _) {
+        final source = widget.current();
+        final row = source.listChecks
+            .where((r) => r.id == widget.id)
+            .firstOrNull;
+        if (row == null) {
+          return const SectionPage(
+            title: 'List change to check',
+            child: OverviewCard(
+              title: 'List change to check',
+              child: EmptyState(
+                icon: Icons.check_circle_outline,
+                title: 'This no longer needs you',
+                message: 'It’s been dealt with.',
+              ),
+            ),
+          );
+        }
+        final text = Theme.of(context).textTheme;
+        final c = CraftTheme.of(context);
+        final why = OverviewCard(
+          key: const ValueKey('list-change-why'),
+          title: 'Why this needs a look',
+          accent: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(row.reason, style: text.bodyMedium),
+              const SizedBox(height: Space.sm),
+              Text(
+                row.canUseMine
+                    ? 'Keep theirs drops your change. Use mine puts yours '
+                          'over theirs, as a new change.'
+                    : 'Yours can’t go to the service as it is. Keep theirs '
+                          'clears it from here.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: Space.sm),
+                InlineNotice(error!, tone: NoticeTone.warning, live: true),
+              ],
+              const SizedBox(height: Space.md),
+              Wrap(
+                spacing: Space.sm,
+                runSpacing: Space.sm,
+                children: [
+                  AppButton(
+                    'Keep theirs',
+                    key: const ValueKey('list-keep-theirs'),
+                    busy: busy,
+                    onPressed: busy
+                        ? null
+                        : () => choose(source.actions.keepTheirs),
+                  ),
+                  if (row.canUseMine)
+                    AppButton.secondary(
+                      'Use mine',
+                      key: const ValueKey('list-use-mine'),
+                      onPressed: busy
+                          ? null
+                          : () => choose(source.actions.useMine),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+        final changed = OverviewCard(
+          key: const ValueKey('list-change-what'),
+          title: 'What changed',
+          caption: row.where,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (label, theirs, yours) in row.changed) ...[
+                Text(label, style: text.titleSmall),
+                FactRow('Theirs', theirs),
+                FactRow('Yours', yours),
+                const SizedBox(height: Space.xs),
+              ],
+              if (row.same.isNotEmpty)
+                FormMoreDetails(
+                  label: 'View details',
+                  children: [
+                    for (final (label, value) in row.same)
+                      FactRow(label, value),
+                  ],
+                ),
+            ],
+          ),
+        );
+        return SectionPage(
+          title: row.title,
+          caption: 'List change to check',
+          child: DashboardGrid(
+            key: const ValueKey('list-change-grid'),
+            cards: isDesktop(context) ? [(why, 7, 12), (changed, 5, 12)] : null,
+            stacked: [why, changed],
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// One change to check. Sending it goes out under its original identity, so
 /// it can't count twice however often it's tried.

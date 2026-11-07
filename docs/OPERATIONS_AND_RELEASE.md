@@ -473,7 +473,7 @@ These are separate operations in Profile / Devices:
   provider `session_id`; a caller-selected UUID or label cannot grant authority. Revocation
   records that session, deletes its provider refresh-session chain and leaves peers intact.
   Already-issued commands finish before the revocation transaction commits; subsequent RPCs
-  and RLS reads reject it. PowerSync filters all eight data streams through a restricted CDC
+  and RLS reads reject it. PowerSync filters all thirteen data streams through a restricted CDC
   session-entitlement index using signed `sub` and `session_id`, independently of RLS.
   Stream revocation follows the source/replication checkpoint; no instantaneous deadline is
   promised during lag/outage. Copied offline records cannot be erased remotely. Fresh Google
@@ -627,6 +627,11 @@ owner/admin organizations, one-week inactivity pausing and no automatic Free bac
 entitlements and billed usage must still be verified; do not create paid resources or
 artificial keep-alive traffic. Alert/review at 70%, investigate at 85%, and pause audience
 expansion at 90% of each relevant quota. These are operator policies, not provider enforcement.
+
+Lists (0.8) keep `p8_apply` receipts and delete markers for 30 days. Each request prunes the
+caller's own older receipts and the older delete markers in the profile or group it writes, so
+there's no scheduler, extension or extra cost; an idle account's old receipts wait for its next
+request. List rows are a few hundred bytes, and PowerSync sends only changed rows.
 
 Read-only checks: `node release-provider-inventory.mjs`,
 `SALAPIYA_AUDIT_DIRECTORY=release-gate` with `node p6-audit.mjs` (set the environment in

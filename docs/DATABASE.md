@@ -4,6 +4,7 @@
 
 - [Salapiya data model (product blueprint section 10)](#salapiya-data-model-product-blueprint-section-10) (from `docs/SALAPIYA_PRODUCT_AND_PLATFORM_BLUEPRINT.md`)
 - [Database Architecture](#database-architecture) (formerly `docs/reference/DATABASE_ARCHITECTURE.md`)
+- [Lists: the p8 tables and local schema 8](#lists-the-p8-tables-and-local-schema-8) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1185,6 +1186,112 @@ The financial report fixture also remains intact: opening 24,500 + salary 30,000
 The database design keeps both source documents' behavioural and architectural decisions. It makes concrete what was only conceptual before: action revisions, scoped parent relationships, mapping payments to schedules, delivery evidence, the identity lifecycle and the future group and private integration. It doesn't pull optional roadmap modules into the first release, and doesn't claim open product policies are already approved.
 
 Build from the column bundles plus each table contract, then the declarative constraints, the required triggers and policies, and the transaction protocols. Verify every invariant id on real PostgreSQL before calling its feature complete. Any change to accounting meaning, identity scope, consent, history retention or release boundaries needs an explicit decision and matching updates to the source architecture documents. This review is design evidence: no migrations have been applied, and I'm not claiming any application or database integration tests ran.
+
+## Lists: the p8 tables and local schema 8
+
+I added these in the 0.8 update, in the Lists milestone, for rule R1: a list keeps its current state, a version and who changed it last, with no history of every change. Nothing in a list is money, posts to the ledger or changes a balance. Groceries, Meals, group tools and shared pictures all build on it, and every kind they need is defined now, so those features don't each need a migration. The server half is `services/salapiya/p0/supabase/migrations/20261107004500_p8_lists.sql`; the app half is `lib/lists/` (`list_kinds.dart`, `list_model.dart`, `lists_store.dart`). `contracts/salapiya/p8_lists.json` holds field cases that `p8-lists-server.test.mjs` and `test/lists_store_test.dart` both run, so the SQL and Dart checks can't drift apart.
+
+### Server tables
+
+| Table | Holds | Who reads it |
+| --- | --- | --- |
+| `public.p8_list` | One list: `id`, `scope` (`personal` or `group`), `owner_id` and `profile_id` for a personal list or `group_id` for a group's, never both; `kind`, `version`, `change_no`, `fields` (jsonb), `archived`, `deleted`, `created_by`/`created_at`, `updated_by`/`updated_at` | The owner, or active members of the group |
+| `public.p8_item` | One item: the same columns plus `list_id` (deleted with its list), `done`, `done_by`, `done_at`. Scope, owner, profile and group are copied from the list so streams and RLS need no join | Same |
+| `public.p8_member` | Active registered members of each group: `group_id`, `member_id`, `participant`, `role` (`owner`, `admin`, `member`), `archived` | Each member reads only their own rows |
+| `public.p8_avatar` | A shared picture's copy, one per group: `group_id`, `owner_id`, `picture`, `version` | Members of that group |
+| `salapiya_p8.kind`, `salapiya_p8.field` | What each kind may hold, and each field's format | Nobody; `p8_apply` reads them |
+| `salapiya_p8.avatar` | A shared picture's source | Nobody |
+| `salapiya_p8.receipt` | Operation id, payload, result, `recorded_at`. Kept 30 days | Nobody |
+
+Every public table has forced RLS, a SELECT-only grant to `authenticated` and the same restrictive `p7_live_session` policy as the earlier tables. Nobody writes them directly; the private schema is revoked from every client role.
+
+### Writes: `p8_apply`
+
+`public.p8_apply(operation_id uuid, operation_payload text)` is the only way in. It's `SECURITY DEFINER` with an empty `search_path`, like `p5_submit_command`.
+
+- **Payload.** At most 65,536 bytes. Every key is present: `contract` (8), `op` (`put`, `archive`, `delete`, `tick`), `target` (`list`, `item`, `avatar`), `scope`, `profile`, `group`, `list`, `record`, `kind`, `expectedVersion`, `fields`, `archived`, `done`, `recordedAt`.
+- **Retries.** A known operation id with the same payload gets its first answer back; with a different payload it's an error. Refusals are kept and replayed too.
+- **Checks, in order.** The session (`salapiya_p0.require_current_session`). For a personal list, a `p2_profile` the caller owns. For a group, a `p8_member` row and a group that isn't archived. The kind allowed in that scope. The role. The version. The fields. The caps.
+- **Roles.** In a group, any active member adds and edits items, tasks and notes, and the creator or an admin deletes them. Any member adds a list or a bill template, and the creator or an admin edits, archives or deletes it. A plan and its lines are for admins only. Anyone active can tick. Groups have only an owner until Group admins: `salapiya_p8.role_of` returns `owner` or `member`, and that milestone replaces that one function.
+- **Versions.** Every `put`, `archive` and `delete` names the version it started from; `expectedVersion` 0 creates. A stale version is refused as `changed`, or `deleted` when the row is a tombstone. A `put` on a tombstone's current version brings it back, only on purpose. A list is archived before it's deleted, and deleting it removes its items. Deleting an item keeps a tombstone with empty fields so other devices learn about it.
+- **Ticks.** `tick` is for `grocery` and `groupTasks` items. It never checks or moves `version`, so a tick never refuses anyone's edit, and the last one to arrive wins. `change_no` moves on every write, ticks included; the app uses it to know when the download has caught up with its own change.
+- **Caps.** Per profile and per group: 500 lists and 10,000 items that aren't deleted. One `usual` and one `food` list per profile, and one `foodLog` per date.
+- **Refusals.** `changed`, `deleted`, `full`, `access` or `invalid`, stored in the receipt like an acceptance.
+- **Pruning.** Each call deletes the caller's receipts older than 30 days, and tombstones older than 30 days in the scope it writes. It runs inside the request, so there's no scheduler, no extension and no extra cost on the free tier. PowerSync's own removal tells devices about a pruned tombstone, and a retry older than its receipt meets the version check instead.
+- **Pictures.** `target` `avatar` takes `icon:<name>:<n>`, or `png:<base64>` of a 96 × 96 PNG of at most 32 KB, checked from its header. Turning sharing off deletes every copy.
+
+### Kinds and fields
+
+Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, `text` and `steps` hold up to 5,000; every other field up to 2,000.
+
+| Kind | Scope | List fields | Item fields |
+| --- | --- | --- | --- |
+| `grocery` | personal, group | name, store, date, notes, status (open/done), source | name, amount, unit, aisle, notes, price, food, from, position |
+| `usual` | personal, one per profile | name | name, amount, unit, aisle, notes, price, food, position |
+| `food` | personal, one per profile | name | name, unit, basis (100g/100ml/piece), calories, protein, carbs, fat, price, priceUnit, store |
+| `dish` | personal | name, servings, steps, notes, tags | food, name, amount, unit, position |
+| `mealPlan` | personal | name, start, end, cookDays, notes | dish, batches, meals, position |
+| `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
+| `groupList` | group | name, notes | name, amount, unit, price, link, handler, status (toBuy/bought/notDoing), priority (high/normal/low), notes, bill, position |
+| `groupTasks` | group | name | title, assignee, due, notes, position |
+| `groupNotes` | group | name | title, text, links, pinned |
+| `groupPlan` | group, admins only | name, target, shareMode (equal/exact/percent), shares | name, amount, position |
+| `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start | — |
+
+| Format | Accepts |
+| --- | --- |
+| `name` | 1–200 characters, no control characters, no leading or trailing space |
+| `label` | Up to 200 characters, same rules, may be empty |
+| `unit` | Up to 20 characters, same rules (pc, g, kg, ml, L, pack, dozen or my own word) |
+| `long` | Up to 5,000 characters of anything |
+| `qty` | Empty, or an exact decimal with up to 9 digits and 3 places |
+| `peso` | Empty, or an exact peso amount with up to 12 digits and 2 places |
+| `nutri` | Empty, or up to 6 digits and 1 place |
+| `count` | 1–9999 |
+| `position` | Empty, or 0–999,999,999 |
+| `date` / `day` | A civil date from 1900-01-01 to 2200-12-31; `day` may be empty |
+| `ref` | Empty, or a lowercase UUID |
+| `url` / `urls` | An `http` or `https` link with no user part or spaces; `urls` is up to 10, one per line |
+| `tags` | Up to 20, comma-separated, each 1–40 characters |
+| `days` | Up to 62 dates, comma-separated |
+| `meals` | Up to 124 date-and-meal pairs such as `2026-11-10:lunch` (breakfast, lunch, dinner or snack), comma-separated |
+| `shares` | Up to 100 `participant=amount`, comma-separated |
+| `flag` | `true` or `false` |
+| `dayOfPeriod` | Empty, or 1–31; 1–7 for a weekly bill template |
+| `enum:…` | One of the listed words; aisles are `produce`, `meat`, `dairy`, `bakery`, `pantry`, `frozen`, `drinks`, `household`, `personalCare`, `other` or empty |
+
+A meal plan's start can't be after its end. Amounts stay text everywhere; arithmetic on them comes with Groceries and Meals.
+
+### Membership, streams and the publication
+
+- **Membership.** `salapiya_p3.publish` became `publish_lists_base`, and the new `publish` calls it, then `salapiya_p8.sync_members`. That writes the group's active registered people with their role and the group's archived flag, removes everyone else, and adds or drops their picture copies. The same transaction that removes a member deletes their `p8_member` row, so RLS refuses them at once and the stream drops the group's rows at its next checkpoint. The migration ran `sync_members` for every existing group without republishing any p3 rows.
+- **Streams.** Five, each with the same `p7_sync_session` check as the others: `p8_personal_lists` and `p8_personal_items` (`owner_id = auth.user_id()`), and `p8_group_lists`, `p8_group_items` and `p8_avatars` (`group_id` in the caller's `p8_member` rows). That makes thirteen streams in `sync-streams.yaml`.
+- **Publication.** The migration refuses anything but the nine earlier tables (`p0_profile`, `p0_accepted`, `p2_profile`, `p2_command`, `p3_group`, `p3_resource`, `p3_private_review`, `p5_command`, `p7_sync_session`), then adds `p8_list`, `p8_item`, `p8_member` and `p8_avatar`. `p8_member` is there only for the stream filters; no stream sends it.
+- **0.7 clients** get rows for tables their schema doesn't name. The PowerSync SDK keeps those in `ps_untyped` and nothing reads them.
+
+### Erasure
+
+`salapiya_lifecycle.purge_deleted_account` became `purge_deleted_account_lists_base`. The new one first deletes my personal items and lists (before the base deletes `p2_profile`), my receipts and my pictures, takes my id off `created_by`, `updated_by` and `done_by` on group rows, removes my `p8_member` rows, then calls the base. Group rows keep their content for the group, like other group evidence. Account deletion and provider-side deletion both reach it by name.
+
+### Local tables (schema 8)
+
+`local_schema` is 8 and accepts 1–8. The step from 7 only creates tables (`CREATE TABLE IF NOT EXISTS`) in the same migration transaction, so an interrupted upgrade rolls back and nothing earlier changes.
+
+| Table | Holds |
+| --- | --- |
+| `list_doc` | One list: the server's columns, `owner_id` (the local profile), and `sync` (`local`, `pending` or `synced`), `pending_op`, `pending_change` |
+| `list_item` | One item, the same way, deleted with its list |
+| `list_conflict` | A refused change: operation id, target, record, list, scope, group, kind, op, `base_version`, `mine` (fields, archived, done or delete), `reason` (`changed`, `deleted`, `full`, `access`, `invalid` or `restored`), `resolved_at`, `resolution` (`theirs` or `mine`) |
+
+- They're ordinary tables for every profile, because every profile opens one PowerSync database with the same schema. A profile that doesn't sync writes `local` rows, deletes for good and sends nothing.
+- A connected profile writes `pending` rows and queues the operation in the insert-only `p8_transport`. The connector's own branch sends it to `p8_apply`; money and Life keep their branches. The service's copies arrive in the read-only views `p8_list`, `p8_item` and `p8_avatar`.
+- `reconcileLists` copies view rows in, except a row changed here, which waits until the view's `change_no` reaches the one in its receipt. After a complete checkpoint, synced rows the view no longer has (a group I left, a pruned delete) go. A count-and-total mark in `life_device` (`lists:seen`) skips the copy when nothing moved.
+- A refused change goes to `list_conflict` and the row returns to the service's copy. A later queued change on the same record joins that conflict and isn't sent. Keep theirs drops mine; Use mine queues new changes from the service's current version.
+- A profile that connects sends what it made on its own: lists, then their items with their ticks, then the lists' archiving, because the service takes no items on an archived list.
+
+### Backups
+
+A backup has an optional `lists` section: `{contract: 1, docs, items, conflicts}`. It holds my personal lists and items, group rows only while they wait to upload, and changes still to check. Group lists otherwise come back from the group. Restoring a local backup brings the rows back as they were. A connected backup's personal rows stand in as `synced` until the download replaces them, and anything that hadn't reached the service comes back as a change to check (`restored`), never sent again by itself. Older backups have no `lists` and restore without it. A 0.8 backup records `localSchema` 8, so 0.7 can't open it.
 
 ## V1 CSV export contract
 

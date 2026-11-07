@@ -12,6 +12,7 @@
 - [V2-F — Richer Career Analytics](#v2-f--richer-career-analytics) (formerly `docs/reference/v2/CAREER_ANALYTICS.md`)
 - [V2-G — Scheduled Opted-In Notifications](#v2-g--scheduled-opted-in-notifications) (formerly `docs/reference/v2/SCHEDULED_NOTIFICATIONS.md`)
 - [V2-H — Supporting Files, Imports and Portability](#v2-h--supporting-files-imports-and-portability) (formerly `docs/reference/v2/FILES_IMPORTS_AND_PORTABILITY.md`)
+- [Lists](#lists) (0.8, rule R1)
 
 ## Debt payment scheduling and urgency
 ### 1. Feature Overview
@@ -1426,3 +1427,47 @@ Settings provides owned source selection, files/unlinked cleanup, CSV review/res
 
 Actual verification, decisions and remaining gates are in `docs/reference/V2_DEVELOPMENT_HANDOFF.md`. Production setup is tracked in `docs/reference/V2_H_MANUAL_SETUP_AND_PRODUCTION_CHECKLIST.md`. Passing locally doesn't mean production is configured, a real malware scan ran, or anything is deployed.
 I finished local H1–H4 acceptance on October 15, 2026. Household capacity verification defaults to 10,000 actions because I explicitly asked for that; original latency, integrity and concurrent-load assertions remain unchanged. The 50,000-action stress profile remains optional. Production file integrations remain disabled pending the documented operating gates.
+
+## Lists
+
+I approved this on 3 November 2026 (rule R1 in the 0.8 plan) and built it in the Lists milestone. Groceries, Meals, group lists, tasks, notes, the plan and bill templates all use it. The tables and `p8_apply` are in [DATABASE](DATABASE.md#lists-the-p8-tables-and-local-schema-8); conflicts are in [ARCHITECTURE §8.4](ARCHITECTURE.md#84-conflicts-and-duplicates).
+
+### 1. What a list is
+
+A list has a kind (`grocery`, `usual`, `food`, `dish`, `mealPlan`, `foodLog`, `groupList`, `groupTasks`, `groupNotes`, `groupPlan`, `billTemplate`) and items. It belongs to my profile or to a group, never both. A list and each item keep their fields, a version, who made them and when, who changed them last and when, and an archived or deleted flag. There's no history of every change.
+
+### 2. Not money
+
+- Estimated prices, planned shares, targets and calories are plain numbers on a list. Nothing in a list posts to the ledger or changes a group balance.
+- A link to a money record (an expense for a trip, a bill for something bought) points at the real record, which is made through its own form and review.
+- "Corrections keep history" stays the rule for money. Lists are the exception because they aren't money.
+- Amounts are exact decimals stored as text, like money. Nothing uses floating point.
+
+### 3. Changes
+
+- Every change names the version it started from. If the list or item moved on in the meantime, the change is refused, and mine stays on this device as a change to check with Keep theirs or Use mine.
+- Keep theirs drops mine. Use mine puts mine over theirs as a new change from their current version.
+- Ticking and unticking an item always applies, and the last tick to reach the service wins, because two people ticking the same item mean the same thing. A tick never refuses an edit.
+- A list is archived before it's deleted, and its items go with it. Items, tasks and notes can be deleted on their own. Nothing deleted comes back by itself.
+
+### 4. Who can change what in a group
+
+- Any active member adds and edits items, tasks and notes. The one who added it, or an admin, deletes it.
+- Any active member adds a list or a bill template. The one who added it, or an admin, edits, archives or deletes it.
+- Only admins add or change a plan and its lines.
+- Until Group admins, the owner is the only admin.
+- A former member loses the group's lists, tasks, notes and plan at once. Their money history in the group stays as before.
+- An archived group's lists can be read but not changed.
+
+### 5. Limits
+
+- Per profile and per group: 500 lists and 10,000 items, not counting deleted ones.
+- One usual-items list and one foods catalog per profile, and one food log per day.
+- A note, text or steps field holds up to 5,000 characters; every other field up to 2,000.
+
+### 6. Devices and backups
+
+- A profile that doesn't sync keeps its lists on the device only.
+- A backup holds my lists and items, group rows that hadn't uploaded yet, and changes still to check. Group lists come back from the group, not from a backup.
+- Restoring a connected profile downloads its lists again. A change that hadn't reached the service comes back as a change to check and is never sent again by itself.
+- Older backups have no lists and restore without them.
