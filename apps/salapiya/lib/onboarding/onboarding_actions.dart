@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../connected/connected_runtime.dart';
 import '../connected/connection_view.dart';
 import '../finance/bounded_file_read.dart';
 import '../local/local_profiles.dart';
@@ -109,6 +110,7 @@ class LocalOnboardingActions implements OnboardingActions {
       error: c.error,
       signInOutcome: flow?.outcome,
       cloudName: c.cloud?['name'] as String?,
+      accountList: ConnectedRuntime.usesAccountList,
     );
   }
 

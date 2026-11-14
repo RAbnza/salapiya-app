@@ -355,6 +355,30 @@ The normal app validates the paired Supabase project and PowerSync instance:
 `SALAPIYA_EXPECTED_SYNC_INSTANCE`, both different from development, with matching HTTPS
 URLs. Unknown or mixed environments fail closed for connection; local use remains available.
 
+#### Google sign-in on Android (0.8)
+
+Android opens Google's account list over the app; Windows and the browser fallback keep
+`dev.salapiya.p0://auth/callback`. Setup, once per signing key:
+
+1. Read each key's SHA-1 (PowerShell; neither prints a password):
+   - debug: `keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android | Select-String SHA1`
+     (`android` is the public default of every debug keystore; on my machine the keystore
+     is in `$env:ANDROID_USER_HOME`, `E:\Softwares\Dev\Android\Home\debug.keystore`, and
+     `keytool` is in Android Studio's `jbr\bin`);
+   - release: `keytool -list -v -keystore "$env:SALAPIYA_KEYSTORE" -alias "$env:SALAPIYA_KEY_ALIAS" | Select-String SHA1`
+     (it asks for the store password).
+2. Google Cloud: an Android OAuth client for `dev.salapiya.salapiya` per SHA-1 (release and
+   debug), and the consent screen's app name set to Salapiya.
+3. Supabase › Auth › Google › Client IDs: the web client ID first, then the Android ones,
+   comma-separated. Leave **Skip nonce check** off.
+4. Set `SALAPIYA_GOOGLE_WEB_CLIENT_ID` to the web client ID (a public value) and run
+   `node prepare-p2.mjs`, which writes it into `p2-public-defines.json`. A build without it
+   signs in through the browser.
+
+A SHA-1 that isn't registered doesn't give a clear error: Google's dialog closes at once
+("Sign-in cancelled") or sign-in goes straight to the browser. A debug build logs the kind
+of failure, and nothing else, under the `SalapiyaGoogle` tag.
+
 No separate pilot has been provisioned. The final release uses the existing
 accepted development-labelled pair; do not change its environment
 identity or bypass the pairing guards. Never run destructive fixtures/reset or

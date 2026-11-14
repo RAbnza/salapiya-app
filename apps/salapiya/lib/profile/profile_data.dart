@@ -111,6 +111,7 @@ class ConnectionFacts {
     this.error,
     this.signInOutcome,
     this.cloudName,
+    this.accountList = false,
     this.moneyWaiting = 0,
     this.moneyReview = 0,
     this.sharedWaiting = 0,
@@ -137,6 +138,10 @@ class ConnectionFacts {
   /// needs to enroll, so it finishes through Review, not Sync.
   final bool enrollment;
   final String? email, lastSync, error, signInOutcome, cloudName;
+
+  /// Google's account list opens over the app here (Android), not the
+  /// browser.
+  final bool accountList;
   final int moneyWaiting, moneyReview;
   final int sharedWaiting, sharedReview, lifeWaiting, lifeReview;
 
@@ -295,13 +300,22 @@ bool canManageSync(ConnectionFacts f) => switch (phaseOf(f)) {
   ),
 };
 
+/// Android's account list couldn't open, so the browser did. Not a problem
+/// to fix, so it reads as information while the browser attempt is out.
+const pickerFellBack = 'picker_unavailable_browser_opened';
+const pickerFellBackNote =
+    'Google’s account list isn’t available on this device, so sign-in opened '
+    'in your browser.';
+
 /// What a sign-in attempt ended with, when it needs saying.
 String? signInNote(String? outcome) => switch (outcome) {
   null ||
   'ready' ||
   'google_code_exchange_verified' ||
   'waiting_for_google' ||
+  'choosing_google_account' ||
   'interrupted_attempt_restored' => null,
+  pickerFellBack => pickerFellBackNote,
   'wrong_account_local_data_preserved' =>
     'That’s a different Google account. Sign in with the one this profile '
         'uses.',

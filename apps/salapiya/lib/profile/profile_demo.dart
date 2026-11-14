@@ -141,6 +141,9 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
 
   /// Null follows the demo's scenario.
   ConnectionPhase? phase;
+
+  /// Waiting for Google after Android's account list couldn't open.
+  bool fellBack = false;
   DemoDevices device = DemoDevices.several;
   DemoBackup backup = DemoBackup.changed;
 
@@ -182,7 +185,10 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
     return switch (shown) {
       ConnectionPhase.unavailable => const ConnectionFacts(configured: false),
       ConnectionPhase.local => const ConnectionFacts(),
-      ConnectionPhase.signingIn => const ConnectionFacts(signingIn: true),
+      ConnectionPhase.signingIn => ConnectionFacts(
+        signingIn: true,
+        signInOutcome: fellBack ? 'picker_unavailable_browser_opened' : null,
+      ),
       ConnectionPhase.chosen => const ConnectionFacts(
         signedIn: true,
         email: email,
@@ -497,9 +503,20 @@ class DemoStateBar extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       switch (tab) {
-        'Connection' => picker<ConnectionPhase>(demo.shown, [
-          for (final e in _phaseNames.entries) (e.key, e.value),
-        ], (v) => demo.set(() => demo.phase = v)),
+        'Connection' => picker<(ConnectionPhase, bool)>(
+          (demo.shown, demo.fellBack),
+          [
+            for (final e in _phaseNames.entries) ((e.key, false), e.value),
+            (
+              (ConnectionPhase.signingIn, true),
+              'Waiting for Google: the account list couldn’t open',
+            ),
+          ],
+          (v) => demo.set(() {
+            demo.phase = v.$1;
+            demo.fellBack = v.$2;
+          }),
+        ),
         'Devices' => picker<DemoDevices>(demo.device, [
           for (final d in DemoDevices.values) (d, d.label),
         ], (v) => demo.set(() => demo.device = v)),

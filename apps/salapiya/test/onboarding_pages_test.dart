@@ -426,6 +426,102 @@ void main() {
       }
     });
 
+    testWidgets('Android with the account list says it opens here, and the '
+        'button is busy while it’s open', (tester) async {
+      final a = on(const ConnectionFacts(accountList: true));
+      await show(
+        tester,
+        GooglePage(actions: a),
+        platform: TargetPlatform.android,
+        size: const Size(412, 915),
+      );
+      expect(find.textContaining('The list opens here, in Salapiya'), findsOne);
+      expect(find.textContaining('opens in your browser'), findsNothing);
+      // Google's button sits in the middle of the card, at its own size.
+      final card = tester.getRect(find.byKey(const ValueKey('google-state')));
+      final art = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('google-sign-in')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(art.center.dx, moreOrLessEquals(card.center.dx, epsilon: 1));
+      expect(art.size, const Size(180, 40));
+
+      // While the list is open: the same card, nothing to cancel behind it.
+      await show(
+        tester,
+        GooglePage(
+          actions: on(
+            const ConnectionFacts(
+              accountList: true,
+              busy: true,
+              signInOutcome: 'choosing_google_account',
+            ),
+          ),
+        ),
+        platform: TargetPlatform.android,
+        size: const Size(412, 915),
+      );
+      expect(find.text('What happens next'), findsOneWidget);
+      expect(find.text('Waiting for Google'), findsNothing);
+      expect(find.byKey(const ValueKey('google-cancel')), findsNothing);
+      expect(
+        tester
+            .widget<GoogleSignInButton>(
+              find.byKey(const ValueKey('google-sign-in')),
+            )
+            .busy,
+        isTrue,
+      );
+      expect(find.byType(InlineNotice), findsNothing);
+      // Busy, the spinner goes under the artwork, so it stays centered.
+      final busyCard = tester.getRect(
+        find.byKey(const ValueKey('google-state')),
+      );
+      final busyArt = tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('google-sign-in')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(
+        busyArt.center.dx,
+        moreOrLessEquals(busyCard.center.dx, epsilon: 1),
+      );
+    });
+
+    testWidgets('the account list that couldn’t open says why the browser '
+        'did', (tester) async {
+      for (final brightness in Brightness.values) {
+        await show(
+          tester,
+          GooglePage(
+            actions: on(
+              const ConnectionFacts(
+                accountList: true,
+                signingIn: true,
+                signInOutcome: 'picker_unavailable_browser_opened',
+              ),
+            ),
+          ),
+          platform: TargetPlatform.android,
+          size: const Size(360, 780),
+          brightness: brightness,
+        );
+        expect(find.text('Waiting for Google'), findsOneWidget);
+        expect(
+          find.textContaining('Finish choosing your account in your browser'),
+          findsOneWidget,
+        );
+        final notice = tester.widget<InlineNotice>(find.byType(InlineNotice));
+        expect(notice.message, contains('account list isn’t available'));
+        expect(notice.tone, NoticeTone.information);
+        expect(find.byKey(const ValueKey('google-cancel')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
     testWidgets('the page goes when the profile opens under it', (
       tester,
     ) async {

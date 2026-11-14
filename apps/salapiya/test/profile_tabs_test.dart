@@ -398,6 +398,51 @@ void main() {
       );
     });
 
+    testWidgets('while Android’s account list is open the state stays and '
+        'the Google button is busy', (tester) async {
+      final d = demo();
+      final actions = fake(
+        d.session,
+        const ConnectionFacts(
+          bound: 'connected',
+          expired: true,
+          busy: true,
+          signInOutcome: 'choosing_google_account',
+        ),
+      );
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      expect(find.text('Signed out'), findsOneWidget);
+      expect(find.text('Waiting for Google'), findsNothing);
+      expect(key('connection-cancelSignIn'), findsNothing);
+      expect(
+        tester.widget<GoogleSignInButton>(key('connection-reconnect')).busy,
+        isTrue,
+      );
+    });
+
+    testWidgets('the account list that couldn’t open: Waiting for Google '
+        'with a neutral notice', (tester) async {
+      final d = demo();
+      final actions = fake(
+        d.session,
+        const ConnectionFacts(
+          signingIn: true,
+          signInOutcome: 'picker_unavailable_browser_opened',
+        ),
+      );
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      expect(find.text('Waiting for Google'), findsOneWidget);
+      final notice = tester.widget<InlineNotice>(
+        find.descendant(
+          of: key('connection-sync'),
+          matching: find.byType(InlineNotice),
+        ),
+      );
+      expect(notice.message, contains('account list isn’t available'));
+      expect(notice.tone, NoticeTone.information);
+      expect(key('connection-cancelSignIn'), findsOneWidget);
+    });
+
     testWidgets('signed out shows no switch and no Sign out', (tester) async {
       final d = demo();
       final actions = fake(
@@ -853,6 +898,72 @@ void main() {
       expect(enabled(tester, 'Delete account'), isFalse);
       await confirmTyped(tester, 'DELETE CONNECTED ACCOUNT', 'Delete account');
       expect(actions.calls, contains('delete'));
+    });
+
+    testWidgets('Delete’s sign-in through Android’s account list: the row '
+        'waits while it’s open, then opens Delete', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      // No browser attempt is out: the list is open and the request is busy.
+      actions.update(
+        copy(connected, busy: true, signInOutcome: 'choosing_google_account'),
+      );
+      await tester.pump();
+      expect(find.text('Choose your Google account'), findsOneWidget);
+      expect(key('delete-cancel-sign-in'), findsNothing);
+      expect(key('delete-account'), findsNothing);
+      actions.update(
+        copy(connected, signInOutcome: 'google_code_exchange_verified'),
+      );
+      await tester.pump();
+      expect(find.text('Delete'), findsOneWidget);
+      expect(
+        find.text('You can delete it for the next five minutes'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('closing the account list doesn’t open Delete', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      actions.update(
+        copy(connected, busy: true, signInOutcome: 'choosing_google_account'),
+      );
+      await tester.pump();
+      actions.update(copy(connected, signInOutcome: 'provider_cancelled'));
+      await tester.pump();
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Sign in again'), findsOneWidget);
+    });
+
+    testWidgets('Delete’s row says why the browser opened', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      actions.update(
+        copy(
+          connected,
+          signingIn: true,
+          signInOutcome: 'picker_unavailable_browser_opened',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('account list isn’t available on this device'),
+        findsOneWidget,
+      );
+      expect(key('delete-cancel-sign-in'), findsOneWidget);
     });
 
     testWidgets('a sign-in that didn’t finish doesn’t open Delete', (

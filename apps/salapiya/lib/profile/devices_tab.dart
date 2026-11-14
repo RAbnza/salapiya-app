@@ -52,6 +52,8 @@ class _DevicesTabState extends State<DevicesTab> {
     super.didUpdateWidget(old);
     final f = source.connection;
     if (!signingInAgain || f.signingIn) return;
+    // Android's account list is still open, or its answer is being checked.
+    if (f.busy && f.signInOutcome != 'google_code_exchange_verified') return;
     signingInAgain = false;
     if (f.signInOutcome == 'google_code_exchange_verified') {
       signedInAt = DateTime.now();
@@ -319,7 +321,13 @@ class _DevicesTabState extends State<DevicesTab> {
                   narrowBelow: Space.xxxl * 5,
                   title: 'Delete your connected account',
                   subtitle: f.signingIn
-                      ? 'Finish signing in with Google in your browser'
+                      ? f.signInOutcome == pickerFellBack
+                            ? 'Finish signing in with Google in your browser. '
+                                  'Google’s account list isn’t available on '
+                                  'this device.'
+                            : 'Finish signing in with Google in your browser'
+                      : f.signInOutcome == 'choosing_google_account'
+                      ? 'Choose your Google account'
                       : open
                       ? 'You can delete it for the next five minutes'
                       : 'Sign in with Google again first',
