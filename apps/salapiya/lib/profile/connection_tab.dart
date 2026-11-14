@@ -172,7 +172,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
           ],
           if (note != null) ...[
             const SizedBox(height: Space.sm),
-            InlineNotice(note, tone: NoticeTone.warning, live: true),
+            InlineNotice(
+              note,
+              tone: f.signInOutcome == pickerFellBack
+                  ? NoticeTone.information
+                  : NoticeTone.warning,
+              live: true,
+            ),
           ],
           if (phase == ConnectionPhase.otherProfile && !widget.backupSaved) ...[
             const SizedBox(height: Space.sm),

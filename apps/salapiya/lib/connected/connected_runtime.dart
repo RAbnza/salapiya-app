@@ -13,6 +13,7 @@ import '../local/local_runtime.dart';
 import '../local/local_store.dart';
 import '../p0/auth_runtime.dart';
 import '../p0/google_auth_proof.dart';
+import '../p0/google_picker.dart';
 import 'command_connector.dart';
 import 'environment.dart';
 import '../shared/shared_domain.dart';
@@ -38,6 +39,16 @@ class ConnectedRuntime extends ChangeNotifier {
     'SALAPIYA_EXPECTED_SYNC_INSTANCE',
     defaultValue: developmentSyncInstance,
   );
+
+  /// The web OAuth client the service checks Google ID tokens against. A
+  /// public value. Without it, sign-in stays in the browser.
+  static const googleWebClientId = String.fromEnvironment(
+    'SALAPIYA_GOOGLE_WEB_CLIENT_ID',
+  );
+
+  /// Android opens Google's account list over the app; Windows has none.
+  static bool get usesAccountList =>
+      Platform.isAndroid && googleWebClientId.isNotEmpty;
   bool get configured =>
       publicKey.isNotEmpty &&
       allowedConnectionEnvironment(
@@ -147,7 +158,12 @@ class ConnectedRuntime extends ChangeNotifier {
       scope: scope,
       detectSessionInUri: false,
     );
-    flow = GoogleAuthProof(auth, scope, vault);
+    flow = GoogleAuthProof(
+      auth,
+      scope,
+      vault,
+      picker: usesAccountList ? androidGooglePicker(googleWebClientId) : null,
+    );
     flow!.addListener(_authChanged);
     await flow!.listen();
   }

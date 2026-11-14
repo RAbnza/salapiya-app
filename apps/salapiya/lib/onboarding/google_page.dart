@@ -108,7 +108,13 @@ class _GooglePageState extends State<GooglePage> {
             live: true,
           ),
         if (note != null)
-          InlineNotice(note, tone: NoticeTone.warning, live: true),
+          InlineNotice(
+            note,
+            tone: f.signInOutcome == pickerFellBack
+                ? NoticeTone.information
+                : NoticeTone.warning,
+            live: true,
+          ),
       ];
       final words = TextStyle(color: c.secondary);
       final card = OverviewCard(
@@ -143,14 +149,20 @@ class _GooglePageState extends State<GooglePage> {
                   style: text.bodyMedium?.merge(words),
                 ),
               ],
-              _ => const [
-                _Step(1, 'Google opens in your browser. Choose your account.'),
+              _ => [
                 _Step(
+                  1,
+                  f.accountList
+                      ? 'Choose your Google account. The list opens here, in '
+                            'Salapiya.'
+                      : 'Google opens in your browser. Choose your account.',
+                ),
+                const _Step(
                   2,
                   'Salapiya looks for a profile on that account, and lists '
                   'this device under your sign-ins.',
                 ),
-                _Step(
+                const _Step(
                   3,
                   'You review what happens before anything downloads or is '
                   'created.',
@@ -161,7 +173,13 @@ class _GooglePageState extends State<GooglePage> {
               const SizedBox(height: Space.sm),
               notice,
             ],
-            if (actions.isNotEmpty) ...[
+            // Signing in is what this page is for, so Google's button gets
+            // the middle of the card to itself.
+            if (actions.length == 1 &&
+                actions.single == ConnectionAction.connect) ...[
+              const SizedBox(height: Space.lg),
+              Center(child: button(actions.single, f)),
+            ] else if (actions.isNotEmpty) ...[
               const SizedBox(height: Space.md),
               Wrap(
                 spacing: Space.sm,
@@ -210,6 +228,7 @@ class _GooglePageState extends State<GooglePage> {
     _ => GoogleSignInButton(
       key: const ValueKey('google-sign-in'),
       busy: f.busy,
+      stacked: true,
       onPressed: f.busy ? null : connect,
     ),
   };

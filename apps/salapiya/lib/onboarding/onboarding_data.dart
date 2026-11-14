@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../local/local_profiles.dart';
+import '../profile/profile_data.dart' show pickerFellBack, pickerFellBackNote;
 
 /// What this installation holds before a profile is open. Read only: it
 /// mirrors what `LocalProfiles.create` will accept, so Welcome doesn't offer
@@ -220,7 +221,9 @@ String? noProfileNote(String? outcome) => switch (outcome) {
   'ready' ||
   'google_code_exchange_verified' ||
   'waiting_for_google' ||
+  'choosing_google_account' ||
   'interrupted_attempt_restored' => null,
+  pickerFellBack => pickerFellBackNote,
   'wrong_account_local_data_preserved' =>
     'That Google account can’t be used here. Try another one.',
   'cancelled_local_data_preserved' ||

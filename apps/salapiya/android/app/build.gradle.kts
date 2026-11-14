@@ -66,6 +66,11 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Already in the app through its plugins; FileProvider needs it to compile.
     implementation("androidx.core:core:1.13.1")
+    // Google's account list over the app (Credential Manager). Dart can't
+    // reach it, so MainActivity calls it for lib/p0/google_picker.dart.
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 }
 
 kotlin {

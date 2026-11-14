@@ -509,7 +509,7 @@ I chose A on 3 November 2026. With A:
 - **Existing accounts.** The same Google account signs in as the same Supabase user, because Supabase matches the Google identity, so existing profiles and devices keep working. The lookup, review and enrollment steps after sign-in don't change.
 - **Session.** It stays in `SecureSessionStorage`, and the ID token is never stored. The browser flow keeps PKCE exactly as now.
 - **Windows: left as it is,** because the tab can't reliably close itself. The local "You can close this tab" page is S12, not planned.
-- **Package rule.** `google_sign_in` is maintained by the Flutter team and bundles no assets. It's needed because Credential Manager can't be reached from Dart. Sign-in is online anyway, so offline use isn't affected.
+- **Package rule.** As built, it's the Kotlin channel: `google_sign_in` 7.2.0 takes a nonce only in `initialize()`, once per app run, so it can't have a new one per attempt. The channel needs three Gradle libraries (`androidx.credentials:credentials`, `credentials-play-services-auth`, `googleid`), all Google's, with no bundled assets and Android only. They're needed because Credential Manager can't be reached from Dart. Sign-in is online anyway, so offline use isn't affected.
 
 ### 3.16 "Continue to Salapiya" on Google's sign-in screen
 
@@ -522,7 +522,7 @@ I chose A on 3 November 2026. With A:
 - Windows has no native Google picker (`google_sign_in` doesn't support Windows), so it keeps showing the Supabase domain.
 
 **Design.**
-- **Android.** The consent screen's app name becomes Salapiya in Google Cloud. The picker's wording gets checked on a phone in the sign-in milestone.
+- **Android.** The consent screen's app name becomes Salapiya in Google Cloud. The picker's wording gets checked on a phone in the sign-in milestone. **Checked 15 November 2026** on the emulator with a debug build: Google's dialog says "Continue to Salapiya", so Android is fixed for free.
 - **Windows** keeps "continue to uxnyxhwqshqpvinvopiv.supabase.co".
 - **Nothing paid.** No custom domain, no paid plan.
 
@@ -710,8 +710,8 @@ I approved all ten on 3 November 2026 (R1 with the audit, R2–R10 with the desi
 ### Setup I do myself
 
 - **Google Cloud:**
-  - an Android OAuth client for `dev.salapiya.salapiya`, with the SHA-1 of my release key and of the debug key;
-  - the consent screen's app name set to Salapiya.
+  - an Android OAuth client for `dev.salapiya.salapiya`, with the SHA-1 of my release key and of the debug key. The debug key's client is done (15 November 2026). **The release key's is still owed:** I add it, and its client ID to Supabase's Google Client IDs, in Releasing 0.8 before the APKs are built, or a release build signs in through the browser;
+  - the consent screen's app name set to Salapiya (done; Google's dialog says "Continue to Salapiya").
 - **Supabase:**
   - add the Android client ID to the Google provider's Client IDs, after the web one;
   - leave Skip nonce check off;
@@ -777,7 +777,7 @@ The updater lands well before the release, so it gets tested against real releas
 | 2 | Quick actions, landscape and swiping | Grouped + sheet and New menu, dock and + in landscape, `SwipeTabs` (3.7, 3.9, 3.12) | 1 | Done 7 November 2026 (approved after a review change) |
 | 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Done 7 November 2026 (approved; hosted migration and stream deploy are mine to run) |
 | 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Done 8 November 2026 (approved; hosted migration is mine to run) |
-| 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Not started |
+| 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Done 15 November 2026 (approved after a review change; checked on the emulator with the debug key; the release key's Android OAuth client is mine to add before the release) |
 | 6 | Recurring budgets and editing details | `budgetSeries` and `budgetPeriod`; `recordDetails` for debts, cards, accounts and categories; Edit in every ⋯ menu (3.1, 3.17, S11) | — | Not started |
 | 7 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3 | Not started |
 | 8 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 7 | Not started |
@@ -1026,7 +1026,17 @@ A server milestone also lists what I deploy myself. Server tests run locally on 
 - `google_sign_in` 7's nonce support. The Kotlin channel is the fallback.
 - A debug-signed build needs its own SHA-1 registered.
 
+**As built.** A Kotlin channel in `MainActivity` (`salapiya/google_picker`) calls Credential Manager's Sign in with Google dialog, with `androidx.credentials` 1.6.0 and `googleid` 1.2.1; no pub package. `google_sign_in` 7.2.0 does pass a nonce through, but only from `initialize()`, which its docs say to call exactly once, so it can't take a new one per attempt. `GoogleAuthProof.start` makes the nonce, sends its SHA-256 to Google and the raw one to `signInWithIdToken`, and falls back to the browser flow when the dialog can't open; closing the dialog or a token Supabase refuses just stops. Every sign-in (onboarding, Connection's connect and sign in again, Devices' sign-in before Delete) goes through `ConnectedRuntime.signIn`, so they all take the same path. The web client ID reaches the build as `SALAPIYA_GOOGLE_WEB_CLIENT_ID` through `prepare-p2.mjs`; without it Android stays in the browser. Other files changed: `lib/p0/google_picker.dart` (new), `connected_runtime.dart`, `profile_data.dart`, `devices_tab.dart`, `onboarding_demo.dart`, `profile_demo.dart`. ARCHITECTURE §11 has the fallback table and OPERATIONS_AND_RELEASE the setup steps.
+
 ### 6. Recurring budgets and editing details
+
+**Setup I still owe before this is built (as of 15 November 2026).** The hosted project doesn't have milestone 3's or milestone 4's migrations yet, and this milestone adds another one on top. I run these first, from `services/salapiya/p0`, so each is confirmed on its own, and the kickoff asks me whether they're done:
+1. `node supabase-cli.mjs migration list --linked`, `node supabase-cli.mjs db push --linked --dry-run`, `node supabase-cli.mjs db push --linked --yes`. One push applies `20261107004500_p8_lists` and `20261107004600_p8_group_admins`.
+2. `node deploy-powersync.mjs` (preview, 0 fatal), then `node deploy-powersync.mjs --apply`: milestone 3's five streams, 13 in all.
+3. `node inspect-powersync.mjs`, `node inspect-health.mjs`, then open 0.7.0 once on Windows and Android.
+4. Milestone 4's two-account checks on a debug build against the hosted project, with `--dart-define=SALAPIYA_DEBUG_DAYS=3` for the three-day one.
+
+These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local`. I made a new one on 15 November 2026 that lasts 30 days; `HTTP 401` from any of them means it needs replacing. This milestone's own migration goes up the same way after it's built and approved.
 
 **Builds and why now.** Two changes to money commands, each with its own `plan` wrapper on the server, built in one session because they share the planner's code and tests. Recurring budgets take a monthly chore off my list (§1). Editing details fixes "can't rename" across debts, cards, accounts and categories before features add more record types.
 
@@ -1462,7 +1472,7 @@ Plus `profile_tabs_test.dart`.
   - an OPERATIONS_AND_RELEASE release history entry;
   - DEVELOPMENT_HISTORY;
   - a check that every approved rule (R1–R10) is in its doc.
-- **Builds:** the Windows installer and both APKs (signed by me).
+- **Builds:** the Windows installer and both APKs (signed by me). Before the APKs: an Android OAuth client in Google Cloud with the release key's SHA-1, added to Supabase's Google Client IDs, or the release build signs in through the browser (OPERATIONS_AND_RELEASE, "Google sign-in on Android (0.8)").
 - **Signing:** `SHA256SUMS.txt`, then `salapiya-release.json` signed with the release key.
 - **GitHub:** the release with every asset uploaded before it's marked latest.
 - **Archive:** move this plan to `docs/archive/` with its decisions folded into the main docs, and fix links to it.
@@ -1502,3 +1512,5 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-07 | Approved Lists. The hosted migration, stream deploy and 0.7.0 check are mine to run. Next: Group admins. |
 | 2026-11-07 | Built Group admins. What differs from §3.3 and §5: `tools` and `plan` wait for milestone 9; confirming on someone's behalf is for registered recipients, and admins also log and record payments for people who aren't registered; no stored group document was rewritten; role history uses `adminAt` intervals, because 0.7 reads `changedAt` as an ownership change; the bell's count comes from the shared hub, not the connected runtime. Layouts picked are in DESIGN_SYSTEM's decision log. |
 | 2026-11-08 | Approved Group admins, after looking through the demo (Nico is an admin there and confirmed one payment for me). The hosted migrations for Lists and Group admins are mine to run. Next: Google sign-in on Android. |
+| 2026-11-15 | Built Google sign-in on Android. What differs from §3.15 and §5: a Kotlin Credential Manager channel instead of `google_sign_in`, because 7.2.0 takes a nonce only in `initialize()`, once per app run; Google's Sign in with Google dialog, not a bottom sheet; a new public define, `SALAPIYA_GOOGLE_WEB_CLIENT_ID`, written by `prepare-p2.mjs`; an attempt at the dialog isn't saved to secure storage; a token Supabase refuses stops sign-in and doesn't open the browser. Layouts picked: steps stay with a busy button on the Google page, state stays with a busy button on Connection and Devices, and a neutral notice when the browser takes over. The phone checks and the wording on Google's dialog (3.16) are mine to do. |
+| 2026-11-15 | Reviewed Google sign-in on Android on the emulator: the account list opens in the app, cancel, the browser fallback, sign in again and account deletion's recent sign-in all work, and Windows is unchanged. Google's dialog says "Continue to Salapiya" (3.16 answered for Android). One review change: the Google button is centered on onboarding's Google page. Approved. The release key's Android OAuth client waits for Releasing 0.8. Next: Recurring budgets and editing details. |

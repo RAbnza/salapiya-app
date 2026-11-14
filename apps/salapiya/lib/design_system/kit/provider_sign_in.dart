@@ -74,12 +74,17 @@ class ProviderSignInButton extends StatelessWidget {
     this.theme,
     this.shape = ProviderButtonShape.rectangular,
     this.busy = false,
+    this.stacked = false,
   });
   final ProviderBrand brand;
   final VoidCallback? onPressed;
   final ProviderButtonTheme? theme;
   final ProviderButtonShape shape;
   final bool busy;
+
+  /// The busy spinner goes under the artwork, not beside it, so a centered
+  /// button stays centered while it works.
+  final bool stacked;
   @override
   Widget build(BuildContext context) {
     final variant =
@@ -106,8 +111,10 @@ class ProviderSignInButton extends StatelessWidget {
         onTap: enabled ? onPressed : null,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: hitTarget(context)),
-          child: Row(
+          child: Flex(
+            direction: stacked ? Axis.vertical : Axis.horizontal,
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Opacity(
                 opacity: onPressed == null ? .38 : 1,
@@ -125,7 +132,7 @@ class ProviderSignInButton extends StatelessWidget {
                 ),
               ),
               if (busy) ...[
-                const SizedBox(width: Space.sm),
+                const SizedBox.square(dimension: Space.sm),
                 SizedBox.square(
                   dimension: Space.lg + Space.xs,
                   child: CircularProgressIndicator(
@@ -151,11 +158,12 @@ class GoogleSignInButton extends StatelessWidget {
     this.theme,
     this.shape = ProviderButtonShape.rectangular,
     this.busy = false,
+    this.stacked = false,
   });
   final VoidCallback? onPressed;
   final ProviderButtonTheme? theme;
   final ProviderButtonShape shape;
-  final bool busy;
+  final bool busy, stacked;
   @override
   Widget build(BuildContext context) => ProviderSignInButton(
     brand: ProviderBrands.google,
@@ -163,5 +171,6 @@ class GoogleSignInButton extends StatelessWidget {
     theme: theme,
     shape: shape,
     busy: busy,
+    stacked: stacked,
   );
 }

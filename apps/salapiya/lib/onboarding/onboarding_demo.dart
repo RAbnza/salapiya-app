@@ -30,6 +30,7 @@ enum DemoFirstRun {
   opening('Opening'),
   googleReady('Google: what happens next'),
   googleWaiting('Google: waiting for the browser'),
+  googleFellBack('Google: the account list couldn’t open (Android)'),
   googleChosenNew('Google: account chosen, no profile yet'),
   googleChosenFound('Google: account chosen, a profile found'),
   googleBrowser('Google: the browser didn’t open'),
@@ -98,6 +99,10 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
     DemoFirstRun.noGoogle => const ConnectionFacts(configured: false),
     DemoFirstRun.resumed ||
     DemoFirstRun.googleWaiting => const ConnectionFacts(signingIn: true),
+    DemoFirstRun.googleFellBack => const ConnectionFacts(
+      signingIn: true,
+      signInOutcome: 'picker_unavailable_browser_opened',
+    ),
     DemoFirstRun.googleChosenNew => const ConnectionFacts(
       signedIn: true,
       email: 'amihan@example.com',

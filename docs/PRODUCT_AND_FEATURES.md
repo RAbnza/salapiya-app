@@ -363,7 +363,7 @@ These don't stop this document from recording the product direction, but none of
 
 **Known limits left by the native UI redesign (2026-11-02).** Each needs logic, a rule, a migration or server work outside the UI, so each stays deferred until I take it on as its own piece of work. The screens already say so where it matters.
 
-- **Native Google account sheet on Android.** Sign-in opens the browser. The system account sheet needs a sign-in package, an Android OAuth client for each signing key, `signInWithIdToken`, and a retest of account deletion, whose server check expects a recent `oauth` sign-in.
+- **Native Google account sheet on Android.** Built in 0.8 (15 November 2026): Google's account list opens over the app through Credential Manager and `signInWithIdToken`, with the browser as the fallback ([ARCHITECTURE §11](ARCHITECTURE.md#11-security-privacy-and-lifecycle)). It needs an Android OAuth client for each signing key. Account deletion's server check expects a recent `oauth` sign-in, which this gives; I still retest it on a phone.
 - **Restore on a device that can't open its profile.** The rules refuse a restore unless the device holds no profile, so a missing or damaged profile can't be restored on that install. Offering it where the key can't be read could overwrite the only key.
 - **A preserved profile can't be reached.** Nothing reopens it, and its own backup can't restore on that install while its file is there.
 - **Leftover `.staging` files.** An interrupted restore or a same-profile refusal leaves one behind with its key gone. Nothing cleans them up.
