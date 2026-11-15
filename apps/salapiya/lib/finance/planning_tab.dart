@@ -161,7 +161,7 @@ class PlanningTab extends StatelessWidget {
                       key: ValueKey('budget-other-${b.budget.actionId}'),
                       onPressed: () => actions.openItem(b.budget.actionId),
                       child: Text(
-                        '${b.budget.title} · ${period.label} · ${budgetPeriodLabel(b.budget)}',
+                        '${b.budget.title} · ${period.label} · ${progressPeriodLabel(b)}',
                       ),
                     ),
               ],

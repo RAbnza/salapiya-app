@@ -395,7 +395,7 @@ void openMoneyItem(
             source: source,
             id: r.actionId,
           ),
-          'budget' => BudgetDetailView(
+          'budget' || 'budgetSeries' => BudgetDetailView(
             listenable: listenable,
             source: source,
             id: r.actionId,
@@ -515,6 +515,17 @@ class _AccountDetailViewState extends State<AccountDetailView> {
       key: const ValueKey('account-more'),
       tooltip: 'More actions',
       items: [
+        MenuItemButton(
+          key: const ValueKey('account-edit-details'),
+          leadingIcon: const Icon(Icons.edit_outlined),
+          onPressed: () => actions.form(
+            'recordDetails',
+            formTitles['recordDetails']!,
+            initial: detailsInitial(source.snapshot, 'account', id),
+          ),
+          child: Text(formTitles['recordDetails']!),
+        ),
+        const Divider(height: 1),
         for (final (key, label, icon, run) in items)
           MenuItemButton(
             key: ValueKey(key),
@@ -951,6 +962,13 @@ class RecordDetailView extends StatelessWidget {
                 ? 'Hidden'
                 : e.value,
       };
+      // A debt's, card's or account's label changes sit with its versions.
+      final labelKind =
+          recordDetailKinds[financeType(effect)] ??
+          (effect.kind == 'opening' ? 'account' : null);
+      final labelChanges = labelKind == null
+          ? const <DetailChange>[]
+          : detailChanges(s, labelKind, effect.actionId);
       final history = OverviewCard(
         key: const ValueKey('record-history'),
         title: 'Edit history',
@@ -960,6 +978,8 @@ class RecordDetailView extends StatelessWidget {
           children: [
             ListGroup(
               children: [
+                // Label changes, newest first, with what each one was.
+                for (final change in labelChanges) detailChangeRow(change),
                 for (final v in versions.reversed)
                   AdaptiveRow(
                     key: ValueKey('version-${v.id}'),
@@ -1143,6 +1163,43 @@ class _Words extends StatelessWidget {
   );
 }
 
+/// One details change as a row of Edit history: no amount, because none
+/// changed.
+Widget detailChangeRow(DetailChange change) => AdaptiveRow(
+  key: ValueKey('details-${change.id}'),
+  leading: Icons.edit_outlined,
+  title: 'Details changed',
+  subtitle: change.line,
+);
+
+/// A category's label changes: it has no record page to show them on.
+class DetailHistoryPage extends StatelessWidget {
+  const DetailHistoryPage({
+    super.key,
+    required this.name,
+    required this.changes,
+  });
+  final String name;
+  final List<DetailChange> changes;
+  @override
+  Widget build(BuildContext context) => SectionPage(
+    title: 'Edit history',
+    caption: name,
+    child: OverviewCard(
+      key: const ValueKey('detail-history'),
+      title: 'Edit history',
+      caption: 'Earlier names stay here',
+      child: changes.isEmpty
+          ? const EmptyState(
+              icon: Icons.history,
+              title: 'No changes yet',
+              message: 'A changed name shows here with the one before it.',
+            )
+          : ListGroup(children: [for (final c in changes) detailChangeRow(c)]),
+    ),
+  );
+}
+
 /// Every category, with Add category.
 class CategoriesView extends StatelessWidget {
   const CategoriesView({
@@ -1163,7 +1220,50 @@ class CategoriesView extends StatelessWidget {
         child: ListGroup(
           children: [
             for (final c in categories.where((c) => c.kind == kind))
-              AdaptiveRow(title: c.name),
+              AdaptiveRow(
+                key: ValueKey('category-${c.id}'),
+                title: c.name,
+                trailing: CardMenu(
+                  key: ValueKey('category-more-${c.id}'),
+                  tooltip: 'More actions for ${c.name}',
+                  items: [
+                    MenuItemButton(
+                      key: ValueKey('category-edit-details-${c.id}'),
+                      leadingIcon: const Icon(Icons.edit_outlined),
+                      onPressed: () => source.actions.form(
+                        'recordDetails',
+                        formTitles['recordDetails']!,
+                        initial: detailsInitial(
+                          source.snapshot,
+                          'category',
+                          c.id,
+                        ),
+                      ),
+                      child: Text(formTitles['recordDetails']!),
+                    ),
+                    const Divider(height: 1),
+                    // A category has no record page, so its history is here.
+                    MenuItemButton(
+                      key: ValueKey('category-history-${c.id}'),
+                      leadingIcon: const Icon(Icons.history),
+                      onPressed: () => openDemoPage<void>(
+                        context,
+                        DetailHistoryPage(
+                          name: c.name,
+                          changes: detailChanges(
+                            source.snapshot,
+                            'category',
+                            c.id,
+                          ),
+                        ),
+                        'money/category-history',
+                        title: 'Edit history',
+                      ),
+                      child: const Text('Edit history'),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       );

@@ -361,7 +361,7 @@ void main() {
                 ),
               ),
             ],
-            'budget' => [
+            'budget' || 'budgetSeries' => [
               (
                 r.title,
                 (String id) => BudgetDetailView(
@@ -407,6 +407,7 @@ void main() {
                         'statement',
                         'installment',
                         'budget',
+                        'budgetSeries',
                         'savingsGoal',
                         'recurrence',
                       }.contains(financeType(r)),
@@ -846,6 +847,157 @@ void main() {
       );
       expect(find.text('Zero-limit budget'), findsOneWidget);
       expect(find.text('Over the limit'), findsNothing);
+    });
+
+    testWidgets(
+      'a repeating budget’s page: its current period, past periods and actions',
+      (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        final series = sample().current.singleWhere(
+          (r) => financeType(r) == 'budgetSeries',
+        );
+        for (final (platform, width) in [(windows, 1440.0), (android, 412.0)]) {
+          await app(
+            tester,
+            BudgetDetailView(
+              listenable: session,
+              source: (c) => demoMoneySource(c, session),
+              id: series.actionId,
+            ),
+            platform: platform,
+            width: width,
+          );
+          clean(tester, 'repeating budget at $width');
+          expect(find.text('Current period'), findsOneWidget);
+          expect(find.text('Past periods'), findsOneWidget);
+          expect(find.text('Spending in this period'), findsOneWidget);
+          expect(find.text('Every month, on the 1st'), findsWidgets);
+          expect(find.text('Keeps repeating'), findsOneWidget);
+          // Three finished periods, each a row, on a table or as cards.
+          final past = pastBudgetPeriods(
+            sample(),
+            series.actionId,
+            civilToday(),
+          );
+          expect(past, hasLength(3));
+          for (final p in past) {
+            expect(
+              find.byWidgetPredicate(
+                (w) =>
+                    w.key == ValueKey('row-budget-past-${p.start}') ||
+                    w.key == ValueKey('budget-past-${p.start}'),
+              ),
+              findsWidgets,
+              reason: p.start,
+            );
+          }
+          // Past periods sits between the period and its spending.
+          double y(String key) =>
+              tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+          expect(y('budget-past'), greaterThan(y('budget-summary')));
+          expect(y('budget-records'), greaterThan(y('budget-past')));
+          // Edit is first in the menu, then the repeat actions.
+          expect(find.text('Edit budget'), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('budget-more')));
+          await tester.pumpAndSettle();
+          final items = [
+            'budget-edit',
+            'budget-period-limit',
+            'budget-stop',
+            'budget-archive',
+            'budget-view-record',
+          ];
+          for (final key in items) {
+            expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+          }
+          expect(find.byKey(const ValueKey('budget-repeat')), findsNothing);
+          expect([
+            for (final key in items) y(key),
+          ], orderedEquals([for (final key in items) y(key)]..sort()));
+          await tester.tapAt(const Offset(4, 4));
+          await tester.pumpAndSettle();
+        }
+        // A budget that doesn't repeat offers Make it repeat instead.
+        final single = sample().current
+            .firstWhere((r) => r.title == 'Transport')
+            .actionId;
+        await app(
+          tester,
+          BudgetDetailView(
+            listenable: session,
+            source: (c) => demoMoneySource(c, session),
+            id: single,
+          ),
+          platform: windows,
+          width: 1440,
+        );
+        expect(find.text('This period'), findsOneWidget);
+        expect(find.text('Past periods'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('budget-more')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('budget-repeat')), findsOneWidget);
+        expect(find.byKey(const ValueKey('budget-stop')), findsNothing);
+        expect(find.byKey(const ValueKey('budget-period-limit')), findsNothing);
+      },
+    );
+
+    testWidgets('Edit or Edit details is the first action in every menu', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final s = sample();
+      String idOf(String type) =>
+          s.current.firstWhere((r) => financeType(r) == type).actionId;
+      final pages = <(Widget, String, String)>[
+        (
+          CardDetailView(
+            listenable: session,
+            source: (c) => demoMoneySource(c, session),
+            id: idOf('creditCard'),
+          ),
+          'card-more',
+          'card-edit-details',
+        ),
+        (
+          GoalDetailView(
+            listenable: session,
+            source: (c) => demoMoneySource(c, session),
+            id: idOf('savingsGoal'),
+          ),
+          'goal-more',
+          'goal-edit',
+        ),
+        (
+          RecurringDetailView(
+            listenable: session,
+            source: (c) => demoMoneySource(c, session),
+            id: idOf('recurrence'),
+          ),
+          'recurring-more',
+          'recurring-edit',
+        ),
+      ];
+      for (final (page, menu, first) in pages) {
+        await app(tester, page, platform: android, width: 412);
+        await tester.tap(find.byKey(ValueKey(menu)));
+        await tester.pumpAndSettle();
+        final top = tester.getTopLeft(find.byKey(ValueKey(first))).dy;
+        final others = tester
+            .widgetList<MenuItemButton>(find.byType(MenuItemButton))
+            .where((w) => w.key != ValueKey(first));
+        expect(others, isNotEmpty, reason: menu);
+        for (final w in others) {
+          expect(
+            tester.getTopLeft(find.byKey(w.key!)).dy,
+            greaterThan(top),
+            reason: '$menu: ${w.key}',
+          );
+        }
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('old words are gone', (tester) async {

@@ -6,11 +6,13 @@ void planCard(FinanceRuleContext c) {
     c.text('issuer', max: 200);
     if (c.value('limit').isNotEmpty) c.money('limit', zero: true, wide: true);
     if (s.current.any(
-      (r) =>
-          r.id != c.old?.id &&
-          financeType(r) == 'creditCard' &&
-          r.title.toLowerCase() == c.title.toLowerCase(),
-    )) {
+          (r) =>
+              r.id != c.old?.id &&
+              financeType(r) == 'creditCard' &&
+              r.title.toLowerCase() == c.title.toLowerCase(),
+        ) ||
+        // Or one that another card shows after a rename (rule R5).
+        recordNameTaken(s, 'card', c.title, except: c.old?.actionId)) {
       reject('You already have a card with this name.');
     }
     v['card'] = c.old?.actionId ?? c.command.id;

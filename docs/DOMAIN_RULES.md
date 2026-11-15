@@ -12,6 +12,7 @@
 - [V2-F — Richer Career Analytics](#v2-f--richer-career-analytics) (formerly `docs/reference/v2/CAREER_ANALYTICS.md`)
 - [V2-G — Scheduled Opted-In Notifications](#v2-g--scheduled-opted-in-notifications) (formerly `docs/reference/v2/SCHEDULED_NOTIFICATIONS.md`)
 - [V2-H — Supporting Files, Imports and Portability](#v2-h--supporting-files-imports-and-portability) (formerly `docs/reference/v2/FILES_IMPORTS_AND_PORTABILITY.md`)
+- [Details changes](#details-changes) (0.8, rule R5)
 - [Lists](#lists) (0.8, rule R1)
 
 ## Debt payment scheduling and urgency
@@ -1238,6 +1239,31 @@ I built these in order with focused checks, then did one combined verification a
 - Management serializes on the existing active workspace financial lock. The database write guard advances read-revision metadata before checking overlap, ensuring competing writes serialize even under repeatable-read snapshots; this creates no ledger movement. Database-assigned `write_revision` binds the exact completed command result to that mutation. Commands retain normalized permanent receipts and exact attributed audit evidence. Category kind/name/archive changes take the same lock and advance metadata; referenced categories cannot change to income. Forced RLS, concrete scoped category/receipt FKs and restricted roles apply.
 - Money lists/details expose whole-budget-period comparisons and paged history/contributions. Reports/Dashboard previews include budgets intersecting their selected period, explicitly label each budget's full period, and never compare a whole limit with a clipped spending window. Preview bounds disclose additional results; full management remains paginated. No cross-category grand total across mixed bases/periods.
 
+### Repeating budgets (0.8, rule R2)
+
+I approved this on 3 November 2026 and built it in the 0.8 milestone "Recurring budgets and editing details". A budget can repeat, so my Food allowance starts a new period by itself. Everything above still holds; this is what's added.
+
+- **One record, many periods.** A repeating budget is one record (`financeType: budgetSeries`) with a category, a limit, net or gross, a first day and a pattern. Its periods are worked out from that every time they're read. Nothing is stored per period and nothing is written on a schedule.
+- **Patterns.**
+
+  | Pattern | Fields | A period starts |
+  | --- | --- | --- |
+  | `monthly` | `day` 1–31 | on that day each month; a day the month doesn't have means its last day |
+  | `twiceMonthly` | `dayA` < `dayB`, each 1–31 (15 and 31 by default) | on each of the two days, with the same last-day rule |
+  | `weekly` | `weekday` 1–7, Monday is 1 | on that weekday |
+  | `everyDays` | `days` 1–366 | that many days after the one before |
+
+  A pattern keeps only its own fields; the others are empty. The first period runs from the first day to the day before the next start, so it can be shorter. Every period is 1–366 days, and periods follow each other with no gap.
+- **Its span is one budget for the overlap rule.** The span runs from the first day to the last day, or has no end. A one-off budget for the same category inside the span is refused, with a message that names the repeating one, and so is a second repeating budget. Archived ones still hold their span, as archived budgets hold their period.
+- **Changes apply from a period.** An edit is a correction with a reason, and each version carries a `from` day. A period uses the version in force on its first day, so earlier periods keep the limit they had. `from` is the first day of the period I'm in or of the next one. A new pattern starts with the next period. A later version with the same or an earlier `from` replaces what came after it. A version that changes nothing about the periods (a new name, notes, archiving, the last day) keeps the `from` it had. The category and the first day never change; a different one is a new budget.
+- **One period's own limit.** `financeType: budgetPeriod` holds a limit for one period (the budget, the period's first day, the limit and a reason). One per period. It can be changed with a reason, and reversing it returns the period to the budget's limit.
+- **Stopping.** Stop repeating sets the last day to the end of the period I'm in, never earlier. Once it has stopped it can't be changed; I add a new one. A repeating budget is archived, not reversed.
+- **Making a budget repeat.** Make it repeat adds a repeating budget that starts the day after the one-off budget ends, so the two never overlap.
+- **Still no rollover.** A period is compared with its own limit over its own dates, from the same posting facts as any budget. What was left or over in the period before is shown as information and never changes the next limit.
+- **Totals.** A repeating budget's period joins a total only when it shares the same dates and basis as the others, as before.
+- **Where the checks are.** `planBudgetSeries`, `budgetPeriods` and the `budgetPeriod` case in `lib/finance/planning_rules.dart`, and the same in `20261115004700_p8_budget_series.sql` (`salapiya_p2.p8_budget_periods`, the `plan` wrapper). Both are tested against `contracts/salapiya/p8_budget_series.json`: the accepted commands with their plans, the refused ones, and a table of periods.
+- **Offline.** On a connected profile `budgetSeries` and `budgetPeriod` save offline and sync later. If another device made a clashing change first, the service refuses mine and it waits under Needs review.
+
 ### Acceptance
 
 Acceptance checks exact/zero/large limits, leap/day/end boundaries, adjacency/overlaps, lifecycle and immutable audit history, source/category ownership, RLS/runtime grants, SQL bypass/forged receipts, concurrent saves/period moves/version races, permanent replay, ledger nonduplication, net/gross actual-period refunds and corrections, recurring exclusion, snapshot consistency, Money/Reports/Dashboard integration, browser keyboard/review/retry/Axe/320px/themes, migration upgrades, lifecycle/restore and unchanged V1/V2-A/B regressions. After acceptance, the results that actually ran and the V2-D prerequisites went into the handoff.
@@ -1451,6 +1477,47 @@ Settings provides owned source selection, files/unlinked cleanup, CSV review/res
 
 Actual verification, decisions and remaining gates are in `docs/reference/V2_DEVELOPMENT_HANDOFF.md`. Production setup is tracked in `docs/reference/V2_H_MANUAL_SETUP_AND_PRODUCTION_CHECKLIST.md`. Passing locally doesn't mean production is configured, a real malware scan ran, or anything is deployed.
 I finished local H1–H4 acceptance on October 15, 2026. Household capacity verification defaults to 10,000 actions because I explicitly asked for that; original latency, integrity and concurrent-load assertions remain unchanged. The 50,000-action stress profile remains optional. Production file integrations remain disabled pending the documented operating gates.
+
+## Details changes
+
+I approved this on 3 November 2026 (rule R5 in the 0.8 plan) and built it in the milestone "Recurring budgets and editing details". It sits beside corrections, not in place of them: a correction changes what a record means and keeps the earlier version; a details change changes only what a record is called.
+
+### 1. What it is
+
+A details change is its own money record (`financeType: recordDetails`). It points at a record and holds that record's labels as they should read from now on. The record underneath, and everything that depends on it, stay exactly as they were saved. Every screen shows the latest labels; the record's Edit history lists each change with what it was before and the reason, if I gave one.
+
+It moves no money, has no amount and no postings, and isn't activity.
+
+### 2. What can change
+
+| Record | Labels a details change holds | Stays as it is |
+| --- | --- | --- |
+| Debt | Name, lender, type, notes | Amounts, dates, the schedule (Edit schedule), payments |
+| Card | Name, issuer, notes | The credit limit and statement facts |
+| Account | Name, institution, notes | Type and the day its balance starts |
+| Category | Name | Income or expense |
+| Group | Name (main admin and admins) | — |
+| Manual participant | Name (main admin and admins) | — |
+
+- Group and manual participant renames are the `rename` operation I built with group admins (Shared §50), with the old name in the group's activity entry. They're listed here because they follow the same idea; they aren't `recordDetails`.
+- A card's credit limit isn't a label, because utilization reads it.
+- Amounts, dates and links still change only through corrections, and a debt with a schedule or a payment still can't be corrected. That path is unchanged.
+
+### 3. Rules
+
+- A details change holds every label of its kind, and nothing else. Any other key is refused.
+- It names the version of the record's details it started from (`0` for the first). A stale one is refused.
+- At least one label has to change.
+- Names keep the limits they had: up to 200 characters for accounts and categories, 2,000 for debts and cards. A debt keeps a lender (up to 200) and one of the four debt types; a card keeps an issuer (up to 200).
+- **Names stay unique** for cards, accounts and categories, ignoring case. A name is taken if another record shows it now, or was created with it. So after I rename Food to Groceries, a new Food is still refused: the first category keeps that name underneath. I picked this on 15 November 2026 over freeing old names, which would have meant dropping the unique indexes on both sides. Adding an account, a category or a card checks the same thing.
+- A later details change replaces the one before it and keeps it as history. A details change can't be corrected or reversed.
+- For a debt or a card, whichever is later wins: the record's own current version, or its last details change.
+
+### 4. Where the checks are
+
+- `planRecordDetails`, `recordLabels` and `recordNameTaken` in `lib/finance/finance_rules.dart`, and the same in `20261115004800_p8_record_details.sql` (`salapiya_p2.p8_details`, `p8_name_taken`, the `plan` wrapper). Both are tested against `contracts/salapiya/p8_record_details.json`.
+- **The rules always plan on the records as saved** (`LocalSnapshot.stored`), and screens read `LocalSnapshot.labelled`. A balance check's title, for one, includes the account's name; it's part of the record, so it keeps the name the account was created with, on the device and on the service. Only what I read, the review's effect lines and messages, uses the new names.
+- On a connected profile a details change saves offline and syncs later. If another device changed the same details first, or took the name, the service refuses mine and it waits under Needs review.
 
 ## Lists
 

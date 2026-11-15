@@ -394,7 +394,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
 
   // A different amount each time, a partial payment, and a payment logged
   // before its breakdown was known.
-  final appliance = debt('Appliance plan', 'bnpl', '9000.00');
+  final appliance = debt('Appliance store loan', 'personal_loan', '9000.00');
   final applianceDue = day(-20);
   final appliancePlan = post('debtSchedule', {
     'date': day(-68),
@@ -434,6 +434,31 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     'allocations': '',
     'unapplied': '750.00',
   });
+  // Renamed, with a new type, after payments were logged on it (rule R5).
+  // Only its labels changed, and Edit history keeps the first ones.
+  s = applyFinancialPlan(
+    s,
+    planLocal(
+      s,
+      LocalCommand(
+        id: '00000000-0000-4000-8000-${(++n).toRadixString(16).padLeft(12, '0')}',
+        owner: _owner,
+        expectedVersion: s.version,
+        kind: 'recordDetails',
+        values: {
+          'date': day(-3),
+          'recordKind': 'debt',
+          'record': appliance,
+          'version': '0',
+          'name': 'Appliance plan',
+          'lender': 'Sample lender',
+          'debtType': 'bnpl',
+          'notes': '',
+          'reason': 'The store calls it a plan',
+        },
+      ),
+    ),
+  );
 
   // A card with a statement due within the week.
   final card = post('creditCard', {
@@ -749,6 +774,37 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
   budget('Bills held at zero', 'bills', '0.00');
   budget('Food last month', 'food', '9500.00', from: previous, to: start);
   budget('Food next month', 'food', '9000.00', from: next, to: after);
+  // A repeating budget, started three months back so Past periods has rows,
+  // with last month's limit changed by itself. Monthly on the 1st, so its
+  // current period matches the others and the gauge still adds them up.
+  final earlier = monthStart(
+    addCivilDays(monthStart(addCivilDays(previous, -1)), -1),
+  );
+  final everything = post('budgetSeries', {
+    'date': today,
+    'name': 'Everything else',
+    'amount': '1500.00',
+    'category': 'category-other',
+    'basis': 'net',
+    'status': 'active',
+    'start': earlier,
+    'from': earlier,
+    'repeat': 'monthly',
+    'day': '1',
+    'dayA': '',
+    'dayB': '',
+    'weekday': '',
+    'days': '',
+    'end': '',
+  });
+  post('budgetPeriod', {
+    'date': today,
+    'name': 'Everything else · last month',
+    'series': everything,
+    'periodStart': previous,
+    'amount': '2500.00',
+    'reason': 'A one-off repair',
+  });
   budget(
     'Transport last month',
     'transport',
@@ -936,7 +992,8 @@ final _cache = <String, LocalSnapshot>{};
 LocalSnapshot demoSample(String today, {bool empty = false}) =>
     _cache.putIfAbsent(
       '$today:$empty',
-      () => demoOverviewSnapshot(today, empty: empty),
+      // Under its latest labels, as a real profile's screens read it.
+      () => demoOverviewSnapshot(today, empty: empty).labelled,
     );
 
 /// The Overview's source for the demo build: the sample profile, with the

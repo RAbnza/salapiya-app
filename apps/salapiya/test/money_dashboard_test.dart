@@ -9,6 +9,7 @@ import 'package:salapiya/finance/money_cards.dart';
 import 'package:salapiya/finance/money_data.dart';
 import 'package:salapiya/finance/money_demo.dart';
 import 'package:salapiya/finance/money_details.dart';
+import 'package:salapiya/finance/record_facts.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 
@@ -305,8 +306,13 @@ void main() {
       expect(
         find.descendant(
           of: tile,
+          // The tile leaves out a part that's empty, so on a day with
+          // nothing upcoming this week it reads "1 overdue".
           matching: find.text(
-            '${week.upcoming.length} due · ${week.overdue.length} overdue',
+            [
+              if (week.upcoming.isNotEmpty) '${week.upcoming.length} due',
+              '${week.overdue.length} overdue',
+            ].join(' · '),
           ),
         ),
         findsOneWidget,
@@ -727,6 +733,158 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('details changes', () {
+    testWidgets(
+      'a renamed debt’s record keeps its first name and type in Edit history',
+      (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        final debt = sample().current.firstWhere(
+          (r) => financeType(r) == 'debtImport' && r.title == 'Appliance plan',
+        );
+        // The record underneath still has what it was saved with.
+        expect(sample().stored.revision(debt.id).title, 'Appliance store loan');
+        expect(debt.values['debtType'], 'bnpl');
+        await app(
+          tester,
+          RecordDetailView(
+            listenable: session,
+            source: (context) => demoMoneySource(context, session),
+            id: debt.id,
+          ),
+          platform: windows,
+          width: 1200,
+        );
+        expect(find.text('Appliance plan'), findsWidgets);
+        final history = find.byKey(const ValueKey('record-history'));
+        expect(
+          find.descendant(of: history, matching: find.text('Details changed')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining(
+              'Name: Appliance store loan → Appliance plan',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining(
+              'Type: Personal loan → Buy now pay later',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining('The store calls it a plan'),
+          ),
+          findsOneWidget,
+        );
+        // Above the versions, in the same list.
+        final change = tester.getTopLeft(find.text('Details changed')).dy;
+        final version = tester
+            .getTopLeft(find.byKey(ValueKey('version-${debt.id}')))
+            .dy;
+        expect(change, lessThan(version));
+      },
+    );
+
+    testWidgets('an account’s menu starts with Edit details', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(
+        tester,
+        AccountDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          accountId: sample().accounts.first.id,
+        ),
+        platform: android,
+        width: 412,
+        height: 9000,
+      );
+      await tester.tap(find.byKey(const ValueKey('account-more')));
+      await tester.pumpAndSettle();
+      final first = tester
+          .getTopLeft(find.byKey(const ValueKey('account-edit-details')))
+          .dy;
+      final next = tester
+          .getTopLeft(find.byKey(const ValueKey('account-log-income')))
+          .dy;
+      expect(first, lessThan(next));
+    });
+
+    testWidgets('each category has Edit details and Edit history', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      for (final (platform, width) in [(windows, 1200.0), (android, 412.0)]) {
+        await app(
+          tester,
+          CategoriesView(
+            listenable: session,
+            source: (context) => demoMoneySource(context, session),
+          ),
+          platform: platform,
+          width: width,
+          text: platform == android ? 2 : 1,
+          height: 9000,
+        );
+        expect(tester.takeException(), isNull);
+        final id = sample().categories.first.id;
+        await tester.tap(find.byKey(ValueKey('category-more-$id')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('category-edit-details-$id')),
+          findsOneWidget,
+        );
+        expect(find.byKey(ValueKey('category-history-$id')), findsOneWidget);
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('a category’s Edit history page lists its earlier names', (
+      tester,
+    ) async {
+      await app(
+        tester,
+        DetailHistoryPage(
+          name: 'Pet care',
+          changes: [
+            DetailChange('b', '2026-11-14', 'Shorter', const [
+              ('Name', 'Pets and vet', 'Pet care'),
+            ]),
+            DetailChange('a', '2026-11-01', '', const [
+              ('Name', 'Pets', 'Pets and vet'),
+            ]),
+          ],
+        ),
+        platform: windows,
+        width: 1200,
+      );
+      expect(find.text('Details changed'), findsNWidgets(2));
+      expect(
+        find.textContaining('Name: Pets and vet → Pet care · Shorter'),
+        findsOneWidget,
+      );
+      await app(
+        tester,
+        const DetailHistoryPage(name: 'Food', changes: []),
+        platform: android,
+        width: 412,
+      );
+      expect(find.text('No changes yet'), findsOneWidget);
     });
   });
 }

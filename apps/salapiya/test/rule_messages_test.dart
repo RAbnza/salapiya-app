@@ -452,11 +452,15 @@ void main() {
     final sql = Directory('../../services/salapiya/p0/supabase/migrations')
         .listSync()
         .whereType<File>()
-        .where((f) => f.path.contains('p3_'))
+        // Group admins (0.8) added reasons in its own migration.
+        .where(
+          (f) => f.path.contains('p3_') || f.path.contains('p8_group_admins'),
+        )
         .map((f) => f.readAsStringSync())
         .join('\n');
     for (final reason in sharedReasons.keys) {
-      expect(sql, contains(reason), reason: reason);
+      // SQL writes an apostrophe inside a string twice.
+      expect(sql, contains(reason.replaceAll("'", "''")), reason: reason);
     }
   });
 

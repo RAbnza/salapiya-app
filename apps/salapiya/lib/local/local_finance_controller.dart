@@ -6,9 +6,15 @@ import 'local_store.dart';
 // Adapter into the approved preview/editor/query models. Cached display lists
 // are rebuilt only from committed facts; financial calculations stay in domain.
 class LocalFinancialController extends FinancialController {
-  LocalFinancialController(this.store, this.snapshot, {LocalSnapshot? accepted})
-    : acceptedSnapshot = accepted ?? snapshot,
-      super(demo: false) {
+  // Screens read records under their latest labels (rule R5). The rules
+  // still plan on the records as saved: `planLocal` takes that side itself.
+  LocalFinancialController(
+    this.store,
+    LocalSnapshot snapshot, {
+    LocalSnapshot? accepted,
+  }) : snapshot = snapshot.labelled,
+       acceptedSnapshot = (accepted ?? snapshot).labelled,
+       super(demo: false) {
     super.reset(empty: true, notify: false);
     groups.clear();
     memberSets.clear();
@@ -267,8 +273,8 @@ class LocalFinancialController extends FinancialController {
   );
   Future<void> reload() async {
     final view = await store.financialView();
-    snapshot = view.$1;
-    final accepted = view.$2;
+    snapshot = view.$1.labelled;
+    final accepted = view.$2.labelled;
     acceptedSnapshot = accepted;
     acceptedLiquid = sumMinor(
       accepted.accounts.map(

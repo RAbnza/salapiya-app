@@ -407,10 +407,24 @@ List<(String, BigInt)> debtBalanceByMonth(
 
 /// O8: an active budget covering today, with its spending.
 class BudgetProgress {
-  BudgetProgress(this.budget, this.spent);
+  BudgetProgress(this.budget, this.spent) : period = null;
+
+  /// One period of a repeating budget (0.8, rule R2).
+  BudgetProgress.period(BudgetPeriod this.period, this.spent)
+    : budget = period.series;
+
+  /// The budget: a one-off one, or a repeating budget's current version.
   final LocalRevision budget;
+
+  /// The period this is about, when the budget repeats.
+  final BudgetPeriod? period;
   final BigInt spent;
-  BigInt get limit => budget.amount;
+  bool get repeats => period != null;
+  String get start => period?.start ?? budget.values['start']!;
+  String get endExclusive =>
+      period?.endExclusive ?? budget.values['endExclusive']!;
+  String get basis => period?.basis ?? budget.values['basis']!;
+  BigInt get limit => period?.limit ?? budget.amount;
   BigInt get remaining => limit - spent;
   BigInt get over => spent > limit ? spent - limit : BigInt.zero;
 
@@ -434,7 +448,33 @@ List<BudgetProgress> activeBudgets(LocalSnapshot s, String today) => [
         r.values['endExclusive']!.compareTo(today) > 0,
   ))
     BudgetProgress(b, budgetSpending(s, b)),
+  for (final b in s.current.where(
+    (r) => financeType(r) == 'budgetSeries' && r.values['status'] == 'active',
+  ))
+    if (budgetPeriodOn(s, b.actionId, today) case final p?)
+      periodProgress(s, p),
 ];
+
+/// The period of a repeating budget that holds [day], if it has one.
+BudgetPeriod? budgetPeriodOn(LocalSnapshot s, String series, String day) =>
+    budgetPeriods(
+      s,
+      series,
+      day,
+    ).where((p) => day.compareTo(p.endExclusive) < 0).firstOrNull;
+
+/// One period against its own limit: nothing carries over from another.
+BudgetProgress periodProgress(LocalSnapshot s, BudgetPeriod p) =>
+    BudgetProgress.period(
+      p,
+      periodSpending(
+        s,
+        p.series.values['category']!,
+        p.start,
+        p.endExclusive,
+        p.basis,
+      ),
+    );
 
 /// Each day's closing balance of [accounts] from [from] to [to]: the same
 /// postings as `LocalSnapshot.balance`, so the last value of all accounts is

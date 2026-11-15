@@ -168,7 +168,7 @@ extension ConnectedLocalStore on LocalStore {
     SqliteReadContext tx, {
     LocalSnapshot? accepted,
   }) async {
-    var snap = accepted ?? await _snapshot(tx);
+    var snap = (accepted ?? await _snapshot(tx)).stored;
     final state = await connectionIn(tx);
     if (state == null) return snap;
     final acceptedVersion = snap.version;
@@ -199,6 +199,7 @@ extension ConnectedLocalStore on LocalStore {
     }
     // Every durable local edit/download changes the preview token, even when a
     // rejected overlay no longer contributes money.
+    snap = snap.stored;
     return LocalSnapshot(
       owner: owner,
       version: acceptedVersion + (state['view_revision'] as int),

@@ -44,6 +44,7 @@ DebtsSource demoDebtsSource(BuildContext context, PrototypeSession session) {
       breakDown: (_, _) => demo('Break down a payment'),
       lenderCharge: (_) => demo('Log a lender charge or waiver'),
       earlyPayoff: (_) => demo('Log an early payoff'),
+      editDetails: (_) => demo('Edit details'),
       openDebt: (d) => openDemoPage<void>(
         context,
         DebtDetailView(

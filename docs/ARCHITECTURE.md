@@ -74,6 +74,10 @@ The interaction model is local-first, with the server deciding when synced data 
 
 Gate G3 has to produce a command-by-command availability table for every M and S row. Ordinary recording stays offline; this exception isn't a way to turn the whole finance module online-only. Finishing advanced actions offline can grow once its invariants are proven.
 
+Since 0.8, repeating budgets (`budgetSeries`), one period's limit (`budgetPeriod`) and details changes (`recordDetails`) are on the save-offline list (`dependencySensitive` in `lib/connected/financial_contract.dart`), which I picked on 15 November 2026. Each carries its own version check or uniqueness check, so a clash with another device is refused by the service and waits under Needs review, as a clashing account name does. One-off budgets still need a fresh sync.
+
+The rules always plan on the records as saved (`LocalSnapshot.stored`), and screens read the same records under their latest labels (`LocalSnapshot.labelled`, rule R5). `planLocal` takes the saved side itself, so the device and the service plan the same revision whatever a screen shows.
+
 #### 8.3 Durable command processing
 
 A proposed contract, still to be proven against the SDK I pick:

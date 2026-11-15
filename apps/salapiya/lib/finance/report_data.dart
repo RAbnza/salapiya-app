@@ -316,21 +316,42 @@ CardSummary cardSummary(LocalSnapshot s, String from, String to) {
 
 /// Budgets whose own period touches this one, each with its whole period's
 /// spending. They're never cut to the report's dates and never added up.
-/// Archived budgets stay out, as they do on Planning.
+/// Archived budgets stay out, as they do on Planning. A repeating budget
+/// gives one row for each of its periods that touches these dates, each
+/// against its own limit.
 List<(BudgetWhen, BudgetProgress)> reportBudgets(
   LocalSnapshot s,
   String from,
   String to,
   String today, {
   String? category,
-}) => [
-  for (final (period, b) in budgetRows(s, today))
-    if (period != BudgetWhen.archived &&
-        b.budget.values['start']!.compareTo(to) <= 0 &&
-        b.budget.values['endExclusive']!.compareTo(from) > 0 &&
-        (category == null || b.budget.values['category'] == category))
-      (period, b),
-];
+}) {
+  final rows = [
+    for (final (period, b) in budgetRows(s, today))
+      if (!b.repeats &&
+          period != BudgetWhen.archived &&
+          b.start.compareTo(to) <= 0 &&
+          b.endExclusive.compareTo(from) > 0 &&
+          (category == null || b.budget.values['category'] == category))
+        (period, b),
+    for (final series in s.current.where(
+      (r) =>
+          financeType(r) == 'budgetSeries' &&
+          r.values['status'] == 'active' &&
+          (category == null || r.values['category'] == category),
+    ))
+      for (final p in budgetPeriods(s, series.actionId, to))
+        if (p.endExclusive.compareTo(from) > 0)
+          () {
+            final row = periodProgress(s, p);
+            return (progressWhen(row, today), row);
+          }(),
+  ];
+  return rows..sort((a, b) {
+    final byWhen = a.$1.index.compareTo(b.$1.index);
+    return byWhen != 0 ? byWhen : b.$2.start.compareTo(a.$2.start);
+  });
+}
 
 /// One row per record the report covers. Reversed records have no effect
 /// left, so they stay in Activity only.

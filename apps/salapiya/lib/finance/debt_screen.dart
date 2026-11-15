@@ -100,6 +100,11 @@ DebtsSource localDebtsSource(
           'reduction': phpDecimal(d.outstanding),
         },
       ),
+      editDetails: (d) => editor(
+        'recordDetails',
+        formTitles['recordDetails']!,
+        initial: detailsInitial(c.snapshot, 'debt', d.debt.actionId),
+      ),
       openDebt: (d) => openDemoPage<void>(
         context,
         NativeDebtDetail(controller: c, debtId: d.debt.id, session: session),
@@ -781,6 +786,12 @@ class DebtDetailView extends StatelessWidget {
     final actions = source.actions;
     final open = !d.paidOff;
     final items = [
+      (
+        'debt-edit-details',
+        'Edit details',
+        Icons.edit_outlined,
+        () => actions.editDetails(d),
+      ),
       if (open)
         (
           'debt-edit-schedule',
@@ -825,14 +836,18 @@ class DebtDetailView extends StatelessWidget {
     ];
     return MenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
+      // Edit details first, the debt's own actions, then View record.
       menuChildren: [
-        for (final (key, label, icon, run) in items)
+        for (final (key, label, icon, run) in items) ...[
+          if (key == 'debt-view-record') const Divider(height: 1),
           MenuItemButton(
             key: ValueKey(key),
             leadingIcon: Icon(icon),
             onPressed: run,
             child: Text(label),
           ),
+          if (key == 'debt-edit-details') const Divider(height: 1),
+        ],
       ],
       builder: (context, controller, _) => AppIconButton(
         key: const ValueKey('debt-more'),

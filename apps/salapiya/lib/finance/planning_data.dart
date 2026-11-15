@@ -27,43 +27,125 @@ String budgetPeriodLabel(LocalRevision budget) => periodHeading(
   lastDay(budget.values['endExclusive']!),
 );
 
-BudgetWhen budgetWhen(LocalRevision budget, String today) {
-  final v = budget.values;
-  return v['status'] != 'active'
-      ? BudgetWhen.archived
-      : v['start']!.compareTo(today) > 0
-      ? BudgetWhen.later
-      : v['endExclusive']!.compareTo(today) <= 0
-      ? BudgetWhen.past
-      : BudgetWhen.current;
+BudgetWhen budgetWhen(LocalRevision budget, String today) => _when(
+  budget.values['status'],
+  budget.values['start']!,
+  budget.values['endExclusive']!,
+  today,
+);
+
+BudgetWhen _when(String? status, String start, String end, String today) =>
+    status != 'active'
+    ? BudgetWhen.archived
+    : start.compareTo(today) > 0
+    ? BudgetWhen.later
+    : end.compareTo(today) <= 0
+    ? BudgetWhen.past
+    : BudgetWhen.current;
+
+/// When the period [b] is about applies.
+BudgetWhen progressWhen(BudgetProgress b, String today) =>
+    _when(b.budget.values['status'], b.start, b.endExclusive, today);
+
+/// "October 2026", or the first to last day, of the period [b] is about.
+String progressPeriodLabel(BudgetProgress b) =>
+    periodHeading(b.start, lastDay(b.endExclusive));
+
+/// "Twice a month, on the 15th and the last day". [short] is the few words a
+/// list row has room for.
+String budgetRepeatLabel(LocalRevision terms, {bool short = false}) {
+  final v = terms.values;
+  String day(String? n) {
+    final d = int.tryParse(n ?? '') ?? 1;
+    if (d >= 31) return 'the last day';
+    final tens = d % 100;
+    final end = tens >= 11 && tens <= 13
+        ? 'th'
+        : const {1: 'st', 2: 'nd', 3: 'rd'}[d % 10] ?? 'th';
+    return 'the $d$end';
+  }
+
+  const weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  final days = int.tryParse(v['days'] ?? '') ?? 1;
+  return switch (v['repeat']) {
+    'twiceMonthly' =>
+      short
+          ? 'twice a month'
+          : 'Twice a month, on ${day(v['dayA'])} and ${day(v['dayB'])}',
+    'weekly' =>
+      short
+          ? 'every week'
+          : 'Every week, from ${weekdays[(int.tryParse(v['weekday'] ?? '') ?? 1) - 1]}',
+    'everyDays' =>
+      days == 1
+          ? (short ? 'every day' : 'Every day')
+          : '${short ? 'every' : 'Every'} $days days',
+    _ => short ? 'every month' : 'Every month, on ${day(v['day'])}',
+  };
 }
 
+/// The period a repeating budget's page and rows are about: the one holding
+/// today; before it starts, its first; once it has stopped, its last.
+BudgetPeriod? budgetShownPeriod(
+  LocalSnapshot s,
+  LocalRevision series,
+  String today,
+) {
+  final start = series.values['start']!;
+  final periods = budgetPeriods(
+    s,
+    series.actionId,
+    start.compareTo(today) > 0 ? start : today,
+  );
+  return periods
+          .where((p) => today.compareTo(p.endExclusive) < 0)
+          .firstOrNull ??
+      periods.lastOrNull;
+}
+
+/// A repeating budget's finished periods, newest first, each against its own
+/// limit. Nothing rolls over, so each row stands alone.
+List<BudgetProgress> pastBudgetPeriods(
+  LocalSnapshot s,
+  String series,
+  String today,
+) => [
+  for (final p in budgetPeriods(s, series, today).reversed)
+    if (p.endExclusive.compareTo(today) <= 0) periodProgress(s, p),
+];
+
 /// Every budget with its whole-period spending: current first, then later,
-/// past and archived, each newest period first.
+/// past and archived, each newest period first. A repeating budget is one
+/// row, for the period it's in.
 List<(BudgetWhen, BudgetProgress)> budgetRows(LocalSnapshot s, String today) {
   final rows = [
     for (final b in s.current.where((r) => financeType(r) == 'budget'))
       (budgetWhen(b, today), BudgetProgress(b, budgetSpending(s, b))),
+    for (final b in s.current.where((r) => financeType(r) == 'budgetSeries'))
+      if (budgetShownPeriod(s, b, today) case final p?)
+        () {
+          final row = periodProgress(s, p);
+          return (progressWhen(row, today), row);
+        }(),
   ];
   return rows..sort((a, b) {
     final byWhen = a.$1.index.compareTo(b.$1.index);
-    return byWhen != 0
-        ? byWhen
-        : b.$2.budget.values['start']!.compareTo(a.$2.budget.values['start']!);
+    return byWhen != 0 ? byWhen : b.$2.start.compareTo(a.$2.start);
   });
 }
 
 /// Whether [budgets] can be added up: the rules allow no total across mixed
 /// periods or bases.
 bool sameBudgetTerms(Iterable<BudgetProgress> budgets) {
-  final terms = {
-    for (final b in budgets)
-      (
-        b.budget.values['start'],
-        b.budget.values['endExclusive'],
-        b.budget.values['basis'],
-      ),
-  };
+  final terms = {for (final b in budgets) (b.start, b.endExclusive, b.basis)};
   return terms.length <= 1;
 }
 
