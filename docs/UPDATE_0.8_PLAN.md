@@ -370,6 +370,8 @@ I chose A on 3 November 2026. With A:
   - Next up in Life adds my group tasks and meal prep days.
 - **Rule change:** R8.
 
+**Changed on 15 November 2026 (frontend audit, R11).** Android has no Overview: its dock is Money · Debts · Groups · Life · History and it opens on Money. History is a section on both platforms. Windows keeps the Overview, and "Overview: no new tab" no longer holds there: it gains a fourth Summary row and Life and Groups tabs (milestone 13). Tabs show by What to show (milestone 7): the ones I chose, or the ones that hold something.
+
 ### 3.9 Android landscape
 
 **What I want.** In landscape, the + button sits next to the floating navigation bar, and the two are centred together as one group, not with the + pushed to the edge.
@@ -671,7 +673,7 @@ I chose A on 3 November 2026. With A:
 
 ### Rule changes for my approval
 
-I approved all ten on 3 November 2026 (R1 with the audit, R2–R10 with the designs). Each one is written into the doc named in the table during its milestone, not before.
+I approved the first ten on 3 November 2026 (R1 with the audit, R2–R10 with the designs), and R11 with the frontend audit on 15 November 2026. Each one is written into the doc named in the table during its milestone, not before.
 
 | # | Rule | Changes | Proposed wording, in short |
 | --- | --- | --- | --- |
@@ -685,6 +687,7 @@ I approved all ten on 3 November 2026 (R1 with the audit, R2–R10 with the desi
 | R8 | Sections | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7 | Shared Expenses is called Groups. Life gains Groceries and Meals. Reminders move to Settings. Five sections stay. |
 | R9 | Group tools | PRODUCT_AND_FEATURES §9.2, §9.5; DOMAIN_RULES Shared §3, §46 | Groups can have lists, tasks, notes, a plan and bill templates. Contributions are payments tagged to the plan. Former members lose access to the non-money tools and keep their money history. |
 | R10 | App lock | ARCHITECTURE §11 | Optional per-device PIN, hashed in OS secure storage, never synced or backed up. Fingerprint and Windows Hello are optional. A forgotten PIN is reset by fingerprint or Windows Hello, a fresh Google sign-in, or removing and restoring the profile. |
+| R11 | Sections on each platform | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7, PRODUCT_AND_FEATURES §5 | Windows has Overview, Money, Debts, Groups, Life and History. Android has Money, Debts, Groups, Life and History, and opens on Money. History is a display-only list of what I did, read from existing records: no table, command or sync of its own. A tab shows when I chose it or when it holds something, as a saved preference; nothing with records is hidden. |
 
 ### Data and sync at a glance
 
@@ -764,12 +767,18 @@ Ideas that fit the goals in §1, from the audit, mostly where I asked for them: 
 
 ## 5. Milestones
 
-Fifteen milestones, each one working session. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
+Nineteen milestones, each one working session. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
 - the shared pieces come first: where things live (sections, Settings, the + sheet, swiping) and the lists kind;
 - the risky server work comes early: lists, group admins and Google sign-in, before most features;
 - each feature comes after the pieces it stands on.
 
 The updater lands well before the release, so it gets tested against real releases before 0.8 ships with it.
+
+Four of the nineteen come from the frontend audit of 15 November 2026 (`docs-frontend-audit.md` at the repo root, a local, untracked file): First steps, History and the Android dock, Phone-first sections and A fuller Overview on Windows. Their order follows the same ideas:
+- First steps and History and the Android dock come before Groceries. Groceries adds a tab and a first screen, and both should be built on the new tab rule; and the Overview can't leave Android's dock until History is there to take the slot.
+- Phone-first sections comes before Groups as a shared space, which builds its Home on the same pattern.
+- A fuller Overview on Windows comes after Groups as a shared space, so it's built once over groceries, meals and group tools.
+- Every feature after History adds its own rows to it.
 
 | # | Milestone | Scope | Depends on | Status |
 | --- | --- | --- | --- | --- |
@@ -778,18 +787,23 @@ The updater lands well before the release, so it gets tested against real releas
 | 3 | Lists | The lists kind on the server (`p8_*` tables, `p8_apply`, RLS, streams, erasure) and in the app (local tables, sync, conflicts, backups) | — | Done 7 November 2026 (approved; hosted migration and streams applied 15 November 2026) |
 | 4 | Group admins | Roles, confirming for someone, group and participant renames (3.3, part of 3.17) | 1 | Done 8 November 2026 (approved; hosted migration applied 15 November 2026; the two-account checks are still mine) |
 | 5 | Google sign-in on Android | Native picker, nonce, fallback; "Continue to Salapiya" check (3.15, 3.16) | — | Done 15 November 2026 (approved after a review change; checked on the emulator with the debug key; the release key's Android OAuth client is mine to add before the release) |
-| 6 | Recurring budgets and editing details | `budgetSeries` and `budgetPeriod`; `recordDetails` for debts, cards, accounts and categories; Edit in every ⋯ menu (3.1, 3.17, S11) | — | Built 15 November 2026, waiting for my review; the two hosted migrations go up after I approve the diff |
-| 7 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3 | Not started |
-| 8 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 7 | Not started |
-| 9 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates, Overview's Groups card (3.6, S3, S5) | 3, 4, 7 | Not started |
-| 10 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts (3.13, S1, S2, S4, S9) | 2, 7 | Not started |
-| 11 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
-| 12 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
-| 13 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
-| 14 | Notifications | What may show, toast buttons, Coming up's newer sources (group tasks, meal prep, update notices); the panel itself came with 1 (3.2) | 1, 8, 9, 13 | Not started |
-| 15 | Releasing 0.8 | Version, docs, first signed release, plan archived | All | Not started |
+| 6 | Recurring budgets and editing details | `budgetSeries` and `budgetPeriod`; `recordDetails` for debts, cards, accounts and categories; Edit in every ⋯ menu (3.1, 3.17, S11) | — | Done 15 November 2026 (approved; both hosted migrations applied 15 November 2026; the 0.7.0 open and the two-account checks are still mine) |
+| 7 | First steps | The no-account guard, Getting started, "What do you want to keep track of?", What to show, four tabs then More on a phone, whole-screen empty states, first-run words (frontend audit) | 1, 2 | Not started |
+| 8 | History and the Android dock | The History section (Money, Debts, Cards, Planning, Life, Groups), search, part labels and By part; Android without the Overview, opening on Money; the + order; the status row (frontend audit, R11) | 7 | Not started |
+| 9 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3, 8 | Not started |
+| 10 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 9 | Not started |
+| 11 | Phone-first sections | Money, Debts, Life and Groups first screens on a phone; two-line rows; folded Details and Charts (frontend audit) | 8 | Not started |
+| 12 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates (3.6, S3, S5) | 3, 4, 9, 11 | Not started |
+| 13 | A fuller Overview on Windows | Summary's fourth row (Today, Groups, At home), the Life and Groups tabs (frontend audit) | 10, 12 | Not started |
+| 14 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts, one-step expense and income (3.13, S1, S2, S4, S9) | 2, 8, 9 | Not started |
+| 15 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
+| 16 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
+| 17 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
+| 18 | Notifications | What may show, toast buttons, Coming up's newer sources (group tasks, meal prep, update notices); the panel itself came with 1 (3.2) | 1, 10, 12, 17 | Not started |
+| 19 | Releasing 0.8 | Version, docs, first signed release, plan archived | All | Not started |
 
 **Every milestone:**
+- reads `docs-frontend-audit.md` at the repo root first (a local, untracked file: the frontend audit of 15 November 2026, with the findings, the mockups and what I picked), and builds its screens to it: §6 for the structure, §7 for what changes in the milestone at hand;
 - reads the design in §3 before starting, and the main docs it changes;
 - starts with a short build plan checked against the code (what changes per stage, the files, anything the code says differently from this plan), asks its questions in the question banner, and waits for my go before building. When it adds or changes a screen, the banner asks one question per screen with two to four layout choices, each with a text mockup for Windows and Android in its preview, and I pick one before it's built. Every choice already follows DESIGN_SYSTEM; they differ in arrangement, not in quality;
 - runs `flutter analyze` on the changed paths and only the tests its section names;
@@ -808,7 +822,7 @@ A server milestone also lists what I deploy myself. Server tests run locally on 
 **Stages.**
 - **Groups words:** "Shared Expenses" becomes "Groups" in every user-facing string (dock, sidebar, Go to, headers, the Overview card title, Help). `AppDestination.shared`, routes and table names stay.
 - **Settings page:**
-  - "Profile and settings" becomes Settings, with tabs Profile, Notifications, Connection, Devices, Backup & recovery and Help. Security comes with the app lock (13).
+  - "Profile and settings" becomes Settings, with tabs Profile, Notifications, Connection, Devices, Backup & recovery and Help. Security comes with the app lock (17).
   - The doors: the profile card menu, the sidebar footer, Android's profile button.
 - **Reminders move:** Life's Reminders cards move to Settings › Notifications, and Life's tab goes. Go to, Profile's old Reminders row and `openLifeReminders` point to the new place. Calendar can now be hidden in Life preferences.
 
@@ -967,7 +981,7 @@ A server milestone also lists what I deploy myself. Server tests run locally on 
 
 **Rules written.** R3 into DOMAIN_RULES Shared §28, §30, §36, §50 and PRODUCT_AND_FEATURES §9.2, §9.5. The 3.17 part (group and participant renames) is noted for the DOMAIN_RULES details section that 6 creates.
 
-**As built.** `tools` and `plan` stay in milestone 9: editing a plan is already admin-only through `p8_apply`, and `tools` needs a document field and screens that don't exist yet. Confirming on someone's behalf is for registered recipients; someone who isn't registered keeps the §36 path, now open to admins too. No stored group document was rewritten: a group without `admins` has none.
+**As built.** `tools` and `plan` stay in Groups as a shared space (milestone 12): editing a plan is already admin-only through `p8_apply`, and `tools` needs a document field and screens that don't exist yet. Confirming on someone's behalf is for registered recipients; someone who isn't registered keeps the §36 path, now open to admins too. No stored group document was rewritten: a group without `admins` has none.
 
 **Tests.**
 - `node --test p3-server.test.mjs`, covering:
@@ -1106,7 +1120,68 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - **Demo:** "Everything else" is a repeating budget, monthly on the 1st and started three months back, with last month's limit changed by itself. It's monthly so the Budgets gauge still adds up; a twice-a-month one would hide it. "Appliance plan" was created as "Appliance store loan" and renamed with a new type.
 - **Two test bugs fixed along the way,** neither from this milestone: `rule_messages_test` looked for group admins' reasons only in `p3_` migrations and didn't allow for SQL's doubled apostrophe, and `money_dashboard_test` expected "0 due · 1 overdue" where the tile leaves out an empty "due".
 
-### 7. Groceries
+### 7. First steps
+
+**Builds and why now.** What a new person meets in their first five minutes (audit §3.1, §3.8). It's first because it's the worst problem, and because What to show is what every later tab hangs on.
+
+**Stages.**
+- **The guard:** logging with no account opens Add account first, with one line on why, then carries on to the form with that account chosen (F2). A place to stop.
+- **Getting started:** the card on the Overview on both platforms for now (it moves to Money on Android in milestone 8), with ticks from counts the Overview already reads, Skip and dismiss, and "Show Getting started" in Help. Whole-screen empty states for Debts and Life, as Money has; empty cards get their one action; no ₱0.00 tiles before the first account and no change line with nothing to compare (F1, F11, F37–F39, F42). A place to stop.
+- **What to show:** a saved preference for Money's and Life's tabs (Groups' tools join in milestone 12), Settings › General › What to show, and the rule that anything holding records shows. Go to, the + sheet and New follow it. On a phone, four tabs then More, and the tab row stays pinned under the app bar (F9, F41).
+- **The question:** "What do you want to keep track of?" after the name. Welcome's one main button with "I've used Salapiya before" under it; the diagram and the facts card fold away on a phone (F3, F4).
+- **Words:** Groups without a Google sign-in (F5), and F30's rows that are on first-run screens. Glossary rows first.
+
+**Kit components.** `AppTabs` gains More and pinning on phones.
+
+**Files.** `lib/app/overview_dashboard.dart`, a new `lib/app/getting_started.dart`, `lib/app/shell.dart` (`runNew`, `newGroupsFor`, `sectionTabs`, `goToEntries`), `lib/finance/money_editor.dart`, `lib/features/finance/presentation/money_screen.dart` (a `moneyShownTabs` like `lifeShownTabs`), `lib/life/life_settings.dart`, `lib/profile/profile_tab.dart`, `lib/onboarding/setup_page.dart`, `welcome_page.dart`, a new `lib/onboarding/start_page.dart`, `lib/features/finance/presentation/shared_screen.dart`, `lib/finance/debt_screen.dart`, `lib/life/calendar_tab.dart`, `lib/design_system/kit/tabs.dart`, `swipe_tabs.dart`.
+
+**Local data.** Preferences only: what to show, and Getting started dismissed. A backup that holds them means nothing to 0.7, as with Calendar's switch. **Server.** None.
+
+**Rules written.** DESIGN_SYSTEM: Overview dashboard (Getting started), Onboarding, App shell (what to show), Tabs (More, pinned), §7 rows. PRODUCT_AND_FEATURES §12 (what's built of it).
+
+**Tests.** `overview_dashboard_test`, `money_form_test` (the guard), `onboarding_pages_test`, `onboarding_form_test`, `profile_tabs_test`, `shell_parity_test`, `design_system_kit_test` (tabs), `consistency_sweep_test`.
+
+**Manual checks.**
+- Android, a new profile: the question, then Getting started. Add account from step 1; step 2 opens the expense form with it chosen; the ticks appear.
+- A new profile, + then Log expense before any account: Add account opens with its line, then the expense form.
+- Untick Credit cards: Money shows no Cards tab; turn it on in Settings' What to show and it appears. With seven tabs on, a phone shows three and More, the row stays in view while scrolling, and swiping still moves between the shown ones.
+- Windows: the same, wide and at 720. Light, dark and high contrast; 200% text.
+- A profile from before this build: nothing is hidden that it had, and Getting started doesn't show.
+
+**Risks.** An existing profile losing a tab it uses: with no saved choice, everything shows. Swiping with a More tab: More isn't a page, so a swipe past the last shown tab does nothing.
+
+### 8. History and the Android dock
+
+**Builds and why now.** The one place for what I did, search that finds records, and Android without the Overview (audit §4, §5; rule R11). Together, because History is what takes the Overview's dock slot. Before Groceries, so every later feature adds its own rows to a History that's already there.
+
+**Stages.**
+- **Money's side:** a display-only `history_data.dart` over the finance snapshot. The page by day, a part label on every row, chips (All · Money · Debts · Groups · Life), Show more, and By part in the corner menu. Debts' History tab, Card history, Planning history and Imported history open it filtered. A place to stop (those links reach it).
+- **Life and Groups:** tasks, events, learning, books and applications; bills, payments and people changes in my groups. Loaded a month at a time; Hide amounts and private fields as their own lists do. A place to stop.
+- **Search:** the field searches History; the magnifier and Ctrl+K show records and places (F20).
+- **The section:** History joins the destinations: a sidebar row on Windows, Go to, and the Windows Overview's Recent covers every part and links to it.
+- **Android's dock:** Money · Debts · Groups · Life · History. The app opens on Money and Back lands there. Money's first screen carries Getting started, a You owe line and a Needs you line that opens the bell's list. Log expense and Log income come first in every + sheet, "+ New" where the app opens, and the + no longer sits over content. The status row goes when there's nothing to report (F6, F7, F8, F12, F21, F26, F40).
+
+**Files.** New `lib/app/history_page.dart` and `lib/app/history_data.dart`; `lib/prototype/scenarios.dart` (`AppDestination`); `lib/app/shell.dart`, `shell_navigation.dart`, `shell_tools.dart`; `lib/app/overview_dashboard.dart`; `lib/finance/money_dashboard.dart`, `debt_screen.dart`, `card_tab.dart`, `planning_tab.dart`, `money_cards.dart` (`RecordHistoryPage`); `lib/life/life_data.dart`; `lib/shared/shared_people_data.dart` (`historyRows`).
+
+**Local data.** None; it reads what's there. **Server.** None.
+
+**Rules written.** R11 into ARCHITECTURE D09 and PRODUCT_AND_FEATURES §5. DESIGN_SYSTEM: a History section in §2, App shell, Android parity, Overview dashboard (Windows only), Debts (its tabs), §7 ("History" and "Edit history" as the only two names).
+
+**Tests.** New `history_data_test` (order, days, labels, filters, hidden amounts, a group I left) and `history_page_test`; `debts_dashboard_test`, `money_dashboard_test`, `overview_dashboard_test`, `shell_parity_test`, `consistency_sweep_test` (the Overview leaves the Android widths; History joins).
+
+**Manual checks.**
+- Log an expense, finish a task, add a group bill: all three are under Today, in order, each with its label, and each opens its page.
+- The Debts chip: the heading reads "History · Debts". By part shows a block per part.
+- Search a word from last month's expense: found from the magnifier inside Life.
+- Android: the app opens on Money; the dock has no Overview; Back from Life lands on Money, and Back again leaves. The Needs you line matches the bell. The + covers nothing.
+- Windows: opens on the Overview; History is in the sidebar; Recent shows a task and an expense.
+- Hide amounts hides them; a group I left shows nothing new; a long history scrolls without a pause.
+
+**Risks.** Reading every source at once on a phone: rows load by window. The tests, the demo and `readme_screenshots_test` that assume an Overview on Android change with it.
+
+### 9. Groceries
+
+**Changed by the frontend audit (15 November 2026).** Groceries is off unless I chose it in What to show. On a phone the tab opens on the open list itself when there's one, with the lists behind a header menu, and has no tiles. An item needs only a name; amount, unit, aisle, note and price are under More details. "Add to groceries" in the + sheet is one field. A finished trip is a History row, under Life.
 
 **Builds and why now.** The first feature on the lists kind, and the simplest. It proves the kind end to end before Meals and group tools lean on it.
 
@@ -1114,8 +1189,8 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - **Kinds:** `grocery`, `usual` and `food` (name, unit, last price and store) in the app.
 - **The tab:** Life › Groceries with Next trip, Your lists and Usual items.
 - **Lists:** the list page, the item form with an exact amount field and a unit picker, and the shopping view with aisles and In the cart.
-- **Done shopping:** Done shopping, Log this trip (it opens Log expense filled in and links the saved expense), and Move to a group (S8; it shows once group lists exist, in 9).
-- **Elsewhere:** Calendar's Groceries source; Add to groceries in the + sheet and Go to; the shortcut target reserved for 10.
+- **Done shopping:** Done shopping, Log this trip (it opens Log expense filled in and links the saved expense), and Move to a group (S8; it shows once group lists exist, in 12).
+- **Elsewhere:** Calendar's Groceries source; Add to groceries in the + sheet and Go to; the shortcut target reserved for 14.
 
 **Kit components.**
 - `QuantityField`: an exact decimal with a unit.
@@ -1123,7 +1198,7 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 
 **Files.** A new `lib/life/groceries_*.dart`, `life_screen.dart`, `life_hub.dart`, `calendar_tab.dart`, `lib/app/shell.dart` and the kit.
 
-**Local data.** Lists kind only. **Server.** None, unless a field changes from the design; then a small migration replaces `p8_apply`'s check for that kind. The same holds for 8 and 9.
+**Local data.** Lists kind only. **Server.** None, unless a field changes from the design; then a small migration replaces `p8_apply`'s check for that kind. The same holds for 10 and 12.
 
 **Rules written.** The Lists section lists the grocery kinds. DESIGN_SYSTEM gets a "Life: Groceries" section, and the §7 glossary gets "Log this trip".
 
@@ -1140,7 +1215,9 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 
 **Risks.** The shopping view's tap speed: a tick has to feel instant offline, so it's written locally first and synced later, as designed.
 
-### 8. Meals
+### 10. Meals
+
+**Changed by the frontend audit (15 November 2026).** Meals is off unless I chose it. It opens on today's Food log with one Log food button, and a quick entry (a name and calories) is the default. Dishes, Plan and the Foods catalog are pages behind it, not a segmented control inside the tab, which would be a third tab layer.
 
 **Builds and why now.** All of Meals in one session: the exact maths of units and nutrition first, in pure Dart, then the screens and the links to Groceries, Calendar and reminders.
 
@@ -1189,9 +1266,34 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - The merge review has to stay understandable with many lines. It groups lines as merged, added and kept separate.
 - **A good place to stop:** after foods and dishes.
 
-### 9. Groups as a shared space
+### 11. Phone-first sections
 
-**Builds and why now.** Turns a group into a shared space, on top of the lists kind (3), roles (4) and the shopping view (7).
+**Builds and why now.** Each section's first screen on a phone, rewritten from its own question instead of from the Windows grid (audit §3.3). Before Groups as a shared space, which builds Home on the same pattern.
+
+**Stages** (one section each; a place to stop after any).
+- **Money:** the accent with In and Out on one line, the accounts, one attention row, Recent, Charts folded (F10, F14, F29).
+- **Debts:** Debts · Schedule on a phone; the accent, the list of debts, History's link (F10, F23).
+- **Life:** Life's own things first on Overdue; two-line rows (F15, F24).
+- **Groups:** who owes whom on a group's first screen until Home exists (F22).
+- **Pages:** About folds to Details on debt, account, bill and application pages (F16).
+
+**Files.** `lib/finance/money_dashboard.dart`, `money_cards.dart`, `debt_screen.dart`, `debt_cards.dart`, `lib/life/calendar_tab.dart`, `life_cards.dart`, `lib/shared/shared_bills_tab.dart`, `shared_balances_tab.dart`, `lib/design_system/kit/app_table.dart`, `rows.dart`, `section_page.dart`.
+
+**Local data.** None. **Server.** None.
+
+**Rules written.** DESIGN_SYSTEM §2's Android order lines and the Section screen standard (a phone's order).
+
+**Tests.** `money_dashboard_test`, `debts_dashboard_test`, `life_dashboard_test`, `shared_dashboard_test`, `shared_b_dashboard_test`, `consistency_sweep_test`.
+
+**Manual checks.** On a phone, each section: the thing the tab is named for is on the first screen without scrolling. Windows looks as before. 200% text, Hide amounts, an unfinished first download.
+
+**Risks.** Windows changing by accident: every stage is behind the phone branch that already exists (`isDesktop`).
+
+### 12. Groups as a shared space
+
+**Changed by the frontend audit (15 November 2026).** On a phone a group's tabs are Home · Bills · Payments · More; More lists Balances, People, My Records, History, Manage Group and the tools that are on. Home leads with where I stand and who owes whom. Tools are rows on Home and in More, not five more tabs in the row; Windows shows every tab that's on. The Overview stage moved to A fuller Overview on Windows (13). Bought items, finished tasks and plan changes are History rows, under Groups.
+
+**Builds and why now.** Turns a group into a shared space, on top of the lists kind (3), roles (4) and the shopping view (9).
 
 **Stages.**
 - **Server:**
@@ -1210,17 +1312,15 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
   - planned shares (equal, exact, or percentages with §49's remainder rule);
   - Spent on the plan, Recorded contributions per person, and Still planned;
   - "Part of a plan" and "This is a contribution" on the bill and payment forms.
-- **Notes, bill templates and Overview:**
+- **Notes and bill templates:**
   - the Notes tab;
-  - Repeats on Add shared expense saves a template, and due periods show as "ready to add" on Home and Bills;
-  - Summary's Groups card shows to-confirm, plan progress and my open tasks;
-  - Next up in Life adds my group tasks and meal prep days.
+  - Repeats on Add shared expense saves a template, and due periods show as "ready to add" on Home and Bills.
 
 **Files.**
 - `lib/shared/shared_screen.dart`, `shared_header.dart`, `shared_hub.dart`, `shared_group_forms.dart`, `shared_lifecycle_tab.dart`.
 - `shared_bill_form.dart`, `shared_payment_form.dart`, `shared_data.dart`.
 - New `lib/shared/group_home_tab.dart`, `group_lists_tab.dart`, `group_tasks_tab.dart`, `group_plan_tab.dart`, `group_notes_tab.dart`.
-- `calendar_tab.dart`, `device_reminders.dart`, `lib/app/overview_cards.dart`, `overview_data.dart`.
+- `calendar_tab.dart`, `device_reminders.dart`.
 - A new migration (`…_p8_group_tools.sql`) and new cases in `p3-server.test.mjs` and `p8-lists-server.test.mjs`.
 
 **Local data.** Lists kind (group scope). **Server.** As above.
@@ -1231,7 +1331,7 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - `node --test p3-server.test.mjs p8-lists-server.test.mjs`.
 - New `group_tools_test.dart`: tabs per tools, permissions per role, Add as shared expense linking.
 - New `group_plan_data_test.dart`: shares in exact centavos, the remainder rule, spent and contributions from tagged records only, and an untagged bill not counting.
-- `shared_b_dashboard_test.dart`, `shared_form_test.dart`, `overview_dashboard_test.dart`.
+- `shared_b_dashboard_test.dart`, `shared_form_test.dart`.
 
 **Manual checks (two accounts).**
 - Make a household group with Lists, Tasks, Plan and Notes.
@@ -1243,7 +1343,6 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - Make the monthly rent template: the next period shows ready to add, and nothing adds itself.
 - Remove the other account from the group: their copy of the lists, tasks, notes and plan goes, and their bills stay.
 - A bill-splitting group still shows exactly today's seven tabs.
-- Overview's Groups card on both platforms.
 - Mine: apply the migration.
 
 **Risks.**
@@ -1252,9 +1351,37 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - The words around contributions. The glossary check in review makes sure nothing says "fund", "pool" or "wallet".
 - **A good place to stop:** after Lists and Tasks.
 
-### 10. One-payment debts and faster logging
+### 13. A fuller Overview on Windows
 
-**Builds and why now.** Small, independent wins that need the grouped + sheet (2) and, for the Groceries shortcut, Groceries (7).
+**Builds and why now.** The Overview as the one wide dashboard for everything 0.8 has (audit §5). After Groups as a shared space, so it's built once over groceries, meals, group plans and group tasks. It replaces 3.8's "Overview: no new tab" on Windows, and takes over the Overview stage that Groups as a shared space had.
+
+**Stages.**
+- **Summary's fourth row:** Today (tasks due, events, cook days, my group tasks), Groups (payments to confirm, each plan's progress, my open tasks) and At home (the next grocery trip, today's food against my target). A card shows only for something I chose in What to show. A place to stop.
+- **The Life tab:** the Calendar's tiles, This week as a seven-day strip, Tasks to do, Groceries, Meals this week, Learning and books, Career's next steps, Coming reminders.
+- **The Groups tab:** a card per group (where I stand, to confirm, its plan's bar), Needs you, Plan progress, Group tasks and lists. It needs a way to read groups without the repository writing as it opens, in `SharedHub`, not in the rules. Group and personal money are never added together.
+- **The demo sample** grows to fill them, replayed through the rules as the rest is.
+
+**Files.** `lib/app/overview_dashboard.dart`, `overview_cards.dart`, `overview_data.dart`, `overview_demo.dart`, `lib/shared/shared_hub.dart`, the kit where a card moves into it.
+
+**Local data.** None. **Server.** None.
+
+**Rules written.** DESIGN_SYSTEM: Overview dashboard and §8 (the dashboard data inventory).
+
+**Tests.** `overview_dashboard_test`, the demo sample test, `consistency_sweep_test`.
+
+**Manual checks.**
+- Windows at 1440, 1200 and 720: every row's cards share a height; nothing empty beside a taller card.
+- Untick Groceries and Meals: At home doesn't show and the row closes up.
+- The Groups tab's standing matches each group's own page; nothing adds group and personal money together.
+- Light, dark, high contrast; 200% text; Hide amounts; an unfinished first download.
+
+**Risks.** The dashboard turning into the overload the audit is about. New cards go on the fourth row or the new tabs, never above Due and overdue, and only for what I chose.
+
+### 14. One-payment debts and faster logging
+
+**Changed by the frontend audit (15 November 2026).** One more stage, **One-step expense and income:** with nothing to warn about, Log expense and Log income show their review as one line above a button named for the action; anything with a consequence keeps the Review step. Whether to do it is still mine to pick when this starts (audit §9). The form starts on the category I used last, not the first in the list. Log again goes on History's rows and each Recent card. Add a debt asks "One payment or several?" first, in those words.
+
+**Builds and why now.** Small, independent wins that need the grouped + sheet (2) and, for the Groceries shortcut, Groceries (9).
 
 **Stages.**
 - **One-payment debts:** `once` in `debt_rules.dart` and the cadence wrapper, and the schedule form's "How do you pay it back?".
@@ -1283,12 +1410,14 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - Log again on yesterday's fare: today's date, same amount, saved through review.
 - Type a title used before: the chip suggests and fills only on a tap.
 - Quick split from the + sheet in two taps.
-- Android: long-press the icon, then Log expense, Groceries and Add task. With the app lock (later, 13) it unlocks first.
+- Android: long-press the icon, then Log expense, Groceries and Add task. With the app lock (later, 17) it unlocks first.
 - Mine: apply the migration.
 
 **Risks.** The Windows jump list needs single-instance hand-off in the runner, which is why it's optional.
 
-### 11. Updates
+### 15. Updates
+
+**Changed by the frontend audit (15 November 2026).** On Windows an update that's ready also shows as a notice under the Overview's tabs. Nothing is added to Android's sections.
 
 **Builds and why now.** The whole updater, checking then installing, early enough to be tested twice against a real pre-release before 0.8 ships with it. Settings and the bell (1) are where it shows.
 
@@ -1354,7 +1483,9 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - A silent Windows update while sync is mid-write. The app closes the database before starting setup, and setup's `CloseApplications` stays as a backstop.
 - **A good place to stop:** after the check is shown. If installing isn't solid by the end, it waits for 0.9 and 0.8 ships with the check only. That's a decision for the log if it happens.
 
-### 12. Profile picture
+### 16. Profile picture
+
+**Changed by the frontend audit (15 November 2026).** The chooser is twelve pictures and a colour, not a 96-cell grid.
 
 **Builds and why now.** Needs Settings › Profile (1) and, for sharing, `p8_avatar` (3). It's independent of the big features, so it fits here.
 
@@ -1396,9 +1527,11 @@ Plus `design_system_kit_test.dart` (cropper keyboard and touch) and `profile_tab
 
 **Risks.** Decoding a huge image can use a lot of memory. The size is checked from the header first, and decoding uses a target size.
 
-### 13. App lock
+### 17. App lock
 
-**Builds and why now.** Late, so it locks the finished app. Notifications (14) need it to hold What may show at Private.
+**Changed by the frontend audit (15 November 2026).** Security is Settings' fifth tab, which is fine on Windows. On a phone it's the moment to make Settings a list of rows that open pages (F18), if I want it; it isn't required.
+
+**Builds and why now.** Late, so it locks the finished app. Notifications (18) need it to hold What may show at Private.
 
 **Stages.**
 - **PIN:** set and change it; the PBKDF2 hash and attempt counter in `flutter_secure_storage`.
@@ -1439,7 +1572,9 @@ Plus `profile_tabs_test.dart`.
 - The `FlutterFragmentActivity` change touching the file-opening channel and app links. The open-file and sign-in callback flows are checked by hand in the session.
 - A wrong lifecycle state could lock someone out mid-form. Locking keeps the page and its draft under the lock screen.
 
-### 14. Notifications
+### 18. Notifications
+
+**Changed by the frontend audit (15 November 2026).** The bell's Coming up, the Needs you line on Android and Due and overdue on the Windows Overview read one list, so they can't disagree. "What may show" gets plain option names with an example of each.
 
 **Builds and why now.** Last among the features, because Coming up reads every source the others add (meal prep, group tasks) and What may show defers to the app lock.
 
@@ -1471,7 +1606,9 @@ Plus `profile_tabs_test.dart`.
 
 **Risks.** Windows toast buttons in an unpackaged app need the existing AUMID and toast CLSID, which stay unchanged (OPERATIONS_AND_RELEASE). A missing button is the failure, not a crash.
 
-### 15. Releasing 0.8
+### 19. Releasing 0.8
+
+**Changed by the frontend audit (15 November 2026).** The screenshots are retaken: Android has no Overview one, and the README leads with Getting started, Money on a phone and the Windows Overview.
 
 **Builds and why now.** The release itself.
 
@@ -1525,3 +1662,10 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-15 | Built Google sign-in on Android. What differs from §3.15 and §5: a Kotlin Credential Manager channel instead of `google_sign_in`, because 7.2.0 takes a nonce only in `initialize()`, once per app run; Google's Sign in with Google dialog, not a bottom sheet; a new public define, `SALAPIYA_GOOGLE_WEB_CLIENT_ID`, written by `prepare-p2.mjs`; an attempt at the dialog isn't saved to secure storage; a token Supabase refuses stops sign-in and doesn't open the browser. Layouts picked: steps stay with a busy button on the Google page, state stays with a busy button on Connection and Devices, and a neutral notice when the browser takes over. The phone checks and the wording on Google's dialog (3.16) are mine to do. |
 | 2026-11-15 | Reviewed Google sign-in on Android on the emulator: the account list opens in the app, cancel, the browser fallback, sign in again and account deletion's recent sign-in all work, and Windows is unchanged. Google's dialog says "Continue to Salapiya" (3.16 answered for Android). One review change: the Google button is centered on onboarding's Google page. Approved. The release key's Android OAuth client waits for Releasing 0.8. Next: Recurring budgets and editing details. |
 | 2026-11-15 | Built Recurring budgets and editing details, all four stages. What differs from §3.1, §3.17 and §5: the wrappers build the plan as well as check it, with a shared fixture each; a first period can be short; the overlay is `LocalSnapshot.labelled` for screens over `stored` for the rules; accounts are unique by name too; the form is in `finance_screen.dart`; categories get a small Edit history page. My picks: an old name stays taken after a rename; the three new commands save offline; the eight layouts in DESIGN_SYSTEM's decision log. A 0.7.0 device stops syncing a profile once it holds one of the new commands, until it's updated. The two hosted migrations, and the 0.7.0 open and two-account checks I still owe from before, are mine. |
+| 2026-11-15 | Frontend audit, kept in `docs-frontend-audit.md` (local, untracked): the app shows everything it can do at once, worst on Android. I looked at the running app on both emulators and on Windows, then approved the audit and its plan. |
+| 2026-11-15 | Android drops the Overview. The dock is Money · Debts · Groups · Life · History and the app opens on Money, which carries Getting started, a You owe line and a Needs you line. Picked over a short Overview, Summary only and opening on the section used last. Windows keeps the Overview. Rule change R11. |
+| 2026-11-15 | History is one section on both platforms: by day, each row labelled by its part, chips, search on top, By part in the corner menu, and each Recent card links to it. Section histories open it filtered; Edit history stays on each record; a group's History tab stays. Picked over a wider Recent only, search only, By part first and tabs inside History. |
+| 2026-11-15 | What to show: a tab or tool shows when I chose it (at setup or in Settings › General) or when it holds something; a phone shows four tabs, then More. Picked over a simple mode and over only reordering. |
+| 2026-11-15 | The Windows Overview grows: a fourth Summary row (Today, Groups, At home) and Life and Groups tabs, each card only for what I chose. This replaces 3.8's "Overview: no new tab" on Windows. |
+| 2026-11-15 | New order, nineteen milestones: First steps (7) and History and the Android dock (8) before Groceries (9); Phone-first sections (11) before Groups as a shared space (12); A fuller Overview on Windows (13) after it. The old 7–15 are now 9, 10, 12 and 14–19. Rows above this one keep the numbers they were written with. |
+| 2026-11-15 | Left for their own milestones (audit §9): Activity beside History, the + label and where the + sits on a phone, one-step expense and income, the glossary words, Add account's "Balance as of", and Android's calendar sheet. |
