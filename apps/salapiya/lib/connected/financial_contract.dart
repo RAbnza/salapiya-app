@@ -72,7 +72,13 @@ LocalCommand rebaseCommand(LocalCommand c, int version) => LocalCommand(
   values: c.values,
 );
 
-LocalSnapshot applyFinancialPlan(LocalSnapshot s, LocalPlan p) => LocalSnapshot(
+LocalSnapshot applyFinancialPlan(LocalSnapshot given, LocalPlan p) {
+  // Always onto the records as saved, never onto shown labels (rule R5).
+  final s = given.stored;
+  return _applied(s, p);
+}
+
+LocalSnapshot _applied(LocalSnapshot s, LocalPlan p) => LocalSnapshot(
   owner: s.owner,
   version: s.version + 1,
   projectionConflicts: s.projectionConflicts,
@@ -125,4 +131,8 @@ bool dependencySensitive(LocalCommand c) => ![
   'debtPayment',
   'financialFile',
   'fileDetach',
+  // 0.8: these save offline; a clash is refused by the service and reviewed.
+  'budgetSeries',
+  'budgetPeriod',
+  'recordDetails',
 ].contains(c.kind);

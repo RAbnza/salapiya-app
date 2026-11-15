@@ -399,6 +399,7 @@ class DebtActions {
     required this.breakDown,
     required this.lenderCharge,
     required this.earlyPayoff,
+    required this.editDetails,
     required this.openDebt,
     required this.openRecord,
   });
@@ -408,6 +409,8 @@ class DebtActions {
       updateAmounts,
       lenderCharge,
       earlyPayoff,
+      // Name, lender, type and notes: the labels (rule R5).
+      editDetails,
       openDebt;
 
   /// Opens the breakdown form, on one payment when [paymentId] is given.

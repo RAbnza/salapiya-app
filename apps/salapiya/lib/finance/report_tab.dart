@@ -865,7 +865,7 @@ class _BudgetsInPeriod extends StatelessWidget {
               rows: [
                 for (final (_, b) in rows)
                   () {
-                    final period = budgetPeriodLabel(b.budget);
+                    final period = progressPeriodLabel(b);
                     final zero = b.basisPoints == null;
                     final over = b.overLimit;
                     final state = zero
@@ -874,8 +874,10 @@ class _BudgetsInPeriod extends StatelessWidget {
                         ? 'Over the limit'
                         : 'Within limit';
                     final id = b.budget.actionId;
+                    // A repeating budget has a row per period.
+                    final row = b.repeats ? '$id-${b.start}' : id;
                     return AppTableRow(
-                      id: 'report-budget-$id',
+                      id: 'report-budget-$row',
                       spoken: [
                         b.budget.title,
                         period,
@@ -908,7 +910,7 @@ class _BudgetsInPeriod extends StatelessWidget {
                       ],
                       money: [amount(b.spent), amount(b.limit)],
                       narrow: KeyedSubtree(
-                        key: ValueKey('row-report-budget-$id'),
+                        key: ValueKey('row-report-budget-$row'),
                         child: AdaptiveRow(
                           title: b.budget.title,
                           subtitle: detailLine([period, state]),

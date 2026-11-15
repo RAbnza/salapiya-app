@@ -515,4 +515,58 @@ void main() {
       }
     });
   });
+
+  group('repeating budgets in a period', () {
+    test(
+      'each period that touches the dates is its own row, whole and uncut',
+      () {
+        final b = Book();
+        final a = b.account();
+        final id = b.post('budgetSeries', {
+          'date': '2026-10-15',
+          'name': 'Food',
+          'amount': '1000.00',
+          'category': 'category-food',
+          'basis': 'net',
+          'status': 'active',
+          'start': '2026-08-31',
+          'from': '2026-08-31',
+          'repeat': 'twiceMonthly',
+          'day': '',
+          'dayA': '15',
+          'dayB': '31',
+          'weekday': '',
+          'days': '',
+          'end': '',
+        });
+        b.expense(a, '200.00', '2026-09-20');
+        b.expense(a, '300.00', '2026-10-10');
+        b.expense(a, '50.00', '2026-10-15');
+        final rows = reportBudgets(
+          b.s,
+          '2026-10-01',
+          '2026-10-15',
+          '2026-10-15',
+        );
+        expect(
+          rows.map((r) => (r.$1, r.$2.start, r.$2.endExclusive, r.$2.spent)),
+          [
+            (BudgetWhen.current, '2026-10-15', '2026-10-31', php(50)),
+            (BudgetWhen.past, '2026-09-30', '2026-10-15', php(300)),
+          ],
+        );
+        expect(rows.every((r) => r.$2.budget.actionId == id), isTrue);
+        expect(
+          reportBudgets(
+            b.s,
+            '2026-10-01',
+            '2026-10-15',
+            '2026-10-15',
+            category: 'category-other',
+          ),
+          isEmpty,
+        );
+      },
+    );
+  });
 }

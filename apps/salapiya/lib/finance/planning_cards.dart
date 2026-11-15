@@ -83,11 +83,20 @@ class BudgetsCard extends StatelessWidget {
           );
     Widget row(BudgetProgress b, int i) {
       final tap = onBudget;
+      // Each budget names its own period: they aren't always the same one.
+      // Planning has room for how it repeats too.
+      final period = [
+        progressPeriodLabel(b),
+        if (b.repeats && tap != null)
+          budgetRepeatLabel(b.period!.terms, short: true),
+      ].join(' · ');
       final body = Semantics(
         button: tap != null,
-        label: hidden
-            ? b.budget.title
-            : '${b.budget.title}: ${line(b, amount)}',
+        label: [
+          hidden ? b.budget.title : '${b.budget.title}: ${line(b, amount)}',
+          if (b.repeats) 'Repeats',
+          period,
+        ].join(', '),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,6 +107,7 @@ class BudgetsCard extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(b.budget.title, style: text.titleSmall),
+                if (b.repeats) const StatusPill('Repeats', icon: Icons.repeat),
                 if (b.overLimit)
                   const StatusPill(
                     'Over the limit',
@@ -124,6 +134,12 @@ class BudgetsCard extends StatelessWidget {
                 style: text.bodySmall?.copyWith(color: c.secondary),
               ),
             ],
+            const SizedBox(height: Space.xs),
+            Text(
+              period,
+              key: ValueKey('budget-period-${b.budget.actionId}'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
           ],
         ),
       );

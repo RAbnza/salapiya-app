@@ -8,7 +8,13 @@ import 'package:flutter/material.dart';
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart'
-    show DebtProgress, addCivilDays, monthEnd, monthStart, overviewDebtProgress;
+    show
+        DebtProgress,
+        addCivilDays,
+        budgetPeriodOn,
+        monthEnd,
+        monthStart,
+        overviewDebtProgress;
 import 'card_data.dart';
 import 'debt_data.dart' show debtPaymentRows;
 import 'form_mechanics.dart';
@@ -29,6 +35,7 @@ import '../design_system/kit/kit.dart'
         SectionPage,
         SurfaceCard;
 import '../design_system/kit/review.dart';
+import 'money_data.dart' show periodHeading;
 import 'planning_data.dart' show lastDay;
 import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
@@ -83,6 +90,9 @@ const nativeRuleFields = [
   ('A budget covers 1 to 366 days', 'lastDay'),
   ('Choose what counts as spending', 'basis'),
   ('already has a budget for some of these dates', 'start'),
+  ('already has a repeating budget', 'start'),
+  ('for some of these dates, maybe an archived one', 'start'),
+  ('A new repeating budget starts on its first day', 'start'),
   ('Choose this goal’s status', 'status'),
   ('Release the money set aside', 'status'),
   ('Enter an amount to move', 'amount'),
@@ -234,6 +244,8 @@ const formTitles = {
   'installment': 'Add an installment plan',
   'installmentApplication': 'Match a payment to an installment',
   'budget': 'Add a budget',
+  'budgetPeriod': 'Change only this period',
+  'recordDetails': 'Edit details',
   'savingsGoal': 'Add a goal',
   'reservation': 'Set money aside',
   'savingsReallocation': 'Move to another goal',
@@ -268,6 +280,8 @@ const savedTitles = {
   'installment': 'Installment plan added',
   'installmentApplication': 'Payment matched to an installment',
   'budget': 'Budget added',
+  'budgetPeriod': 'This period’s limit changed',
+  'recordDetails': 'Details changed',
   'savingsGoal': 'Goal added',
   'reservation': 'Money set aside',
   'savingsReallocation': 'Moved to another goal',
@@ -293,11 +307,63 @@ const recurringTimeZones = [
   'UTC',
 ];
 
+/// What a debt's type reads as.
+const debtTypeLabels = {
+  'personal_loan': 'Personal loan',
+  'installment_loan': 'Installment loan',
+  'bnpl': 'Buy now pay later',
+  'flexible_manual': 'Flexible credit',
+};
+
+/// What Edit details opens with (0.8, rule R5): the record, the version of
+/// its details it starts from, and its labels as they read now.
+Map<String, String> detailsInitial(
+  LocalSnapshot s,
+  String kind,
+  String record,
+) => {
+  'recordKind': kind,
+  'record': record,
+  'version': '${recordDetailsOf(s, kind, record)?.number ?? 0}',
+  'date': civilToday(),
+  for (final e in (recordLabels(s, kind, record) ?? const {}).entries)
+    e.key: e.value.trim(),
+};
+
+/// The Edit details form: only the labels this kind of record has.
+List<FinanceInput> detailsInputs(String kind) => [
+  FinanceInput('name', switch (kind) {
+    'debt' => 'Debt name',
+    'card' => 'Card name',
+    'account' => 'Account name',
+    _ => 'Category name',
+  }, required: true),
+  if (kind == 'debt') ...[
+    const FinanceInput('lender', 'Lender', required: true),
+    const FinanceInput(
+      'debtType',
+      'Type',
+      required: true,
+      options: debtTypeLabels,
+    ),
+  ],
+  if (kind == 'card') const FinanceInput('issuer', 'Issuer', required: true),
+  if (kind == 'account') const FinanceInput('institution', 'Bank or provider'),
+  if (kind != 'category') const FinanceInput('notes', 'Notes', lines: 3),
+  const FinanceInput(
+    'reason',
+    'Why (optional)',
+    help: 'It shows in Edit history with the earlier details.',
+  ),
+];
+
 List<FinanceInput> financeInputs(
   LocalSnapshot s,
   String op, {
   bool editing = false,
+  String recordKind = '',
 }) {
+  if (op == 'recordDetails') return detailsInputs(recordKind);
   FinanceInput ref(
     String key,
     String label,
@@ -368,6 +434,75 @@ List<FinanceInput> financeInputs(
     value: 'false',
     options: const {'false': 'Not yet', 'true': 'Yes'},
   );
+  const basis = FinanceInput(
+    'basis',
+    'What counts',
+    value: 'net',
+    more: true,
+    info: 'Refunds lower your spending in the first choice, not the second.',
+    options: {
+      'net': 'Spending after refunds',
+      'gross': 'Spending before refunds',
+    },
+  );
+  const budgetStatus = FinanceInput(
+    'status',
+    'Status',
+    value: 'active',
+    options: {'active': 'Active', 'archived': 'Archived'},
+  );
+  // How a budget repeats (0.8, rule R2). Each pattern shows its own fields.
+  const repeats = {
+    'monthly': 'Every month',
+    'twiceMonthly': 'Twice a month',
+    'weekly': 'Every week',
+    'everyDays': 'Every few days',
+  };
+  final monthDays = {
+    for (var d = 1; d <= 30; d++) '$d': '$d',
+    '31': 'Last day of the month',
+  };
+  final pattern = [
+    FinanceInput('day', 'On day', value: '1', options: monthDays),
+    FinanceInput(
+      'dayA',
+      'First day each month',
+      value: '15',
+      options: monthDays,
+    ),
+    FinanceInput(
+      'dayB',
+      'Second day each month',
+      value: '31',
+      options: monthDays,
+    ),
+    const FinanceInput(
+      'weekday',
+      'Starts each',
+      value: '1',
+      options: {
+        '1': 'Monday',
+        '2': 'Tuesday',
+        '3': 'Wednesday',
+        '4': 'Thursday',
+        '5': 'Friday',
+        '6': 'Saturday',
+        '7': 'Sunday',
+      },
+    ),
+    const FinanceInput(
+      'days',
+      'Every how many days',
+      value: '14',
+      help: 'For example, 14 for every two weeks. Up to 366.',
+    ),
+  ];
+  const ends = FinanceInput(
+    'end',
+    'Ends',
+    optional: true,
+    help: 'Leave this blank to keep it repeating.',
+  );
   final fields = switch (op) {
     'fileDetach' => [
       ref('file', 'File', {'financialFile'}, required: true),
@@ -376,6 +511,13 @@ List<FinanceInput> financeInputs(
     'budget' => [
       category.as('Category', required: true, value: ''),
       const FinanceInput('amount', 'Limit', required: true, money: true),
+      if (!editing)
+        const FinanceInput(
+          'repeat',
+          'Repeats',
+          info: 'A repeating budget starts each new period by itself. Every period is compared with its own limit, and nothing carries over.',
+          options: {'': 'Doesn’t repeat', ...repeats},
+        ),
       FinanceInput(
         'start',
         'First day',
@@ -388,24 +530,39 @@ List<FinanceInput> financeInputs(
         value: monthEnd(civilToday()),
         required: true,
       ),
+      if (!editing) ...[...pattern, ends],
+      basis,
+      budgetStatus,
+    ],
+    'budgetSeries' => [
+      const FinanceInput('amount', 'Limit', required: true, money: true),
       const FinanceInput(
-        'basis',
-        'What counts',
-        value: 'net',
-        more: true,
-        info:
-            'Refunds lower your spending in the first choice, not the second.',
-        options: {
-          'net': 'Spending after refunds',
-          'gross': 'Spending before refunds',
-        },
+        'repeat',
+        'Repeats',
+        required: true,
+        info: 'A new pattern starts with the next period. Periods that already ended keep theirs.',
+        options: repeats,
       ),
+      ...pattern,
       const FinanceInput(
-        'status',
-        'Status',
-        value: 'active',
-        options: {'active': 'Active', 'archived': 'Archived'},
+        'from',
+        'Starting when?',
+        required: true,
+        info: 'Earlier periods keep the limit they had. Nothing changes what already ended.',
+        options: {},
       ),
+      ends,
+      basis,
+      budgetStatus,
+    ],
+    'budgetPeriod' => [
+      const FinanceInput(
+        'amount',
+        'Limit for this period',
+        required: true,
+        money: true,
+      ),
+      const FinanceInput('reason', 'Why', required: true),
     ],
     'savingsGoal' => [
       const FinanceInput(
@@ -965,7 +1122,7 @@ List<FinanceInput> financeInputs(
         'debtImport' => 'Debt name',
         'borrowing' => 'Loan name',
         'creditCard' => 'Card name',
-        'budget' => 'Budget name',
+        'budget' || 'budgetSeries' => 'Budget name',
         'savingsGoal' => 'Goal name',
         'recurrence' => 'Name',
         _ => 'Description',
@@ -1010,6 +1167,7 @@ const namedForms = {
   'borrowing',
   'creditCard',
   'budget',
+  'budgetSeries',
   'savingsGoal',
   'recurrence',
 };
@@ -1070,6 +1228,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ? widget.operation
         : financeType(widget.replacing!),
     editing: widget.replacing != null,
+    recordKind: widget.initial['recordKind'] ?? '',
   );
   @override
   late final values = {
@@ -1088,6 +1247,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (widget.replacing != null &&
         [
           'budget',
+          'budgetSeries',
+          'budgetPeriod',
           'savingsGoal',
           'recurrence',
         ].contains(financeType(widget.replacing!)))
@@ -1109,6 +1270,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       [
         'finance:${widget.operation}:${widget.replacing?.id ?? ''}',
         ?widget.initial['debt'],
+        ?widget.initial['record'],
         ?widget.initial['allocations'],
         ?widget.initial['payment'],
       ].join(':');
@@ -1121,8 +1283,31 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       dirty = false;
   @override
   LocalFinancialController get c => widget.controller;
-  Map<String, String> get reviewDetails =>
-      simplePayment ? paymentDetails : standardDetails;
+  Map<String, String> get reviewDetails => recordType == 'recordDetails'
+      ? detailsReview
+      : simplePayment
+      ? paymentDetails
+      : standardDetails;
+
+  /// Each detail that changes, as it was and as it will read.
+  Map<String, String> get detailsReview {
+    final kind = values['recordKind'] ?? '';
+    final was =
+        recordLabels(c.snapshot, kind, values['record'] ?? '') ?? const {};
+    String shown(String key, String value) => value.trim().isEmpty
+        ? 'None'
+        : key == 'debtType'
+        ? debtTypeLabels[value] ?? value
+        : value.trim();
+    return {
+      for (final input in inputs)
+        if (input.key != 'reason' &&
+            answer(input.key) != (was[input.key] ?? '').trim())
+          input.label:
+              '${shown(input.key, was[input.key] ?? '')} → ${shown(input.key, answer(input.key))}',
+      if (answer('reason').isNotEmpty) 'Why': answer('reason'),
+    };
+  }
 
   /// The operation behind the form, also when correcting a record.
   String get recordType => widget.replacing == null
@@ -1137,9 +1322,88 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             optionsFor(input)?[values[input.key]] ?? values[input.key]!,
     if ((values['reason'] ?? '').isNotEmpty) 'Reason': values['reason']!,
   };
+
+  /// The period a repeating budget is in today, while it's being edited.
+  late final BudgetPeriod? seriesNow =
+      widget.replacing != null &&
+          financeType(widget.replacing!) == 'budgetSeries' &&
+          civilToday().compareTo(widget.replacing!.values['start']!) >= 0
+      ? budgetPeriodOn(c.snapshot, widget.replacing!.actionId, civilToday())
+      : null;
+
+  /// The repeat pattern as the rules store it: only its own fields filled.
+  Map<String, String> get repeatPattern {
+    final repeat = answer('repeat');
+    return {
+      'repeat': repeat,
+      'day': repeat == 'monthly' ? answer('day') : '',
+      'dayA': repeat == 'twiceMonthly' ? answer('dayA') : '',
+      'dayB': repeat == 'twiceMonthly' ? answer('dayB') : '',
+      'weekday': repeat == 'weekly' ? answer('weekday') : '',
+      'days': repeat == 'everyDays' ? answer('days') : '',
+    };
+  }
+
+  /// Whether an edit changes how a repeating budget repeats: that starts
+  /// with the next period.
+  bool get patternChanged {
+    final old = widget.replacing?.values;
+    return old != null &&
+        repeatPattern.entries.any((e) => (old[e.key] ?? '') != e.value);
+  }
+
+  /// "Starting when?" on a repeating budget: this period or the next.
+  Map<String, String> get fromChoices {
+    final now = seriesNow;
+    if (now == null) return const {};
+    return {
+      if (!patternChanged)
+        now.start:
+            'This period (${periodHeading(now.start, lastDay(now.endExclusive))})',
+      now.endExclusive: 'The next period, from ${civilLabel(now.endExclusive)}',
+    };
+  }
+
+  /// "First period: 16 – 30 Nov 2026", once the pattern can be worked out.
+  String? get firstPeriod {
+    if (recordType != 'budget' || answer('repeat').isEmpty) return null;
+    try {
+      final start = planningDate(answer('start'));
+      var next = budgetBoundaryAfter(repeatPattern, start);
+      final end = answer('end');
+      if (end.isNotEmpty && end.compareTo(lastDay(next)) < 0) {
+        next = addCivilDays(planningDate(end), 1);
+      }
+      if (next.compareTo(start) <= 0) return null;
+      return 'First period: ${periodHeading(start, lastDay(next))}';
+    } on FormatException {
+      return null;
+    } on LocalRuleException {
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    if (recordType == 'budgetSeries') {
+      // A pattern's unused fields are stored empty; give them their usual
+      // start, so switching patterns doesn't open on blanks.
+      for (final input in inputs) {
+        if (const {
+              'day',
+              'dayA',
+              'dayB',
+              'weekday',
+              'days',
+            }.contains(input.key) &&
+            (values[input.key] ?? '').isEmpty) {
+          values[input.key] = input.value;
+        }
+      }
+      // An edit starts with this period unless I choose the next.
+      if (seriesNow case final now?) values['from'] = now.start;
+    }
     if (simplePayment) {
       final first = (values['allocations'] ?? '').split('\n').first;
       values['paymentRow'] = first.contains(',') ? first.split(',').first : '';
@@ -1211,7 +1475,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           id: id,
           owner: c.store.owner,
           expectedVersion: c.snapshot.version,
-          kind: widget.operation,
+          // Add a budget saves a repeating one when Repeats is set.
+          kind: widget.operation == 'budget' && answer('repeat').isNotEmpty
+              ? 'budgetSeries'
+              : widget.operation,
           values: Map.unmodifiable(commandValues(rows)),
         );
         reviewSnapshot = c.snapshot;
@@ -1356,6 +1623,14 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final varied = values['splitMode'] == 'varied';
     return switch (input.key) {
       'status' => widget.replacing != null,
+      'lastDay' when type == 'budget' => (values['repeat'] ?? '').isEmpty,
+      'end' when type == 'budget' => (values['repeat'] ?? '').isNotEmpty,
+      'day' => values['repeat'] == 'monthly',
+      'dayA' || 'dayB' => values['repeat'] == 'twiceMonthly',
+      'weekday' => values['repeat'] == 'weekly',
+      'days' => values['repeat'] == 'everyDays',
+      // Before it starts, or once it has stopped, there's nothing to choose.
+      'from' when type == 'budgetSeries' => seriesNow != null,
       'weekdays' => values['frequency'] == 'weekly',
       'monthDay' || 'monthPolicy' => values['frequency'] == 'monthly',
       'due' || 'amount' when type == 'occurrenceOverride' =>
@@ -1390,6 +1665,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   /// Forms whose date stays today: their own dates say what matters.
   static const _noDate = {
     'budget',
+    'budgetSeries',
+    'budgetPeriod',
     'savingsGoal',
     'reservation',
     'savingsReallocation',
@@ -1407,6 +1684,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   static const _noReference = {
     'budget',
+    'budgetSeries',
+    'budgetPeriod',
     'savingsGoal',
     'reservation',
     'savingsReallocation',
@@ -1602,6 +1881,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     'interval',
     'monthDay',
     'count',
+    'days',
   };
 
   /// Inputs that choose a money account.
@@ -1646,6 +1926,27 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           through: civilToday(),
         );
         return 'What you owe now: ${c.amount(owed)}';
+      }
+    }
+    if (input.key == 'amount' && recordType == 'budgetPeriod') {
+      final first = values['periodStart'] ?? '';
+      final series = c.snapshot.current
+          .where(
+            (r) => r.id == values['series'] || r.actionId == values['series'],
+          )
+          .firstOrNull;
+      final period = series == null || first.isEmpty
+          ? null
+          : budgetPeriods(
+              c.snapshot,
+              series.actionId,
+              first,
+            ).where((p) => p.start == first).firstOrNull;
+      if (period != null) {
+        final name = periodHeading(period.start, lastDay(period.endExclusive));
+        return c.amountsHidden
+            ? 'For $name. Other periods keep their limit.'
+            : 'For $name. Other periods keep ${c.amount(period.terms.amount)}.';
       }
     }
     if (input.key == 'amount' && recordType == 'reservation') {
@@ -1958,6 +2259,24 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final key = input.key, label = input.label;
     if (key == 'acknowledge') return consentInput();
     if (key == 'weekdays') return weekdayInput();
+    if (key == 'from' && recordType == 'budgetSeries') {
+      final choices = fromChoices;
+      // A new pattern leaves only the next period to choose.
+      if (!choices.containsKey(values['from']) && choices.isNotEmpty) {
+        values['from'] = choices.keys.first;
+      }
+      return pickInput(
+        key,
+        label,
+        choices,
+        required: true,
+        info: input.info,
+        helper: patternChanged
+            ? 'A new repeat pattern starts with the next period.'
+            : null,
+        onChanged: (_) => picked(key),
+      );
+    }
     if (dateKeys.contains(key)) {
       return dateInput(
         key,
@@ -2038,6 +2357,16 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ]),
       for (final input in shown.where((i) => !i.more)) ...[
         fieldFor(input),
+        if (input.key == 'end' && firstPeriod != null)
+          Padding(
+            key: const ValueKey('native-first-period'),
+            padding: gapAbove(),
+            child: Text(
+              firstPeriod!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: CraftTheme.of(context).secondary),
+            ),
+          ),
         if (input.key == 'account' && needsConsent) consentInput(),
         if (input.key == 'splitMode' &&
             recordType != 'installment' &&
@@ -2055,6 +2384,21 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ),
       ],
       if (needsConsent && !shown.any((i) => i.key == 'account')) consentInput(),
+      if (recordType == 'recordDetails')
+        Padding(
+          key: const ValueKey('native-details-help'),
+          padding: gapAbove(),
+          child: Text(
+            switch (values['recordKind']) {
+              'debt' => 'Amounts, dates and the schedule are changed from the debt’s other actions.',
+              'card' => 'The credit limit and statements are changed from the card’s other actions.',
+              'account' => 'The account type and the day its balance starts stay as they are.',
+              _ => 'Whether it’s for spending or income stays as it is.',
+            },
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: CraftTheme.of(context).secondary),
+          ),
+        ),
     ];
   }
 
@@ -2526,11 +2870,31 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'recurrenceLink' => '${_record('rule')} linked',
       'recurrenceUnlink' => 'Link removed · ${_record('link')}',
       'fileDetach' => 'Archived link · ${_record('file')}',
+      'budgetPeriod' => () {
+        final first = values['periodStart'] ?? '';
+        final series = c.snapshot.current
+            .where(
+              (r) => r.id == values['series'] || r.actionId == values['series'],
+            )
+            .firstOrNull;
+        return '${series?.title ?? 'Budget'} · ${first.isEmpty ? 'one period' : civilLabel(first)}';
+      }(),
       _ => null,
     };
   }
 
   Map<String, String> commandValues(String? rows) {
+    if (recordType == 'recordDetails') {
+      // Only the record, the version it started from and its labels.
+      return {
+        for (final key in const ['recordKind', 'record', 'version'])
+          key: values[key] ?? '',
+        'date': civilToday(),
+        for (final key in recordDetailKeys[values['recordKind']] ?? const [])
+          key: answer(key),
+        if (answer('reason').isNotEmpty) 'reason': answer('reason'),
+      };
+    }
     final v = Map<String, String>.from(values)
       ..remove('installmentCount')
       ..remove('totalAmount')
@@ -2551,10 +2915,42 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         }.contains(widget.operation)) {
       v['reference'] = 'Entered by me';
     }
-    if (recordType == 'budget') {
+    if (recordType == 'budget' && answer('repeat').isNotEmpty) {
+      // A repeating budget: one record whose periods are worked out.
+      v
+        ..remove('lastDay')
+        ..remove('endExclusive')
+        ..addAll(repeatPattern);
+      v['from'] = answer('start');
+      v['end'] = answer('end');
+    } else if (recordType == 'budget') {
       final last = answer('lastDay');
       v['endExclusive'] = last.isEmpty ? '' : addCivilDays(last, 1);
-      v.remove('lastDay');
+      v.removeWhere(
+        (k, _) => const {
+          'lastDay',
+          'repeat',
+          'day',
+          'dayA',
+          'dayB',
+          'weekday',
+          'days',
+          'end',
+          'continues',
+        }.contains(k),
+      );
+    }
+    if (recordType == 'budgetSeries') {
+      v.addAll(repeatPattern);
+      final now = seriesNow, old = widget.replacing!.values;
+      v['from'] = now == null
+          // Not started: from its first day. Stopped: the rules keep it.
+          ? (civilToday().compareTo(old['start']!) < 0
+                ? old['start']!
+                : old['from']!)
+          : patternChanged
+          ? now.endExclusive
+          : answer('from');
     }
     if (recordType == 'installment') {
       if (builtPlan) v['schedule'] = rows!;

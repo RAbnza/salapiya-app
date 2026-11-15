@@ -65,6 +65,9 @@ String moneyLabel(LocalRevision r) {
     'installment' => 'Installment plan',
     'installmentApplication' => 'Payment matched to an installment',
     'budget' => 'Budget',
+    'budgetSeries' => 'Repeating budget',
+    'budgetPeriod' => 'One period’s limit',
+    'recordDetails' => 'Details changed',
     'savingsGoal' => 'Savings goal',
     'reservation' => 'Money set aside',
     'savingsReallocation' => 'Money moved between goals',
@@ -774,6 +777,11 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
       'recurrenceLink',
       'recurrenceUnlink',
     };
+    if (type == 'recordDetails') {
+      return const RecordActions(
+        blocked: 'Use Edit details on the record to change this again.',
+      );
+    }
     if (owned.contains(type)) {
       return const RecordActions(
         blocked:
@@ -791,6 +799,7 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
     final replaceable = const {'debtSchedule', 'recurrence'}.contains(type);
     final permanent = const {
       'budget',
+      'budgetSeries',
       'savingsGoal',
       'recurrence',
     }.contains(type);

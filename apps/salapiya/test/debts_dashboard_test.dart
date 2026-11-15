@@ -100,7 +100,7 @@ void main() {
     double text = 1,
     Brightness brightness = Brightness.light,
   }) {
-    final debt = demoOverviewSnapshot(civilToday()).current
+    final debt = demoSample(civilToday()).current
         .firstWhere((r) => r.title == title && r.kind != 'expense');
     return app(
       tester,
@@ -645,16 +645,23 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('debt-more')));
       await tester.pump();
-      for (final key in const [
+      const keys = [
+        'debt-edit-details',
         'debt-edit-schedule',
         'debt-update-amounts',
         'debt-break-down',
         'debt-lender-charge',
         'debt-early-payoff',
         'debt-view-record',
-      ]) {
+      ];
+      for (final key in keys) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
+      // Edit details is first and View record last.
+      final tops = [
+        for (final key in keys) tester.getTopLeft(find.byKey(ValueKey(key))).dy,
+      ];
+      expect(tops, orderedEquals([...tops]..sort()));
     });
 
     testWidgets('a closed debt offers no new payment', (tester) async {

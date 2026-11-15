@@ -302,6 +302,22 @@ The real schema declares the referenced UQs before adding circular deferred FKs.
 
 `change_kind=create` requires revision_no=1 and no previous revision. Replace/void requires the immediately preceding revision of the same action and a nonblank reason. A void has reversal journals but no new economic journals. The latest revision pointer must equal the highest finalized revision, enforced at commit. Financial-action kind can be corrected through a new revision only if dependent typed links/refunds/payments are corrected consistently; otherwise reject and require an explicit dependent-record resolution. This avoids trapping an incorrectly classified receipt permanently while preventing an incompatible rewrite underneath existing allocations.
 
+**Details changes (0.8, rule R5).** Labels don't need a correction. A debt's name, lender, type and notes, a card's name, issuer and notes, an account's name, institution and notes, and a category's name change through a details record that keeps the earlier labels. In the app's own tables it's one more revision on the existing command path, with no new table on either side:
+
+| Where | What it is |
+| --- | --- |
+| Revision | `kind` `adjustment`, `financeType` `recordDetails`, amount 0, no postings, no `source`. Its title is the new name. |
+| Values | `recordKind` (`debt`, `card`, `account`, `category`), `record` (a debt's or card's action id, or the account's or category's id), `version` (the details version it started from, `0` for the first), every label of that kind, an optional `reason`, `date`. Nothing else. |
+| History | A later change for the same record replaces the earlier one through `previous`, so the chain is the record's label history. |
+| Reading | `LocalSnapshot.labelled` on the device lays the latest labels over accounts, categories and each debt's and card's current version. The stored rows never change: `local_account`, `local_category`, `salapiya_p2.account` and `salapiya_p2.category` keep the name each row was created with, and their unique-name constraints and indexes stay as they are. |
+| Server | `20261115004800_p8_record_details.sql`: `salapiya_p2.p8_details` (the change in force for a record), `p8_name_taken` (a name another record shows now or was created with) and a `plan` wrapper. No table, index, stream or stored row changes. |
+
+Amounts, dates and links still change only through the correction rules above. The rules are in [DOMAIN_RULES](DOMAIN_RULES.md#details-changes).
+
+**Repeating budgets (0.8, rule R2)** are two more revision types on the same path, also with no new table: `budgetSeries` (one record whose periods are worked out from its versions, never stored) and `budgetPeriod` (one period's own limit). `20261115004700_p8_budget_series.sql` adds `salapiya_p2.p8_budget_next`, `p8_budget_periods` and a `plan` wrapper. The rules are in [DOMAIN_RULES V2-C](DOMAIN_RULES.md#repeating-budgets-08-rule-r2).
+
+A device on 0.7.0 can't replay these three types. It keeps syncing until its profile gets the first one, then stops with "This version of Salapiya reads your records differently from the service. Update Salapiya to keep syncing." Its records are safe, and it catches up once it's updated.
+
 #### 5.3 Posting classification
 
 | Column | Allowed values / applicability | Meaning |

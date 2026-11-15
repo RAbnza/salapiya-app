@@ -10,7 +10,7 @@ import '../p0/exact_money.dart';
 import 'card_cards.dart';
 import 'card_data.dart';
 import 'debt_cards.dart' show civilDay;
-import 'finance_screen.dart' show formTitles;
+import 'finance_screen.dart' show detailsInitial, formTitles;
 import 'money_cards.dart';
 import 'money_data.dart';
 
@@ -68,6 +68,17 @@ class CardDetailView extends StatelessWidget {
       key: const ValueKey('card-more'),
       tooltip: 'More actions',
       items: [
+        MenuItemButton(
+          key: const ValueKey('card-edit-details'),
+          leadingIcon: const Icon(Icons.edit_outlined),
+          onPressed: () => actions.form(
+            'recordDetails',
+            formTitles['recordDetails']!,
+            initial: detailsInitial(source.snapshot, 'card', card.actionId),
+          ),
+          child: Text(formTitles['recordDetails']!),
+        ),
+        const Divider(height: 1),
         for (final (key, op, icon) in items)
           MenuItemButton(
             key: ValueKey(key),

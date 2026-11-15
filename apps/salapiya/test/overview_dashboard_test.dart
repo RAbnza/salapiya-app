@@ -737,7 +737,7 @@ void main() {
         final progress = overviewDebtProgress(s, day);
         expect(progress.map((p) => p.statusLabel), contains('Settled'));
         expect(progress.map((p) => p.statusLabel), contains('Overdue'));
-        expect(activeBudgets(s, day), hasLength(5));
+        expect(activeBudgets(s, day), hasLength(6));
         final cards = CardsSummary(cardRows(s, day));
         expect(cards.cards, hasLength(3));
         expect(cards.cards.any((c) => c.over > BigInt.zero), isTrue);
@@ -1193,5 +1193,71 @@ void main() {
       await everyTab(tester, 'empty');
       expect(find.text('No accounts yet'), findsOneWidget);
     });
+  });
+
+  group('Budgets card with a repeating budget', () {
+    testWidgets(
+      'each row names its own period, and mixed periods have no gauge',
+      (tester) async {
+        final s = demoSample(today);
+        final rows = activeBudgets(s, today);
+        final everything = rows.singleWhere((b) => b.repeats);
+        expect(everything.budget.title, 'Everything else');
+        await pump(
+          tester,
+          BudgetsCard(
+            budgets: rows,
+            amount: (v) => phpDecimal(v),
+            onOpen: () {},
+          ),
+        );
+        expect(find.text('Repeats'), findsOneWidget);
+        expect(
+          find.byKey(ValueKey('budget-period-${everything.budget.actionId}')),
+          findsOneWidget,
+        );
+        // The demo's repeating budget is monthly on the 1st, so every budget
+        // shares one period and the gauge can add them up.
+        expect(sameBudgetTerms(rows), isTrue);
+        expect(find.byKey(const ValueKey('budget-gauge')), findsOneWidget);
+        // Take one whose period differs: no total across different periods.
+        final own = everything.period!;
+        final shifted = BudgetProgress.period(
+          BudgetPeriod(
+            own.series,
+            own.terms,
+            addCivilDays(own.start, 1),
+            own.endExclusive,
+            null,
+          ),
+          everything.spent,
+        );
+        await pump(
+          tester,
+          BudgetsCard(
+            budgets: [...rows.where((b) => !b.repeats), shifted],
+            amount: (v) => phpDecimal(v),
+            onOpen: () {},
+          ),
+        );
+        expect(find.byKey(const ValueKey('budget-gauge')), findsNothing);
+        expect(find.text('Repeats'), findsOneWidget);
+      },
+    );
+
+    test(
+      'the demo’s repeating budget has past periods, one with its own limit',
+      () {
+        final s = demoSample(today);
+        final series = s.current.singleWhere(
+          (r) => financeType(r) == 'budgetSeries',
+        );
+        final past = pastBudgetPeriods(s, series.actionId, today);
+        expect(past, hasLength(3));
+        expect(past.first.period!.own, isNotNull);
+        expect(past.first.limit, BigInt.from(250000));
+        expect(past.last.limit, BigInt.from(150000));
+      },
+    );
   });
 }

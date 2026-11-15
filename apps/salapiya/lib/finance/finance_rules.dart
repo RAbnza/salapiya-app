@@ -18,7 +18,218 @@ const nativeFinanceCommands = {
   'installmentApplication',
   'financeCorrection',
   'financeReversal',
+  'recordDetails',
 };
+
+// Details changes (0.8, rule R5). A record's labels change through their own
+// record; the record underneath and everything that depends on it stay as
+// they are. The server repeats this in 20261115004800_p8_record_details.sql,
+// against the same fixture.
+
+/// The record types whose labels can change, and the kind each one is.
+const recordDetailKinds = {
+  'debtImport': 'debt',
+  'borrowing': 'debt',
+  'creditCard': 'card',
+};
+
+/// The labels each kind of record has. Nothing else can change this way.
+const recordDetailKeys = {
+  'debt': ['name', 'lender', 'debtType', 'notes'],
+  'card': ['name', 'issuer', 'notes'],
+  'account': ['name', 'institution', 'notes'],
+  'category': ['name'],
+};
+
+/// The last details change on a record, in force or not.
+LocalRevision? recordDetailsOf(LocalSnapshot s, String kind, String record) => s
+    .stored
+    .current
+    .where(
+      (r) =>
+          financeType(r) == 'recordDetails' &&
+          r.values['recordKind'] == kind &&
+          r.values['record'] == record,
+    )
+    .lastOrNull;
+
+/// A record's labels as they were saved with it, or null if it isn't there.
+/// [record] is a debt's or card's action id, or an account's or category's id.
+Map<String, String>? storedRecordLabels(
+  LocalSnapshot s,
+  String kind,
+  String record,
+) {
+  s = s.stored;
+  switch (kind) {
+    case 'account':
+      final a = s.accounts.where((a) => a.id == record).firstOrNull;
+      return a == null
+          ? null
+          : {'name': a.name, 'institution': a.institution, 'notes': a.notes};
+    case 'category':
+      final c = s.categories.where((c) => c.id == record).firstOrNull;
+      return c == null ? null : {'name': c.name};
+    case 'debt' || 'card':
+      final r = s.current
+          .where(
+            (r) =>
+                r.actionId == record &&
+                recordDetailKinds[financeType(r)] == kind,
+          )
+          .firstOrNull;
+      return r == null
+          ? null
+          : {
+              for (final k in recordDetailKeys[kind]!)
+                k: k == 'name' ? r.title : r.values[k] ?? '',
+            };
+    default:
+      return null;
+  }
+}
+
+/// A record's labels as screens show them: its last details change, unless
+/// the debt or card itself has a later version.
+Map<String, String>? recordLabels(LocalSnapshot s, String kind, String record) {
+  s = s.stored;
+  final own = storedRecordLabels(s, kind, record);
+  final d = recordDetailsOf(s, kind, record);
+  if (own == null || d == null) return own;
+  if (kind == 'debt' || kind == 'card') {
+    final current = s.current.firstWhere(
+      (r) => r.actionId == record && recordDetailKinds[financeType(r)] == kind,
+    );
+    if (s.revisions.indexOf(current) > s.revisions.indexOf(d)) return own;
+  }
+  return {for (final k in recordDetailKeys[kind]!) k: d.values[k] ?? ''};
+}
+
+/// Whether another card, account or category shows [name] now, or was
+/// created with it. A name stays with the record that first had it.
+bool recordNameTaken(
+  LocalSnapshot s,
+  String kind,
+  String name, {
+  String? except,
+}) {
+  s = s.stored;
+  final wanted = name.trim().toLowerCase();
+  final others = switch (kind) {
+    'account' => s.accounts.map((a) => a.id),
+    'category' => s.categories.map((c) => c.id),
+    _ =>
+      s.current
+          .where((r) => financeType(r) == 'creditCard')
+          .map((r) => r.actionId),
+  };
+  return others
+      .where((id) => id != except)
+      .any(
+        (id) =>
+            storedRecordLabels(s, kind, id)!['name']!.toLowerCase() == wanted ||
+            recordLabels(s, kind, id)!['name']!.trim().toLowerCase() == wanted,
+      );
+}
+
+LocalPlan planRecordDetails(LocalSnapshot s, LocalCommand command) {
+  final v = Map<String, String>.from(command.values);
+  String raw(String key) => v[key] ?? '';
+  final kind = raw('recordKind');
+  final keys = recordDetailKeys[kind];
+  if (keys == null) {
+    reject('This record’s details can’t be changed here.');
+  }
+  const own = {'date', 'record', 'recordKind', 'version', 'reason'};
+  if (!keys.every(v.containsKey) ||
+      v.keys.any((k) => !keys.contains(k) && !own.contains(k))) {
+    reject(
+      'Only a record’s name and details change here. Amounts and dates are changed from the record’s own actions.',
+    );
+  }
+  final date = civilDate(raw('date'));
+  // A debt or card is named by any of its versions; it's stored by the first.
+  final record = kind == 'debt' || kind == 'card'
+      ? s.current
+                .where(
+                  (r) =>
+                      (r.id == raw('record') || r.actionId == raw('record')) &&
+                      recordDetailKinds[financeType(r)] == kind,
+                )
+                .firstOrNull
+                ?.actionId ??
+            ''
+      : raw('record');
+  final now = recordLabels(s, kind, record);
+  if (now == null) {
+    reject(
+      'This record isn’t available any more. Go back and choose it again.',
+    );
+  }
+  final last = recordDetailsOf(s, kind, record);
+  if (raw('version') != '${last?.number ?? 0}') {
+    reject('These details changed. Open them again.');
+  }
+  if (keys.every((k) => raw(k).trim() == now[k]!.trim())) {
+    reject('Nothing changed. Edit a detail, or go back.');
+  }
+  final name = raw('name').trim();
+  final longest = kind == 'account' || kind == 'category' ? 200 : 2000;
+  if (name.isEmpty || name.length > longest) {
+    reject('Enter a name, up to $longest characters.', field: 'name');
+  }
+  if (raw('reason').trim().length > 2000) {
+    reject('Use at most 2000 characters.', field: 'reason');
+  }
+  if (kind == 'debt') {
+    final lender = raw('lender').trim();
+    if (lender.isEmpty || lender.length > 200) {
+      reject('Enter the lender, up to 200 characters.', field: 'lender');
+    }
+    if (![
+      'personal_loan',
+      'installment_loan',
+      'bnpl',
+      'flexible_manual',
+    ].contains(raw('debtType'))) {
+      reject('Choose a debt type.', field: 'debtType');
+    }
+  }
+  if (kind == 'card') {
+    final issuer = raw('issuer').trim();
+    if (issuer.isEmpty || issuer.length > 200) {
+      reject('Enter the issuer, up to 200 characters.', field: 'issuer');
+    }
+  }
+  if (kind != 'debt' && recordNameTaken(s, kind, name, except: record)) {
+    reject(switch (kind) {
+      'card' => 'You already have a card with this name.',
+      'account' => 'You already have an account with this name.',
+      _ => 'You already have a category with this name.',
+    }, field: 'name');
+  }
+  v['record'] = record;
+  v['financeType'] = 'recordDetails';
+  v['financeContract'] = '1';
+  return LocalPlan(
+    revision: LocalRevision(
+      id: command.id,
+      actionId: last?.actionId ?? command.id,
+      kind: 'adjustment',
+      change: last == null ? 'create' : 'replace',
+      date: date,
+      title: name,
+      amount: BigInt.zero,
+      values: Map.unmodifiable(v),
+      postings: const [],
+      number: (last?.number ?? 0) + 1,
+      previous: last?.id,
+    ),
+    effects: [
+      'Only the details change. The record and everything on it stay as they are, and no money moves.',
+    ],
+  );
+}
 
 String financeType(LocalRevision r) => r.values['financeType'] ?? r.kind;
 
@@ -80,6 +291,7 @@ bool financeDependsOn(LocalRevision r, LocalRevision source) =>
     r.values['scheduleSource'] == source.id;
 
 LocalPlan planNativeFinance(LocalSnapshot s, LocalCommand command) {
+  if (command.kind == 'recordDetails') return planRecordDetails(s, command);
   final values = Map<String, String>.from(command.values);
   var operation = command.kind == 'expense' ? 'cardPurchase' : command.kind;
   LocalRevision? replaced;
@@ -90,6 +302,9 @@ LocalPlan planNativeFinance(LocalSnapshot s, LocalCommand command) {
         !nativeFinanceCommands.contains(financeType(replaced)) ||
         replaced.values.containsKey('sharedGroup')) {
       reject('This record can’t be changed here. Open its current version.');
+    }
+    if (financeType(replaced) == 'recordDetails') {
+      reject('A details change isn’t corrected. Use Edit details again.');
     }
     if ((values['reason'] ?? '').trim().isEmpty) {
       reject('Say why you’re changing this.');
@@ -105,6 +320,7 @@ LocalPlan planNativeFinance(LocalSnapshot s, LocalCommand command) {
         operation == 'financeReversal' &&
             [
               'budget',
+              'budgetSeries',
               'savingsGoal',
               'recurrence',
             ].contains(financeType(replaced))) {

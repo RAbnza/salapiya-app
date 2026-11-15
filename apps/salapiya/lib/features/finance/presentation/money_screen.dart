@@ -92,7 +92,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
       'Activity' => of(s.accounts.where((a) => !a.archived).length, 'account'),
       'Cards' => of(count('creditCard'), 'card'),
       'Planning' =>
-        '${of(count('budget'), 'budget')} · ${of(count('savingsGoal'), 'goal')}',
+        '${of(count('budget') + count('budgetSeries'), 'budget')} · ${of(count('savingsGoal'), 'goal')}',
       'Reports' when report.problem(money.today) == null => periodHeading(
         report.range(money.today).$1,
         report.range(money.today).$2,

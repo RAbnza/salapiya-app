@@ -155,7 +155,39 @@ void main() {
         expect(find.text('Monthly'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('debt-more')));
         expect(find.text('Edit schedule'), findsOneWidget);
+        // Edit details leads the menu, above the debt's own actions.
+        expect(
+          tester.getTopLeft(find.text('Edit details')).dy,
+          lessThan(tester.getTopLeft(find.text('Edit schedule')).dy),
+        );
         await localTap(tester, find.byKey(const ValueKey('debt-more')));
+
+        // A details change renames it on the page; its schedule is untouched.
+        await tester.runAsync(() async {
+          await f.store.commit(
+            LocalCommand(
+              id: newLocalId(),
+              owner: f.store.owner,
+              expectedVersion: (await f.store.snapshot()).version,
+              kind: 'recordDetails',
+              values: {
+                'date': '2026-10-21',
+                ...detailsInitial(
+                  controller.snapshot,
+                  'debt',
+                  ids['Overdue loan']!,
+                )..remove('date'),
+                'name': 'Renamed loan',
+              },
+            ),
+          );
+          await controller.reload();
+        });
+        await tester.pump();
+        await localSettle(tester);
+        expect(find.text('Renamed loan'), findsWidgets);
+        expect(find.text('Overdue loan'), findsNothing);
+        expect(find.text('Last scheduled payment'), findsOneWidget);
 
         await tester.pumpWidget(
           _app(
