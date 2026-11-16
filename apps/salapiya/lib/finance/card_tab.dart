@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-import '../app/demo_routes.dart';
+import '../app/history_data.dart' show HistoryPart, HistoryScope;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart' show ActivityCard, civilLabel;
 import '../design_system/kit/kit.dart';
 import 'card_cards.dart';
 import 'card_data.dart';
 import 'debt_cards.dart' show dueWhen;
 import 'finance_screen.dart' show formTitles;
-import 'money_cards.dart';
 import 'money_data.dart';
 
 /// "What do I owe on my cards, what's due, and how much credit is left?"
@@ -170,16 +170,10 @@ class CardsTab extends StatelessWidget {
                 MenuItemButton(
                   key: const ValueKey('cards-history'),
                   leadingIcon: const Icon(Icons.history),
-                  onPressed: () => openDemoPage<void>(
+                  onPressed: () => showHistory(
                     context,
-                    RecordHistoryPage(
-                      source: source,
-                      title: 'Card history',
-                      empty: 'Everything on your cards shows here.',
-                      types: cardRecordTypes,
-                    ),
-                    'money/card-history',
-                    title: 'Card history',
+                    part: HistoryPart.money,
+                    scope: HistoryScope.cards,
                   ),
                   child: const Text('History'),
                 ),

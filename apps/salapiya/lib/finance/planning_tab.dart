@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/history_data.dart' show HistoryPart, HistoryScope;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'finance_screen.dart' show formTitles;
-import 'money_cards.dart';
 import 'money_data.dart';
 import 'planning_cards.dart';
 import 'planning_data.dart';
@@ -259,16 +260,10 @@ class PlanningTab extends StatelessWidget {
           MenuItemButton(
             key: const ValueKey('planning-history'),
             leadingIcon: const Icon(Icons.history),
-            onPressed: () => openDemoPage<void>(
+            onPressed: () => showHistory(
               context,
-              RecordHistoryPage(
-                source: source,
-                title: 'Planning history',
-                empty: 'Budgets, goals and recurring items show here.',
-                types: {...nativePlanningCommands, ...nativeRecurrenceCommands},
-              ),
-              'money/planning-history',
-              title: 'Planning history',
+              part: HistoryPart.money,
+              scope: HistoryScope.planning,
             ),
             child: const Text('History'),
           ),

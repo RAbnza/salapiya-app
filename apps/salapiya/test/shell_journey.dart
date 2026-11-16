@@ -64,10 +64,13 @@ Future<void> shellJourney(WidgetTester tester) async {
   await tester.pumpWidget(SalapiyaApp(settings: settings, session: session));
   await tester.pumpAndSettle();
   expect(find.byType(SalapiyaShell), findsOneWidget);
-  expect(find.text('Available money'), findsOneWidget);
-  expect(find.text('₱29,300.75'), findsOneWidget);
+  // Android opens on Money, which has no Overview to come back to (R11).
+  final android = defaultTargetPlatform == TargetPlatform.android;
+  expect(find.text('Available money'), findsWidgets);
+  expect(find.text('₱29,300.75'), android ? findsWidgets : findsOneWidget);
 
   for (final destination in AppDestination.values) {
+    if (android && destination == AppDestination.overview) continue;
     final control = find.byKey(ValueKey('nav-${destination.name}'));
     if (control.evaluate().isEmpty) {
       await tapVisible(
@@ -83,7 +86,10 @@ Future<void> shellJourney(WidgetTester tester) async {
     }
     expect(tester.takeException(), isNull);
   }
-  await tapVisible(tester, find.byKey(const ValueKey('nav-overview')));
+  await tapVisible(
+    tester,
+    find.byKey(ValueKey(android ? 'nav-money' : 'nav-overview')),
+  );
   if (find.byTooltip('Collapse sidebar').evaluate().isNotEmpty) {
     await tester.tap(find.byTooltip('Collapse sidebar'));
     await tester.pumpAndSettle();
@@ -92,11 +98,16 @@ Future<void> shellJourney(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
   // Overview links switch to the section and tab; Back (Alt+← on Windows)
-  // returns to Overview.
+  // returns to Overview. On Android, Back from a section lands on Money.
   final desktop = defaultTargetPlatform == TargetPlatform.windows;
-  await tapVisible(tester, find.byKey(const ValueKey('overview-available')));
-  expect(find.text('Accounts'), findsWidgets);
-  expect(find.text('Cash wallet'), findsWidgets);
+  await tapVisible(
+    tester,
+    find.byKey(ValueKey(android ? 'nav-life' : 'overview-available')),
+  );
+  if (!android) {
+    expect(find.text('Accounts'), findsWidgets);
+    expect(find.text('Cash wallet'), findsWidgets);
+  }
   if (desktop) {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);

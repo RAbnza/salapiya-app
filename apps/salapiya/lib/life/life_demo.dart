@@ -1006,6 +1006,7 @@ LifeSource demoLifeSource(BuildContext context, PrototypeSession session) {
     hidden: session.hideAmounts,
     amount: session.amount,
     records: life.records,
+    log: life.log,
     snapshot: s,
     writer: writer,
     visible: hub.calendarShown,

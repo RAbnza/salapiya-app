@@ -11,6 +11,8 @@ import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
 import 'demo_routes.dart';
 import 'getting_started.dart';
+import 'history_data.dart';
+import 'history_page.dart';
 import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
@@ -74,6 +76,17 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         home: sharedHub.showChooser,
       );
     };
+    navigation.openHistory = (part, scope, query) {
+      history.show(
+        scope: HistoryScope.values.where((s) => s.label == scope).firstOrNull,
+        query: query,
+      );
+      navigation.select(AppDestination.history, tab: part ?? 'All');
+    };
+    history.openGroup = (group) {
+      sharedHub.choose(group);
+      navigation.select(AppDestination.shared, tab: 'History');
+    };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final life = session.life;
@@ -104,6 +117,29 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// on show and its records survive a change of tab.
   late final sharedHub = SharedHub(session)
     ..openConnection = () => utilities('Connection');
+
+  /// History's index and what its section shows; also read by the Windows
+  /// Overview's Recent and by search.
+  late final history = HistoryFeed(session, sharedHub);
+
+  /// Android has no Overview (R11): its dock starts at Money, the app opens
+  /// there and Back lands there. Decided once, on the first build.
+  bool placed = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (placed) return;
+    placed = true;
+    if (!isDesktop(context)) {
+      navigation
+        ..home = AppDestination.money
+        ..hidden = const {AppDestination.overview};
+      if (navigation.destination == AppDestination.overview) {
+        navigation.destination = AppDestination.money;
+      }
+    }
+  }
+
   final scrolls = [for (final _ in AppDestination.values) ScrollController()];
   final newMenu = MenuController();
   final newFirstItem = FocusNode(debugLabel: 'New menu first item');
@@ -119,6 +155,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     }
     navigation.dispose();
     newFirstItem.dispose();
+    history.dispose();
     sharedHub.dispose();
     profileTab.dispose();
     settingsTab.dispose();
@@ -343,12 +380,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   Map<AppDestination, List<String>> get sectionTabs {
     return {
       AppDestination.money: moneyShownTabs(session),
-      AppDestination.debts: const [
-        'Summary',
-        'Schedule',
-        'Payments',
-        'History',
-      ],
+      // Debts' History tab became History › Debts (0.8).
+      AppDestination.debts: const ['Summary', 'Schedule', 'Payments'],
       AppDestination.shared: const [
         'Bills',
         'Payments',
@@ -448,7 +481,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   List<GoToEntry> get goToEntries {
     final created = <String>{};
     return [
-      for (final destination in AppDestination.values)
+      for (final destination in navigation.shown)
         GoToEntry(
           destination.label,
           icon: destinationIcon(destination),
@@ -465,7 +498,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             group: 'Tabs',
             onSelected: () => navigation.select(destination, tab: tab),
           ),
-      for (final destination in AppDestination.values)
+      for (final destination in navigation.shown)
         for (final item in newItemsFor(destination))
           // One entry per label: Debts' and Money's debt payment share one.
           if (created.add(item.$2))
@@ -507,7 +540,42 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     ];
   }
 
-  void goTo() => showGoTo(context, goToEntries);
+  void goTo() => showGoTo(context, goToEntries, records: historyResults);
+
+  /// Search's records: History's first five matches for [query], then "See
+  /// all N in History", which opens History with the same words.
+  List<GoToEntry> historyResults(String query) {
+    final content = navigation.navigatorKey.currentContext ?? context;
+    final found = history.index(content).where(query: query);
+    if (found.isEmpty) return const [];
+    return [
+      for (final e in found.take(5))
+        GoToEntry(
+          e.words.title.isEmpty ? e.words.what : e.words.title,
+          where: '${e.words.what} · ${e.part.label}',
+          icon: destinationIcon(switch (e.part) {
+            HistoryPart.money => AppDestination.money,
+            HistoryPart.debts => AppDestination.debts,
+            HistoryPart.groups => AppDestination.shared,
+            HistoryPart.life => AppDestination.life,
+          }),
+          amount: e.words.amount,
+          id: 'goto-record-${e.id}',
+          group: goToRecords,
+          onSelected: () => history.open(
+            navigation.navigatorKey.currentContext ?? context,
+            e,
+          ),
+        ),
+      GoToEntry(
+        'See all ${found.length} in History',
+        icon: Icons.history,
+        id: 'goto-records-all',
+        group: goToRecords,
+        onSelected: () => navigation.openHistory?.call(null, null, query),
+      ),
+    ];
+  }
 
   List<NewGroup> get newGroups => newGroupsFor(navigation.destination);
   List<NewItem> get newItems => newItemsFor(navigation.destination);
@@ -537,6 +605,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final money = moneyShownTabs(session);
     final life = lifeShownTabs(lifeHubOf(session));
     final debts = debtsShown(session);
+    // Log expense and Log income come first everywhere (0.8, F12), then the
+    // section's own.
+    const log = (
+      heading: 'Log',
+      items: <NewItem>[
+        ('Add expense', 'Log expense', Icons.remove_circle_outline),
+        ('Record income', 'Log income', Icons.add_circle_outline),
+      ],
+    );
     final List<NewGroup> groups = switch (destination) {
       AppDestination.overview => [
         (
@@ -605,9 +682,20 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           ],
         ),
       ],
-      AppDestination.debts => [
+      AppDestination.history => [
         (
           heading: null,
+          items: [
+            ...everyday,
+            if (life.contains('Tasks'))
+              ('Add task', 'Add task', Icons.check_circle_outline),
+          ],
+        ),
+      ],
+      AppDestination.debts => [
+        log,
+        (
+          heading: 'Debts',
           items: [
             ('Record payment', 'Log a debt payment', Icons.event_note_outlined),
             ('Add existing debt', 'Add a debt', Icons.add),
@@ -620,8 +708,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ],
       AppDestination.shared => [
+        log,
         (
-          heading: null,
+          heading: 'Groups',
           items: [
             ('Add shared expense', 'Add shared expense', Icons.people_outline),
             (
@@ -633,8 +722,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ],
       AppDestination.life => [
+        log,
         (
-          heading: null,
+          heading: 'Life',
           items: [
             ('Add task', 'Add task', Icons.check_circle_outline),
             ('Add event', 'Add event', Icons.event_outlined),
@@ -769,57 +859,110 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Pay credit card': 1,
   };
 
-  /// Android: the + button's bottom sheet. Each group under its heading
-  /// (none when there's only one), then the calculator after a divider.
+  /// Android: New's bottom sheet (the dock's last slot). Each group under its
+  /// heading (none when there's only one), then the calculator after a
+  /// divider. Money's is long, so it shows Log expense and Log income, then
+  /// Log a transfer and Add account, and the rest under More, which opens in
+  /// place (F12).
   Future<void> showNewSheet() async {
-    final groups = newGroups;
+    final all = newGroups;
+    final money = navigation.destination == AppDestination.money;
+    const top = {'Add expense', 'Record income'};
+    const pinned = {'Transfer money', 'account'};
+    final firstItems = [
+      for (final g in all)
+        for (final item in g.items)
+          if (top.contains(item.$1)) item,
+    ];
+    final pinnedItems = [
+      for (final g in all)
+        for (final item in g.items)
+          if (pinned.contains(item.$1)) item,
+    ];
+    final rest = <NewGroup>[
+      for (final g in all)
+        if ([
+              for (final item in g.items)
+                if (!top.contains(item.$1) && !pinned.contains(item.$1)) item,
+            ]
+            case final items when items.isNotEmpty)
+          (heading: g.heading, items: items),
+    ];
+    var more = false;
     const calculator = ('calculator', 'Calculator', Icons.calculate_outlined);
     final chosen = await showAppSheet<NewItem>(
       context,
       title: 'New',
       primary: null,
-      body: Builder(
-        builder: (context) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      body: StatefulBuilder(
+        builder: (context, setSheet) {
+          ListGroup rows(List<NewItem> items) => ListGroup(
+            leading: true,
+            children: [
+              for (final item in items)
+                ListRow(
+                  key: ValueKey('new-${item.$2}'),
+                  title: item.$2,
+                  leading: item.$3,
+                  onTap: () => Navigator.pop(context, item),
+                ),
+            ],
+          );
+          List<Widget> grouped(List<NewGroup> groups, {bool first = true}) => [
             for (final (i, group) in groups.indexed) ...[
               if (groups.length > 1 && group.heading != null)
                 _NewHeading(
                   group.heading!,
                   padding: EdgeInsets.fromLTRB(
                     ListRow.horizontalPadding,
-                    i == 0 ? 0 : Space.md,
+                    i == 0 && first ? 0 : Space.md,
                     ListRow.horizontalPadding,
                     Space.xs,
                   ),
                 ),
+              rows(group.items),
+            ],
+          ];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!money || firstItems.isEmpty)
+                ...grouped(all)
+              else ...[
+                rows(firstItems),
+                if (pinnedItems.isNotEmpty || rest.isNotEmpty)
+                  const Divider(height: Space.lg),
+                if (pinnedItems.isNotEmpty) rows(pinnedItems),
+                if (rest.isNotEmpty) ...[
+                  ListGroup(
+                    leading: true,
+                    children: [
+                      ListRow(
+                        key: const ValueKey('new-more'),
+                        title: 'More',
+                        leading: more ? Icons.expand_less : Icons.expand_more,
+                        onTap: () => setSheet(() => more = !more),
+                      ),
+                    ],
+                  ),
+                  if (more) ...grouped(rest, first: false),
+                ],
+              ],
+              const Divider(height: Space.lg),
               ListGroup(
                 leading: true,
                 children: [
-                  for (final item in group.items)
-                    ListRow(
-                      key: ValueKey('new-${item.$2}'),
-                      title: item.$2,
-                      leading: item.$3,
-                      onTap: () => Navigator.pop(context, item),
-                    ),
+                  ListRow(
+                    key: const ValueKey('new-calculator'),
+                    title: calculator.$2,
+                    leading: calculator.$3,
+                    onTap: () => Navigator.pop(context, calculator),
+                  ),
                 ],
               ),
             ],
-            const Divider(height: Space.lg),
-            ListGroup(
-              leading: true,
-              children: [
-                ListRow(
-                  key: const ValueKey('new-calculator'),
-                  title: calculator.$2,
-                  leading: calculator.$3,
-                  onTap: () => Navigator.pop(context, calculator),
-                ),
-              ],
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     if (chosen == null || !mounted) return;
@@ -878,14 +1021,57 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         : FinancialEditor(controller: finance, action: action);
   }
 
-  /// System Back and Esc: close the top page; on Android, return to Overview
-  /// before leaving the app.
+  /// System Back and Esc: close the top page; on Android, return to Money
+  /// (home) before leaving the app.
   void back(bool desktop) {
     if (navigation.hasPages) {
       navigation.navigatorKey.currentState?.maybePop();
     } else if (!desktop) {
-      select(AppDestination.overview);
+      select(navigation.home);
     }
+  }
+
+  /// A section's own create actions, without the Log expense and Log income
+  /// every New lists first: what a section's Windows header shows.
+  List<NewItem> ownItemsFor(AppDestination destination) => [
+    for (final group in newGroupsFor(destination))
+      if (group.heading != 'Log') ...group.items,
+  ];
+
+  /// What sync has to say on Android's status row. "On this device only"
+  /// and "Synced" say nothing that needs me, so the row goes (F6).
+  bool get statusQuiet {
+    final label = status.label.replaceFirst('Demo · ', '');
+    return label == 'On this device only' || label == 'Synced';
+  }
+
+  /// The bell's sheet, opened from Money's Needs you line.
+  void openNotifications() => NotificationsButton(
+    notices: notices,
+    coming: coming,
+    onSeeAll: openCalendar,
+    onSettings: () => openSettings('Notifications'),
+  ).sheet(context);
+
+  /// Money's Needs you line on a phone: what the bell's Needs you lists, and
+  /// how much of Coming up is overdue, in a few words. Null with nothing.
+  String? get needsYou {
+    final local = this.local;
+    final waiting = local == null
+        ? (session.pending ? 1 : 0)
+        : local.pendingCount + local.runtime.connected.sharedPendingCount;
+    final overdue = coming().where((r) => r.late).length;
+    final forMe = unopenedForMe(sharedHub).length;
+    final parts = [
+      if (overdue > 0) '$overdue overdue',
+      if (toConfirm > 0) '$toConfirm to confirm',
+      if (forMe > 0) '$forMe confirmed for you',
+      if (waiting > 0) '$waiting waiting to sync',
+      if (local != null && !session.local && session.syncLabel == 'Signed out')
+        'Sign in to sync',
+      if (session.needsReview) 'Sync needs review',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   void pointer(PointerDownEvent event) {
@@ -1076,6 +1262,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ),
     );
+    // On Android the status row shows only when sync has something to say
+    // (F6); then Hide amounts moves into the app bar. Windows below 600
+    // without the title bar keeps its row.
+    final statusRow = !(desktop && titleBar) && (desktop || !statusQuiet);
     // Windows keeps New and its menu button for Go to; Android has the
     // search button. On Windows the title bar has the bell when it is shown.
     final actions = [
@@ -1096,6 +1286,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           coming: coming,
           onSeeAll: openCalendar,
           onSettings: () => openSettings('Notifications'),
+        ),
+      if (!statusRow && !(desktop && titleBar))
+        HideAmountsButton(
+          hidden: session.hideAmounts,
+          onPressed: session.togglePrivacy,
         ),
       profile,
     ];
@@ -1138,8 +1333,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             ],
           )
         : _AppBarRow(
-            // Phones use the dock's names, so the bar keeps one row.
-            title: width == WidthClass.compact
+            // Phones use the dock's names, so the bar keeps one row. History
+            // says which chip is on ("History · Debts").
+            title: navigation.destination == AppDestination.history
+                ? history.heading(HistoryPart.named(navigation.tab))
+                : width == WidthClass.compact
                 ? dockLabel(navigation.destination)
                 : navigation.destination.label,
             logo: navigation.destination == AppDestination.overview,
@@ -1148,7 +1346,6 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     // The status row is as tall as its targets, and its spare height under
     // the pill is the header's gap on Android. On Windows the title bar
     // shows the sync state and Hide amounts instead, so the row is dropped.
-    final statusRow = !(desktop && titleBar);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         Space.pageGutter(width),
@@ -1196,6 +1393,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
       onNew: runNewLabelled,
+      history: history,
+      onHistory: () => select(AppDestination.history),
     ),
     AppDestination.money => MoneyScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),
@@ -1205,13 +1404,21 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         for (final item in newItemsFor(AppDestination.money).take(3))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+      home: isDesktop(context)
+          ? null
+          : (
+              onNew: runNewLabelled,
+              onDebts: () => select(AppDestination.debts),
+              needsYou: needsYou,
+              onNeedsYou: openNotifications,
+            ),
     ),
     AppDestination.debts => DebtsScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),
       session: session,
       initial: navigation.tabOf(destination),
       actions: [
-        for (final item in newItemsFor(AppDestination.debts))
+        for (final item in ownItemsFor(AppDestination.debts))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
     ),
@@ -1226,9 +1433,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       session: session,
       initial: navigation.tabOf(destination)!,
       actions: [
-        for (final item in newItemsFor(AppDestination.life))
+        for (final item in ownItemsFor(AppDestination.life))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+    ),
+    AppDestination.history => HistoryPage(
+      key: ValueKey(navigation.revisionOf(destination)),
+      feed: history,
+      part: HistoryPart.named(navigation.tabOf(destination)),
     ),
   };
 
@@ -1245,28 +1457,33 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         sizing: StackFit.expand,
         children: [
           for (final destination in AppDestination.values)
-            // A section's tabs swipe from anywhere in it, the empty space
-            // below a short tab included.
-            SwipeArea(
-              child: Scrollbar(
-                controller: scrolls[destination.index],
-                child: SingleChildScrollView(
-                  key: PageStorageKey('destination-${destination.name}'),
+            // A destination this platform doesn't have isn't built (Android's
+            // Overview).
+            if (navigation.hidden.contains(destination))
+              const SizedBox.shrink()
+            else
+              // A section's tabs swipe from anywhere in it, the empty space
+              // below a short tab included.
+              SwipeArea(
+                child: Scrollbar(
                   controller: scrolls[destination.index],
-                  // On Android the status row's spare height under the pill is
-                  // most of the gap above the page; 4 more, as pages start
-                  // (`SectionPage`), keeps it at large text, where the pill
-                  // fills the row.
-                  padding: EdgeInsets.fromLTRB(
-                    inset,
-                    isDesktop(context) ? Space.pageTop(width) : Space.xs,
-                    inset,
-                    Space.pageBottom(width) + (showDock ? dockHeight : 0),
+                  child: SingleChildScrollView(
+                    key: PageStorageKey('destination-${destination.name}'),
+                    controller: scrolls[destination.index],
+                    // On Android the status row's spare height under the pill is
+                    // most of the gap above the page; 4 more, as pages start
+                    // (`SectionPage`), keeps it at large text, where the pill
+                    // fills the row.
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      isDesktop(context) ? Space.pageTop(width) : Space.xs,
+                      inset,
+                      Space.pageBottom(width) + (showDock ? dockHeight : 0),
+                    ),
+                    child: section(destination),
                   ),
-                  child: section(destination),
                 ),
               ),
-            ),
         ],
       );
     },
@@ -1282,6 +1499,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           session,
           navigation,
           sharedHub,
+          history,
           widget.settings,
           ?local?.runtime.connected,
         ]),
@@ -1318,8 +1536,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             child: PopScope(
               canPop:
                   !paged &&
-                  (desktop ||
-                      navigation.destination == AppDestination.overview),
+                  (desktop || navigation.destination == navigation.home),
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop) back(desktop);
               },
@@ -1457,6 +1674,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                     }
                                                   },
                                                   child: ShellBottomBar(
+                                                    destinations:
+                                                        navigation.shown,
                                                     selected:
                                                         navigation.destination,
                                                     select: select,

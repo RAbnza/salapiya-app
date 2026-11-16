@@ -304,10 +304,15 @@ class ChipButton extends StatelessWidget {
     super.key,
     required this.icon,
     required this.onPressed,
+    this.spoken,
   });
   final String label;
   final IconData icon;
   final VoidCallback onPressed;
+
+  /// What screen readers hear, when the label alone doesn't say what the
+  /// chip does (a removable filter).
+  final String? spoken;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -317,7 +322,7 @@ class ChipButton extends StatelessWidget {
         container: true,
         onTap: onPressed,
         button: true,
-        label: label,
+        label: spoken ?? label,
         excludeSemantics: true,
         child: Pressable(
           onTap: onPressed,
@@ -525,9 +530,13 @@ class KpiTile extends StatelessWidget with PairCard {
     this.accent = false,
     this.labels = const [],
     this.compactSpark = false,
+    this.footer,
   });
   final IconData icon;
   final String label;
+
+  /// A link under the caption, such as Money's "You owe" on a phone.
+  final Widget? footer;
 
   /// Keeps the sparkline beside the value down to a narrower tile, so a tile
   /// with one isn't much taller than its neighbours without.
@@ -651,6 +660,7 @@ class KpiTile extends StatelessWidget with PairCard {
             const SizedBox(height: Space.sm),
             Text(caption!, style: text.bodySmall?.copyWith(color: c.secondary)),
           ],
+          if (footer != null) ...[const SizedBox(height: Space.sm), footer!],
         ],
       ),
     );
@@ -1270,6 +1280,10 @@ class CardMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     alignmentOffset: const Offset(0, Space.xs),
+    // The app's own overlay, not the shell's content navigator's: Android's
+    // dock is painted above that one, so a menu opened low on a page fell
+    // behind it.
+    useRootOverlay: true,
     menuChildren: items,
     builder: (context, controller, _) => AppIconButton(
       icon: icon,

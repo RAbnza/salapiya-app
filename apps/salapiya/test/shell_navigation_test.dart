@@ -155,21 +155,23 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: windows);
 
-  testWidgets('Android Overview links switch section and tab; Back returns', (
+  testWidgets('Android opens on Money, and Back from a section lands there', (
     tester,
   ) async {
     await pumpShell(tester, const Size(412, 900));
     final shell = shellOf(tester);
-    await tapVisible(tester, find.byKey(const ValueKey('overview-available')));
+    // No Overview on Android (R11).
     expect(shell.destination, AppDestination.money);
     expect(crumbs(tester), ['Money', 'Accounts']);
+    await tapVisible(tester, find.byKey(const ValueKey('nav-life')));
+    expect(shell.destination, AppDestination.life);
     expect(find.byType(FinancePage), findsNothing);
     expect(find.byKey(const ValueKey('floating-dock-surface')), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(shell.destination, AppDestination.overview);
-    expect(find.text('Available money'), findsOneWidget);
+    expect(shell.destination, AppDestination.money);
+    expect(find.text('Available money'), findsWidgets);
     expect(tester.takeException(), isNull);
   }, variant: android);
 
@@ -203,16 +205,16 @@ void main() {
     expect(crumbs(tester), ['Money', 'Activity']);
     await swipe('money-tabs', Space.xxxl * 2);
     expect(crumbs(tester), ['Money', 'Accounts']);
-    // Back retraces the swipes, then the switch to Money.
+    // Back retraces the swipes.
     await shell.goBack();
     await tester.pumpAndSettle();
     expect(crumbs(tester), ['Money', 'Activity']);
     await shell.goBack();
     await tester.pumpAndSettle();
     expect(crumbs(tester), ['Money', 'Accounts']);
-    await shell.goBack();
-    await tester.pumpAndSettle();
-    expect(shell.destination, AppDestination.overview);
+    // The app opened on Money, so there's nothing further back.
+    expect(shell.canGoBack, isFalse);
+    expect(shell.destination, AppDestination.money);
 
     // Life skips a tab hidden in its preferences, and stops at the first.
     final hub = lifeHubOf(session);
@@ -274,7 +276,7 @@ void main() {
     expect(find.byKey(const ValueKey('profile-menu-Help')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('profile-menu-Profile')));
     await tester.pumpAndSettle();
-    expect(crumbs(tester), ['Overview', 'Profile']);
+    expect(crumbs(tester), ['Money', 'Accounts', 'Profile']);
     expect(find.byKey(const ValueKey('floating-dock-surface')), findsNothing);
     expect(find.byKey(const ValueKey('shell-profile')), findsNothing);
 

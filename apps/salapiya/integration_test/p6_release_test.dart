@@ -111,8 +111,10 @@ void main() {
         );
         for (final mode in [ThemeMode.light, ThemeMode.dark]) {
           settings.change(() => settings.themeMode = mode);
-          await localTap(tester, find.byKey(const ValueKey('nav-overview')));
-          await checkScreen('${mode.name}-overview');
+          // Android has no Overview since 0.8 (R11); History takes its slot.
+          final first = Platform.isAndroid ? 'history' : 'overview';
+          await localTap(tester, find.byKey(ValueKey('nav-$first')));
+          await checkScreen('${mode.name}-$first');
           await localTap(tester, find.byKey(const ValueKey('nav-money')));
           for (final tab in [
             'Accounts',

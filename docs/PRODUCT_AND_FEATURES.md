@@ -180,15 +180,18 @@ Main domain references: [Shared Expenses implementation](archive/web/SHARED_EXPE
 
 ### 5. Navigation and platform experience
 
-The main destinations are **Overview, Money, Debts, Shared Expenses, and Life**. Settings, backup and sync status, and help are reachable without becoming competing destinations.
+The main destinations are **Overview, Money, Debts, Groups, Life and History** on Windows, and **Money, Debts, Groups, Life and History** on Android, where the app opens on Money (0.8, rule R11). Groups was called Shared Expenses until 0.8. Settings, backup and sync status, and help are reachable without becoming competing destinations.
+
+Android lost the Overview in 0.8 because on a phone it was a long copy of each section's first tab. What it answered moved to Money's first screen: Getting started on a new profile, a You owe line that opens Debts, and a Needs you line that opens the bell's list. Back from any section lands on Money, then leaves the app.
 
 | Destination | Content and priority |
 | --- | --- |
-| Overview | Upcoming debt and card commitments, recent money activity, group confirmations and things to review, tasks and events, and how fresh the data is. Exact financial summaries link to their sources. |
+| Overview (Windows) | Upcoming debt and card commitments, recent activity from every part, group confirmations and things to review, tasks and events, and how fresh the data is. Exact financial summaries link to their sources. |
 | Money | Accounts, transactions, cards, statements and installments, recurring obligations, budgets, savings, forecasts and reports. |
 | Debts | Its own prominent place in the navigation, leading into the existing finance domain: borrowing, imported debts, balances, schedules, payments and settlement. There's no second debt ledger. |
 | Shared Expenses | Groups, people, bills, payments, explanations and review of private effects. Group scope and private scope look visibly different. |
 | Life | Calendar and Agenda, Personal Tasks, Career essentials, Learning and Books. The name is for navigation; it isn't a generic data model that replaces the others. |
+| History | What I did across the app, by day: money and debt records with their corrections and reversals, Life's saves, and what happened in my groups. Each row has its part (Money, Debts, Groups, Life), chips filter to one, a search field looks through the words, and By part shows a block per part. It's display-only: it reads the records that are already there and has no table, command or sync of its own. Search from the magnifier and Ctrl+K finds these records as well as places. Edit history stays on each record's page, and a group keeps its own History tab. |
 
 #### 5.1 Windows
 

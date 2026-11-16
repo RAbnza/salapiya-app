@@ -177,8 +177,9 @@ void main() {
     await pumpApp(tester, const Size(400, 800));
     expect(bar, findsNothing);
     expect(sync, findsNothing);
-    // The Android header keeps its own sync pill.
-    expect(find.textContaining('Demo · '), findsWidgets);
+    // The Android header has its own sync pill, shown only when it has
+    // something to say; the demo is on this device only (F6).
+    expect(find.textContaining('Demo · '), findsNothing);
     expect(tester.takeException(), isNull);
   }, variant: android);
 
@@ -568,15 +569,13 @@ void main() {
     shellOf(tester).select(AppDestination.shared);
     await tester.pumpAndSettle();
 
-    // Quick create follows the section: Debts, then Overview.
+    // Quick create follows the section: Debts, then Overview. Since 0.8
+    // every New starts with Log expense and Log income.
     await tapKey(tester, 'nav-debts');
-    for (final label in [
-      'Log a debt payment',
-      'Add a debt',
-      'Log a new loan',
-    ]) {
+    for (final label in ['Log expense', 'Log income', 'Log a debt payment']) {
       expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey('quick-Add a debt')), findsNothing);
     await tapKey(tester, 'nav-overview');
     expect(find.byKey(const ValueKey('quick-Log a transfer')), findsOneWidget);
     await tapVisible(tester, find.byKey(const ValueKey('quick-Log expense')));

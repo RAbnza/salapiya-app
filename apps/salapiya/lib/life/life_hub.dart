@@ -407,6 +407,7 @@ LifeSource localLifeSource(BuildContext context, LocalSession session) {
     hidden: session.hideAmounts,
     amount: session.amount,
     records: c.records,
+    log: c.log,
     snapshot: finance.snapshot,
     writer: LocalLifeWriter(c),
     visible: c.calendarVisible,

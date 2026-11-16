@@ -204,7 +204,7 @@ class _ImportTabState extends State<ImportTab> {
     );
     return OverviewCard(
       key: const ValueKey('import-history'),
-      title: 'Import history',
+      title: 'Your imports',
       caption: 'Newest first',
       child: !source.complete
           ? const NotAvailable('This shows once your records are complete.')

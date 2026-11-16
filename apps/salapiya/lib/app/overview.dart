@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart' show QuickAction;
 import '../prototype/scenarios.dart';
+import 'history_page.dart' show HistoryFeed;
 import 'overview_dashboard.dart';
 
 /// The Overview destination: the dashboard, for real profiles and the demo
@@ -13,6 +14,8 @@ class Overview extends StatelessWidget {
     required this.open,
     this.actions = const [],
     this.onNew,
+    this.history,
+    this.onHistory,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -23,11 +26,17 @@ class Overview extends StatelessWidget {
   /// Opens one of the shell's create actions by its label.
   final ValueChanged<String>? onNew;
 
+  /// History, for Summary's Recent, and the way to it.
+  final HistoryFeed? history;
+  final VoidCallback? onHistory;
+
   @override
   Widget build(BuildContext context) => OverviewDashboard(
     session: session,
     open: open,
     actions: actions,
     onNew: onNew,
+    history: history,
+    onHistory: onHistory,
   );
 }
