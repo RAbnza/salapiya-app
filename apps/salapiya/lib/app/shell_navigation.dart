@@ -14,6 +14,7 @@ IconData destinationIcon(AppDestination destination) => switch (destination) {
   AppDestination.debts => Icons.receipt_long_outlined,
   AppDestination.shared => Icons.people_outline,
   AppDestination.life => Icons.spa_outlined,
+  AppDestination.history => Icons.history,
 };
 
 /// The dock label. Every section's name fits the dock now that Shared
@@ -56,13 +57,33 @@ typedef SectionPlace = ({String? label, VoidCallback home});
 class ShellNavigation extends ChangeNotifier {
   ShellNavigation({this.destination = AppDestination.overview});
 
-  /// The tab each section opens on.
+  /// The tab each section opens on. History's tab is its chip.
   static const defaultTabs = {
     AppDestination.money: 'Accounts',
     AppDestination.debts: 'Summary',
     AppDestination.shared: 'Bills',
     AppDestination.life: 'Calendar',
+    AppDestination.history: 'All',
   };
+
+  /// Where Back lands and the app opens: the Overview on Windows, Money on
+  /// Android (R11).
+  AppDestination home = AppDestination.overview;
+
+  /// Destinations this platform doesn't have (Android has no Overview). A
+  /// link to one lands on [home].
+  Set<AppDestination> hidden = const {};
+
+  /// The destinations this platform shows, in order.
+  List<AppDestination> get shown => [
+    for (final d in AppDestination.values)
+      if (!hidden.contains(d)) d,
+  ];
+
+  /// Opens History on a part's chip, with a look inside Money and typed
+  /// words; set by the shell. Doors elsewhere call it through
+  /// `showHistory`.
+  void Function(String? part, String? scope, String query)? openHistory;
   static const _historyLimit = 50;
 
   /// The content-area navigator that pages open on.
@@ -137,6 +158,10 @@ class ShellNavigation extends ChangeNotifier {
           ),
       ];
     }
+    // History on All reads "History", not "History › All".
+    final crumbTab = destination == AppDestination.history && tab == first
+        ? null
+        : tab;
     return [
       ShellCrumb(
         destination.label,
@@ -144,7 +169,8 @@ class ShellNavigation extends ChangeNotifier {
             ? null
             : () => select(destination, tab: first),
       ),
-      if (tab != null) ShellCrumb(tab!, open.isEmpty ? null : closePages),
+      if (crumbTab != null)
+        ShellCrumb(crumbTab, open.isEmpty ? null : closePages),
       for (final (i, page) in open.indexed)
         ShellCrumb(
           page.title,
@@ -182,6 +208,10 @@ class ShellNavigation extends ChangeNotifier {
   /// Goes to [next], on [tab] when given. Open pages close first; a page
   /// that refuses (e.g. an unsaved draft) keeps the user where they are.
   Future<void> select(AppDestination next, {String? tab}) async {
+    if (hidden.contains(next)) {
+      next = home;
+      tab = null;
+    }
     if (hasPages && !await closePages()) return;
     final tabChange = tab != null && tab != _tabs[next];
     if (next == destination && !tabChange) return;
@@ -1627,8 +1657,12 @@ class GoToEntry {
     this.where,
     this.id,
     this.group,
+    this.amount,
   });
   final String label;
+
+  /// A record's amount, already formatted (History results).
+  final String? amount;
 
   /// Where it sits, e.g. "Money" for the Activity tab.
   final String? where;
@@ -1653,10 +1687,20 @@ List<GoToEntry> goToMatches(List<GoToEntry> entries, String query) {
   ];
 }
 
-/// Go to (Ctrl+K): type to filter, Enter opens the first match. It jumps to
-/// places in the app; it doesn't search records. A dialog on Windows, and a
-/// full-screen page on Android, from the same entries.
-Future<void> showGoTo(BuildContext context, List<GoToEntry> entries) async {
+/// The group History's results sit in.
+const goToRecords = 'In History';
+
+/// Search (the magnifier, Ctrl+K): type to filter places and, since 0.8,
+/// what I did, from History ([records], called with the typed words; its
+/// last entry is "See all N in History"). Windows lists places first and
+/// records under them; Android's page lists records first. Enter opens the
+/// first place that matches, or the first record when no place does. A
+/// dialog on Windows, and a full-screen page on Android.
+Future<void> showGoTo(
+  BuildContext context,
+  List<GoToEntry> entries, {
+  List<GoToEntry> Function(String query)? records,
+}) async {
   final chosen = await restoringFocus(
     () => isDesktop(context)
         ? showDialog<GoToEntry>(
@@ -1664,21 +1708,52 @@ Future<void> showGoTo(BuildContext context, List<GoToEntry> entries) async {
             animationStyle: Motion.of(context, Motion.medium) == Duration.zero
                 ? AnimationStyle.noAnimation
                 : null,
-            builder: (context) => _GoToDialog(entries),
+            builder: (context) => _GoToDialog(entries, records),
           )
         : Navigator.of(context, rootNavigator: true).push<GoToEntry>(
             MaterialPageRoute(
               settings: const RouteSettings(name: 'goto'),
-              builder: (context) => _GoToPage(entries),
+              builder: (context) => _GoToPage(entries, records),
             ),
           ),
   );
   chosen?.onSelected();
 }
 
+/// What [query] finds: places, and records once something is typed, in the
+/// platform's order.
+List<GoToEntry> _found(
+  List<GoToEntry> entries,
+  List<GoToEntry> Function(String query)? records,
+  String query, {
+  required bool placesFirst,
+}) {
+  final places = goToMatches(entries, query);
+  final found = query.trim().isEmpty || records == null
+      ? const <GoToEntry>[]
+      : records(query);
+  return placesFirst ? [...places, ...found] : [...found, ...places];
+}
+
+/// What "Nothing matches" says under it.
+const _nothingFound =
+    'Search finds places in the app and what you did, not amounts.';
+
+/// A row in search's results; a record shows its amount at the end.
+ListRow _goToRow(BuildContext context, GoToEntry entry, {String? subtitle}) =>
+    ListRow(
+      key: entry.id == null ? null : ValueKey<String>(entry.id!),
+      title: entry.label,
+      subtitle: subtitle,
+      leading: entry.icon,
+      trailing: entry.amount == null ? null : MoneyAmount(entry.amount),
+      onTap: () => Navigator.pop(context, entry),
+    );
+
 class _GoToDialog extends StatefulWidget {
-  const _GoToDialog(this.entries);
+  const _GoToDialog(this.entries, this.records);
   final List<GoToEntry> entries;
+  final List<GoToEntry> Function(String query)? records;
   @override
   State<_GoToDialog> createState() => _GoToDialogState();
 }
@@ -1689,7 +1764,20 @@ class _GoToDialogState extends State<_GoToDialog> {
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
-    final found = goToMatches(widget.entries, query);
+    final found = _found(
+      widget.entries,
+      widget.records,
+      query,
+      placesFirst: true,
+    );
+    final places = [
+      for (final e in found)
+        if (e.group != goToRecords) e,
+    ];
+    final records = [
+      for (final e in found)
+        if (e.group == goToRecords) e,
+    ];
     return Dialog(
       alignment: Alignment.topCenter,
       insetPadding: const EdgeInsets.fromLTRB(
@@ -1710,14 +1798,19 @@ class _GoToDialogState extends State<_GoToDialog> {
                 key: const ValueKey('goto-field'),
                 autofocus: true,
                 decoration: const InputDecoration(
-                  hintText: 'Go to a section, tab, action or setting',
+                  hintText: 'Go to a place, or search what you did',
                   prefixIcon: Icon(Icons.search),
                 ),
                 onChanged: (value) => setState(() => query = value),
                 // The submitted text, not the last build's list: Enter can
                 // come before the frame that shows the last keystroke.
                 onSubmitted: (value) {
-                  final first = goToMatches(widget.entries, value).firstOrNull;
+                  final first = _found(
+                    widget.entries,
+                    widget.records,
+                    value,
+                    placesFirst: true,
+                  ).firstOrNull;
                   if (first != null) Navigator.pop(context, first);
                 },
               ),
@@ -1728,26 +1821,58 @@ class _GoToDialogState extends State<_GoToDialog> {
                   ? Padding(
                       padding: const EdgeInsets.all(Space.xl),
                       child: Text(
-                        'Nothing matches "$query".',
+                        'Nothing matches "$query". $_nothingFound',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: c.secondary),
                       ),
                     )
                   : SingleChildScrollView(
                       padding: const EdgeInsets.all(Space.sm),
-                      child: ListGroup(
-                        leading: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final entry in found)
-                            ListRow(
-                              key: entry.id == null
-                                  ? null
-                                  : ValueKey<String>(entry.id!),
-                              title: entry.label,
-                              subtitle: entry.where,
-                              leading: entry.icon,
-                              onTap: () => Navigator.pop(context, entry),
+                          if (places.isNotEmpty)
+                            ListGroup(
+                              leading: true,
+                              children: [
+                                for (final entry in places)
+                                  _goToRow(
+                                    context,
+                                    entry,
+                                    subtitle: entry.where,
+                                  ),
+                              ],
                             ),
+                          if (records.isNotEmpty) ...[
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                ListRow.horizontalPadding,
+                                places.isEmpty ? 0 : Space.md,
+                                ListRow.horizontalPadding,
+                                Space.xs,
+                              ),
+                              child: Semantics(
+                                header: true,
+                                child: Text(
+                                  goToRecords.toUpperCase(),
+                                  semanticsLabel: goToRecords,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(color: c.secondary),
+                                ),
+                              ),
+                            ),
+                            ListGroup(
+                              leading: true,
+                              children: [
+                                for (final entry in records)
+                                  _goToRow(
+                                    context,
+                                    entry,
+                                    subtitle: entry.where,
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1763,8 +1888,9 @@ class _GoToDialogState extends State<_GoToDialog> {
 /// card per group (Sections, Tabs, New, Profile, Settings), closing with
 /// [ListEnd]. Typing filters inside the groups; empty ones go.
 class _GoToPage extends StatefulWidget {
-  const _GoToPage(this.entries);
+  const _GoToPage(this.entries, this.records);
   final List<GoToEntry> entries;
+  final List<GoToEntry> Function(String query)? records;
   @override
   State<_GoToPage> createState() => _GoToPageState();
 }
@@ -1776,7 +1902,12 @@ class _GoToPageState extends State<_GoToPage> {
   Widget build(BuildContext context) {
     final width = WidthClass.of(context);
     final gutter = Space.pageGutter(width);
-    final found = goToMatches(widget.entries, query);
+    final found = _found(
+      widget.entries,
+      widget.records,
+      query,
+      placesFirst: false,
+    );
     final groups = <String, List<GoToEntry>>{};
     for (final entry in found) {
       (groups[entry.group ?? ''] ??= []).add(entry);
@@ -1802,14 +1933,18 @@ class _GoToPageState extends State<_GoToPage> {
                       autofocus: true,
                       textInputAction: TextInputAction.go,
                       decoration: const InputDecoration(
-                        hintText: 'Go to…',
+                        hintText: 'Search',
                         prefixIcon: Icon(Icons.search),
                       ),
                       onChanged: (value) => setState(() => query = value),
+                      // Enter opens the first place, as on Windows; a
+                      // record only when no place matches.
                       onSubmitted: (value) {
-                        final first = goToMatches(
+                        final first = _found(
                           widget.entries,
+                          widget.records,
                           value,
+                          placesFirst: true,
                         ).firstOrNull;
                         if (first != null) Navigator.pop(context, first);
                       },
@@ -1825,7 +1960,7 @@ class _GoToPageState extends State<_GoToPage> {
                       child: EmptyState(
                         icon: Icons.search,
                         title: 'Nothing matches "${query.trim()}"',
-                        message: 'Go to finds sections, tabs, actions and settings, not records.',
+                        message: _nothingFound,
                       ),
                     )
                   : SingleChildScrollView(
@@ -1852,17 +1987,14 @@ class _GoToPageState extends State<_GoToPage> {
                                     leading: true,
                                     children: [
                                       for (final entry in entries)
-                                        ListRow(
-                                          key: entry.id == null
-                                              ? null
-                                              : ValueKey<String>(entry.id!),
-                                          title: entry.label,
-                                          subtitle: entry.group == 'Tabs'
+                                        _goToRow(
+                                          context,
+                                          entry,
+                                          subtitle:
+                                              entry.group == 'Tabs' ||
+                                                  entry.group == goToRecords
                                               ? entry.where
                                               : null,
-                                          leading: entry.icon,
-                                          onTap: () =>
-                                              Navigator.pop(context, entry),
                                         ),
                                     ],
                                   ),
@@ -1882,112 +2014,90 @@ class _GoToPageState extends State<_GoToPage> {
   }
 }
 
-/// Android primary navigation: the + button and a floating dock with the five
-/// destinations. In portrait the + sits above the dock at its end; when the
-/// window is wider than it is tall, the dock and the + share one row,
-/// centred together. Labels hide (icons and tooltips stay) when the dock is
-/// narrow or text is large.
+/// Android primary navigation: a floating dock with the destinations and,
+/// in its last slot, New (0.8): the + is part of the dock, so nothing floats
+/// over the page and it always says what it is. Labels hide (icons and
+/// tooltips stay) when a slot is narrow or text is large.
 class ShellBottomBar extends StatelessWidget {
   const ShellBottomBar({
     super.key,
+    required this.destinations,
     required this.selected,
     required this.select,
     required this.onNew,
   });
+  final List<AppDestination> destinations;
   final AppDestination selected;
   final ValueChanged<AppDestination> select;
   final VoidCallback onNew;
 
-  /// The narrowest dock that still shows labels at normal text size.
-  static const labelMinWidth = Space.target * 7.5;
+  /// The narrowest slot that still shows its label at normal text size.
+  static const slotMinWidth = Space.target * 1.25;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final c = CraftTheme.of(context);
-      final window = MediaQuery.sizeOf(context);
-      final landscape = window.width > window.height;
       const padding = EdgeInsets.fromLTRB(
         Space.md,
         Space.sm,
         Space.md,
         Space.lg,
       );
-      // In landscape the + takes its width and a gap from the dock's row.
-      final dockWidth = landscape
-          ? math.max(
-              0.0,
-              math.min(
-                Space.dockMaxWidth,
-                box.maxWidth -
-                    padding.horizontal -
-                    Space.sm -
-                    hitTarget(context),
-              ),
-            )
-          : box.maxWidth;
+      final dockWidth = math.max(
+        0.0,
+        math.min(Space.dockMaxWidth, box.maxWidth - padding.horizontal),
+      );
+      final slots = destinations.length + 1;
       final labels =
-          dockWidth >= labelMinWidth &&
+          (dockWidth - Space.xs * 2) / slots >= slotMinWidth &&
           MediaQuery.textScalerOf(context).scale(Space.lg) / Space.lg < 1.5;
-      final add = AppIconButton(
-        key: const ValueKey('shell-new'),
-        icon: Icons.add,
-        tooltip: 'New',
-        variant: AppIconButtonVariant.filled,
-        onPressed: onNew,
-      );
-      final dock = DecoratedBox(
-        key: const ValueKey('floating-dock-surface'),
-        decoration: BoxDecoration(
-          color: c.raised,
-          borderRadius: BorderRadius.circular(Radii.overlay),
-          border: Border.all(color: c.divider),
-          boxShadow: c.overlayShadow,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(Space.xs),
-          child: Row(
-            children: [
-              for (final destination in AppDestination.values)
-                Expanded(
-                  child: _DockItem(
-                    key: ValueKey('nav-${destination.name}'),
-                    destination: destination,
-                    selected: selected == destination,
-                    label: labels,
-                    onPressed: () => select(destination),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
       return Padding(
         padding: padding,
         child: Center(
-          child: landscape
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
+          child: SizedBox(
+            width: dockWidth,
+            child: DecoratedBox(
+              key: const ValueKey('floating-dock-surface'),
+              decoration: BoxDecoration(
+                color: c.raised,
+                borderRadius: BorderRadius.circular(Radii.overlay),
+                border: Border.all(color: c.divider),
+                boxShadow: c.overlayShadow,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.xs),
+                child: Row(
                   children: [
-                    SizedBox(width: dockWidth, child: dock),
-                    const SizedBox(width: Space.sm),
-                    add,
+                    for (final destination in destinations)
+                      Expanded(
+                        child: _DockItem(
+                          key: ValueKey('nav-${destination.name}'),
+                          icon: destinationIcon(destination),
+                          name: destination.label,
+                          shown: dockLabel(destination),
+                          selected: selected == destination,
+                          label: labels,
+                          onPressed: () => select(destination),
+                        ),
+                      ),
+                    Expanded(
+                      child: _DockItem(
+                        key: const ValueKey('shell-new'),
+                        icon: Icons.add_circle_outline,
+                        name: 'New',
+                        shown: 'New',
+                        selected: false,
+                        selectable: false,
+                        label: labels,
+                        onPressed: onNew,
+                      ),
+                    ),
                   ],
-                )
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: Space.dockMaxWidth,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      add,
-                      const SizedBox(height: Space.sm),
-                      dock,
-                    ],
-                  ),
                 ),
+              ),
+            ),
+          ),
         ),
       );
     },
@@ -1997,21 +2107,32 @@ class ShellBottomBar extends StatelessWidget {
 class _DockItem extends StatelessWidget {
   const _DockItem({
     super.key,
-    required this.destination,
+    required this.icon,
+    required this.name,
+    required this.shown,
     required this.selected,
     required this.label,
     required this.onPressed,
+    this.selectable = true,
   });
-  final AppDestination destination;
+  final IconData icon;
+  final String name, shown;
   final bool selected, label;
+
+  /// New is an action, not a place: it's never "selected" to screen readers.
+  final bool selectable;
   final VoidCallback onPressed;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
-    final color = selected ? c.onSelection : c.secondary;
+    final color = selected
+        ? c.onSelection
+        : selectable
+        ? c.secondary
+        : c.primary;
     final item = MergeSemantics(
       child: Semantics(
-        selected: selected,
+        selected: selectable ? selected : null,
         button: true,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.target),
@@ -2028,16 +2149,12 @@ class _DockItem extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  destinationIcon(destination),
-                  color: color,
-                  semanticLabel: label ? null : destination.label,
-                ),
+                Icon(icon, color: color, semanticLabel: label ? null : name),
                 if (label) ...[
                   const SizedBox(height: Space.xxs),
                   Text(
-                    dockLabel(destination),
-                    semanticsLabel: destination.label,
+                    shown,
+                    semanticsLabel: name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium
@@ -2050,6 +2167,6 @@ class _DockItem extends StatelessWidget {
         ),
       ),
     );
-    return label ? item : Tooltip(message: destination.label, child: item);
+    return label ? item : Tooltip(message: name, child: item);
   }
 }

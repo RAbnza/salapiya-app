@@ -420,6 +420,7 @@ class _DuesCardState extends State<DuesCard> {
       ),
       // How the card lays out its items, from a menu in the corner.
       corner: MenuAnchor(
+        useRootOverlay: true,
         alignmentOffset: const Offset(0, Space.xs),
         menuChildren: [
           for (final (v, icon) in [

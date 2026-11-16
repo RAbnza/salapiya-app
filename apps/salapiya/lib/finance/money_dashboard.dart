@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/history_data.dart' show HistoryPart, HistoryScope;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
@@ -8,6 +10,7 @@ import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart' show AppDestination;
+import 'debt_data.dart' show DebtsSummary;
 import 'money_cards.dart';
 import 'money_data.dart';
 
@@ -114,11 +117,24 @@ class AccountsTab extends StatelessWidget {
     required this.drafts,
     required this.onTab,
     required this.onDues,
+    this.start,
+    this.onDebts,
+    this.needsYou,
+    this.onNeedsYou,
   });
   final MoneySource source;
   final int drafts;
   final ValueChanged<String> onTab;
   final VoidCallback onDues;
+
+  /// Android, where the app opens (R11): Getting started on top, a You owe
+  /// line that opens Debts, and a Needs you line ("1 overdue · 1 to
+  /// confirm") that opens the bell's list. Null on Windows, whose Overview
+  /// has them.
+  final Widget? start;
+  final VoidCallback? onDebts;
+  final String? needsYou;
+  final VoidCallback? onNeedsYou;
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +143,7 @@ class AccountsTab extends StatelessWidget {
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
     if (complete && s.accounts.isEmpty) {
+      if (start case final start?) return start;
       return SurfaceCard(
         key: const ValueKey('money-empty'),
         child: EmptyState(
@@ -144,6 +161,25 @@ class AccountsTab extends StatelessWidget {
     }
     String? known(BigInt v) => complete ? amount(v) : null;
     final trend = complete && !hidden;
+    // What you owe, as Debts' tile says it, closing the accent card on a
+    // phone; none with no debts.
+    final debts = android && onDebts != null && complete
+        ? overviewDebtProgress(s, today)
+        : const <DebtProgress>[];
+    final owed = debts.isEmpty ? null : DebtsSummary(debts, today).owed;
+    final needs = !android || needsYou == null || onNeedsYou == null
+        ? null
+        : SurfaceCard(
+            key: const ValueKey('money-needs-you'),
+            child: ListRow(
+              title: 'Needs you',
+              subtitle: needsYou,
+              leading: Icons.error_outline,
+              leadingColor: CraftTheme.of(context).tone(NoticeTone.warning).$1,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onNeedsYou,
+            ),
+          );
     final ids = [for (final a in s.accounts) a.id];
     final total = availableMoney(s, today);
     final before = lastMonthEnd(today);
@@ -188,6 +224,13 @@ class AccountsTab extends StatelessWidget {
             : null,
         spark: trend ? [for (final d in days) d.$2] : const [],
         caption: 'Cash and bank · card credit excluded',
+        footer: owed == null
+            ? null
+            : CardLink(
+                hidden ? 'What you owe' : 'You owe ${amount(owed)}',
+                key: const ValueKey('money-you-owe'),
+                onPressed: onDebts!,
+              ),
       ),
       KpiTile(
         key: const ValueKey('money-in'),
@@ -291,9 +334,13 @@ class AccountsTab extends StatelessWidget {
           ),
           MenuItemButton(
             key: const ValueKey('money-imported'),
-            leadingIcon: const Icon(Icons.upload_file_outlined),
-            onPressed: () => onTab('Import'),
-            child: const Text('Imported history'),
+            leadingIcon: const Icon(Icons.history),
+            onPressed: () => showHistory(
+              context,
+              part: HistoryPart.money,
+              scope: HistoryScope.imports,
+            ),
+            child: const Text('History'),
           ),
         ],
       ),
@@ -329,7 +376,7 @@ class AccountsTab extends StatelessWidget {
     final logged = rows.where((r) => r.date.compareTo(today) <= 0).toList();
     final recent = ActivityCard(
       key: const ValueKey('money-recent'),
-      title: 'Recent activity',
+      title: 'Recent',
       caption: 'Newest first',
       action: CardLink(
         'See all',
@@ -376,7 +423,9 @@ class AccountsTab extends StatelessWidget {
       // On phones Available money takes the full width, its sparkline beside
       // the value; Money in and out pair up.
       stacked: [
+        ?start,
         KeyedSubtree(child: tiles.first),
+        ?needs,
         ...tiles.skip(1),
         ?attention,
         accounts,
@@ -548,6 +597,7 @@ class _ActivityTabState extends State<ActivityTab> {
 
   Widget band() {
     final periods = MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final p in ActivityPeriod.values)

@@ -74,6 +74,8 @@ void main() {
         );
         await settle();
         for (final destination in AppDestination.values) {
+          // Android has no Overview since 0.8 (R11).
+          if (android && destination == AppDestination.overview) continue;
           await open(destination);
           await capture('$prefix-${mode.name}-${destination.name}', ratio);
         }

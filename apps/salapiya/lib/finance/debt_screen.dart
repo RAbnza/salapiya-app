@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
 import '../app/getting_started.dart';
+import '../app/history_data.dart' show HistoryPart;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
@@ -481,6 +483,19 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       onOpen: actions.openDebt,
       onLog: (d) => actions.logPayment(d, null),
       onAdd: actions.addDebt,
+      // Debts' History tab became History › Debts (0.8).
+      corner: CardMenu(
+        key: const ValueKey('debts-menu'),
+        tooltip: 'More',
+        items: [
+          MenuItemButton(
+            key: const ValueKey('debts-history'),
+            leadingIcon: const Icon(Icons.history),
+            onPressed: () => showHistory(context, part: HistoryPart.debts),
+            child: const Text('History'),
+          ),
+        ],
+      ),
     );
     Widget dueNext() => DueNextCard(
       key: const ValueKey('debts-due-next'),
@@ -689,25 +704,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       );
     }
 
-    (List<GridCard>, List<Widget>) historyTab() {
-      final card = RecordsCard(
-        key: const ValueKey('debts-history'),
-        title: 'History',
-        caption: 'Every record, with its earlier versions · newest first',
-        records: complete ? debtHistory(s) : const [],
-        snapshot: s,
-        amount: amount,
-        available: complete,
-        onOpen: actions.openRecord,
-      );
-      return ([(card, 12, 12)], [card]);
-    }
-
     final (wide, stacked) = switch (tab) {
       DebtsTab.summary => summaryTab(),
       DebtsTab.schedule => scheduleTab(),
       DebtsTab.payments => paymentsTab(),
-      DebtsTab.history => historyTab(),
     };
 
     return Column(
@@ -863,6 +863,7 @@ class DebtDetailView extends StatelessWidget {
       ),
     ];
     return MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       // Edit details first, the debt's own actions, then View record.
       menuChildren: [
@@ -954,7 +955,7 @@ class DebtDetailView extends StatelessWidget {
       );
       final activity = RecordsCard(
         key: const ValueKey('debt-activity'),
-        title: 'Payment history',
+        title: 'Payments you logged',
         caption: 'Payments, lender charges and any payoff · newest first',
         records: debtActivity(s, d.debt.actionId),
         snapshot: s,

@@ -19,6 +19,10 @@ class DurableLifeController extends LifeController {
   final LocalStore store;
   Map<String, LifeRecord> records = const {};
   List<Map<String, dynamic>> intents = const [];
+
+  /// Every saved command with when it was saved, oldest first. Decoded from
+  /// the read [reload] already does, so History needs no query of its own.
+  List<(String, LifeCommand)> log = const [];
   StreamSubscription<dynamic>? _subscription;
   Future<void> _reloads = Future.value();
   bool _disposed = false;
@@ -143,17 +147,20 @@ class DurableLifeController extends LifeController {
 
   void _publish(List<Map<String, dynamic>> history) {
     final trails = <String, List<String>>{};
+    final saved = <(String, LifeCommand)>[];
     for (final row in history) {
       final c = LifeCommand.decode(
         row['id'] as String,
         row['payload'] as String,
       );
+      saved.add((row['recorded_at'] as String, c));
       trails
           .putIfAbsent(c.recordId, () => [])
           .add(
             'v${c.expectedVersion + 1} · ${row['recorded_at']} · ${c.reason} · ${c.fields['status']} · ${c.fields['progress'] ?? ''}${(c.fields['completed'] ?? '').isNotEmpty ? ' · entered completion ${c.fields['completed']}' : ''}',
           );
     }
+    log = List.unmodifiable(saved);
     List<String> trail(String id) => trails[id] ?? [];
     final oldEntries = {for (final e in entries) e.id: e};
     entries.clear();

@@ -1327,6 +1327,7 @@ class LifeSource {
     this.restoring = 0,
     this.reminders,
     this.documents,
+    this.log = const [],
   });
   final String today, timezone;
   final String? now, error;
@@ -1357,6 +1358,10 @@ class LifeSource {
 
   /// This device's Career files.
   final LifeDocuments? documents;
+
+  /// Every saved Life command with when it was saved, oldest first: what
+  /// History lists.
+  final List<(String, LifeCommand)> log;
 
   /// The Calendar's rows between two dates, in order.
   List<LifeRow> rows(String from, String through) => [

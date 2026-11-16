@@ -18,6 +18,7 @@ import '../local/finance_domain.dart';
 import '../local/local_runtime.dart';
 import '../prototype/scenarios.dart';
 import 'getting_started.dart';
+import 'history_page.dart' show HistoryFeed, HistoryRecentCard;
 import 'overview_cards.dart';
 import 'overview_controls.dart';
 import 'overview_data.dart';
@@ -251,13 +252,19 @@ class OverviewDashboard extends StatefulWidget {
     required this.open,
     this.actions = const [],
     this.onNew,
+    this.history,
+    this.onHistory,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
 
-  /// Quick actions in the header: the shell's first New items. Windows
-  /// only; Android has the + button above the dock for the same actions.
+  /// Quick actions in the header: the shell's first New items.
   final List<QuickAction> actions;
+
+  /// History, for Summary's Recent: every part, with "See all in History"
+  /// ([onHistory]). Without it (outside the shell), Recent lists money.
+  final HistoryFeed? history;
+  final VoidCallback? onHistory;
 
   /// Opens one of the shell's create actions by its label, for Getting
   /// started and the empty cards' buttons. Outside the shell they fall back
@@ -299,35 +306,6 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       ? open(PreviewSource.debt)
       : source.openItem(s.source);
 
-  Future<void> _calendar(BuildContext context, String today) async {
-    var picked = today;
-    final go = await showAppSheet<bool>(
-      context,
-      title: 'Calendar',
-      body: CalendarDatePicker(
-        key: const ValueKey('overview-calendar'),
-        initialDate: DateTime.parse(today),
-        currentDate: DateTime.parse(today),
-        firstDate: DateTime(2000),
-        lastDate: DateTime(2100),
-        onDateChanged: (d) => picked = DateTime.utc(
-          d.year,
-          d.month,
-          d.day,
-        ).toIso8601String().substring(0, 10),
-      ),
-      // A Calendar hidden in Life's preferences isn't offered.
-      primary: lifeShownTabs(lifeHubOf(widget.session)).contains('Calendar')
-          ? const ModalAction('Open Life › Calendar', value: true)
-          : null,
-      secondary: const ModalAction.cancel(label: 'Close'),
-    );
-    if (go == true) {
-      lifeHubOf(widget.session).select(picked);
-      open(PreviewSource.agenda);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
@@ -335,7 +313,6 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         ? localOverviewSource(context, session, open)
         : demoOverviewSource(context, session, open);
     final android = !isDesktop(context);
-    final theme = CraftTheme.of(context);
     final accepted = source.accepted, current = source.current;
     final complete = source.complete, hidden = source.hidden;
     final today = source.today, start = monthStart(today);
@@ -381,145 +358,46 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       today,
     );
 
-    // Android: one compact row, the date (it opens the calendar) and, at
-    // the end, a pill for what is overdue or due this week, which opens the
-    // Debts & Dues tab.
-    final duesCount = week.overdue.isNotEmpty
-        ? week.overdue.length
-        : week.upcoming.length;
-    final duesPill = !complete || duesCount == 0
-        ? null
-        : week.overdue.isNotEmpty
-        ? StatusPill(
-            '$duesCount overdue',
-            icon: Icons.error_outline,
-            tone: PillTone.overdue,
-          )
-        : StatusPill(
-            '$duesCount due this week',
-            icon: Icons.event_outlined,
-            tone: PillTone.information,
-          );
-    final dateButton = Semantics(
-      container: true,
-      button: true,
-      label: '${overviewLongDate(today)}. Open the calendar',
-      onTap: () => _calendar(context, today),
-      excludeSemantics: true,
-      child: Pressable(
-        key: const ValueKey('overview-date'),
-        onTap: () => _calendar(context, today),
-        padding: const EdgeInsets.symmetric(horizontal: Space.xxs),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: Space.target),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.calendar_today_outlined,
-                size: Space.lg + Space.xxs,
-                color: theme.primary,
-              ),
-              const SizedBox(width: Space.sm),
-              Flexible(
-                child: Text(
-                  overviewLongDate(today),
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              const SizedBox(width: Space.xxs),
-              Icon(
-                Icons.chevron_right,
-                size: Space.lg + Space.xxs,
-                color: theme.secondary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    final pillButton = duesPill == null
-        ? null
-        : Semantics(
-            container: true,
-            button: true,
-            label: '${duesPill.label}. Open Debts & Dues',
-            onTap: () => setState(() => tab = OverviewTab.debts),
-            excludeSemantics: true,
-            child: TouchArea(
-              onTap: () => setState(() => tab = OverviewTab.debts),
-              child: Pressable(
-                key: const ValueKey('overview-dues-pill'),
-                onTap: () => setState(() => tab = OverviewTab.debts),
-                radius: Radii.pill,
-                child: duesPill,
-              ),
-            ),
-          );
-    final header = android
-        ? LayoutBuilder(
-            // The pill drops under the date when large text can't hold both.
-            builder: (context, box) => narrowAt(context, box.maxWidth)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [dateButton, ?pillButton],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: dateButton,
-                        ),
+    // Windows only since 0.8: Android has no Overview (R11), so its date
+    // row, dues pill and calendar sheet went with it.
+    final header = LayoutBuilder(
+      builder: (context, box) {
+        final title = PageHeader('Overview', caption: overviewLongDate(today));
+        final quick = QuickActions(
+          key: const ValueKey('overview-quick-actions'),
+          actions: widget.actions,
+        );
+        if (widget.actions.isEmpty) return title;
+        // Beside the title when wide, ending at the content's right
+        // edge (the cards' edge), wrapping from the end if needed.
+        return box.maxWidth >= DashboardGrid.four
+            ? Row(
+                children: [
+                  Expanded(flex: 2, child: title),
+                  const SizedBox(width: Space.lg),
+                  Expanded(
+                    flex: 3,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: QuickActions(
+                        key: const ValueKey('overview-quick-actions'),
+                        actions: widget.actions,
+                        alignment: WrapAlignment.end,
                       ),
-                      if (pillButton != null) ...[
-                        const SizedBox(width: Space.sm),
-                        pillButton,
-                      ],
-                    ],
+                    ),
                   ),
-          )
-        : LayoutBuilder(
-            builder: (context, box) {
-              final title = PageHeader(
-                'Overview',
-                caption: overviewLongDate(today),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  title,
+                  const SizedBox(height: Space.md),
+                  quick,
+                ],
               );
-              final quick = QuickActions(
-                key: const ValueKey('overview-quick-actions'),
-                actions: widget.actions,
-              );
-              if (widget.actions.isEmpty) return title;
-              // Beside the title when wide, ending at the content's right
-              // edge (the cards' edge), wrapping from the end if needed.
-              return box.maxWidth >= DashboardGrid.four
-                  ? Row(
-                      children: [
-                        Expanded(flex: 2, child: title),
-                        const SizedBox(width: Space.lg),
-                        Expanded(
-                          flex: 3,
-                          child: Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: QuickActions(
-                              key: const ValueKey('overview-quick-actions'),
-                              actions: widget.actions,
-                              alignment: WrapAlignment.end,
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        title,
-                        const SizedBox(height: Space.md),
-                        quick,
-                      ],
-                    );
-            },
-          );
+      },
+    );
 
     final notices = [
       if (!complete)
@@ -720,7 +598,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
 
     ActivityCard activity(Key key, int count) => ActivityCard(
       key: key,
-      title: 'Recent activity',
+      title: 'Recent',
       rows: complete ? source.recent.take(count).toList() : const [],
       action: CardLink(
         'View all',
@@ -744,6 +622,26 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
               ),
             ),
     );
+
+    // Summary's Recent: what I did in every part, from History.
+    final history = widget.history, onHistory = widget.onHistory;
+    final Widget recent = history == null || onHistory == null
+        ? activity(const ValueKey('overview-recent'), 5)
+        : HistoryRecentCard(
+            key: const ValueKey('overview-recent'),
+            feed: history,
+            count: 5,
+            onSeeAll: onHistory,
+            empty: EmptyState(
+              icon: Icons.history,
+              title: 'Nothing yet',
+              message: 'What you log and change, in every part, shows here.',
+              action: AppButton.secondary(
+                'Log expense',
+                onPressed: () => _new(source, 'Log expense'),
+              ),
+            ),
+          );
 
     // Every expense this month, largest first; the card shows five.
     final spending = complete
@@ -951,11 +849,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           for (final t in tiles) (t, 3, 6),
           (spendingCard, 8, 12),
           (dues, 4, 12),
-          (
-            activity(const ValueKey('overview-recent'), 5),
-            insightsCard == null ? 12 : 8,
-            12,
-          ),
+          (recent, insightsCard == null ? 12 : 8, 12),
           ?(insightsCard == null ? null : (insightsCard, 4, 12)),
           (lifeCard, sharedCard == null ? 12 : 6, sharedCard == null ? 12 : 6),
           ?(sharedCard == null ? null : (sharedCard, 6, 6)),
@@ -966,7 +860,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           ?insightsCard,
           dues,
           spendingCard,
-          activity(const ValueKey('overview-recent'), 5),
+          recent,
           lifeCard,
           ?sharedCard,
         ],

@@ -629,6 +629,7 @@ class _LifeTaskPageState extends State<LifeTaskPage> {
   }
 
   Widget more(LifeSource source, TaskRow r) => MenuAnchor(
+    useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [
       if (!r.archived)

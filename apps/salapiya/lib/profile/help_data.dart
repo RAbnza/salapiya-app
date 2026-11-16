@@ -35,7 +35,8 @@ const helpTopics = [
       'Where do I start?',
       'Getting started walks you through the first steps: say where your '
           'money is, log something you spent, and add what you owe if '
-          'anything. It’s on the Overview until you finish or dismiss it.',
+          'anything. It’s on the Overview on Windows and on Money on a '
+          'phone, until you finish or dismiss it.',
       link: (
         label: showGettingStarted,
         destination: AppDestination.overview,

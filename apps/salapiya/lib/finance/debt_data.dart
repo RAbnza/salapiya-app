@@ -11,8 +11,7 @@ import '../p0/exact_money.dart';
 enum DebtsTab {
   summary('Summary'),
   schedule('Schedule'),
-  payments('Payments'),
-  history('History');
+  payments('Payments');
 
   const DebtsTab(this.label);
   final String label;

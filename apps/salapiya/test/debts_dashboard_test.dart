@@ -628,7 +628,7 @@ void main() {
       expect(find.textContaining('2 of 6 payments logged'), findsOneWidget);
       expect(find.text('Last scheduled payment'), findsOneWidget);
       expect(find.text('Not a payoff date'), findsOneWidget);
-      expect(find.text('Payment history'), findsOneWidget);
+      expect(find.text('Payments you logged'), findsOneWidget);
       expect(find.text('About this debt'), findsOneWidget);
     });
 

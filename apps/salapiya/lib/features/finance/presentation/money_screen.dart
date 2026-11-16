@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../app/getting_started.dart'
+    show GettingStarted, GettingStartedCard;
+import '../../../app/overview_data.dart'
+    show DebtProgress, overviewDebtProgress;
 import '../../../app/shell_navigation.dart';
 import '../../../design_system/kit/kit.dart';
 import '../../../design_system/theme.dart';
@@ -108,19 +112,34 @@ MoneySource moneySourceOf(BuildContext context, PrototypeSession session) =>
       _ => demoMoneySource(context, session),
     };
 
+/// What Money's first screen adds on Android, where the app opens (R11):
+/// Getting started's steps run through [onNew] (a create action by its
+/// label), You owe opens Debts, and Needs you ("1 overdue · 1 to confirm",
+/// null when nothing needs me) opens the bell's list.
+typedef MoneyHome = ({
+  ValueChanged<String> onNew,
+  VoidCallback onDebts,
+  String? needsYou,
+  VoidCallback onNeedsYou,
+});
+
 class MoneyScreen extends StatefulWidget {
   const MoneyScreen({
     super.key,
     required this.session,
     this.initial = 'Accounts',
     this.actions = const [],
+    this.home,
   });
   final PrototypeSession session;
   final String initial;
 
   /// Quick actions in the header: the shell's New items. Windows only;
-  /// Android has the + button above the dock for the same actions.
+  /// Android has New in the dock for the same actions.
   final List<QuickAction> actions;
+
+  /// Android only; Windows has these on its Overview.
+  final MoneyHome? home;
   @override
   State<MoneyScreen> createState() => _MoneyScreenState();
 }
@@ -128,6 +147,42 @@ class MoneyScreen extends StatefulWidget {
 class _MoneyScreenState extends State<MoneyScreen> {
   late String tab = widget.initial;
   int drafts = 0;
+
+  /// Getting started on a phone, from the same counts the Overview reads
+  /// (`GettingStarted`); null once it's done, dismissed or not wanted.
+  Widget? start(MoneySource money) {
+    final home = widget.home;
+    if (home == null) return null;
+    final session = widget.session;
+    final s = money.snapshot, today = money.today;
+    final debts = money.complete
+        ? overviewDebtProgress(s, today)
+        : const <DebtProgress>[];
+    final show = session.show;
+    final state = GettingStarted(
+      saved: session.started,
+      skipped: session.startedSkip,
+      complete: money.complete,
+      account: s.accounts.any((a) => !a.archived),
+      expense: s.current.any((r) => r.kind == 'expense'),
+      debt: debts.isNotEmpty,
+      debtStep: show == null || show.contains('debts') || debts.isNotEmpty,
+    );
+    if (state.finished) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && session.started == 'open') session.setStarted('done');
+      });
+    }
+    if (!state.shows) return null;
+    return GettingStartedCard(
+      key: const ValueKey('money-start'),
+      state: state,
+      onStep: home.onNew,
+      onSkip: () =>
+          setState(() => session.setStarted(session.started, skip: true)),
+      onDismiss: () => setState(() => session.setStarted('dismissed')),
+    );
+  }
 
   /// What Activity opens on, when another tab sends the user there.
   ActivityFilter activity = const ActivityFilter();
@@ -284,6 +339,10 @@ class _MoneyScreenState extends State<MoneyScreen> {
                       drafts: drafts,
                       onTab: select,
                       onDues: () => openDues(context),
+                      start: start(money),
+                      onDebts: widget.home?.onDebts,
+                      needsYou: widget.home?.needsYou,
+                      onNeedsYou: widget.home?.onNeedsYou,
                     )
                   else if (tab == 'Activity')
                     ActivityTab(

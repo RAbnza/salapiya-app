@@ -80,12 +80,16 @@ class YourDebtsCard extends StatefulWidget {
     required this.onAdd,
     this.available = true,
     this.hidden = false,
+    this.corner,
   });
   final List<DebtProgress> debts;
   final Amount amount;
   final ValueChanged<DebtProgress> onOpen, onLog;
   final VoidCallback onAdd;
   final bool available, hidden;
+
+  /// The card's menu: History, which opens History on Debts.
+  final Widget? corner;
   @override
   State<YourDebtsCard> createState() => _YourDebtsCardState();
 }
@@ -201,6 +205,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
       title: 'Your debts',
       caption: 'Most urgent first · one bar step per payment',
       stackBelow: Space.xxxl * 15,
+      corner: widget.corner,
       trailing: widget.debts.isEmpty
           ? null
           : MiniSegmented<DebtFilter>(
@@ -601,7 +606,7 @@ class _PaymentHistoryCardState extends State<PaymentHistoryCard> {
   Widget build(BuildContext context) {
     final rows = widget.rows;
     return OverviewCard(
-      title: 'Payment history',
+      title: 'Payments you logged',
       caption: 'Newest first',
       child: !widget.available
           ? const NotAvailable(

@@ -11,7 +11,10 @@ enum AppDestination {
   money('Money'),
   debts('Debts'),
   shared('Groups'),
-  life('Life');
+  life('Life'),
+
+  /// What I did, on both platforms (0.8, R11). Its tab is the chip.
+  history('History');
 
   const AppDestination(this.label);
   final String label;

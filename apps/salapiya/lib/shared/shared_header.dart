@@ -428,6 +428,7 @@ class _GroupSwitcher extends StatelessWidget {
     );
     if (android) return name(() => sheet(context));
     return MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: menu(context),
       builder: (context, controller, _) => name(

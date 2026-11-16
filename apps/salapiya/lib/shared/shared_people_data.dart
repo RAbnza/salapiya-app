@@ -735,6 +735,7 @@ class HistoryRow {
     required this.kind,
     required this.title,
     this.date,
+    this.at,
     this.reason,
     this.amount,
     this.bill,
@@ -745,6 +746,9 @@ class HistoryRow {
 
   /// The civil day it happened, not the date on the bill.
   final String? date;
+
+  /// When the server stamped it, as stored; History orders by it.
+  final String? at;
   final String? reason;
   final BigInt? amount;
 
@@ -905,6 +909,7 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
         kind: kind,
         title: title,
         date: civilDayOf(at),
+        at: at,
         // The server's note for a deleted account is about its records.
         reason: op == 'identity_deleted'
             ? 'Its bills and balance stay.'

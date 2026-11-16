@@ -939,27 +939,18 @@ void main() {
       expect(label.height, line.height);
     });
 
-    testWidgets('Android header: the date and a dues pill on one row', (
+    testWidgets('no Android header: the date row and dues pill are gone', (
       tester,
     ) async {
+      // Android has no Overview since 0.8 (R11), so the dashboard keeps the
+      // Windows header wherever it's drawn.
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      // The test font is much wider than Geist, and would wrap a long month.
       await show(tester, session, platform: TargetPlatform.android, width: 640);
-      final date = tester.getRect(find.byKey(const ValueKey('overview-date')));
-      final pill = find.byKey(const ValueKey('overview-dues-pill'));
-      expect(date.height, Space.target);
-      // The demo always has something overdue this week.
-      expect(
-        find.descendant(of: pill, matching: find.text('1 overdue')),
-        findsOneWidget,
-      );
-      expect(tester.getCenter(pill).dy, moreOrLessEquals(date.center.dy));
-      final tabs = tester.getRect(find.byKey(const ValueKey('overview-tabs')));
-      expect(tabs.top - date.bottom, Space.xs);
-      await tester.tap(pill);
-      await tester.pump();
-      expect(find.text('Debt payoff'), findsOneWidget);
+      expect(find.byKey(const ValueKey('overview-date')), findsNothing);
+      expect(find.byKey(const ValueKey('overview-dues-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('overview-calendar')), findsNothing);
+      expect(find.byType(PageHeader), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
