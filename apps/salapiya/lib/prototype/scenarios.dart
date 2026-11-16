@@ -141,6 +141,31 @@ class PrototypeSession extends ChangeNotifier {
   /// stops showing them. The newest 200.
   Set<String> sharedSeenOnBehalf = {};
 
+  /// Getting started on the Overview: `open` from the moment a profile is
+  /// created in a build that has it, then `dismissed` or `done`. Null on a
+  /// profile from before, which sees the card only while it has no account.
+  String? started;
+
+  /// Getting started's third step, "Add what you owe", was skipped.
+  bool startedSkip = false;
+
+  /// What to show: the Money tabs and topics turned on (`Planning`, `Cards`,
+  /// `Reports`, `Import`, `Files`, `debts`, `groups`). Null when nothing was
+  /// ever chosen, as on a profile from before this, and then everything
+  /// shows.
+  Set<String>? show;
+
+  void setStarted(String? value, {bool? skip}) {
+    started = value;
+    startedSkip = skip ?? startedSkip;
+    notifyListeners();
+  }
+
+  void setShow(Set<String> value) {
+    show = value;
+    notifyListeners();
+  }
+
   bool get empty =>
       scenario == OverviewScenario.empty && finance.accounts.isEmpty;
   bool get complete => scenario != OverviewScenario.incomplete;

@@ -253,7 +253,10 @@ void main() {
 
         session.select(OverviewScenario.incomplete);
         await show(tester, session, platform: platform, width: width);
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         await everyTab(tester, 'incomplete $platform $width');

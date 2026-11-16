@@ -85,7 +85,10 @@ void main() {
     session.togglePrivacy();
     session.select(OverviewScenario.incomplete);
     await tester.pumpAndSettle();
-    expect(find.text('Your first download isn’t finished'), findsOneWidget);
+    expect(
+      find.text('Still getting your records from your other device'),
+      findsOneWidget,
+    );
     expect(find.text('₱29,300.75'), findsNothing);
     session.select(OverviewScenario.pending);
     await tester.pumpAndSettle();

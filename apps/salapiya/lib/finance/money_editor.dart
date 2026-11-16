@@ -67,11 +67,21 @@ class MoneyEditor extends StatefulWidget {
     required this.action,
     this.sourceId,
     this.initial,
+    this.lead,
+    this.closeOnSave = false,
   });
   final LocalFinancialController controller;
   final FinancialAction action;
   final String? sourceId;
   final Map<String, String>? initial;
+
+  /// One line above the fields, saying why this form opened: Add account,
+  /// when logging something needed an account first.
+  final String? lead;
+
+  /// The form is a step on the way to another one: once it has saved, the
+  /// page closes with the new record's id and shows no saved screen.
+  final bool closeOnSave;
 
   /// The form's title, for the page's route too.
   String get title => titleFor(action, initial?['mode']);
@@ -266,7 +276,7 @@ class _MoneyEditorState extends State<MoneyEditor>
     final card = answer('funding') == 'card';
     return [
       amountInput('amount', 'Amount', required: true),
-      textInput('name', 'Description', required: true),
+      textInput('name', 'What was it for?', required: true),
       if (kind == 'expense') ...[
         if (cards.isNotEmpty)
           pickInput('funding', 'Paid with', const {
@@ -931,6 +941,15 @@ class _MoneyEditorState extends State<MoneyEditor>
       });
     }
     if (problem != null && mounted) await showProblem(problem, problemField);
+    handOn();
+  }
+
+  /// A saved step closes itself, so the form it was on the way to can open.
+  void handOn() {
+    if (!saved || !widget.closeOnSave) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context, id);
+    });
   }
 
   /// The save's answer was lost. Looks up the same command, and never
@@ -952,6 +971,7 @@ class _MoneyEditorState extends State<MoneyEditor>
             'It wasn’t saved. What you entered is kept, so you can save again.';
       }
     });
+    handOn();
   }
 
   Map<String, String> get reviewDetails => {
@@ -1064,6 +1084,10 @@ class _MoneyEditorState extends State<MoneyEditor>
             busy: true,
           ),
         if (reviewed == null) ...[
+          if (widget.lead != null) ...[
+            InlineNotice(widget.lead!, key: const ValueKey('money-form-lead')),
+            SizedBox(height: CompactForm.fieldGap(context)),
+          ],
           if (restored) ...[
             const InlineNotice(
               'Your draft is back. Check it, then continue.',
@@ -1106,7 +1130,8 @@ class _MoneyEditorState extends State<MoneyEditor>
                         ? 'Review'
                         : syncBlocked
                         ? 'Sync and save'
-                        : 'Save reviewed values',
+                        // The form's own name: it says what it does.
+                        : title,
                   ),
                 ),
           reviewed == null

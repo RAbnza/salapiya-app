@@ -142,7 +142,8 @@ class PlanningTab extends StatelessWidget {
         'Add a budget',
         onPressed: () => open('budget'),
       ),
-      action: complete
+      // Empty, the card's own button is the one way to add: not two.
+      action: complete && current.isNotEmpty
           ? CardLink(
               'Add a budget',
               key: const ValueKey('budgets-add'),

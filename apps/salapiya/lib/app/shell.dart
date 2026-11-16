@@ -10,6 +10,7 @@ import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
 import 'demo_routes.dart';
+import 'getting_started.dart';
 import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
@@ -133,6 +134,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     return shown.contains(tab) ? tab : shown.first;
   }
 
+  /// [tab] if [destination] shows it (What to show), or else the first tab
+  /// it shows, so a link to a tab that's turned off still lands somewhere.
+  String? shownTab(AppDestination destination, String? tab) =>
+      switch (destination) {
+        AppDestination.money when tab != null =>
+          moneyShownTabs(session).contains(tab)
+              ? tab
+              : moneyShownTabs(session).first,
+        AppDestination.life when tab != null => lifeTab(tab),
+        _ => tab,
+      };
+
   /// The bell's Coming up: what's overdue, then the next three days, from the
   /// Calendar's own rows (so it follows Life's Show on Calendar switches).
   /// Read when the panel opens.
@@ -191,9 +204,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     };
     navigation.select(
       source.destination,
-      tab: tab != null && source.destination == AppDestination.life
-          ? lifeTab(tab)
-          : tab,
+      tab: shownTab(source.destination, tab),
     );
   }
 
@@ -229,7 +240,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         settingsPage: settingsPage,
         tab: settingsPage ? settingsTab : profileTab,
         hub: sharedHub,
-        goTo: (destination, tab) => navigation.select(destination, tab: tab),
+        goTo: (destination, tab) =>
+            navigation.select(destination, tab: shownTab(destination, tab)),
         // A link to the other page's tab swaps pages.
         onOtherPage: (tab) =>
             settingsTabs.contains(tab) ? openSettings(tab) : utilities(tab),
@@ -330,15 +342,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Each section's tabs, mirroring the tab lists in the section screens.
   Map<AppDestination, List<String>> get sectionTabs {
     return {
-      AppDestination.money: const [
-        'Accounts',
-        'Activity',
-        'Cards',
-        'Planning',
-        'Reports',
-        'Import',
-        'Files',
-      ],
+      AppDestination.money: moneyShownTabs(session),
       AppDestination.debts: const [
         'Summary',
         'Schedule',
@@ -528,15 +532,26 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ('Record income', 'Log income', Icons.add_circle_outline),
       ('Transfer money', 'Log a transfer', Icons.swap_horiz),
     ];
+    // What to show: an action for a tab or topic that isn't on doesn't
+    // list. Each section's own actions always do.
+    final money = moneyShownTabs(session);
+    final life = lifeShownTabs(lifeHubOf(session));
+    final debts = debtsShown(session);
     final List<NewGroup> groups = switch (destination) {
       AppDestination.overview => [
         (
           heading: null,
           items: [
             ...everyday,
-            debtPayment,
-            ('Add shared expense', 'Add shared expense', Icons.people_outline),
-            ('Add task', 'Add task', Icons.check_circle_outline),
+            if (debts) debtPayment,
+            if (groupsShown(session))
+              (
+                'Add shared expense',
+                'Add shared expense',
+                Icons.people_outline,
+              ),
+            if (life.contains('Tasks'))
+              ('Add task', 'Add task', Icons.check_circle_outline),
           ],
         ),
       ],
@@ -545,34 +560,48 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           heading: 'Log',
           items: [
             ...everyday,
-            (
-              'Pay credit card',
-              'Log a card payment',
-              Icons.credit_card_outlined,
-            ),
-            debtPayment,
+            if (money.contains('Cards'))
+              (
+                'Pay credit card',
+                'Log a card payment',
+                Icons.credit_card_outlined,
+              ),
+            if (debts) debtPayment,
           ],
         ),
         (
           heading: 'Plan',
           items: [
-            ('budget', formTitles['budget']!, Icons.pie_chart_outline),
-            ('savingsGoal', formTitles['savingsGoal']!, Icons.savings_outlined),
-            ('recurrence', formTitles['recurrence']!, Icons.repeat),
+            if (money.contains('Planning')) ...[
+              ('budget', formTitles['budget']!, Icons.pie_chart_outline),
+              (
+                'savingsGoal',
+                formTitles['savingsGoal']!,
+                Icons.savings_outlined,
+              ),
+              ('recurrence', formTitles['recurrence']!, Icons.repeat),
+            ],
           ],
         ),
         (
           heading: 'Cards and accounts',
           items: [
-            ('creditCard', formTitles['creditCard']!, Icons.add_card_outlined),
+            if (money.contains('Cards'))
+              (
+                'creditCard',
+                formTitles['creditCard']!,
+                Icons.add_card_outlined,
+              ),
             ('account', 'Add account', Icons.account_balance_wallet_outlined),
           ],
         ),
         (
           heading: 'Import and files',
           items: [
-            ('import', 'Import a file', Icons.upload_file_outlined),
-            ('attach', 'Attach a file', Icons.attach_file),
+            if (money.contains('Import'))
+              ('import', 'Import a file', Icons.upload_file_outlined),
+            if (money.contains('Files'))
+              ('attach', 'Attach a file', Icons.attach_file),
           ],
         ),
       ],
@@ -609,15 +638,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           items: [
             ('Add task', 'Add task', Icons.check_circle_outline),
             ('Add event', 'Add event', Icons.event_outlined),
-            if (lifeHubOf(session).tabShown('Learning'))
+            if (life.contains('Learning'))
               (
                 'Add a learning goal',
                 'Add a learning goal',
                 Icons.school_outlined,
               ),
-            if (lifeHubOf(session).tabShown('Books'))
+            if (life.contains('Books'))
               ('Add a book', 'Add a book', Icons.auto_stories_outlined),
-            if (lifeHubOf(session).tabShown('Career'))
+            if (life.contains('Career'))
               ('Add an application', 'Add an application', Icons.work_outline),
           ],
         ),
@@ -705,9 +734,40 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     } else if (key == 'Report payment' && session.complete) {
       SharedFlows(sharedHub).startPayment(content);
     } else {
-      open(actionPage(key, label), 'action/$key', title: label);
+      void form() => open(actionPage(key, label), 'action/$key', title: label);
+      // Logging needs an account to log on: Add account comes first.
+      final accounts = _needAccounts[key];
+      accounts == null
+          ? form()
+          : needAccount(
+              content,
+              session.finance,
+              form,
+              complete: session.complete,
+              count: accounts,
+            );
     }
   }
+
+  /// Runs the create action called [label], whichever section offers it:
+  /// Getting started and the Overview's empty cards name theirs this way.
+  void runNewLabelled(String label) {
+    for (final destination in AppDestination.values) {
+      for (final item in newItemsFor(destination)) {
+        if (item.$2 == label) return runNew(item);
+      }
+    }
+  }
+
+  /// How many accounts each of these needs before its form is any use.
+  static const _needAccounts = {
+    'Add expense': 1,
+    'Record income': 1,
+    'Transfer money': 2,
+    'Record payment': 1,
+    'Record debt payment': 1,
+    'Pay credit card': 1,
+  };
 
   /// Android: the + button's bottom sheet. Each group under its heading
   /// (none when there's only one), then the calculator after a divider.
@@ -1135,6 +1195,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         for (final item in newItemsFor(AppDestination.overview).take(4))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+      onNew: runNewLabelled,
     ),
     AppDestination.money => MoneyScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),

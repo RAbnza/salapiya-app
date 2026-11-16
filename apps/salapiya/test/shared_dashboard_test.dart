@@ -251,7 +251,10 @@ void main() {
       addTearDown(session.dispose);
       await section(tester, session, platform: windows, width: 1200);
       expect(find.textContaining('₱'), findsNothing);
-      expect(find.text('Your first download isn’t finished'), findsOneWidget);
+      expect(
+        find.text('Still getting your records from your other device'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

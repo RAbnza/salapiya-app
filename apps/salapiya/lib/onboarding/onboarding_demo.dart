@@ -26,6 +26,7 @@ enum DemoFirstRun {
   resumed('Welcome: a sign-in that carried over a restart'),
   partWay('Welcome: a first run or restore that stopped part-way'),
   setup('Local setup'),
+  setupQuestion('Local setup: what to keep track of'),
   setupResume('Local setup: a first try stopped part-way'),
   opening('Opening'),
   googleReady('Google: what happens next'),
@@ -162,7 +163,11 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
   }
 
   @override
-  Future<void> create(String name, ThemeMode theme) async {}
+  Future<void> create(
+    String name,
+    ThemeMode theme,
+    StartChoices choices,
+  ) async {}
   @override
   Future<void> resume() async {}
   @override
@@ -280,6 +285,7 @@ class _FirstRunPreviewState extends State<FirstRunPreview> {
         DemoFirstRun.greeting => GreetingPage(actions: demo, onStart: home),
         _ when state.isSetup => ProfileSetupPage(
           actions: demo,
+          question: state == DemoFirstRun.setupQuestion,
           onDone: () {
             home();
             demo.said('No profile was created.');

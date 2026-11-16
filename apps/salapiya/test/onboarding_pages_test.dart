@@ -41,6 +41,9 @@ class FakeActions extends ChangeNotifier implements OnboardingActions {
   final calls = <String>[];
   bool opened = false;
 
+  /// What Create profile was handed.
+  StartChoices? created;
+
   /// Holds a restore open until it's completed.
   Completer<void>? gate;
 
@@ -67,7 +70,15 @@ class FakeActions extends ChangeNotifier implements OnboardingActions {
   @override
   void showTheme(ThemeMode mode) => theme = mode;
   @override
-  Future<void> create(String name, ThemeMode theme) async {}
+  Future<void> create(
+    String name,
+    ThemeMode theme,
+    StartChoices choices,
+  ) async {
+    created = choices;
+    note('create');
+  }
+
   @override
   Future<void> resume() async => note('resume');
   @override
@@ -179,6 +190,23 @@ Future<void> throughRestore(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// Whether Welcome's Start button does anything when pressed.
+bool canStart(WidgetTester tester) =>
+    tester
+        .widget<AppButton>(find.byKey(const ValueKey('welcome-local')))
+        .onPressed !=
+    null;
+
+/// Opens "I've used Salapiya before", where the other two ways are.
+Future<void> openOtherWays(WidgetTester tester) async {
+  final fold = find.text('I’ve used Salapiya before');
+  await tester.ensureVisible(fold);
+  await tester.pump();
+  await tester.tap(fold);
+  await tester.pump();
+  await tester.pump();
+}
+
 /// Whether the row with [key] does anything when pressed.
 bool tappable(WidgetTester tester, String key) => find
     .descendant(
@@ -210,6 +238,8 @@ void main() {
         start: const DeviceStart(phase: 'restoring', pendingName: 'Amihan'),
       ),
       'setup': () => ProfileSetupPage(actions: FakeActions()),
+      'setup, the question': () =>
+          ProfileSetupPage(actions: FakeActions(), question: true),
       'setup, part-way': () => ProfileSetupPage(
         actions: FakeActions(
           start: const DeviceStart(
@@ -619,6 +649,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(WelcomePage), findsOneWidget);
+      await openOtherWays(tester);
       await tester.tap(find.byKey(const ValueKey('welcome-google')));
       await tester.pump();
       await tester.pump();
@@ -639,6 +670,10 @@ void main() {
       await show(tester, const FirstRunPreview(initial: DemoFirstRun.setup));
       await tester.enterText(find.byType(TextField).last, 'Amihan');
       await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('setup-continue')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('What do you want to keep track of?'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('setup-create')));
       await tester.pump();
       await tester.pump();
@@ -944,13 +979,28 @@ void main() {
   });
 
   group('Welcome', () {
-    testWidgets('offers all three ways on a new device', (tester) async {
-      await show(tester, welcome());
-      for (final key in [
-        'welcome-local',
-        'welcome-google',
-        'welcome-restore',
-      ]) {
+    testWidgets('Start is the one button; the other two ways open in place', (
+      tester,
+    ) async {
+      var started = 0;
+      await show(tester, welcome(onStart: () => started++));
+      expect(find.text('Start here'), findsOneWidget);
+      expect(find.text('Choose how to start'), findsNothing);
+      expect(find.text('Start'), findsOneWidget);
+      expect(
+        find.text('On this device. No account or internet needed.'),
+        findsOneWidget,
+      );
+      expect(canStart(tester), isTrue);
+      // Nothing about Google or backups until it's asked for.
+      expect(find.byKey(const ValueKey('welcome-google')), findsNothing);
+      expect(find.byKey(const ValueKey('welcome-restore')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('welcome-local')));
+      await tester.pump();
+      expect(started, 1);
+
+      await openOtherWays(tester);
+      for (final key in ['welcome-google', 'welcome-restore']) {
         expect(tappable(tester, key), isTrue, reason: key);
       }
       expect(find.text('Your profile and your privacy'), findsOneWidget);
@@ -970,7 +1020,8 @@ void main() {
           ),
         ),
       );
-      expect(tappable(tester, 'welcome-local'), isFalse);
+      expect(canStart(tester), isFalse);
+      // Start can't be used, so the other ways are open already.
       expect(tappable(tester, 'welcome-google'), isTrue);
       expect(tappable(tester, 'welcome-restore'), isTrue);
       expect(find.textContaining('Amihan’s files'), findsOneWidget);
@@ -987,9 +1038,11 @@ void main() {
           onStart: () => started = true,
         ),
       );
+      await openOtherWays(tester);
       expect(tappable(tester, 'welcome-google'), isFalse);
       expect(tappable(tester, 'welcome-restore'), isFalse);
       expect(find.textContaining('part-way set up'), findsOneWidget);
+      expect(find.textContaining('Start carries on'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('welcome-local')));
       await tester.pump();
       expect(started, isTrue);
@@ -1013,6 +1066,7 @@ void main() {
           onGoogle: () => opened = true,
         ),
       );
+      await openOtherWays(tester);
       expect(tappable(tester, 'welcome-google'), isFalse);
       expect(find.textContaining('can’t connect to Google'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('welcome-google')));
@@ -1047,11 +1101,9 @@ void main() {
 
     testWidgets('nothing starts while Google is connecting', (tester) async {
       await show(tester, welcome(f: const ConnectionFacts(busy: true)));
-      for (final key in [
-        'welcome-local',
-        'welcome-google',
-        'welcome-restore',
-      ]) {
+      expect(canStart(tester), isFalse);
+      await openOtherWays(tester);
+      for (final key in ['welcome-google', 'welcome-restore']) {
         expect(tappable(tester, key), isFalse, reason: key);
       }
       expect(find.textContaining('Connecting to Google'), findsOneWidget);
@@ -1061,6 +1113,7 @@ void main() {
       tester,
     ) async {
       await show(tester, welcome());
+      await openOtherWays(tester);
       expect(find.byKey(const ValueKey(RecordsView.local)), findsOneWidget);
       final map = find.byKey(const ValueKey('records-map'));
       final before = tester.getRect(map);
@@ -1081,6 +1134,7 @@ void main() {
 
     testWidgets('a keyboard shows it on the map too', (tester) async {
       await show(tester, welcome());
+      await openOtherWays(tester);
       final google = find.byKey(const ValueKey(RecordsView.google));
       for (var i = 0; i < 8 && google.evaluate().isEmpty; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -1115,9 +1169,8 @@ void main() {
       expect(map.bottom, privacy.bottom);
     });
 
-    testWidgets('Android leads with the slim map and goes down the page', (
-      tester,
-    ) async {
+    testWidgets('a phone leads with Start; the map and the facts fold under '
+        '“Where are my records kept?”', (tester) async {
       await show(
         tester,
         welcome(),
@@ -1125,21 +1178,241 @@ void main() {
         size: const Size(360, 1100),
       );
       expect(find.byKey(const ValueKey('records-map')), findsNothing);
-      final map = tester.getRect(find.byType(RecordsMap));
+      expect(find.byType(RecordsMap), findsNothing);
+      expect(find.byKey(const ValueKey('welcome-privacy')), findsNothing);
+      // Start is as wide as the card lets it be.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('welcome-local'))).width,
+        greaterThan(280),
+      );
+      await tester.tap(find.text('Where are my records kept?'));
+      await tester.pump();
+      await tester.pump();
       final choices = tester.getRect(
         find.byKey(const ValueKey('welcome-choices')),
       );
+      final map = tester.getRect(find.byType(RecordsMap));
       final privacy = tester.getRect(
         find.byKey(const ValueKey('welcome-privacy')),
       );
-      expect(map.bottom, lessThanOrEqualTo(choices.top));
-      expect(choices.bottom, lessThanOrEqualTo(privacy.top));
+      expect(choices.bottom, lessThanOrEqualTo(map.top));
+      expect(map.bottom, lessThanOrEqualTo(privacy.top));
+    });
+
+    testWidgets('both folds open on a phone at 200% text, both themes', (
+      tester,
+    ) async {
+      for (final width in [320.0, 412.0]) {
+        for (final brightness in Brightness.values) {
+          await show(
+            tester,
+            welcome(),
+            platform: TargetPlatform.android,
+            brightness: brightness,
+            size: Size(width, 780),
+            scale: 2,
+          );
+          await openOtherWays(tester);
+          final records = find.text('Where are my records kept?');
+          await tester.ensureVisible(records);
+          await tester.pump();
+          await tester.tap(records);
+          await tester.pump();
+          await tester.pump();
+          expect(find.byType(RecordsMap), findsOneWidget);
+          expect(find.byKey(const ValueKey('welcome-restore')), findsOneWidget);
+          expect(tester.takeException(), isNull, reason: '$width $brightness');
+        }
+      }
     });
 
     testWidgets('holds no slogans, ids or emails', (tester) async {
       await show(tester, welcome());
       expect(find.textContaining('on your terms'), findsNothing);
       expect(find.textContaining('@'), findsNothing);
+    });
+  });
+
+  group('Create profile', () {
+    Future<void> name(WidgetTester tester, String value) async {
+      await tester.enterText(find.byType(TextField).last, value);
+      await tester.pump();
+    }
+
+    Future<void> press(WidgetTester tester, String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.pump();
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('the name step says what comes next and has no Create', (
+      tester,
+    ) async {
+      await show(tester, ProfileSetupPage(actions: FakeActions()));
+      expect(
+        find.text('A name and a theme. Next, what you want to keep track of.'),
+        findsOneWidget,
+      );
+      expect(find.text('Continue'), findsOneWidget);
+      expect(find.text('Create profile'), findsNothing);
+      // Without a name it stays, and says so on the field.
+      await press(tester, 'setup-continue');
+      expect(find.textContaining('Enter a display name'), findsOneWidget);
+      expect(find.text('What do you want to keep track of?'), findsNothing);
+    });
+
+    testWidgets('the question starts on everyday spending and tasks, and '
+        'Create profile hands over the ticks', (tester) async {
+      final actions = FakeActions();
+      await show(tester, ProfileSetupPage(actions: actions));
+      await name(tester, 'Amihan');
+      await press(tester, 'setup-continue');
+      expect(find.text('What do you want to keep track of?'), findsOneWidget);
+      expect(
+        find.text('You can change this any time in Settings.'),
+        findsOneWidget,
+      );
+      bool ticked(String key) => tester
+          .widget<CheckboxListTile>(find.byKey(ValueKey('start-$key')))
+          .value!;
+      expect(
+        [
+          for (final k in ['everyday', 'debts', 'cards', 'groups', 'tasks'])
+            ticked(k),
+        ],
+        [true, false, false, false, true],
+      );
+      expect(find.text('Always on'), findsOneWidget);
+      await press(tester, 'start-cards');
+      await press(tester, 'start-groups');
+      await press(tester, 'start-tasks');
+      await press(tester, 'setup-create');
+      expect(actions.calls, ['create']);
+      final created = actions.created!;
+      expect(created.show, {'Planning', 'Cards', 'groups'});
+      expect(created.lifeTabs, {
+        'Calendar': true,
+        'Tasks': false,
+        'Learning': false,
+        'Books': false,
+        'Career': false,
+      });
+    });
+
+    testWidgets('Windows shows What you’ll see beside the list, and it '
+        'follows the ticks', (tester) async {
+      await show(
+        tester,
+        ProfileSetupPage(actions: FakeActions(), question: true),
+      );
+      final list = tester.getRect(find.byKey(const ValueKey('setup-question')));
+      final sample = tester.getRect(find.byKey(const ValueKey('setup-sample')));
+      expect(sample.left, greaterThan(list.right));
+      expect(sample.top, list.top);
+      expect(sample.bottom, list.bottom);
+      expect(find.text('Accounts · Activity · Planning'), findsOneWidget);
+      expect(find.text('Calendar · Tasks'), findsOneWidget);
+      expect(find.textContaining('add what you owe'), findsNothing);
+      await press(tester, 'start-cards');
+      await press(tester, 'start-debts');
+      await press(tester, 'start-tasks');
+      expect(
+        find.text('Accounts · Activity · Cards · Planning'),
+        findsOneWidget,
+      );
+      expect(find.text('Calendar'), findsOneWidget);
+      expect(find.textContaining('add what you owe'), findsOneWidget);
+      expect(find.textContaining('Log a debt payment'), findsOneWidget);
+      expect(find.textContaining('Add task'), findsNothing);
+    });
+
+    testWidgets('a phone has the list and Create profile, and no sample', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        ProfileSetupPage(actions: FakeActions(), question: true),
+        platform: TargetPlatform.android,
+        size: const Size(360, 780),
+      );
+      expect(find.byKey(const ValueKey('setup-sample')), findsNothing);
+      expect(find.byKey(const ValueKey('setup-create')), findsOneWidget);
+      // Each tick is a full 48 target.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('start-debts'))).height,
+        greaterThanOrEqualTo(Space.target),
+      );
+    });
+
+    testWidgets('on a phone the form comes first and the map folds away', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        ProfileSetupPage(actions: FakeActions()),
+        platform: TargetPlatform.android,
+        size: const Size(360, 780),
+      );
+      expect(find.byType(RecordsMap), findsNothing);
+      final form = tester.getRect(find.byKey(const ValueKey('setup-form')));
+      final fold = tester.getRect(find.text('Where are my records kept?'));
+      expect(form.bottom, lessThanOrEqualTo(fold.top));
+      await press(tester, 'records-fold');
+      expect(find.byType(RecordsMap), findsOneWidget);
+    });
+
+    testWidgets('with the keyboard up, Continue comes above it', (
+      tester,
+    ) async {
+      const keyboard = 320.0;
+      await show(
+        tester,
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(viewInsets: const EdgeInsets.only(bottom: keyboard)),
+            child: ProfileSetupPage(actions: FakeActions()),
+          ),
+        ),
+        platform: TargetPlatform.android,
+        size: const Size(360, 720),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('setup-continue'))).bottom,
+        lessThanOrEqualTo(720 - keyboard),
+      );
+    });
+
+    testWidgets('a first try that stopped part-way carries on from the name', (
+      tester,
+    ) async {
+      final actions = FakeActions(
+        start: const DeviceStart(phase: 'initializing', pendingName: 'Amihan'),
+      );
+      await show(tester, ProfileSetupPage(actions: actions));
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('Continue'), findsNothing);
+      expect(find.text('A name and a theme.'), findsOneWidget);
+      await press(tester, 'setup-create');
+      // It already has its answers, so it isn't asked again.
+      expect(actions.calls, ['resume']);
+    });
+
+    testWidgets('the preview shows the question as a state of its own', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        const FirstRunPreview(initial: DemoFirstRun.setupQuestion),
+        size: const Size(1200, 900),
+      );
+      expect(find.text('What do you want to keep track of?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('setup-sample')), findsOneWidget);
     });
   });
 

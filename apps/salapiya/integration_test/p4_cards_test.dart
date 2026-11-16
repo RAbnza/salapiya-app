@@ -50,11 +50,12 @@ Future<void> nativeEnter(WidgetTester tester, String key, String value) async {
 Future<void> nativeSave(WidgetTester tester) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await localTap(tester, find.text('Review').last);
+  // The review's last button reads the form's own name.
   await localWait(
     tester,
-    () => find.text('Save reviewed values').evaluate().isNotEmpty,
+    () => find.textContaining('Step 2 of 2').evaluate().isNotEmpty,
   );
-  await localAction(tester, 'Save reviewed values');
+  await localTap(tester, find.byKey(const ValueKey('native-submit')));
   await localWait(
     tester,
     () => find.text('Saved securely on this device.').evaluate().isNotEmpty,
@@ -87,10 +88,7 @@ void main() {
       );
       await localSettle(tester);
       await localTap(tester, find.byKey(const ValueKey('greeting-start')));
-      await localAction(tester, 'Start on this device');
-      await tester.enterText(find.byType(TextField), 'P4 synthetic owner');
-      await localAction(tester, 'Create profile');
-      await localWait(tester, () => runtime.session != null);
+      await localStartProfile(tester, runtime, 'P4 synthetic owner');
       await localTap(tester, find.byKey(const ValueKey('nav-money')));
       await localAction(tester, 'Add account');
       await localEnter(tester, 'name', 'P4 wallet');

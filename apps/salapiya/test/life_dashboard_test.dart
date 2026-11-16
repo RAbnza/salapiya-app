@@ -20,6 +20,7 @@ import 'package:salapiya/life/reminder_page.dart';
 import 'package:salapiya/life/reminders_tab.dart';
 import 'package:salapiya/life/tasks_tab.dart';
 import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/profile/what_to_show.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 
 const windows = TargetPlatform.windows, android = TargetPlatform.android;
@@ -122,7 +123,10 @@ void main() {
 
         session.select(OverviewScenario.incomplete);
         await app(tester, life(session), platform: platform, width: width);
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         // The tiles can't count, so the header doesn't either.
@@ -132,8 +136,11 @@ void main() {
 
         session.select(OverviewScenario.empty);
         await app(tester, life(session), platform: platform, width: width);
-        expect(find.text('Nothing on this day'), findsOneWidget);
-        expect(find.text('Nothing in the next seven days'), findsOneWidget);
+        // Nothing in Life at all: one card and its one action, no tiles.
+        expect(find.text('Nothing planned yet'), findsOneWidget);
+        expect(find.byKey(const ValueKey('life-add-first')), findsOneWidget);
+        expect(find.byType(KpiTile), findsNothing);
+        expect(find.text('Nothing on this day'), findsNothing);
         clean(tester, 'empty $platform $width');
 
         session.select(OverviewScenario.local);
@@ -579,13 +586,19 @@ void main() {
       expect(find.byKey(const ValueKey('Tasks')), findsOneWidget);
       expect(find.text('Next up'), findsOneWidget);
 
-      // Tasks is the last one shown, so its switch can't turn off.
+      // Tasks is the last one shown, so its switch can't turn off. The
+      // switches are in Settings › General › What to show now.
       await app(
         tester,
-        LifeSettings(key: UniqueKey(), session: session),
+        Scaffold(
+          body: SingleChildScrollView(
+            child: WhatToShowCard(key: UniqueKey(), session: session),
+          ),
+        ),
         platform: windows,
         width: 1440,
       );
+      expect(find.text('One always stays'), findsOneWidget);
       final last = tester.widget<SwitchRow>(
         find.ancestor(
           of: find.byKey(const ValueKey('life-setting-Tasks')),

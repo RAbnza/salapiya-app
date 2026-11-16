@@ -302,6 +302,239 @@ void main() {
     });
   });
 
+  group('Tabs', () {
+    const five = ['One', 'Two', 'Three', 'Four', 'Five'];
+
+    Future<ValueNotifier<String>> pumpTabs(
+      WidgetTester tester, {
+      List<String> tabs = five,
+      TargetPlatform platform = TargetPlatform.android,
+    }) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => AppTabs<String>(
+                  tabs: [for (final t in tabs) (t, t)],
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return selected;
+    }
+
+    Finder more() => find.byKey(AppTabs.moreKey);
+    Finder moreReads(String label) =>
+        find.descendant(of: more(), matching: find.text(label));
+
+    testWidgets('over four on a phone gives three and More', (tester) async {
+      await pumpTabs(tester);
+      for (final tab in ['One', 'Two', 'Three']) {
+        expect(find.byKey(ValueKey(tab)), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('Four')), findsNothing);
+      expect(find.byKey(const ValueKey('Five')), findsNothing);
+      expect(moreReads('More'), findsOneWidget);
+      // A 48 target, like the tabs beside it.
+      expect(
+        tester.getSize(more()).height,
+        greaterThanOrEqualTo(Space.target),
+      );
+    });
+
+    testWidgets('four fit, so there’s no More', (tester) async {
+      await pumpTabs(tester, tabs: five.take(4).toList());
+      expect(find.byKey(const ValueKey('Four')), findsOneWidget);
+      expect(more(), findsNothing);
+    });
+
+    testWidgets('More opens a sheet of the rest, and the fourth tab takes '
+        'the open tab’s name', (tester) async {
+      final selected = await pumpTabs(tester);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      // Only what the row doesn't show.
+      expect(find.byKey(const ValueKey('tabs-more-Four')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tabs-more-Five')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tabs-more-One')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tabs-more-Five')));
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Five');
+      expect(find.byKey(const ValueKey('tabs-more-Five')), findsNothing);
+      expect(moreReads('Five'), findsOneWidget);
+      expect(moreReads('More'), findsNothing);
+      expect(
+        tester.getSemantics(more()),
+        isSemantics(label: 'Five. More tabs', isSelected: true),
+      );
+      // A tab in the row takes it back, and the fourth reads More again.
+      await tester.tap(find.byKey(const ValueKey('Two')));
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Two');
+      expect(moreReads('More'), findsOneWidget);
+    });
+
+    testWidgets('closing the sheet changes nothing', (tester) async {
+      final selected = await pumpTabs(tester);
+      await tester.tap(more());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(selected.value, 'One');
+      expect(moreReads('More'), findsOneWidget);
+    });
+
+    testWidgets('Windows shows every tab', (tester) async {
+      await pumpTabs(tester, platform: TargetPlatform.windows);
+      for (final tab in five) {
+        expect(find.byKey(ValueKey(tab)), findsOneWidget);
+      }
+      expect(more(), findsNothing);
+    });
+
+    /// A date row, then the tab row over content taller than the screen.
+    Future<(ValueNotifier<String>, ScrollController)> pumpPinned(
+      WidgetTester tester,
+      TargetPlatform platform,
+    ) async {
+      final selected = ValueNotifier('One');
+      final scroll = ScrollController();
+      addTearDown(selected.dispose);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              key: const ValueKey('page'),
+              controller: scroll,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: Space.xxxl, child: Text('Date row')),
+                  ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (context, tab, _) => PinnedTabs(
+                      tabs: AppTabs<String>(
+                        key: const ValueKey('row'),
+                        tabs: const [('One', 'One'), ('Two', 'Two')],
+                        selected: tab,
+                        onSelected: (t) => selected.value = t,
+                      ),
+                      gap: Space.lg,
+                      child: const Column(
+                        key: ValueKey('content'),
+                        children: [
+                          SizedBox(height: Space.xxxl * 20),
+                          SizedBox(
+                            key: ValueKey('far'),
+                            height: Space.xxxl,
+                            width: Space.xxxl,
+                          ),
+                          SizedBox(height: Space.xxxl * 9),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return (selected, scroll);
+    }
+
+    testWidgets('on a phone the row stays at the top once scrolled past, '
+        'and still takes taps', (tester) async {
+      final (selected, scroll) = await pumpPinned(
+        tester,
+        TargetPlatform.android,
+      );
+      final page = tester.getRect(find.byKey(const ValueKey('page')));
+      final row = find.byKey(const ValueKey('row'));
+      // Under the date row to begin with, the content a gap below it.
+      expect(tester.getRect(row).top, page.top + Space.xxxl);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('content'))).top,
+        tester.getRect(row).bottom + Space.lg,
+      );
+
+      // Not past it yet: it moves with the page.
+      scroll.jumpTo(Space.xxl);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top + Space.xxxl - Space.xxl);
+
+      scroll.jumpTo(Space.xxxl * 6);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top);
+      // The content went on under it.
+      expect(
+        tester.getRect(find.byKey(const ValueKey('content'))).top,
+        lessThan(page.top),
+      );
+      await tester.tap(find.byKey(const ValueKey('Two')));
+      await tester.pump();
+      expect(selected.value, 'Two');
+
+      // Back at the top it's where it was laid out.
+      scroll.jumpTo(0);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top + Space.xxxl);
+    });
+
+    testWidgets('what’s brought into view stops under the pinned row', (
+      tester,
+    ) async {
+      final (_, scroll) = await pumpPinned(tester, TargetPlatform.android);
+      final row = find.byKey(const ValueKey('row'));
+      final far = find.byKey(const ValueKey('far'));
+      // From above it and from below it, as focus moving either way does.
+      for (final from in [0.0, scroll.position.maxScrollExtent]) {
+        scroll.jumpTo(from);
+        await tester.pump();
+        tester.renderObject(far).showOnScreen();
+        await tester.pump();
+        expect(
+          tester.getRect(far).top,
+          greaterThanOrEqualTo(tester.getRect(row).bottom),
+          reason: 'from $from',
+        );
+        expect(
+          tester.getRect(far).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('page'))).bottom,
+          ),
+        );
+      }
+    });
+
+    testWidgets('on Windows the row scrolls with the page', (tester) async {
+      final (_, scroll) = await pumpPinned(tester, TargetPlatform.windows);
+      final page = tester.getRect(find.byKey(const ValueKey('page')));
+      scroll.jumpTo(Space.xxxl * 6);
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('row'))).top,
+        page.top + Space.xxxl - Space.xxxl * 6,
+      );
+    });
+  });
+
   group('a narrow row', () {
     Future<void> show(
       WidgetTester tester,

@@ -94,7 +94,7 @@ List<Widget> moneyNotices(MoneySource source) => [
   if (!source.complete)
     const InlineNotice(
       'Balances and activity show once all your records have downloaded.',
-      title: 'Your first download isn’t finished',
+      title: 'Still getting your records from your other device',
       tone: NoticeTone.warning,
     ),
   if (source.pending)
@@ -179,11 +179,9 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  total,
-                  availableMoney(s, before),
-                ),
+            ? ChangeLine.between(
+                total,
+                availableMoney(s, before),
                 versus: 'since ${civilLabel(before)}',
                 meaning: ChangeMeaning.riseIsGood,
               )
@@ -202,8 +200,9 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(month.moneyIn, last.moneyIn),
+            ? ChangeLine.between(
+                month.moneyIn,
+                last.moneyIn,
                 versus: versus,
                 meaning: ChangeMeaning.riseIsGood,
               )
@@ -225,8 +224,9 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(month.moneyOut, last.moneyOut),
+            ? ChangeLine.between(
+                month.moneyOut,
+                last.moneyOut,
                 versus: versus,
                 meaning: ChangeMeaning.riseIsBad,
               )

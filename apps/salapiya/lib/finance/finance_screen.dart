@@ -3376,7 +3376,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                   ? 'Review'
                   : syncBlocked
                   ? 'Sync and save'
-                  : 'Save reviewed values',
+                  // The form's own name: it says what it does.
+                  : widget.title,
             ),
           ),
           reviewed == null

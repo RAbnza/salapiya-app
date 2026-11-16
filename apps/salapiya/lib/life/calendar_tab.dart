@@ -58,6 +58,25 @@ class LifeCalendarTab extends StatelessWidget {
           );
     final actions = source.actions;
 
+    // Nothing in Life and nothing due: one card and its one action, not
+    // four tiles of zeros over an empty month.
+    if (source.complete && source.records.isEmpty && rows.isEmpty) {
+      return SurfaceCard(
+        key: const ValueKey('life-empty'),
+        child: EmptyState(
+          icon: Icons.event_available_outlined,
+          title: 'Nothing planned yet',
+          message: 'Add a task or an event to see your days here.',
+          action: AppButton(
+            'Add task',
+            key: const ValueKey('life-add-first'),
+            icon: Icons.add,
+            onPressed: actions.addTask,
+          ),
+        ),
+      );
+    }
+
     void openList(LifeListScope scope) => actions.openList(
       LifeListPage(listenable: listenable, source: live, scope: scope),
       scope.title(today),

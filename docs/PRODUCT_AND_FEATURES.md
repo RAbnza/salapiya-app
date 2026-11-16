@@ -957,6 +957,17 @@ People can skip optional steps, save their progress and come back later. Career-
 - An optional demo workspace uses separate sample data, clearly labelled, with a safe reset that only touches demo records.
 - Destructive or consequential actions explain what they'll do before you submit, especially settlements and financial corrections.
 
+#### What 0.8 builds of this
+
+First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboarding and Overview dashboard sections have the detail.
+
+- **The starting goal** (step 1) is a question after the name: "What do you want to keep track of?" Everyday spending is always on; Debts and loans, Credit cards, Bills shared with others, and Tasks and calendar are ticks. It decides which tabs show to begin with. Career isn't one of the ticks yet, so there's no career-only start.
+- **The first account, the first transaction and an existing debt** (steps 3 to 5) are Getting started's three steps, on the Overview until they're done, skipped or dismissed. Help's "Where do I start?" brings it back.
+- **Logging before there's an account** opens Add account first and then carries on to the form.
+- **Turning modules on later** is Settings › General › What to show. A tab shows when it's on or has something in it, so nothing with records is hidden.
+- **Empty states** show the next useful thing: a new profile sees one card with one action, not tiles of ₱0.00.
+- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the replayable tour.
+
 #### Suggested routine
 
 **Daily:** record spending, update applications and check upcoming commitments.  

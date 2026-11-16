@@ -48,12 +48,14 @@ Future<void> editPersonalEvent(
 /// Reminders moved to Settings › Notifications.
 const lifeTabs = ['Calendar', 'Tasks', 'Learning', 'Books', 'Career'];
 
-/// The tabs Life shows on this device, in order. Never empty: Preferences
-/// keeps one on, and if a saved value hides them all, Calendar shows.
+/// The tabs Life shows on this device, in order: the ones turned on in What
+/// to show and the ones that hold records. Never empty: one always stays on,
+/// and if a saved value hides them all, Calendar shows.
 List<String> lifeShownTabs(LifeHub hub) {
+  final inUse = hub.tabsInUse;
   final shown = [
     for (final t in lifeTabs)
-      if (hub.tabShown(t)) t,
+      if (hub.tabShown(t) || inUse.contains(t)) t,
   ];
   return shown.isEmpty ? const ['Calendar'] : shown;
 }
@@ -194,78 +196,80 @@ class _LifeScreenState extends State<LifeScreen> {
           ),
           // Android's header row is already a 48 target; keep the tabs close.
           SizedBox(height: android ? Space.xs : Space.lg),
-          AppTabs<String>(
-            key: const ValueKey('life-tabs'),
-            tabs: [for (final t in visibleTabs) (t, t)],
-            selected: current,
-            onSelected: selectTab,
-          ),
-          SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          // Swiping skips a tab hidden in Life preferences.
-          SwipeTabs<String>(
-            tabs: shown,
-            selected: current,
-            onSelected: selectTab,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final n in lifeNotices(source)) ...[
-                  n,
-                  SizedBox(height: Space.cardGapOf(context)),
-                ],
-                if (source.reviews.isNotEmpty) ...[
-                  InlineNotice(
-                    '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',
-                    title: 'Changes to check',
-                    tone: NoticeTone.warning,
-                    action: AppButton.secondary(
-                      'Check them',
-                      key: const ValueKey('life-open-checks'),
-                      onPressed: () => openLifeChecks(context, s),
+          // Swiping skips a tab turned off in What to show.
+          PinnedTabs(
+            tabs: AppTabs<String>(
+              key: const ValueKey('life-tabs'),
+              tabs: [for (final t in visibleTabs) (t, t)],
+              selected: current,
+              onSelected: selectTab,
+            ),
+            gap: Space.cardGapOf(context) + Space.xs,
+            child: SwipeTabs<String>(
+              tabs: shown,
+              selected: current,
+              onSelected: selectTab,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final n in lifeNotices(source)) ...[
+                    n,
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (source.reviews.isNotEmpty) ...[
+                    InlineNotice(
+                      '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',
+                      title: 'Changes to check',
+                      tone: NoticeTone.warning,
+                      action: AppButton.secondary(
+                        'Check them',
+                        key: const ValueKey('life-open-checks'),
+                        onPressed: () => openLifeChecks(context, s),
+                      ),
                     ),
-                  ),
-                  SizedBox(height: Space.cardGapOf(context)),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (source.restoring > 0) ...[
+                    InlineNotice(
+                      '${source.restoring} ${source.restoring == 1 ? 'edit' : 'edits'} from a backup will be checked once your connection is finished.',
+                    ),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (hub.problem != null) ...[
+                    InlineNotice(hub.problem!, live: true),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (current == 'Tasks')
+                    LifeTasksTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else if (entryType != null)
+                    LifeProgressTab(
+                      type: entryType,
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else if (onCareer)
+                    LifeCareerTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else
+                    LifeCalendarTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    ),
                 ],
-                if (source.restoring > 0) ...[
-                  InlineNotice(
-                    '${source.restoring} ${source.restoring == 1 ? 'edit' : 'edits'} from a backup will be checked once your connection is finished.',
-                  ),
-                  SizedBox(height: Space.cardGapOf(context)),
-                ],
-                if (hub.problem != null) ...[
-                  InlineNotice(hub.problem!, live: true),
-                  SizedBox(height: Space.cardGapOf(context)),
-                ],
-                if (current == 'Tasks')
-                  LifeTasksTab(
-                    source: source,
-                    hub: hub,
-                    listenable: Listenable.merge([s, hub]),
-                    live: (context) => lifeSource(context, s),
-                  )
-                else if (entryType != null)
-                  LifeProgressTab(
-                    type: entryType,
-                    source: source,
-                    hub: hub,
-                    listenable: Listenable.merge([s, hub]),
-                    live: (context) => lifeSource(context, s),
-                  )
-                else if (onCareer)
-                  LifeCareerTab(
-                    source: source,
-                    hub: hub,
-                    listenable: Listenable.merge([s, hub]),
-                    live: (context) => lifeSource(context, s),
-                  )
-                else
-                  LifeCalendarTab(
-                    source: source,
-                    hub: hub,
-                    listenable: Listenable.merge([s, hub]),
-                    live: (context) => lifeSource(context, s),
-                  ),
-              ],
+              ),
             ),
           ),
         ],

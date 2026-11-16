@@ -49,9 +49,30 @@ class LocalRuntime extends ChangeNotifier {
     if (store != null) await activate(store);
   }
 
-  Future<void> create(String name, ThemeMode mode) async {
-    final store = await profiles.create(name, {'theme': mode.name});
+  /// [show] and [lifeTabs] are what the question after the name chose. With
+  /// them the profile starts with Getting started open.
+  Future<void> create(
+    String name,
+    ThemeMode mode, {
+    Set<String>? show,
+    Map<String, bool>? lifeTabs,
+  }) async {
+    final store = await profiles.create(name, {
+      'theme': mode.name,
+      'show': ?show?.join(','),
+      if (show != null) 'started': 'open',
+    });
     await activate(store);
+    if (lifeTabs == null) return;
+    // Life keeps its own tabs. If this doesn't save, the profile still
+    // opens, with every Life tab on.
+    try {
+      final life = session!.life as DurableLifeController;
+      await life.saveViewPreferences({
+        ...life.viewPreferences,
+        'tabs': lifeTabs,
+      });
+    } catch (_) {}
   }
 
   Future<void> activate(LocalStore store) async {
@@ -95,6 +116,15 @@ class LocalRuntime extends ChangeNotifier {
       for (final id in (preferences['sharedSeenOnBehalf'] ?? '').split(','))
         if (id.isNotEmpty) id,
     };
+    // No saved choice (a profile from before What to show) stays null.
+    session!.show = preferences['show'] == null
+        ? null
+        : {
+            for (final t in preferences['show']!.split(','))
+              if (t.isNotEmpty) t,
+          };
+    session!.started = preferences['started'];
+    session!.startedSkip = preferences['startedSkip'] == 'true';
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
@@ -119,6 +149,12 @@ class LocalRuntime extends ChangeNotifier {
       'sharedSeenOnBehalf': ?(s.sharedSeenOnBehalf.isEmpty
           ? null
           : s.sharedSeenOnBehalf.join(',')),
+      // What to show and Getting started. A build from before 0.8 doesn't
+      // know these keys and drops them at its next save, so everything
+      // shows there.
+      'show': ?s.show?.join(','),
+      'started': ?s.started,
+      if (s.startedSkip) 'startedSkip': 'true',
     };
     final name = s.profile.name;
     _preferences = _preferences
@@ -238,6 +274,18 @@ class LocalSession extends PrototypeSession {
   void togglePrivacy() {
     super.togglePrivacy();
     localFinance.changed();
+    runtime._persist();
+  }
+
+  @override
+  void setStarted(String? value, {bool? skip}) {
+    super.setStarted(value, skip: skip);
+    runtime._persist();
+  }
+
+  @override
+  void setShow(Set<String> value) {
+    super.setShow(value);
     runtime._persist();
   }
 

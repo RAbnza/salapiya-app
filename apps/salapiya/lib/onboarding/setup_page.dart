@@ -7,14 +7,29 @@ import '../local/finance_domain.dart' show LocalRuleException;
 import 'onboarding_actions.dart';
 import 'onboarding_data.dart';
 import 'records_map.dart';
+import 'start_page.dart';
 
 /// Refusals that belong on Display name. Anything else isn't about the name.
 const setupNameErrors = ['Enter a display name'];
 
-/// "What do you need from me, and what can wait?"
+/// What the profile rule says to a name it won't take. Continue says it too,
+/// so a missing name is caught on its own step.
+const setupNameNeeded = 'Enter a display name (1–200 characters).';
+
+/// "What do you need from me, and what can wait?" Two steps: a name and a
+/// theme, then what to keep track of ([StartQuestion]), where the profile is
+/// created.
 class ProfileSetupPage extends StatefulWidget {
-  const ProfileSetupPage({super.key, required this.actions, this.onDone});
+  const ProfileSetupPage({
+    super.key,
+    required this.actions,
+    this.onDone,
+    this.question = false,
+  });
   final OnboardingActions actions;
+
+  /// Opens on the second step. The demo's preview shows it this way.
+  final bool question;
 
   /// Finished. By default every first-run page closes.
   final VoidCallback? onDone;
@@ -33,6 +48,13 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   late ThemeMode theme = started;
   bool busy = false, allowPop = false;
 
+  /// On the second step, the question.
+  late bool asking = widget.question;
+  StartChoices choices = const StartChoices();
+
+  /// On the buttons, to bring them above the keyboard.
+  final buttonsKey = GlobalKey();
+
   /// A first try got part-way, so the name is saved and the next try carries
   /// on from there. It can't change now, and creating again would be refused.
   bool resuming = false;
@@ -40,9 +62,32 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   @override
   void initState() {
     super.initState();
+    nameFocus.addListener(clearKeyboard);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) nameFocus.requestFocus();
+      if (mounted && !asking) nameFocus.requestFocus();
       recheck();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    clearKeyboard();
+  }
+
+  /// With the keyboard up for the name, Continue comes up above it, so the
+  /// way on is never under the keys.
+  void clearKeyboard() {
+    if (!nameFocus.hasFocus || MediaQuery.viewInsetsOf(context).bottom == 0) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final buttons = buttonsKey.currentContext;
+      if (!mounted || buttons == null) return;
+      Scrollable.ensureVisible(
+        buttons,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
     });
   }
 
@@ -64,7 +109,33 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     if (!mounted || !start.unfinished) return;
     setState(() {
       resuming = true;
+      // What it chose was saved with the name, so there's nothing to ask.
+      asking = false;
       name.text = start.pendingName ?? name.text;
+    });
+  }
+
+  /// On to the question. A name the rule would refuse stays here.
+  void next() {
+    if (busy) return;
+    final given = name.text.trim();
+    if (given.isEmpty || given.length > 200) {
+      setState(() => nameError = setupNameNeeded);
+      return;
+    }
+    nameFocus.unfocus();
+    setState(() {
+      nameError = null;
+      error = null;
+      asking = true;
+    });
+  }
+
+  void back() {
+    if (busy) return;
+    setState(() {
+      error = null;
+      asking = false;
     });
   }
 
@@ -105,7 +176,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       if (resuming) {
         await a.resume();
       } else {
-        await a.create(name.text, theme);
+        await a.create(name.text, theme, choices);
       }
       if (!mounted) return;
       setState(() {
@@ -130,7 +201,9 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       setState(() {
         busy = false;
         if (setupNameErrors.any(why.contains)) {
+          // The name is on the first step, so that's where it says so.
           nameError = why;
+          asking = false;
         } else {
           error = why;
         }
@@ -157,7 +230,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done,
         onChanged: (_) => setState(() => nameError = null),
-        onSubmitted: (_) => create(),
+        onSubmitted: (_) => resuming ? create() : next(),
       ),
       // Once a first try has saved it, the theme can't change here either.
       if (!resuming) ...[
@@ -196,6 +269,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       ],
     ];
     final buttons = Wrap(
+      key: buttonsKey,
       alignment: WrapAlignment.end,
       spacing: Space.sm,
       runSpacing: Space.sm,
@@ -205,13 +279,24 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
           key: const ValueKey('setup-cancel'),
           onPressed: busy ? null : leave,
         ),
-        AppButton(
-          resuming ? 'Try again' : 'Create profile',
-          key: const ValueKey('setup-create'),
-          icon: Icons.arrow_forward,
-          busy: busy,
-          onPressed: busy ? null : create,
-        ),
+        // A first try that stopped part-way already has its answers, so it
+        // carries on from here. Otherwise the profile is created on the
+        // question.
+        if (resuming)
+          AppButton(
+            'Try again',
+            key: const ValueKey('setup-create'),
+            icon: Icons.arrow_forward,
+            busy: busy,
+            onPressed: busy ? null : create,
+          )
+        else
+          AppButton(
+            'Continue',
+            key: const ValueKey('setup-continue'),
+            icon: Icons.arrow_forward,
+            onPressed: next,
+          ),
       ],
     );
     final form = OverviewCard(
@@ -241,15 +326,35 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     return PopScope(
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) leave();
+        if (didPop) return;
+        // Back from the question is the name, with nothing lost.
+        asking ? back() : leave();
       },
-      child: WelcomeFrame(
-        title: 'Create your profile',
-        caption: 'A name and a theme. Accounts, budgets and Google can wait.',
-        aside: recordsCard(RecordsView.local),
-        lead: const RecordsMap(view: RecordsView.local, slim: true),
-        child: form,
-      ),
+      child: asking
+          ? StartQuestion(
+              key: const ValueKey('setup-step-question'),
+              choices: choices,
+              onChanged: (next) => setState(() => choices = next),
+              onBack: back,
+              onCreate: create,
+              busy: busy,
+              error: error,
+            )
+          : WelcomeFrame(
+              key: const ValueKey('setup-step-name'),
+              title: 'Create your profile',
+              caption: resuming
+                  ? 'A name and a theme.'
+                  : 'A name and a theme. Next, what you want to keep track '
+                        'of.',
+              aside: recordsCard(RecordsView.local),
+              // In one column the form comes first and the map folds away.
+              stacked: [
+                form,
+                const RecordsFold(view: RecordsView.local),
+              ],
+              child: form,
+            ),
     );
   }
 }

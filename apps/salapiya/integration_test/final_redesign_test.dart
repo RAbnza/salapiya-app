@@ -78,6 +78,8 @@ void main() {
         await capture('greeting');
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
         await capture('welcome');
+        // Continue with Google and Restore from backup are folded away.
+        await localOpenOtherWays(tester);
         // A build that can't connect has nowhere to go from this row.
         if (runtime.connected.configured) {
           await localTap(tester, find.text('Continue with Google'));
@@ -88,14 +90,13 @@ void main() {
         await localTap(tester, find.text('Restore from backup'));
         await capture('restore');
         await back();
-        await localTap(tester, find.text('Start on this device'));
+        await localTap(tester, find.byKey(const ValueKey('welcome-local')));
         await tester.enterText(find.byType(TextField), 'Redesign review');
         await localTap(tester, find.text('Cancel'));
         expect(find.text('Discard your changes?'), findsOneWidget);
         await localTap(tester, find.text('Keep editing'));
         await capture('profile-setup');
-        await localTap(tester, find.text('Create profile'));
-        await localWait(tester, () => runtime.session != null);
+        await localCreateProfile(tester, runtime);
         await capture('overview-empty');
         await localTap(tester, find.byKey(const ValueKey('nav-money')));
         await localTap(tester, find.text('Add account'));

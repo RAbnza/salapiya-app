@@ -99,8 +99,12 @@ class SwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.switchKey,
+    this.note,
   });
   final String label;
+
+  /// A few quiet words under the label, such as why the switch is locked.
+  final String? note;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final Key? switchKey;
@@ -113,7 +117,23 @@ class SwitchRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            child: note == null
+                ? Text(label, style: Theme.of(context).textTheme.bodyMedium)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      Text(
+                        note!,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: CraftTheme.of(context).secondary),
+                      ),
+                    ],
+                  ),
           ),
           const SizedBox(width: Space.md),
           AppSwitch(key: switchKey, value: value, onChanged: onChanged),
@@ -394,6 +414,24 @@ class ChangeLine extends StatelessWidget {
     required this.meaning,
   });
 
+  /// The change from [previous] to [current], or nothing when there was no
+  /// earlier amount: a profile with nothing to compare shows no "0.0%" and
+  /// no "New".
+  static ChangeLine? between(
+    BigInt current,
+    BigInt previous, {
+    required String versus,
+    required ChangeMeaning meaning,
+  }) => previous == BigInt.zero
+      ? null
+      : ChangeLine(
+          basisPoints:
+              ((current - previous) * BigInt.from(10000) ~/ previous.abs())
+                  .toInt(),
+          versus: versus,
+          meaning: meaning,
+        );
+
   /// Null when the earlier value was zero and the current one isn't.
   final int? basisPoints;
   final String versus;
@@ -559,8 +597,11 @@ class KpiTile extends StatelessWidget with PairCard {
           const SizedBox(height: Space.md),
           LayoutBuilder(
             builder: (context, box) {
+              // A line of nothing but zeros has nothing to show yet.
+              final drawn =
+                  spark.length > 1 && spark.any((v) => v != BigInt.zero);
               final beside =
-                  spark.length > 1 &&
+                  drawn &&
                   box.maxWidth >=
                       ((compactSpark
                                   ? Space.xxxl * 2 + Space.xl
@@ -595,7 +636,7 @@ class KpiTile extends StatelessWidget with PairCard {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         figures,
-                        if (spark.length > 1) ...[
+                        if (drawn) ...[
                           const SizedBox(height: Space.sm),
                           SizedBox(
                             height: sparkHeight,

@@ -174,6 +174,27 @@ class LifeHub extends ChangeNotifier {
   }
 
   bool tabShown(String tab) => (view['tabs'] as Map)[tab] != false;
+
+  /// The Life tabs that hold records. They show whatever the switches say:
+  /// nothing with records is hidden (What to show). The demo's sample
+  /// doesn't count, so its switches hide freely.
+  Set<String> get tabsInUse {
+    final life = session.life;
+    if (life is! DurableLifeController) return const {};
+    return {
+      for (final r in life.records.values)
+        switch (r.type) {
+          LifeType.task => 'Tasks',
+          LifeType.learning => 'Learning',
+          LifeType.book => 'Books',
+          LifeType.personal => 'Calendar',
+          LifeType.application ||
+          LifeType.careerEvent ||
+          LifeType.document => 'Career',
+        },
+    };
+  }
+
   bool calendarShown(String module) =>
       (view['calendar'] as Map)[module] != false;
 
