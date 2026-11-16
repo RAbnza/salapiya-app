@@ -56,8 +56,11 @@ class ProfileTab extends StatelessWidget {
 
 /// Settings › General: "How does the app look and behave on this device?"
 class GeneralTab extends StatelessWidget {
-  const GeneralTab({super.key, required this.source});
+  const GeneralTab({super.key, required this.source, this.whatToShow});
   final ProfileSource source;
+
+  /// What to show, the last card: which tabs Money and Life show.
+  final Widget? whatToShow;
 
   Future<void> chooseGroup(
     BuildContext context,
@@ -117,7 +120,7 @@ class GeneralTab extends StatelessWidget {
               AdaptiveRow(
                 key: const ValueKey('profile-life-settings'),
                 title: 'Life preferences',
-                subtitle: 'What shows in Life and on the Calendar',
+                subtitle: 'What shows on the Calendar, and its timezone',
                 onTap: source.openLifeSettings,
               ),
             ],
@@ -132,9 +135,10 @@ class GeneralTab extends StatelessWidget {
           ? [
               (appearance, 8, 12),
               (SideStack(top: privacy, rest: defaults), 4, 12),
+              ?(whatToShow == null ? null : (whatToShow!, 12, 12)),
             ]
           : null,
-      stacked: [appearance, privacy, defaults],
+      stacked: [appearance, privacy, defaults, ?whatToShow],
     );
   }
 }

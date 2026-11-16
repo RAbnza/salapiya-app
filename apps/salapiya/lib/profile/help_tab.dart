@@ -9,11 +9,14 @@ import 'profile_source.dart';
 /// "How do I find the answer to what I'm stuck on?" Every question is on the
 /// page, so search works offline and sends nothing anywhere.
 class HelpTab extends StatefulWidget {
-  const HelpTab({super.key, required this.source, this.onTab});
+  const HelpTab({super.key, required this.source, this.onTab, this.onStart});
   final ProfileSource source;
 
   /// Moves Settings to another of its tabs, for links that stay on the page.
   final ValueChanged<String>? onTab;
+
+  /// Brings Getting started back, for "Show Getting started".
+  final VoidCallback? onStart;
   @override
   State<HelpTab> createState() => _HelpTabState();
 }
@@ -44,6 +47,7 @@ class _HelpTabState extends State<HelpTab> {
                 }),
                 onLink: widget.source.goTo,
                 onTab: widget.onTab,
+                onStart: widget.onStart,
               ),
           ],
         ),
@@ -122,7 +126,9 @@ class _Question extends StatelessWidget {
     required this.onToggle,
     required this.onLink,
     required this.onTab,
+    required this.onStart,
   });
+  final VoidCallback? onStart;
   final HelpEntry entry;
   final bool open;
   final VoidCallback onToggle;
@@ -138,8 +144,12 @@ class _Question extends StatelessWidget {
       // No destination: another tab of Settings.
       (destination: null, label: _, tab: final tab?) when toTab != null =>
         () => toTab(tab),
-      (destination: final d?, label: _, tab: final tab) when go != null =>
-        () => go(d, tab),
+      (destination: final d?, label: final label, tab: final tab)
+          when go != null =>
+        () {
+          if (label == showGettingStarted) onStart?.call();
+          go(d, tab);
+        },
       _ => null,
     };
     return Column(

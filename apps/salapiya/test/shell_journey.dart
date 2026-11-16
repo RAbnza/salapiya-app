@@ -184,14 +184,16 @@ Future<void> shellJourney(WidgetTester tester) async {
   expect(settings.effects, isFalse);
   await tapVisible(tester, find.text('First-run preview'));
   await tapVisible(tester, find.text('Get started'));
-  expect(find.text('Start on this device'), findsOneWidget);
+  expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
+  // The other two ways are under "I've used Salapiya before".
+  await tapVisible(tester, find.text('I’ve used Salapiya before'));
   expect(find.text('Continue with Google'), findsOneWidget);
   expect(find.text('Restore from backup'), findsOneWidget);
   await tapVisible(tester, find.text('Continue with Google'));
   expect(find.text('What happens next'), findsOneWidget);
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
-  expect(find.text('Start on this device'), findsOneWidget);
+  expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
   expect(find.text('Get started'), findsOneWidget);

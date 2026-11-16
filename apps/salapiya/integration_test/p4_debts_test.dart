@@ -62,10 +62,7 @@ void main() {
         );
         await localSettle(tester);
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
-        await localAction(tester, 'Start on this device');
-        await tester.enterText(find.byType(TextField), 'P4 debt owner');
-        await localAction(tester, 'Create profile');
-        await localWait(tester, () => runtime.session != null);
+        await localStartProfile(tester, runtime, 'P4 debt owner');
         await localTap(tester, find.byKey(const ValueKey('nav-money')));
         await localAction(tester, 'Add account');
         await localEnter(tester, 'name', 'Debt wallet');

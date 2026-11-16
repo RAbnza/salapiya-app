@@ -215,13 +215,14 @@ class SharedFlows {
   Future<void> _needsConnection(BuildContext context) async {
     final connect = await showAdaptiveModal<bool>(
       context,
-      title: 'Connect this profile first',
+      title: 'Groups need a Google sign-in',
       body: const Text(
-        'Shared groups need a connected profile, because other people are in them. Your own records stay as they are.',
+        'Other people are in a group, so Salapiya has to know who’s who. '
+        'Everything else keeps working without it.',
       ),
       primary: hub.openConnection == null
           ? null
-          : const ModalAction('Connect', value: true),
+          : const ModalAction('Set up sign-in', value: true),
     );
     if (connect == true) hub.openConnection?.call();
   }

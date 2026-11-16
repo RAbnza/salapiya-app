@@ -2,16 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
-import '../features/life/presentation/life_screen.dart'
-    show lifeShownTabs, lifeTabs;
 import '../prototype/scenarios.dart';
 import 'device_reminders.dart';
 import 'life_data.dart';
 import 'life_forms.dart' show timezoneOptions;
 import 'life_hub.dart';
 
-/// What shows in Life on this device. Nothing here deletes a record or stops
-/// a reminder.
+/// What shows on Life's Calendar on this device, and its timezone. Nothing
+/// here deletes a record or stops a reminder.
 class LifeSettings extends StatefulWidget {
   const LifeSettings({super.key, required this.session});
   final PrototypeSession session;
@@ -40,31 +38,7 @@ class _LifeSettingsState extends State<LifeSettings> {
       listenable: Listenable.merge([session, hub]),
       builder: (context, _) {
         final view = hub.view;
-        final tabs = view['tabs'] as Map, calendar = view['calendar'] as Map;
-        final shown = lifeShownTabs(hub);
-        final show = OverviewCard(
-          key: const ValueKey('life-settings-tabs'),
-          title: 'Show in Life',
-          caption: 'Hiding a tab keeps everything in it. One always stays.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final tab in lifeTabs)
-                SwitchRow(
-                  label: tab,
-                  switchKey: ValueKey('life-setting-$tab'),
-                  value: shown.contains(tab),
-                  // The last tab shown can't be hidden.
-                  onChanged: shown.length == 1 && shown.contains(tab)
-                      ? null
-                      : (v) => save(hub, {
-                          ...view,
-                          'tabs': {...tabs, tab: v},
-                        }),
-                ),
-            ],
-          ),
-        );
+        final calendar = view['calendar'] as Map;
         final onCalendar = OverviewCard(
           key: const ValueKey('life-settings-calendar'),
           title: 'Show on Calendar',
@@ -111,14 +85,12 @@ class _LifeSettingsState extends State<LifeSettings> {
                 SizedBox(height: Space.cardGapOf(context)),
               ],
               DashboardGrid(
+                // Which tabs Life shows is in Settings › General › What to
+                // show, with Money's.
                 cards: isDesktop(context)
-                    ? [
-                        // Together, so nothing empty sits beside the longer list.
-                        (SideStack(top: show, rest: zone), 6, 12),
-                        (onCalendar, 6, 12),
-                      ]
+                    ? [(onCalendar, 6, 12), (zone, 6, 12)]
                     : null,
-                stacked: [show, onCalendar, zone],
+                stacked: [onCalendar, zone],
               ),
             ],
           ),

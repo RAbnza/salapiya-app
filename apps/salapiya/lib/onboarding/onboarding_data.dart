@@ -6,6 +6,57 @@ import 'package:path/path.dart' as p;
 import '../local/local_profiles.dart';
 import '../profile/profile_data.dart' show pickerFellBack, pickerFellBackNote;
 
+/// What a new profile wants to keep track of: the question after the name.
+/// Everyday spending is always on, so it isn't a choice here.
+class StartChoices {
+  const StartChoices({
+    this.debts = false,
+    this.cards = false,
+    this.groups = false,
+    this.tasks = true,
+  });
+  final bool debts, cards, groups, tasks;
+
+  StartChoices copyWith({
+    bool? debts,
+    bool? cards,
+    bool? groups,
+    bool? tasks,
+  }) => StartChoices(
+    debts: debts ?? this.debts,
+    cards: cards ?? this.cards,
+    groups: groups ?? this.groups,
+    tasks: tasks ?? this.tasks,
+  );
+
+  /// What to show's saved set: Money's optional tabs and the two topics.
+  /// Everyday spending brings Planning; Reports, Import and Files start off.
+  Set<String> get show => {
+    'Planning',
+    if (cards) 'Cards',
+    if (debts) 'debts',
+    if (groups) 'groups',
+  };
+
+  /// Life's tabs. Calendar always shows; Learning, Books and Career start
+  /// off.
+  Map<String, bool> get lifeTabs => {
+    'Calendar': true,
+    'Tasks': tasks,
+    'Learning': false,
+    'Books': false,
+    'Career': false,
+  };
+
+  /// Money's tabs as they'll show, in Money's own order.
+  List<String> get moneyTabs => [
+    'Accounts',
+    'Activity',
+    if (cards) 'Cards',
+    'Planning',
+  ];
+}
+
 /// What this installation holds before a profile is open. Read only: it
 /// mirrors what `LocalProfiles.create` will accept, so Welcome doesn't offer
 /// what would then be refused. The stored key never leaves [readDeviceStart].

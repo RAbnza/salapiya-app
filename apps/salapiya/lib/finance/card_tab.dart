@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show ActivityCard, civilLabel;
-import '../app/overview_data.dart';
 import '../design_system/kit/kit.dart';
 import 'card_cards.dart';
 import 'card_data.dart';
@@ -80,11 +79,9 @@ class CardsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  summary.owed,
-                  months[months.length - 2].$2,
-                ),
+            ? ChangeLine.between(
+                summary.owed,
+                months[months.length - 2].$2,
                 versus: 'since ${civilLabel(before)}',
                 meaning: ChangeMeaning.riseIsBad,
               )

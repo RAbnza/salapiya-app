@@ -136,7 +136,10 @@ void main() {
         await localSettle(tester);
         expect(find.text('Get started'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
-        expect(find.text('Start on this device'), findsOneWidget);
+        expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
+        // The other two ways are under "I've used Salapiya before".
+        expect(find.text('Continue with Google'), findsNothing);
+        await localTap(tester, find.text('I’ve used Salapiya before'));
         expect(find.text('Continue with Google'), findsOneWidget);
         expect(find.text('Restore from backup'), findsOneWidget);
         // This test build can't connect, so the row says so and goes nowhere.

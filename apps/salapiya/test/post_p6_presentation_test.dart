@@ -188,7 +188,7 @@ Future<void> polishFormJourney(WidgetTester tester) async {
     expect(find.byKey(const ValueKey('native-amount')), findsOneWidget);
     expect(controller!.snapshot.balance(wallet), BigInt.from(50000));
     await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-    await localTap(tester, find.text('Save reviewed values'));
+    await localTap(tester, find.byKey(const ValueKey('native-submit')));
     expect(find.text('Card fee logged'), findsOneWidget);
     expect(controller!.snapshot.balance(wallet), BigInt.from(50000));
     expect(

@@ -205,22 +205,21 @@ void main() {
 
         session.select(OverviewScenario.incomplete);
         await show(tester, session, platform: platform, width: width);
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         await everyTab(tester, 'incomplete $platform $width');
 
         session.select(OverviewScenario.empty);
         await show(tester, session, platform: platform, width: width);
+        // No debts at all: one card and its one action, no tiles of zeros.
         expect(find.text('No debts yet'), findsOneWidget);
-        // No next payment reads None, never ₱0.00.
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('debts-next')),
-            matching: find.text('None'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('debts-add-first')), findsOneWidget);
+        expect(find.byKey(const ValueKey('debts-next')), findsNothing);
+        expect(find.textContaining('₱0.00'), findsNothing);
         await everyTab(tester, 'empty $platform $width');
         session.select(OverviewScenario.local);
       }

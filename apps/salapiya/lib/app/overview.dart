@@ -12,6 +12,7 @@ class Overview extends StatelessWidget {
     required this.session,
     required this.open,
     this.actions = const [],
+    this.onNew,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -19,7 +20,14 @@ class Overview extends StatelessWidget {
   /// Quick actions under the header.
   final List<QuickAction> actions;
 
+  /// Opens one of the shell's create actions by its label.
+  final ValueChanged<String>? onNew;
+
   @override
-  Widget build(BuildContext context) =>
-      OverviewDashboard(session: session, open: open, actions: actions);
+  Widget build(BuildContext context) => OverviewDashboard(
+    session: session,
+    open: open,
+    actions: actions,
+    onNew: onNew,
+  );
 }

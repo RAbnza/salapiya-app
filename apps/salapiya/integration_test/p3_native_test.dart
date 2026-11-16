@@ -180,17 +180,18 @@ Future<void> p3Save(WidgetTester tester, {bool private = false}) async {
   }
   await localWait(tester, () => find.text('Review').evaluate().isNotEmpty);
   await localTap(tester, find.text('Review').last);
+  // The review's last button reads the form's own name.
   await localWait(
     tester,
-    () => find.text('Save reviewed values').evaluate().isNotEmpty,
+    () => find.textContaining('Step 2 of 2').evaluate().isNotEmpty,
   );
-  await localTap(tester, find.text('Save reviewed values'));
+  await localTap(tester, find.byKey(const ValueKey('native-submit')));
   // Saving is asynchronous even when no progress spinner is shown. Wait for
   // the submitted form to close before reading its intent or opening a source.
   await p3Wait(
     tester,
     () =>
-        find.text('Save reviewed values').evaluate().isEmpty &&
+        find.textContaining('Step 2 of 2').evaluate().isEmpty &&
         find.text('Saving…').evaluate().isEmpty,
   );
 }

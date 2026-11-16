@@ -20,6 +20,7 @@ import 'profile_data.dart';
 import 'profile_demo.dart';
 import 'profile_source.dart';
 import 'profile_tab.dart';
+import 'what_to_show.dart';
 
 /// Profile (who this profile is and where its data is) or, with
 /// [settingsPage], Settings (how the app behaves on this device). One frame,
@@ -175,7 +176,11 @@ class _ProfilePageState extends State<ProfilePage> {
     }
 
     return switch (shown) {
-      'Help' => HelpTab(source: source, onTab: toTab),
+      'Help' => HelpTab(
+        source: source,
+        onTab: toTab,
+        onStart: () => session.setStarted('open', skip: false),
+      ),
       'Notifications' => LifeRemindersTab(
         source: lifeSource(context, session),
         hub: lifeHubOf(session),
@@ -201,7 +206,10 @@ class _ProfilePageState extends State<ProfilePage> {
         onCheck: openCheck,
         onTab: toTab,
       ),
-      'General' => GeneralTab(source: source),
+      'General' => GeneralTab(
+        source: source,
+        whatToShow: WhatToShowCard(session: session),
+      ),
       _ => ProfileTab(
         source: source,
         note: note,

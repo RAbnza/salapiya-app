@@ -26,8 +26,22 @@ class HelpTopic {
   final List<HelpEntry> entries;
 }
 
+/// The link that brings Getting started back to the Overview.
+const showGettingStarted = 'Show Getting started';
+
 const helpTopics = [
   HelpTopic('Money', [
+    HelpEntry(
+      'Where do I start?',
+      'Getting started walks you through the first steps: say where your '
+          'money is, log something you spent, and add what you owe if '
+          'anything. It’s on the Overview until you finish or dismiss it.',
+      link: (
+        label: showGettingStarted,
+        destination: AppDestination.overview,
+        tab: null,
+      ),
+    ),
     HelpEntry(
       'How do I start with my accounts?',
       'Add each account with its balance and the day that balance was true. '

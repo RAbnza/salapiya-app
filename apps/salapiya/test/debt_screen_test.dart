@@ -350,7 +350,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await localTap(tester, find.text('Save reviewed values'));
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
       expect(find.text('Schedule saved'), findsOneWidget);
 
       final saved = controller.snapshot.current.firstWhere(
@@ -472,7 +472,7 @@ void main() {
         );
         await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
         expect(find.textContaining('3 payments of ₱2,000.00'), findsOneWidget);
-        await localTap(tester, find.text('Save reviewed values'));
+        await localTap(tester, find.byKey(const ValueKey('native-submit')));
         expect(find.text('Debt added'), findsOneWidget);
         expect(find.text('Schedule saved'), findsOneWidget);
 
@@ -522,7 +522,7 @@ void main() {
       await enter(tester, 'lender', 'Synthetic lender');
       await enter(tester, 'amount', '100.00');
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-      await localTap(tester, find.text('Save reviewed values'));
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
       expect(find.text('Debt added'), findsOneWidget);
       expect(find.text('Schedule saved'), findsNothing);
       final debt = controller.snapshot.current.firstWhere(
@@ -574,7 +574,9 @@ void main() {
       await enter(tester, 'amount', '100.00');
       expect(find.text('This amount is required.'), findsNothing);
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-      expect(find.text('Save reviewed values'), findsOneWidget);
+      // On the review, where the last button reads the form's own name.
+      expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+      expect(find.text('Save reviewed values'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -644,7 +646,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await localTap(tester, find.text('Save reviewed values'));
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
       expect(find.text('Schedule saved'), findsOneWidget);
 
       final s = controller.snapshot;

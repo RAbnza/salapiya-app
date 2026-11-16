@@ -113,7 +113,7 @@ class _SharedScreenState extends State<SharedScreen> {
       if (!source.complete)
         const InlineNotice(
           'Amounts show once all your records have downloaded.',
-          title: 'Your first download isn’t finished',
+          title: 'Still getting your records from your other device',
           tone: NoticeTone.warning,
         ),
       if (source.connected && !source.online)
@@ -151,12 +151,14 @@ class _SharedScreenState extends State<SharedScreen> {
         key: const ValueKey('shared-connect'),
         child: EmptyState(
           icon: Icons.cloud_off_outlined,
-          title: 'Shared groups need a connected profile',
-          message: 'Other people are in them, so they need a connection. Your own records stay available offline.',
+          title: 'Groups need a Google sign-in',
+          message:
+              'Other people are in a group, so Salapiya has to know who’s '
+              'who. Everything else keeps working without it.',
           action: source.onConnect == null
               ? null
               : AppButton(
-                  'Connect',
+                  'Set up sign-in',
                   key: const ValueKey('shared-connect-action'),
                   icon: Icons.cloud_outlined,
                   onPressed: source.onConnect!,
@@ -379,36 +381,47 @@ class _SharedScreenState extends State<SharedScreen> {
           if (g != null) ...[
             // Android's header row is already a 48 target; keep the tabs close.
             SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
-            AppTabs<String>(
-              key: const ValueKey('shared-tabs'),
-              tabs: [for (final t in sharedTabs) (t, t)],
-              selected: tab,
-              onSelected: select,
+            // The tab row stays in view on a phone while the group's tab
+            // scrolls under it.
+            PinnedTabs(
+              tabs: AppTabs<String>(
+                key: const ValueKey('shared-tabs'),
+                tabs: [for (final t in sharedTabs) (t, t)],
+                selected: tab,
+                onSelected: select,
+              ),
+              gap: Space.cardGapOf(context) + Space.xs,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final n in notices(source, g)) ...[n, gap],
+                  SwipeTabs<String>(
+                    tabs: sharedTabs,
+                    selected: tab,
+                    onSelected: select,
+                    child: body(source, g),
+                  ),
+                ],
+              ),
             ),
-            SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          ] else if (isDesktop(context))
-            SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          for (final n in notices(source, g)) ...[n, gap],
-          if (chooser)
-            SharedGroupChooser(
-              key: const ValueKey('shared-group-chooser'),
-              source: source,
-              defaultGroup: hub.defaultGroup,
-              onOpen: hub.choose,
-              onAbout: (r) => flows.openGroup(context, r.group),
-              onDefault: hub.setDefault,
-              onCreate: () => flows.createGroup(context),
-              onJoin: () => flows.joinGroup(context),
-            )
-          else if (g == null)
-            noGroup(source)
-          else
-            SwipeTabs<String>(
-              tabs: sharedTabs,
-              selected: tab,
-              onSelected: select,
-              child: body(source, g),
-            ),
+          ] else ...[
+            if (isDesktop(context))
+              SizedBox(height: Space.cardGapOf(context) + Space.xs),
+            for (final n in notices(source, g)) ...[n, gap],
+            if (chooser)
+              SharedGroupChooser(
+                key: const ValueKey('shared-group-chooser'),
+                source: source,
+                defaultGroup: hub.defaultGroup,
+                onOpen: hub.choose,
+                onAbout: (r) => flows.openGroup(context, r.group),
+                onDefault: hub.setDefault,
+                onCreate: () => flows.createGroup(context),
+                onJoin: () => flows.joinGroup(context),
+              )
+            else
+              noGroup(source),
+          ],
         ],
       );
     },

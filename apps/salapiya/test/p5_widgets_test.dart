@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/design_system/kit/kit.dart' show AppTabs;
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
@@ -73,6 +74,10 @@ void main() {
             findsWidgets,
           );
           expect(tester.takeException(), isNull);
+          // A phone shows three tabs and More; Career is under it.
+          if (mobile) {
+            await localTap(tester, find.byKey(AppTabs.moreKey));
+          }
           await localTap(tester, find.text('Career').first);
           await localTap(tester, find.text('Synthetic salary employer'));
           expect(find.text('12345.67'), findsNothing);
@@ -89,7 +94,9 @@ void main() {
           expect(tester.takeException(), isNull);
           await localTap(tester, find.byTooltip('Calendar options'));
           await localTap(tester, find.text('Preferences & help'));
-          expect(find.text('Show in Life'), findsOneWidget);
+          // Which tabs Life shows moved to Settings › General › What to show.
+          expect(find.text('Show in Life'), findsNothing);
+          expect(find.text('Show on Calendar'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
           await localSettle(tester);

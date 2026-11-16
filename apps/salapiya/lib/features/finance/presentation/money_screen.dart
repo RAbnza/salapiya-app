@@ -32,6 +32,70 @@ const moneyTabs = [
   'Files',
 ];
 
+/// Money's tabs that can be turned off in What to show. Accounts and
+/// Activity always show.
+const moneyOptionalTabs = ['Cards', 'Planning', 'Reports', 'Import', 'Files'];
+
+/// The Money tabs that hold something, which show whatever was chosen:
+/// nothing with records is hidden. Reports holds nothing of its own. While
+/// the first download is unfinished nothing can be counted, so only the
+/// chosen tabs show and the rest join when it finishes. The demo's sample
+/// doesn't count.
+Set<String> moneyTabsInUse(PrototypeSession session) {
+  final finance = session.finance;
+  if (finance is! LocalFinancialController || !session.complete) {
+    return const {};
+  }
+  final types = {for (final r in finance.snapshot.current) financeType(r)};
+  return {
+    if (types.contains('creditCard')) 'Cards',
+    if (types.any(
+      const {'budget', 'budgetSeries', 'savingsGoal', 'recurrence'}.contains,
+    ))
+      'Planning',
+    if (types.contains('cashImport')) 'Import',
+    if (types.contains('financialFile')) 'Files',
+  };
+}
+
+/// Whether the profile has a debt, so Debts and loans counts as in use.
+bool debtsInUse(PrototypeSession session) {
+  final finance = session.finance;
+  return finance is LocalFinancialController &&
+      session.complete &&
+      finance.snapshot.current.any(
+        (r) => const {'debtImport', 'borrowing'}.contains(financeType(r)),
+      );
+}
+
+/// Debts and loans is on: chosen, never chosen (a profile from before What
+/// to show), or in use.
+bool debtsShown(PrototypeSession session) =>
+    session.show == null ||
+    session.show!.contains('debts') ||
+    debtsInUse(session);
+
+/// Bills shared with others is on: chosen, never chosen, or the profile is
+/// signed in with Google, so it can be in a group.
+bool groupsShown(PrototypeSession session) =>
+    session.show == null || session.show!.contains('groups') || !session.local;
+
+/// The Money tabs on show, in order (What to show): the ones turned on and
+/// the ones that hold something. With nothing ever chosen, as on a profile
+/// from before this, every tab shows.
+List<String> moneyShownTabs(PrototypeSession session) {
+  final show = session.show;
+  if (show == null) return moneyTabs;
+  final inUse = moneyTabsInUse(session);
+  return [
+    for (final t in moneyTabs)
+      if (!moneyOptionalTabs.contains(t) ||
+          show.contains(t) ||
+          inUse.contains(t))
+        t,
+  ];
+}
+
 /// What Money reads and can do, for a real profile or the demo. The shell's
 /// New actions use it too, so they open the same forms as Money's own.
 MoneySource moneySourceOf(BuildContext context, PrototypeSession session) =>
@@ -180,6 +244,10 @@ class _MoneyScreenState extends State<MoneyScreen> {
     listenable: Listenable.merge([c, widget.session]),
     builder: (context, _) {
       final money = source(context);
+      // A tab that isn't shown, or was just turned off, falls back to the
+      // first one.
+      final shown = moneyShownTabs(widget.session);
+      if (!shown.contains(tab)) tab = shown.first;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -190,71 +258,73 @@ class _MoneyScreenState extends State<MoneyScreen> {
           ),
           // Android's header row is already a 48 target; keep the tabs close.
           SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
-          AppTabs<String>(
-            key: const ValueKey('money-tabs'),
-            tabs: [for (final t in moneyTabs) (t, t)],
-            selected: tab,
-            onSelected: select,
-          ),
-          SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          SwipeTabs<String>(
-            tabs: moneyTabs,
-            selected: tab,
-            onSelected: select,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final n in moneyNotices(money)) ...[
-                  n,
-                  SizedBox(height: Space.cardGapOf(context)),
-                ],
-                if (tab == 'Accounts')
-                  AccountsTab(
-                    key: const ValueKey('money-accounts-tab'),
-                    source: money,
-                    drafts: drafts,
-                    onTab: select,
-                    onDues: () => openDues(context),
-                  )
-                else if (tab == 'Activity')
-                  ActivityTab(
-                    key: const ValueKey('money-activity-tab'),
-                    source: money,
-                    filter: activity,
-                  )
-                else if (tab == 'Cards')
-                  CardsTab(
-                    key: const ValueKey('money-cards-tab'),
-                    source: money,
-                    onActivity: () => select(
-                      'Activity',
-                      filter: const ActivityFilter(type: ActivityType.cards),
+          PinnedTabs(
+            tabs: AppTabs<String>(
+              key: const ValueKey('money-tabs'),
+              tabs: [for (final t in shown) (t, t)],
+              selected: tab,
+              onSelected: select,
+            ),
+            gap: Space.cardGapOf(context) + Space.xs,
+            child: SwipeTabs<String>(
+              tabs: shown,
+              selected: tab,
+              onSelected: select,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final n in moneyNotices(money)) ...[
+                    n,
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (tab == 'Accounts')
+                    AccountsTab(
+                      key: const ValueKey('money-accounts-tab'),
+                      source: money,
+                      drafts: drafts,
+                      onTab: select,
+                      onDues: () => openDues(context),
+                    )
+                  else if (tab == 'Activity')
+                    ActivityTab(
+                      key: const ValueKey('money-activity-tab'),
+                      source: money,
+                      filter: activity,
+                    )
+                  else if (tab == 'Cards')
+                    CardsTab(
+                      key: const ValueKey('money-cards-tab'),
+                      source: money,
+                      onActivity: () => select(
+                        'Activity',
+                        filter: const ActivityFilter(type: ActivityType.cards),
+                      ),
+                    )
+                  else if (tab == 'Planning')
+                    PlanningTab(
+                      key: const ValueKey('money-planning-tab'),
+                      source: money,
+                    )
+                  else if (tab == 'Reports')
+                    ReportsTab(
+                      key: const ValueKey('money-reports-tab'),
+                      source: money,
+                      filter: report,
+                      onFilter: (f) => setState(() => report = f),
+                      onExport: (f) => exportReport(f, money),
+                    )
+                  else if (tab == 'Import')
+                    ImportTab(
+                      key: const ValueKey('money-import-tab'),
+                      source: money,
+                    )
+                  else
+                    FilesTab(
+                      key: const ValueKey('money-files-tab'),
+                      source: money,
                     ),
-                  )
-                else if (tab == 'Planning')
-                  PlanningTab(
-                    key: const ValueKey('money-planning-tab'),
-                    source: money,
-                  )
-                else if (tab == 'Reports')
-                  ReportsTab(
-                    key: const ValueKey('money-reports-tab'),
-                    source: money,
-                    filter: report,
-                    onFilter: (f) => setState(() => report = f),
-                    onExport: (f) => exportReport(f, money),
-                  )
-                else if (tab == 'Import')
-                  ImportTab(
-                    key: const ValueKey('money-import-tab'),
-                    source: money,
-                  )
-                else
-                  FilesTab(
-                    key: const ValueKey('money-files-tab'),
-                    source: money,
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

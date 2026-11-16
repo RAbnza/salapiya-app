@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/getting_started.dart';
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
@@ -62,10 +63,16 @@ DebtsSource localDebtsSource(
         ? () => openConnection(context, session.runtime)
         : null,
     actions: DebtActions(
-      logPayment: (debt, payment) => editor(
-        'debtPayment',
-        'Log a debt payment',
-        initial: debt == null ? const {} : debtPaymentInitial(debt, payment),
+      // A payment is paid from an account, so Add account comes first.
+      logPayment: (debt, payment) => needAccount(
+        context,
+        c,
+        () => editor(
+          'debtPayment',
+          'Log a debt payment',
+          initial: debt == null ? const {} : debtPaymentInitial(debt, payment),
+        ),
+        complete: session?.complete ?? true,
       ),
       addDebt: () => editor('debtImport', 'Add a debt'),
       newLoan: () => editor('borrowing', 'Log a new loan'),
@@ -360,7 +367,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       if (!complete)
         const InlineNotice(
           'Debt totals show once all your records have downloaded.',
-          title: 'Your first download isn’t finished',
+          title: 'Still getting your records from your other device',
           tone: NoticeTone.warning,
         ),
       if (source.pending)
@@ -395,11 +402,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  owed.last.$2,
-                  owed[owed.length - 2].$2,
-                ),
+            ? ChangeLine.between(
+                owed.last.$2,
+                owed[owed.length - 2].$2,
                 versus: 'since ${civilLabel(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -496,6 +501,27 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     );
 
     (List<GridCard>, List<Widget>) summaryTab() {
+      // No debts: one card and its one action, not four ₱0.00 tiles and a
+      // column of empty cards.
+      if (complete && debts.isEmpty) {
+        final empty = SurfaceCard(
+          key: const ValueKey('debts-empty'),
+          child: EmptyState(
+            icon: Icons.account_balance_outlined,
+            title: 'No debts yet',
+            message:
+                'Add a loan or an installment to see what you owe and '
+                'what’s due.',
+            action: AppButton(
+              'Add a debt',
+              key: const ValueKey('debts-add-first'),
+              icon: Icons.add,
+              onPressed: actions.addDebt,
+            ),
+          ),
+        );
+        return ([(empty, 12, 12)], [empty]);
+      }
       final tasks = debtTasks(debts);
       final needs = tasks.isEmpty
           ? null
@@ -690,30 +716,32 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         header,
         // Android's header row is already a 48 target; keep the tabs close.
         SizedBox(height: android ? Space.xs : Space.lg),
-        AppTabs<DebtsTab>(
-          key: const ValueKey('debts-tabs'),
-          tabs: [for (final t in DebtsTab.values) (t, t.label)],
-          selected: tab,
-          onSelected: select,
-        ),
-        SizedBox(height: Space.cardGapOf(context) + Space.xs),
-        SwipeTabs<DebtsTab>(
-          tabs: DebtsTab.values,
-          selected: tab,
-          onSelected: select,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final n in notices) ...[
-                n,
-                SizedBox(height: Space.cardGapOf(context)),
+        PinnedTabs(
+          tabs: AppTabs<DebtsTab>(
+            key: const ValueKey('debts-tabs'),
+            tabs: [for (final t in DebtsTab.values) (t, t.label)],
+            selected: tab,
+            onSelected: select,
+          ),
+          gap: Space.cardGapOf(context) + Space.xs,
+          child: SwipeTabs<DebtsTab>(
+            tabs: DebtsTab.values,
+            selected: tab,
+            onSelected: select,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final n in notices) ...[
+                  n,
+                  SizedBox(height: Space.cardGapOf(context)),
+                ],
+                DashboardGrid(
+                  key: ValueKey(('debts-grid', tab)),
+                  cards: android ? null : wide,
+                  stacked: stacked,
+                ),
               ],
-              DashboardGrid(
-                key: ValueKey(('debts-grid', tab)),
-                cards: android ? null : wide,
-                stacked: stacked,
-              ),
-            ],
+            ),
           ),
         ),
       ],
