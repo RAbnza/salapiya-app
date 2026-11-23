@@ -1562,3 +1562,16 @@ A list has a kind (`grocery`, `usual`, `food`, `dish`, `mealPlan`, `foodLog`, `g
 - A backup holds my lists and items, group rows that hadn't uploaded yet, and changes still to check. Group lists come back from the group, not from a backup.
 - Restoring a connected profile downloads its lists again. A change that hadn't reached the service comes back as a change to check and is never sent again by itself.
 - Older backups have no lists and restore without them.
+
+### 7. Groceries
+
+I built Groceries (Life › Groceries) on three of these kinds in the Groceries milestone.
+
+- **`grocery`: a list.** A name, and optionally a store, a date and notes. Its status is open or done; Done shopping sets it. `source` holds the record id of the expense the trip was logged as, and nothing else. A list with a date shows on Life › Calendar while it's open.
+- **An item needs only a name.** Amount (an exact decimal to three places), unit (pc, g, kg, ml, L, pack, dozen, or my own word up to 20 characters), aisle, a note and an estimated price are all optional.
+- **The estimate.** An item's price is per unit: per kg for grams and per L for millilitres, otherwise per its own unit, and "each" with none. A line is amount × price, with no amount counting as one; a line with no price has no estimate and nothing is guessed for it. Totals add exactly, in hundred-millionths of a peso, and round half up to the centavo only to be shown, as "about ₱…". The estimate is a plan: it never posts and never becomes the logged amount.
+- **`usual`: Usual items.** One list per profile, the same item fields. New list can start from it, or from a past list; either copies the items with none ticked.
+- **`food`: price memory.** Giving an item a price saves the price, the unit it's per and the list's store on the Foods catalog entry with the same name (ignoring case and spaces). Adding that name again fills the unit and the estimate, only where they're empty, and only when the unit is priced the same way. Nutrition and its basis stay empty until Meals; Groceries never guesses them.
+- **Done shopping.** It marks the list done. Move what's left makes a new open list with the same name and store, moves the unticked items onto it and deletes them from the done one.
+- **Log this trip.** It opens Log expense with Groceries, the store (or the list's name) as what it was for and today's date. The amount stays empty, with the estimate under it, because the receipt is the real figure. Saving is the expense form's own review and save; once saved, the list keeps the expense's id in `source` and shows its current amount, so a correction shows and a reversal reads "reversed". Skipping it is fine. Nothing posts by itself, and no money rule changes.
+- **History.** A done list is one History row under Life, "Finished shopping", on the day of its last tick (a list keeps no "done at"). Ticks and edits aren't rows, because lists keep no per-change history.

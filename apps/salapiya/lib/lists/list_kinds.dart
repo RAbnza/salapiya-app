@@ -73,7 +73,8 @@ const listKinds = <String, ListKind>{
     item: {
       'name': 'name',
       'unit': 'unit',
-      'basis': 'enum:100g|100ml|piece',
+      // Empty until nutrition is given (0.8, Groceries' price memory).
+      'basis': 'enum:|100g|100ml|piece',
       'calories': 'nutri',
       'protein': 'nutri',
       'carbs': 'nutri',

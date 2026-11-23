@@ -37,6 +37,9 @@ import '../life/life_cards.dart' show lifeDetails, lifeIcon;
 import '../life/life_hub.dart';
 import '../life/career_forms.dart' show openApplicationForm;
 import '../life/progress_forms.dart' show openEntryForm;
+import '../life/groceries_forms.dart' show openAddToGroceries;
+import '../life/groceries_source.dart' show groceriesOf, groceriesShown;
+import '../life/groceries_tab.dart' show openGroceryList;
 import '../local/finance_domain.dart' show civilToday;
 import '../profile/profile_data.dart' show settingsTabs;
 import '../shared/shared_hub.dart';
@@ -68,6 +71,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     life.openTab = (tab) =>
         navigation.select(AppDestination.life, tab: lifeTab(tab));
     life.openSettings = openSettings;
+    life.openProfile = (tab) => _openPage(false, tab);
     navigation.places[AppDestination.shared] = () {
       final source = sharedHub.source();
       if (source.groups.length < 2 && !sharedHub.choosing) return null;
@@ -540,7 +544,64 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     ];
   }
 
-  void goTo() => showGoTo(context, goToEntries, records: historyResults);
+  void goTo() => showGoTo(context, goToEntries, records: searchResults);
+
+  /// Search's records: History's, then open grocery lists with the words
+  /// in their name, store or items, and Add "‹words›" to groceries.
+  List<GoToEntry> searchResults(String query) => [
+    ...historyResults(query),
+    ...groceryResults(query),
+  ];
+
+  List<GoToEntry> groceryResults(String query) {
+    final words = query.trim();
+    if (words.isEmpty || !groceriesShown(session)) return const [];
+    final g = groceriesOf(session);
+    final terms = words.toLowerCase().split(RegExp(r'\s+'));
+    BuildContext content() => navigation.navigatorKey.currentContext ?? context;
+    return [
+      for (final l
+          in g.open.where((l) => terms.every(l.searchWords.contains)).take(5))
+        GoToEntry(
+          l.name,
+          where: 'Groceries · ${l.count} in the cart',
+          icon: Icons.shopping_basket_outlined,
+          id: 'goto-grocery-${l.id}',
+          group: 'In Groceries',
+          onSelected: () => openGroceryList(content(), session, l.id),
+        ),
+      GoToEntry(
+        'Add “$words” to groceries',
+        where: 'New',
+        icon: Icons.add_shopping_cart_outlined,
+        id: 'goto-add-to-groceries',
+        group: 'New',
+        onSelected: () => openAddToGroceries(
+          content(),
+          session: session,
+          source: g,
+          picked: session.groceryNext,
+          initial: words,
+        ),
+      ),
+    ];
+  }
+
+  /// Groceries' way in, kept for the launcher shortcuts (milestone 14):
+  /// Life › Groceries when it shows, else the Add to groceries field. Nothing
+  /// native calls it yet.
+  void openGroceries() {
+    if (groceriesShown(session)) {
+      navigation.select(AppDestination.life, tab: 'Groceries');
+    } else {
+      openAddToGroceries(
+        navigation.navigatorKey.currentContext ?? context,
+        session: session,
+        source: groceriesOf(session),
+        picked: session.groceryNext,
+      );
+    }
+  }
 
   /// Search's records: History's first five matches for [query], then "See
   /// all N in History", which opens History with the same words.
@@ -728,6 +789,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           items: [
             ('Add task', 'Add task', Icons.check_circle_outline),
             ('Add event', 'Add event', Icons.event_outlined),
+            if (life.contains('Groceries'))
+              (
+                'Add to groceries',
+                'Add to groceries',
+                Icons.add_shopping_cart_outlined,
+              ),
             if (life.contains('Learning'))
               (
                 'Add a learning goal',
@@ -770,6 +837,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Add a learning goal',
     'Add a book',
     'Add an application',
+    'Add to groceries',
     ..._moneyForms,
     'account',
     'import',
@@ -819,6 +887,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       openEntryForm(content, session, LifeType.book);
     } else if (key == 'Add an application') {
       openApplicationForm(content, session);
+    } else if (key == 'Add to groceries') {
+      openAddToGroceries(
+        content,
+        session: session,
+        source: groceriesOf(session),
+        picked: session.groceryNext,
+      );
     } else if (key == 'Add shared expense' && session.complete) {
       SharedFlows(sharedHub).addBill(content);
     } else if (key == 'Report payment' && session.complete) {

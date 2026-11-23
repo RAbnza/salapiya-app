@@ -35,6 +35,9 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
 
   Future<void> setLife(LifeHub hub, String tab, bool on) async {
     setState(() => problem = null);
+    // Groceries' switch lives in `show`: 0.7 refuses any new key in
+    // `life:view`, so a backup from this build still restores there.
+    if (tab == 'Groceries') return setMoney('groceries', on);
     final view = hub.view;
     try {
       await hub.saveView({

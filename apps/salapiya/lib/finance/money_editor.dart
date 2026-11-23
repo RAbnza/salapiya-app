@@ -69,6 +69,7 @@ class MoneyEditor extends StatefulWidget {
     this.initial,
     this.lead,
     this.closeOnSave = false,
+    this.amountHelper,
   });
   final LocalFinancialController controller;
   final FinancialAction action;
@@ -82,6 +83,11 @@ class MoneyEditor extends StatefulWidget {
   /// The form is a step on the way to another one: once it has saved, the
   /// page closes with the new record's id and shows no saved screen.
   final bool closeOnSave;
+
+  /// A line under Amount, for a form opened from somewhere that has a
+  /// figure in mind: Groceries' Log this trip shows its estimate. It's only
+  /// words; the amount stays empty for the real figure.
+  final String? amountHelper;
 
   /// The form's title, for the page's route too.
   String get title => titleFor(action, initial?['mode']);
@@ -275,7 +281,12 @@ class _MoneyEditorState extends State<MoneyEditor>
     };
     final card = answer('funding') == 'card';
     return [
-      amountInput('amount', 'Amount', required: true),
+      amountInput(
+        'amount',
+        'Amount',
+        required: true,
+        helper: widget.amountHelper,
+      ),
       textInput('name', 'What was it for?', required: true),
       if (kind == 'expense') ...[
         if (cards.isNotEmpty)

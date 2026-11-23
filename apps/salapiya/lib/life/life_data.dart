@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'groceries_data.dart' show GroceryList;
 import '../app/overview_data.dart';
 import '../features/life/application/life_controller.dart' show AgendaItem;
 import '../local/finance_domain.dart';
@@ -72,6 +73,19 @@ class LifeRow {
       item: item,
     );
   }
+
+  /// An open grocery list with a date: a trip planned for that day. It goes
+  /// by like an event and is never late.
+  factory LifeRow.grocery(GroceryList l, String today) => LifeRow(
+    id: 'grocery:${l.id}',
+    sourceId: l.id,
+    module: 'Groceries',
+    title: l.name,
+    date: l.date,
+    time: 'All day',
+    type: LifeRowType.event,
+    today: today,
+  );
 
   /// A due from the user's records. It reminds; it never asks for anything.
   factory LifeRow.money(FinancialReminderSource s, String today) => LifeRow(
@@ -1328,6 +1342,7 @@ class LifeSource {
     this.reminders,
     this.documents,
     this.log = const [],
+    this.groceries = const [],
   });
   final String today, timezone;
   final String? now, error;
@@ -1363,6 +1378,10 @@ class LifeSource {
   /// History lists.
   final List<(String, LifeCommand)> log;
 
+  /// Grocery lists: an open one with a date shows on the Calendar under
+  /// Groceries.
+  final List<GroceryList> groceries;
+
   /// The Calendar's rows between two dates, in order.
   List<LifeRow> rows(String from, String through) => [
     for (final item in lifeAgendaItems(
@@ -1378,6 +1397,14 @@ class LifeSource {
         financialReminderSources(snapshot, from, through, asOf: today),
       ))
         if (visible(lifeModuleOf(s.kind))) LifeRow.money(s, today),
+    if (visible('Groceries'))
+      for (final l in groceries)
+        if (!l.done &&
+            !l.archived &&
+            l.date.isNotEmpty &&
+            l.date.compareTo(from) >= 0 &&
+            l.date.compareTo(through) <= 0)
+          LifeRow.grocery(l, today),
   ]..sort(LifeRow.compare);
 
   /// Everything from the earliest late row through [through].

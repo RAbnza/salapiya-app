@@ -13,6 +13,7 @@ import 'local_finance_controller.dart';
 import 'finance_domain.dart';
 import 'local_profiles.dart';
 import 'local_store.dart';
+import '../life/groceries_source.dart' show LocalGroceries;
 import '../life/life_controller.dart';
 
 class LocalRuntime extends ChangeNotifier {
@@ -123,6 +124,11 @@ class LocalRuntime extends ChangeNotifier {
             for (final t in preferences['show']!.split(','))
               if (t.isNotEmpty) t,
           };
+    session!.calendarOff = {
+      for (final t in (preferences['calendarOff'] ?? '').split(','))
+        if (t.isNotEmpty) t,
+    };
+    session!.groceryNext = preferences['groceryNext'];
     session!.started = preferences['started'];
     session!.startedSkip = preferences['startedSkip'] == 'true';
     await life.startReminders(
@@ -149,10 +155,12 @@ class LocalRuntime extends ChangeNotifier {
       'sharedSeenOnBehalf': ?(s.sharedSeenOnBehalf.isEmpty
           ? null
           : s.sharedSeenOnBehalf.join(',')),
-      // What to show and Getting started. A build from before 0.8 doesn't
-      // know these keys and drops them at its next save, so everything
-      // shows there.
+      // What to show, Getting started and the Calendar's newer sources. A
+      // build from before 0.8 doesn't know these keys and drops them at its
+      // next save, so everything shows there.
       'show': ?s.show?.join(','),
+      'calendarOff': ?(s.calendarOff.isEmpty ? null : s.calendarOff.join(',')),
+      'groceryNext': ?s.groceryNext,
       'started': ?s.started,
       if (s.startedSkip) 'startedSkip': 'true',
     };
@@ -229,6 +237,24 @@ class LocalSession extends PrototypeSession {
   bool accountDeleted = false;
   LocalFinancialController get localFinance =>
       finance as LocalFinancialController;
+
+  /// Groceries, on this profile's lists tables. Made the first time a
+  /// screen asks, and stopped with the session.
+  LocalGroceries get groceries =>
+      _groceries ??= LocalGroceries(localFinance.store)
+        ..addListener(_groceriesChanged);
+  LocalGroceries? _groceries;
+  bool _groceriesUsed = false;
+
+  /// Life's tab row follows whether Groceries holds something, so the
+  /// session says when that changes, not on every tick.
+  void _groceriesChanged() {
+    final used = _groceries?.inUse ?? false;
+    if (used == _groceriesUsed) return;
+    _groceriesUsed = used;
+    notifyListeners();
+  }
+
   @override
   bool get empty => finance.accounts.isEmpty;
   @override
@@ -267,6 +293,7 @@ class LocalSession extends PrototypeSession {
   @override
   void dispose() {
     runtime.connected.removeListener(notifyListeners);
+    _groceries?.dispose();
     super.dispose();
   }
 
@@ -286,6 +313,18 @@ class LocalSession extends PrototypeSession {
   @override
   void setShow(Set<String> value) {
     super.setShow(value);
+    runtime._persist();
+  }
+
+  @override
+  void setCalendarOff(Set<String> value) {
+    super.setCalendarOff(value);
+    runtime._persist();
+  }
+
+  @override
+  void setGroceryNext(String? id) {
+    super.setGroceryNext(id);
     runtime._persist();
   }
 

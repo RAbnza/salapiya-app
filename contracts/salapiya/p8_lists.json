@@ -84,6 +84,8 @@
     {"kind": "food", "target": "item", "set": {"calories": "209.55"}, "ok": false},
     {"kind": "food", "target": "item", "set": {"calories": "999999.9"}, "ok": true},
     {"kind": "food", "target": "item", "set": {"basis": "cup"}, "ok": false},
+    {"kind": "food", "target": "item", "set": {"basis": ""}, "ok": true},
+    {"kind": "food", "target": "item", "set": {"basis": "100g", "calories": "", "protein": "", "carbs": "", "fat": ""}, "ok": true},
     {"kind": "dish", "target": "list", "set": {"servings": "0"}, "ok": false},
     {"kind": "dish", "target": "list", "set": {"servings": "10000"}, "ok": false},
     {"kind": "dish", "target": "list", "set": {"tags": "a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t"}, "ok": true},

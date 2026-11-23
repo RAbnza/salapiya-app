@@ -1243,9 +1243,9 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 
 | Kind | Scope | List fields | Item fields |
 | --- | --- | --- | --- |
-| `grocery` | personal, group | name, store, date, notes, status (open/done), source | name, amount, unit, aisle, notes, price, food, from, position |
+| `grocery` | personal, group | name, store, date, notes, status (open/done), source (the expense the trip was logged as) | name, amount, unit, aisle, notes, price, food, from, position |
 | `usual` | personal, one per profile | name | name, amount, unit, aisle, notes, price, food, position |
-| `food` | personal, one per profile | name | name, unit, basis (100g/100ml/piece), calories, protein, carbs, fat, price, priceUnit, store |
+| `food` | personal, one per profile | name | name, unit, basis (empty, 100g, 100ml or piece; empty allowed since Groceries), calories, protein, carbs, fat, price, priceUnit, store |
 | `dish` | personal | name, servings, steps, notes, tags | food, name, amount, unit, position |
 | `mealPlan` | personal | name, start, end, cookDays, notes | dish, batches, meals, position |
 | `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
@@ -1254,6 +1254,8 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `groupNotes` | group | name | title, text, links, pinned |
 | `groupPlan` | group, admins only | name, target, shareMode (equal/exact/percent), shares | name, amount, position |
 | `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start | — |
+
+**Groceries' change (20 November 2026).** `20261120004900_p8_food_basis.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:100g|100ml|piece` to `enum:|100g|100ml|piece`, so the Foods catalog can remember a price before it has any nutrition. It refuses to run if the row isn't what it expects. The new format is a superset, so every stored row and backup stays valid; no table, function, stream or stored row changes. `list_kinds.dart` and two cases in `p8_lists.json` match it. Groceries uses `grocery.source` for the record id of the expense a trip was logged as; it was defined with the kind and nothing else used it.
 
 | Format | Accepts |
 | --- | --- |

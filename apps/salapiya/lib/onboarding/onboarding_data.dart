@@ -14,29 +14,41 @@ class StartChoices {
     this.cards = false,
     this.groups = false,
     this.tasks = true,
+    this.groceries = false,
   });
-  final bool debts, cards, groups, tasks;
+  final bool debts, cards, groups, tasks, groceries;
 
   StartChoices copyWith({
     bool? debts,
     bool? cards,
     bool? groups,
     bool? tasks,
+    bool? groceries,
   }) => StartChoices(
     debts: debts ?? this.debts,
     cards: cards ?? this.cards,
     groups: groups ?? this.groups,
     tasks: tasks ?? this.tasks,
+    groceries: groceries ?? this.groceries,
   );
 
-  /// What to show's saved set: Money's optional tabs and the two topics.
-  /// Everyday spending brings Planning; Reports, Import and Files start off.
+  /// What to show's saved set: Money's optional tabs, the two topics and
+  /// Life's Groceries (which `life:view` can't hold for 0.7). Everyday
+  /// spending brings Planning; Reports, Import and Files start off.
   Set<String> get show => {
     'Planning',
     if (cards) 'Cards',
     if (debts) 'debts',
     if (groups) 'groups',
+    if (groceries) 'groceries',
   };
+
+  /// Life's tabs as they'll show, in Life's own order.
+  List<String> get lifeShown => [
+    'Calendar',
+    if (tasks) 'Tasks',
+    if (groceries) 'Groceries',
+  ];
 
   /// Life's tabs. Calendar always shows; Learning, Books and Career start
   /// off.

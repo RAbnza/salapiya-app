@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../life/calendar_tab.dart';
 import '../../../life/career_pages.dart';
 import '../../../life/career_tab.dart';
+import '../../../life/groceries_forms.dart' show openAddToGroceries;
+import '../../../life/groceries_source.dart' show groceriesOf, groceriesShown;
+import '../../../life/groceries_tab.dart';
 import '../../../life/life_data.dart';
 import '../../../life/life_domain.dart';
 import '../../../life/life_forms.dart';
@@ -46,16 +49,28 @@ Future<void> editPersonalEvent(
 
 /// Life's tabs, in order. Any can be hidden, as long as one stays.
 /// Reminders moved to Settings › Notifications.
-const lifeTabs = ['Calendar', 'Tasks', 'Learning', 'Books', 'Career'];
+const lifeTabs = [
+  'Calendar',
+  'Tasks',
+  'Groceries',
+  'Learning',
+  'Books',
+  'Career',
+];
 
 /// The tabs Life shows on this device, in order: the ones turned on in What
 /// to show and the ones that hold records. Never empty: one always stays on,
-/// and if a saved value hides them all, Calendar shows.
+/// and if a saved value hides them all, Calendar shows. Groceries' switch is
+/// in `show`, not `life:view` ([groceriesShown]), and it's off on a profile
+/// that never chose it.
 List<String> lifeShownTabs(LifeHub hub) {
   final inUse = hub.tabsInUse;
   final shown = [
     for (final t in lifeTabs)
-      if (hub.tabShown(t) || inUse.contains(t)) t,
+      if (t == 'Groceries'
+          ? groceriesShown(hub.session)
+          : hub.tabShown(t) || inUse.contains(t))
+        t,
   ];
   return shown.isEmpty ? const ['Calendar'] : shown;
 }
@@ -90,7 +105,8 @@ class _LifeScreenState extends State<LifeScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([s, hub]),
+    // Groceries' lists feed its tab, its caption and the Calendar's rows.
+    listenable: Listenable.merge([s, hub, groceriesOf(s)]),
     builder: (context, _) {
       final source = lifeSource(context, s);
       final android = !isDesktop(context);
@@ -117,6 +133,7 @@ class _LifeScreenState extends State<LifeScreen> {
           ? null
           : ProgressCounts(progressRows(source.records, entryType, today));
       final onCareer = current == 'Career';
+      final onGroceries = current == 'Groceries';
       final career = CareerCounts(
         applicationRows(source.records, today, source.timezone),
         nextSteps(careerRows(source.records, today, source.timezone)),
@@ -140,7 +157,11 @@ class _LifeScreenState extends State<LifeScreen> {
       // download leaves out, so its tiles read "Not available yet" and the
       // header counts nothing either.
       final unknown =
-          !source.complete && !onTasks && entries == null && !onCareer;
+          !source.complete &&
+          !onTasks &&
+          entries == null &&
+          !onCareer &&
+          !onGroceries;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -154,6 +175,8 @@ class _LifeScreenState extends State<LifeScreen> {
                       : '${entries.inProgress.length} in progress'
                 : onCareer
                 ? '${career.active.length} active'
+                : onGroceries
+                ? groceriesCaption(groceriesOf(s))
                 : unknown
                 ? null
                 : '$week ${week == 1 ? 'thing' : 'things'} this week',
@@ -173,8 +196,21 @@ class _LifeScreenState extends State<LifeScreen> {
                       onSelected: source.actions.addApplication,
                     ),
                   ]
+                : onGroceries
+                ? [
+                    (
+                      label: 'Add to groceries',
+                      icon: Icons.add_shopping_cart_outlined,
+                      onSelected: () => openAddToGroceries(
+                        context,
+                        session: s,
+                        source: groceriesOf(s),
+                        picked: s.groceryNext,
+                      ),
+                    ),
+                  ]
                 : widget.actions,
-            pill: unknown
+            pill: unknown || onGroceries
                 ? null
                 : late > 0
                 ? StatusPill(
@@ -189,7 +225,7 @@ class _LifeScreenState extends State<LifeScreen> {
                     tone: PillTone.information,
                   )
                 : null,
-            onPill: onTasks || entries != null || onCareer
+            onPill: onTasks || entries != null || onCareer || onGroceries
                 ? null
                 // Only the Calendar is left here, and it shows today.
                 : () => hub.select(today),
@@ -254,6 +290,8 @@ class _LifeScreenState extends State<LifeScreen> {
                       listenable: Listenable.merge([s, hub]),
                       live: (context) => lifeSource(context, s),
                     )
+                  else if (onGroceries)
+                    LifeGroceriesTab(session: s)
                   else if (onCareer)
                     LifeCareerTab(
                       source: source,
