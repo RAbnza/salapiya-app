@@ -161,7 +161,9 @@ TextStyle? _tooltipStyle(BuildContext context) =>
         ?.copyWith(color: CraftTheme.of(context).text);
 
 /// One bar per value, e.g. one per day. [label] names the bars that get an
-/// axis label; [tooltip] gives the exact text shown on hover or tap.
+/// axis label; [tooltip] gives the exact text shown on hover or tap. A
+/// [target] draws a dashed line across at that value (Meals' daily target),
+/// which [semanticsLabel] should also say.
 class OverviewBarChart extends StatelessWidget {
   const OverviewBarChart({
     super.key,
@@ -170,17 +172,21 @@ class OverviewBarChart extends StatelessWidget {
     required this.tooltip,
     required this.semanticsLabel,
     this.height = overviewChartHeight,
+    this.target,
   });
   final List<BigInt> values;
   final String? Function(int index) label;
   final String Function(int index) tooltip;
   final String semanticsLabel;
   final double height;
+  final BigInt? target;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final ys = values.map(_value).toList();
     final low = ys.fold<double>(0, (a, b) => b < a ? b : a);
+    final line = target == null ? null : _value(target!);
+    final high = ys.fold<double>(line ?? 0, (a, b) => b > a ? b : a);
     return Semantics(
       label: semanticsLabel,
       excludeSemantics: true,
@@ -195,6 +201,20 @@ class OverviewBarChart extends StatelessWidget {
                 duration: Duration.zero,
                 BarChartData(
                   minY: low,
+                  // Room above the target line, so it never sits on the edge.
+                  maxY: line == null || high <= 0 ? null : high * 1.1,
+                  extraLinesData: line == null
+                      ? null
+                      : ExtraLinesData(
+                          horizontalLines: [
+                            HorizontalLine(
+                              y: line,
+                              color: c.secondary,
+                              strokeWidth: 1,
+                              dashArray: [Space.xs.toInt(), Space.xs.toInt()],
+                            ),
+                          ],
+                        ),
                   alignment: BarChartAlignment.spaceAround,
                   gridData: _grid(context),
                   borderData: FlBorderData(show: false),

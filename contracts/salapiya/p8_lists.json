@@ -24,7 +24,7 @@
     },
     "foodLog": {
       "list": {"date": "2026-11-08", "targetCalories": "1800", "targetProtein": "120", "targetCarbs": "", "targetFat": ""},
-      "item": {"meal": "lunch", "type": "quick", "ref": "", "servings": "", "amount": "", "unit": "", "name": "Turon", "calories": "240.5", "protein": "", "carbs": "", "fat": "", "plan": ""}
+      "item": {"day": "2026-11-08", "meal": "lunch", "type": "quick", "ref": "", "servings": "", "amount": "", "unit": "", "name": "Turon", "calories": "240.5", "protein": "", "carbs": "", "fat": "", "plan": ""}
     },
     "groupList": {
       "list": {"name": "Renovation wishlist", "notes": ""},
@@ -83,7 +83,8 @@
     {"kind": "grocery", "target": "list", "set": {"notes": {"repeat": "x", "times": 2001}}, "ok": true},
     {"kind": "food", "target": "item", "set": {"calories": "209.55"}, "ok": false},
     {"kind": "food", "target": "item", "set": {"calories": "999999.9"}, "ok": true},
-    {"kind": "food", "target": "item", "set": {"basis": "cup"}, "ok": false},
+    {"kind": "food", "target": "item", "set": {"basis": "1 cup"}, "ok": true},
+    {"kind": "food", "target": "item", "set": {"basis": " 30 g"}, "ok": false},
     {"kind": "food", "target": "item", "set": {"basis": ""}, "ok": true},
     {"kind": "food", "target": "item", "set": {"basis": "100g", "calories": "", "protein": "", "carbs": "", "fat": ""}, "ok": true},
     {"kind": "dish", "target": "list", "set": {"servings": "0"}, "ok": false},
@@ -99,6 +100,9 @@
     {"kind": "mealPlan", "target": "item", "set": {"batches": ""}, "ok": false},
     {"kind": "foodLog", "target": "list", "set": {"date": ""}, "ok": false},
     {"kind": "foodLog", "target": "item", "set": {"meal": "merienda"}, "ok": false},
+    {"kind": "foodLog", "target": "item", "set": {"day": ""}, "ok": false},
+    {"kind": "foodLog", "target": "item", "set": {"day": "2026-11-31"}, "ok": false},
+    {"kind": "foodLog", "target": "item", "set": {"day": null}, "ok": false},
     {"kind": "groupList", "target": "item", "set": {"link": "ftp://example.com"}, "ok": false},
     {"kind": "groupList", "target": "item", "set": {"link": "https://user@example.com"}, "ok": false},
     {"kind": "groupList", "target": "item", "set": {"link": "https://example.com/a b"}, "ok": false},

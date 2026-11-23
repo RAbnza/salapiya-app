@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/features/life/application/life_controller.dart';
 import 'package:salapiya/life/device_reminders.dart';
+import 'package:salapiya/life/life_controller.dart' show DurableLifeController;
+import 'package:salapiya/life/life_domain.dart' show validateLifeView;
 import 'package:salapiya/life/native_notifications.dart';
 import 'package:salapiya/local/local_store.dart';
 
@@ -353,6 +355,60 @@ void main() {
     expect(tapped, isTrue);
     expect(navigated, isNull);
     await d.reconcile();
+    expect(native.scheduled, isEmpty);
+    await d.stop();
+    d.dispose();
+    await f.close();
+  });
+
+  test('Meals cook days remind only once the Meals type is on', () async {
+    // Meals isn't a Life module: life:view's Calendar keys stay as 0.7 has
+    // them, so this build's backups still restore there.
+    expect(reminderModules, isNot(contains('Meals')));
+    expect(reminderTypes, [...reminderModules, 'Meals']);
+    final f = await LocalFixture.open(), native = FakeNotificationDevice();
+    expect(
+      () => validateLifeView(
+        Map<String, dynamic>.from(
+          DurableLifeController(f.store).viewPreferences,
+        ),
+      ),
+      returnsNormally,
+    );
+    const id = 'meals:plan:2026-11-22';
+    final d = DeviceReminders(
+      f.store,
+      () => [
+        const AgendaItem(
+          id,
+          'plan',
+          'Meals',
+          'Cook · Week 48 prep',
+          '2026-11-22',
+          'All day',
+          1,
+          sourceGeneration: id,
+        ),
+      ],
+      device: native,
+      clock: () => DateTime.utc(2026, 11, 1, 1),
+    );
+    await d.initialize();
+    await d.configure({'enabled': true}, request: true);
+    expect(d.preferences['modules']['Meals'], isFalse);
+    expect(d.views[id]?.state, ReminderState.moduleOff);
+    expect(native.scheduled, isEmpty);
+    await d.configure({
+      'modules': {...d.preferences['modules'] as Map, 'Meals': true},
+    });
+    expect(d.views[id]?.state, ReminderState.scheduled);
+    expect(native.scheduled, hasLength(1));
+    // A device that saved its choices before Meals existed has no key for
+    // it, which reads as off.
+    await d.configure({
+      'modules': {for (final m in reminderModules) m: true},
+    });
+    expect(d.views[id]?.state, ReminderState.moduleOff);
     expect(native.scheduled, isEmpty);
     await d.stop();
     d.dispose();

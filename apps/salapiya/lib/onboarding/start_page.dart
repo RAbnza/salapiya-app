@@ -113,6 +113,12 @@ class StartQuestion extends StatelessWidget {
                   choices.groceries,
                   (on) => choices.copyWith(groceries: on),
                 ),
+                tick(
+                  'meals',
+                  'Meals and meal prep',
+                  choices.meals,
+                  (on) => choices.copyWith(meals: on),
+                ),
                 if (error != null) ...[
                   SizedBox(height: CompactForm.fieldGap(context)),
                   InlineNotice(error!, tone: NoticeTone.error, live: true),
@@ -164,6 +170,7 @@ class _Sample extends StatelessWidget {
               if (choices.groups) 'Add shared expense',
               if (choices.tasks) 'Add task',
               if (choices.groceries) 'Add to groceries',
+              if (choices.meals) 'Log what you ate',
             ].join(' · '),
           ),
           FactRow(

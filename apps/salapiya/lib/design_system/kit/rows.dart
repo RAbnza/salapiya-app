@@ -40,6 +40,11 @@ class ListRow extends StatelessWidget {
 
   static const horizontalPadding = Space.md, leadingGap = Space.md;
 
+  /// The space a row keeps above its text: what a card whose content
+  /// starts with rows takes out of its header gap (`OverviewCard.rowsFirst`).
+  static double verticalPadding(BuildContext context) =>
+      isDesktop(context) ? Space.xs + Space.xxs : Space.sm;
+
   /// The leading icon and chevron: 24, or 16 on Windows.
   static double leadingSize(BuildContext context) =>
       isDesktop(context) ? Space.compactControlIcon : Space.xl;

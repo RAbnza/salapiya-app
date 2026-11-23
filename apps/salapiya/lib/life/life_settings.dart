@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'groceries_source.dart' show groceriesShown;
+import 'meals_source.dart' show mealsShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
@@ -67,6 +68,18 @@ class _LifeSettingsState extends State<LifeSettings> {
                   onChanged: (v) => session.setCalendarOff({
                     ...session.calendarOff.where((m) => m != 'groceries'),
                     if (!v) 'groceries',
+                  }),
+                ),
+              // Meals' cook days and planned meals: the same, in
+              // `calendarOff`, only while Meals shows.
+              if (mealsShown(session))
+                SwitchRow(
+                  label: 'Meals',
+                  switchKey: const ValueKey('life-setting-calendar-Meals'),
+                  value: !session.calendarOff.contains('meals'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'meals'),
+                    if (!v) 'meals',
                   }),
                 ),
             ],

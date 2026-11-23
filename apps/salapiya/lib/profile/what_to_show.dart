@@ -38,6 +38,7 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
     // Groceries' switch lives in `show`: 0.7 refuses any new key in
     // `life:view`, so a backup from this build still restores there.
     if (tab == 'Groceries') return setMoney('groceries', on);
+    if (tab == 'Meals') return setMoney('meals', on);
     final view = hub.view;
     try {
       await hub.saveView({

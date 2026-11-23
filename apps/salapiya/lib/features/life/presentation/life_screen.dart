@@ -6,6 +6,9 @@ import '../../../life/career_tab.dart';
 import '../../../life/groceries_forms.dart' show openAddToGroceries;
 import '../../../life/groceries_source.dart' show groceriesOf, groceriesShown;
 import '../../../life/groceries_tab.dart';
+import '../../../life/meals_forms.dart' show openLogFood;
+import '../../../life/meals_source.dart' show mealsOf, mealsShown;
+import '../../../life/meals_tab.dart';
 import '../../../life/life_data.dart';
 import '../../../life/life_domain.dart';
 import '../../../life/life_forms.dart';
@@ -53,6 +56,7 @@ const lifeTabs = [
   'Calendar',
   'Tasks',
   'Groceries',
+  'Meals',
   'Learning',
   'Books',
   'Career',
@@ -69,6 +73,8 @@ List<String> lifeShownTabs(LifeHub hub) {
     for (final t in lifeTabs)
       if (t == 'Groceries'
           ? groceriesShown(hub.session)
+          : t == 'Meals'
+          ? mealsShown(hub.session)
           : hub.tabShown(t) || inUse.contains(t))
         t,
   ];
@@ -106,7 +112,8 @@ class _LifeScreenState extends State<LifeScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     // Groceries' lists feed its tab, its caption and the Calendar's rows.
-    listenable: Listenable.merge([s, hub, groceriesOf(s)]),
+    // Meals' too: its tab, its caption and its Calendar rows.
+    listenable: Listenable.merge([s, hub, groceriesOf(s), mealsOf(s)]),
     builder: (context, _) {
       final source = lifeSource(context, s);
       final android = !isDesktop(context);
@@ -134,6 +141,7 @@ class _LifeScreenState extends State<LifeScreen> {
           : ProgressCounts(progressRows(source.records, entryType, today));
       final onCareer = current == 'Career';
       final onGroceries = current == 'Groceries';
+      final onMeals = current == 'Meals';
       final career = CareerCounts(
         applicationRows(source.records, today, source.timezone),
         nextSteps(careerRows(source.records, today, source.timezone)),
@@ -161,7 +169,8 @@ class _LifeScreenState extends State<LifeScreen> {
           !onTasks &&
           entries == null &&
           !onCareer &&
-          !onGroceries;
+          !onGroceries &&
+          !onMeals;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -177,6 +186,8 @@ class _LifeScreenState extends State<LifeScreen> {
                 ? '${career.active.length} active'
                 : onGroceries
                 ? groceriesCaption(groceriesOf(s))
+                : onMeals
+                ? mealsCaption(mealsOf(s), civilToday())
                 : unknown
                 ? null
                 : '$week ${week == 1 ? 'thing' : 'things'} this week',
@@ -209,8 +220,16 @@ class _LifeScreenState extends State<LifeScreen> {
                       ),
                     ),
                   ]
+                : onMeals
+                ? [
+                    (
+                      label: 'Log what you ate',
+                      icon: Icons.restaurant_outlined,
+                      onSelected: () => openLogFood(context, session: s),
+                    ),
+                  ]
                 : widget.actions,
-            pill: unknown || onGroceries
+            pill: unknown || onGroceries || onMeals
                 ? null
                 : late > 0
                 ? StatusPill(
@@ -225,7 +244,8 @@ class _LifeScreenState extends State<LifeScreen> {
                     tone: PillTone.information,
                   )
                 : null,
-            onPill: onTasks || entries != null || onCareer || onGroceries
+            onPill:
+                onTasks || entries != null || onCareer || onGroceries || onMeals
                 ? null
                 // Only the Calendar is left here, and it shows today.
                 : () => hub.select(today),
@@ -292,6 +312,8 @@ class _LifeScreenState extends State<LifeScreen> {
                     )
                   else if (onGroceries)
                     LifeGroceriesTab(session: s)
+                  else if (onMeals)
+                    LifeMealsTab(session: s)
                   else if (onCareer)
                     LifeCareerTab(
                       source: source,
@@ -324,6 +346,10 @@ Future<void> openLifeSource(
 ) async {
   if (item != null && const ['Learning', 'Books'].contains(item.kind)) {
     openLifeEntry(context, session, item.sourceId);
+    return;
+  }
+  if (item?.kind == 'Meals') {
+    await openMealPlan(context, session, item!.sourceId);
     return;
   }
   if (item?.kind == 'Career') {

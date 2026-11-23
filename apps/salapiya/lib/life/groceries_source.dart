@@ -22,9 +22,15 @@ abstract class GroceriesSource extends ChangeNotifier {
   List<GroceryList> _lists = const [];
   ListDoc? _usualDoc, _foodDoc;
   List<ListItem> _usual = const [], _foods = const [];
-  List<ListCheck> _checks = const [];
+  List<ListCheck> _checks = const [], _mealChecks = const [];
   bool _ready = false;
   bool _disposed = false;
+  int _loads = 0;
+
+  /// Counts finished loads, so Meals (which reads the same tables through
+  /// this source) reloads only when the lists did, not when a screen's
+  /// choosing changed.
+  int get loads => _loads;
 
   /// The demo: nothing is kept past this session.
   bool get demo;
@@ -37,6 +43,10 @@ abstract class GroceriesSource extends ChangeNotifier {
 
   /// Refused changes to a grocery list, usual items or the catalog.
   List<ListCheck> get checks => _checks;
+
+  /// Refused changes to Meals' lists (recipes, plans, the food log) and the
+  /// catalog, which Meals shares: what Meals' notice counts.
+  List<ListCheck> get mealChecks => _mealChecks;
 
   /// Groceries holds something: a list, or a usual item (What to show).
   bool get inUse => _lists.isNotEmpty || _usual.isNotEmpty;
@@ -156,9 +166,20 @@ abstract class GroceriesSource extends ChangeNotifier {
     final foods = foodDoc == null
         ? const <ListItem>[]
         : await readItems(foodDoc.id);
+    final all = await readChecks();
     final checks = [
-      for (final c in await readChecks())
+      for (final c in all)
         if (const {'grocery', 'usual', 'food'}.contains(c.conflict.kind)) c,
+    ];
+    final mealChecks = [
+      for (final c in all)
+        if (const {
+          'food',
+          'dish',
+          'mealPlan',
+          'foodLog',
+        }.contains(c.conflict.kind))
+          c,
     ];
     if (_disposed) return;
     _lists = groceries;
@@ -167,7 +188,9 @@ abstract class GroceriesSource extends ChangeNotifier {
     _usual = usual;
     _foods = foods;
     _checks = checks;
+    _mealChecks = mealChecks;
     _ready = true;
+    _loads++;
     notifyListeners();
   }
 
@@ -437,6 +460,23 @@ abstract class GroceriesSource extends ChangeNotifier {
   Future<void> deleteUsual(ListItem item) async {
     await writeDeleteItem(item.id, item.version);
     await load();
+  }
+
+  /// Saves a food in the catalog (Meals' numbers, or a new name an
+  /// ingredient needs); the catalog is made the first time. Its id.
+  Future<String> saveFood(ListItem? food, Map<String, String> fields) async {
+    final doc =
+        _foodDoc ??
+        await _single('food', const {'name': 'Foods'}, (d) => _foodDoc = d);
+    if (food != null && mapEquals(food.fields, fields)) return food.id;
+    final id = await writeItem(
+      doc.id,
+      fields,
+      id: food?.id,
+      version: food?.version ?? 0,
+    );
+    await load();
+    return id;
   }
 
   Future<ListDoc> _fresh(String id) async =>

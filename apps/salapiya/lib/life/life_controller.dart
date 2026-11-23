@@ -51,6 +51,9 @@ class DurableLifeController extends LifeController {
   String get displayTimezone => viewPreferences['timezone'] as String;
   DeviceReminders? device;
   FinancialController? _finance;
+
+  /// Reminder sources outside Life's records: Meals' cook days (0.8).
+  List<AgendaItem> Function(String from, String through)? extraAgenda;
   Future<void> startReminders(
     FinancialController finance, {
     required bool Function() complete,
@@ -59,15 +62,18 @@ class DurableLifeController extends LifeController {
     device = DeviceReminders(store, () {
       final today = LifeTime.today(),
           day = DateTime.parse('${today}T00:00:00Z');
-      return agendaWindow(
-        finance,
-        day
-            .subtract(const Duration(days: 90))
-            .toIso8601String()
-            .substring(0, 10),
-        day.add(const Duration(days: 90)).toIso8601String().substring(0, 10),
-        financial: complete(),
-      );
+      final from = day
+          .subtract(const Duration(days: 90))
+          .toIso8601String()
+          .substring(0, 10);
+      final through = day
+          .add(const Duration(days: 90))
+          .toIso8601String()
+          .substring(0, 10);
+      return [
+        ...agendaWindow(finance, from, through, financial: complete()),
+        ...?extraAgenda?.call(from, through),
+      ];
     });
     device!.addListener(notifyListeners);
     finance.addListener(_financialChanged);

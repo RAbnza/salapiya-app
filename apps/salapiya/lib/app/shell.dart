@@ -40,6 +40,8 @@ import '../life/progress_forms.dart' show openEntryForm;
 import '../life/groceries_forms.dart' show openAddToGroceries;
 import '../life/groceries_source.dart' show groceriesOf, groceriesShown;
 import '../life/groceries_tab.dart' show openGroceryList;
+import '../life/meals_forms.dart' show openLogFood;
+import '../life/meals_tab.dart' show addDish;
 import '../local/finance_domain.dart' show civilToday;
 import '../profile/profile_data.dart' show settingsTabs;
 import '../shared/shared_hub.dart';
@@ -795,6 +797,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 'Add to groceries',
                 Icons.add_shopping_cart_outlined,
               ),
+            if (life.contains('Meals')) ...[
+              ('Log food', 'Log what you ate', Icons.restaurant_outlined),
+              ('Add a dish', 'Add a recipe', Icons.menu_book_outlined),
+            ],
             if (life.contains('Learning'))
               (
                 'Add a learning goal',
@@ -838,6 +844,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Add a book',
     'Add an application',
     'Add to groceries',
+    'Log food',
+    'Add a dish',
     ..._moneyForms,
     'account',
     'import',
@@ -894,6 +902,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         source: groceriesOf(session),
         picked: session.groceryNext,
       );
+    } else if (key == 'Log food') {
+      openLogFood(content, session: session);
+    } else if (key == 'Add a dish') {
+      addDish(content, session);
     } else if (key == 'Add shared expense' && session.complete) {
       SharedFlows(sharedHub).addBill(content);
     } else if (key == 'Report payment' && session.complete) {

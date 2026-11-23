@@ -174,7 +174,9 @@ class AppButton extends StatelessWidget {
   }
 }
 
-enum AppIconButtonVariant { standard, filled, outlined }
+/// `destructive`: removes or deletes something, so its icon is in the
+/// error color (0.8, Meals; the rest of the app follows in its own pass).
+enum AppIconButtonVariant { standard, filled, outlined, destructive }
 
 /// An icon-only action. [tooltip] is required: it is the visible hover label
 /// and the screen-reader name.
@@ -219,5 +221,36 @@ class AppIconButton extends StatelessWidget {
       onPressed: onPressed,
       focusNode: focusNode,
     ),
+    AppIconButtonVariant.destructive => IconButton(
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      focusNode: focusNode,
+      color: Theme.of(context).colorScheme.error,
+    ),
   };
+}
+
+/// A ⋯ menu's Delete (or Remove) item, in the error color like every
+/// destructive action (0.8, Meals).
+class DeleteMenuItem extends StatelessWidget {
+  const DeleteMenuItem({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.delete_outline,
+  });
+  final String label;
+  final VoidCallback onPressed;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) {
+    final error = Theme.of(context).colorScheme.error;
+    return MenuItemButton(
+      leadingIcon: Icon(icon, color: error),
+      onPressed: onPressed,
+      style: MenuItemButton.styleFrom(foregroundColor: error, iconColor: error),
+      child: Text(label),
+    );
+  }
 }
