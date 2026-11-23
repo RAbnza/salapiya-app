@@ -7,6 +7,7 @@ import 'package:salapiya/features/life/presentation/life_screen.dart';
 import 'package:salapiya/finance/money_editor.dart';
 import 'package:salapiya/life/groceries_source.dart';
 import 'package:salapiya/life/groceries_tab.dart';
+import 'package:salapiya/life/meals_source.dart';
 import 'package:salapiya/local/local_finance_controller.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 
@@ -824,5 +825,51 @@ void main() {
         clean(tester, 'hidden $platform $width');
       }
     }
+  });
+
+  testWidgets('an item Meals added says which plan it came from', (
+    tester,
+  ) async {
+    final session = PrototypeSession()..show = {'groceries', 'meals'};
+    addTearDown(session.dispose);
+    final g = groceriesOf(session), m = mealsOf(session);
+    await app(tester, const SizedBox.shrink(), platform: windows, width: 1440);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    final p = m.plans.single;
+    final weekly = g.open.firstWhere((l) => l.name == 'Weekly groceries');
+    // The demo's writes run on microtasks; pumping flushes them.
+    var added = false;
+    m
+        .addToGroceries(p, m.reviewFor(p, weekly), list: weekly)
+        .then((_) => added = true);
+    for (var i = 0; i < 4 && !added; i++) {
+      await tester.pump();
+    }
+    expect(added, isTrue);
+    await app(tester, page(session, weekly.id), platform: windows, width: 1440);
+    final vinegar = g
+        .list(weekly.id)!
+        .items
+        .singleWhere((i) => i.title == 'Vinegar');
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('grocery-row-${vinegar.id}')),
+        // A detail line keeps its words together (no-break spaces).
+        matching: find.text(detailLine(['From ${p.name}'])),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(ValueKey('grocery-row-${vinegar.id}')),
+        matching: find.text('Vinegar'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('grocery-item-from')), findsOneWidget);
+    expect(find.text('Added from ${p.name}'), findsOneWidget);
+    clean(tester, 'from plan');
   });
 }

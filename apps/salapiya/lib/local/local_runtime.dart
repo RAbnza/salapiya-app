@@ -14,6 +14,7 @@ import 'finance_domain.dart';
 import 'local_profiles.dart';
 import 'local_store.dart';
 import '../life/groceries_source.dart' show LocalGroceries;
+import '../life/meals_source.dart' show MealsSource;
 import '../life/life_controller.dart';
 
 class LocalRuntime extends ChangeNotifier {
@@ -131,6 +132,11 @@ class LocalRuntime extends ChangeNotifier {
     session!.groceryNext = preferences['groceryNext'];
     session!.started = preferences['started'];
     session!.startedSkip = preferences['startedSkip'] == 'true';
+    // Cook days remind under Meals (off until turned on); the source
+    // exists from the start only when Meals is chosen.
+    life.extraAgenda = (from, through) =>
+        session?._meals?.agenda(from, through) ?? const [];
+    if (session!.show?.contains('meals') ?? false) session!.meals;
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
@@ -246,6 +252,24 @@ class LocalSession extends PrototypeSession {
   LocalGroceries? _groceries;
   bool _groceriesUsed = false;
 
+  /// Meals, on the same lists tables through Groceries' source. Made the
+  /// first time a screen asks, or at start when Meals is chosen, so cook
+  /// days can remind.
+  MealsSource get meals =>
+      _meals ??= MealsSource(groceries)..addListener(_mealsChanged);
+  MealsSource? _meals;
+  bool _mealsUsed = false;
+
+  void _mealsChanged() {
+    // A cook day added or moved changes what reminds.
+    final life = this.life;
+    if (life is DurableLifeController) unawaited(life.device?.reconcile());
+    final used = _meals?.inUse ?? false;
+    if (used == _mealsUsed) return;
+    _mealsUsed = used;
+    notifyListeners();
+  }
+
   /// Life's tab row follows whether Groceries holds something, so the
   /// session says when that changes, not on every tick.
   void _groceriesChanged() {
@@ -293,6 +317,7 @@ class LocalSession extends PrototypeSession {
   @override
   void dispose() {
     runtime.connected.removeListener(notifyListeners);
+    _meals?.dispose();
     _groceries?.dispose();
     super.dispose();
   }

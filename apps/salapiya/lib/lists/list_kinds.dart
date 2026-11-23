@@ -73,8 +73,10 @@ const listKinds = <String, ListKind>{
     item: {
       'name': 'name',
       'unit': 'unit',
-      // Empty until nutrition is given (0.8, Groceries' price memory).
-      'basis': 'enum:|100g|100ml|piece',
+      // What the numbers are per: empty until they're given (Groceries'
+      // price memory), "100g", "100ml", "piece", or since Meals' review any
+      // amount I type, "30 g" or "1 cup".
+      'basis': 'label',
       'calories': 'nutri',
       'protein': 'nutri',
       'carbs': 'nutri',
@@ -128,6 +130,9 @@ const listKinds = <String, ListKind>{
       'targetFat': 'nutri',
     },
     item: {
+      // One log a month since Meals (0.8): its `date` is the month's first
+      // day, and each entry carries its own day.
+      'day': 'date',
       'meal': 'enum:breakfast|lunch|dinner|snack',
       'type': 'enum:dish|food|quick',
       'ref': 'ref',

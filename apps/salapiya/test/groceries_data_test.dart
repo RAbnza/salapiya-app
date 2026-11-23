@@ -5,6 +5,8 @@ import 'package:salapiya/features/life/presentation/life_screen.dart'
 import 'package:salapiya/life/groceries_data.dart';
 import 'package:salapiya/life/groceries_source.dart';
 import 'package:salapiya/life/life_hub.dart';
+import 'package:salapiya/life/meals_math.dart' show MergeKind;
+import 'package:salapiya/life/meals_source.dart';
 import 'package:salapiya/lists/list_kinds.dart';
 import 'package:salapiya/onboarding/onboarding_data.dart';
 import 'package:salapiya/prototype/scenarios.dart';
@@ -377,8 +379,12 @@ void main() {
     });
 
     test('an empty basis is a food the kind can hold now', () {
-      expect(listValueOk('enum:|100g|100ml|piece', ''), isTrue);
-      expect(listKinds['food']!.item['basis'], 'enum:|100g|100ml|piece');
+      // Free text since Meals' second review: empty, the old values and
+      // any amount typed.
+      expect(listKinds['food']!.item['basis'], 'label');
+      for (final v in ['', '100g', 'piece', '30 g', '1 cup']) {
+        expect(listValueOk('label', v), isTrue, reason: v);
+      }
     });
   });
 
@@ -424,6 +430,121 @@ void main() {
       expect(on.show, contains('groceries'));
       expect(on.lifeShown, ['Calendar', 'Tasks', 'Groceries']);
       expect(on.lifeTabs.containsKey('Groceries'), isFalse);
+    });
+  });
+
+  group('Meals on a grocery list', () {
+    Future<(MemoryGroceries, MealsSource, MealPlan)> planned() async {
+      final g = MemoryGroceries.sample('2026-11-23');
+      await g.load();
+      final m = MealsSource(g);
+      addTearDown(m.dispose);
+      final chicken = await m.foodFor('Chicken thighs');
+      final soy = await m.foodFor('Soy sauce');
+      final dish = await m.saveDish(
+        null,
+        fields: {
+          'name': 'Chicken adobo',
+          'servings': '4',
+          'steps': '',
+          'notes': '',
+          'tags': '',
+        },
+        ingredients: [
+          {
+            'food': chicken,
+            'name': 'Chicken thighs',
+            'amount': '1',
+            'unit': 'kg',
+          },
+          {'food': soy, 'name': 'Soy sauce', 'amount': '120', 'unit': 'ml'},
+          {'food': '', 'name': 'Bay leaves', 'amount': '3', 'unit': 'pc'},
+        ],
+      );
+      final plan = await m.savePlan(
+        null,
+        fields: {
+          'name': 'Week 48 prep',
+          'start': '2026-11-23',
+          'end': '2026-11-27',
+          'cookDays': '',
+          'notes': '',
+        },
+        dishes: [
+          {'dish': dish, 'batches': '2', 'meals': ''},
+        ],
+      );
+      await m.load();
+      return (g, m, m.plan(plan)!);
+    }
+
+    test(
+      'merged amounts keep their item; new items remember the plan',
+      () async {
+        final (g, m, p) = await planned();
+        final weekly = g.open.firstWhere((l) => l.name == 'Weekly groceries');
+        final review = m.reviewFor(p, weekly);
+        final chicken = review.firstWhere((l) => l.name == 'Chicken thighs');
+        expect(chicken.kind, MergeKind.merged);
+        expect((chicken.amount, chicken.unit), ('3.5', 'kg'));
+        expect(
+          review.firstWhere((l) => l.name == 'Soy sauce').kind,
+          MergeKind.separate,
+          reason: 'the list has it in pc',
+        );
+        await m.addToGroceries(p, review, list: weekly);
+        final now = g.list(weekly.id)!;
+        final merged = now.items.singleWhere(
+          (i) => i.title == 'Chicken thighs',
+        );
+        expect(merged.fields['amount'], '3.5');
+        expect(merged.fields['from'], '', reason: 'it was on the list first');
+        expect(merged.fields['price'], '220', reason: 'per kg, as before');
+        final bay = now.items.singleWhere((i) => i.title == 'Bay leaves');
+        expect(bay.fields['from'], p.id);
+        expect((bay.fields['amount'], bay.fields['unit']), ('6', 'pc'));
+        for (final i in now.items) {
+          expect(
+            listFieldsOk('grocery', 'item', i.fields),
+            isTrue,
+            reason: i.title,
+          );
+        }
+      },
+    );
+
+    test('a new list gets every line, priced from memory', () async {
+      final (g, m, p) = await planned();
+      final id = await m.addToGroceries(
+        p,
+        m.reviewFor(p, null),
+        newName: 'Prep shop',
+      );
+      final l = g.list(id)!;
+      expect(l.name, 'Prep shop');
+      final chicken = l.items.singleWhere((i) => i.title == 'Chicken thighs');
+      expect((chicken.fields['amount'], chicken.fields['unit']), ('2', 'kg'));
+      expect(chicken.fields['price'], '220', reason: 'price memory');
+      expect(l.items.every((i) => i.fields['from'] == p.id), isTrue);
+    });
+
+    test('Meals is off until chosen, with its own Calendar switch', () {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      expect(mealsShown(session), isFalse);
+      expect(lifeShownTabs(lifeHubOf(session)), isNot(contains('Meals')));
+      session.setShow({'meals'});
+      final tabs = lifeShownTabs(lifeHubOf(session));
+      expect(tabs.indexOf('Meals'), tabs.indexOf('Tasks') + 1);
+      expect(mealsOnCalendar(session), isTrue);
+      session.setCalendarOff({'meals'});
+      expect(mealsOnCalendar(session), isFalse);
+      final view = lifeHubOf(session).view;
+      expect((view['tabs'] as Map).containsKey('Meals'), isFalse);
+      expect((view['calendar'] as Map).containsKey('Meals'), isFalse);
+      const on = StartChoices(meals: true);
+      expect(on.show, contains('meals'));
+      expect(on.lifeTabs.containsKey('Meals'), isFalse);
     });
   });
 

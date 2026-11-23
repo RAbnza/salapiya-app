@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/connected/financial_contract.dart';
+import 'package:salapiya/life/groceries_source.dart' show MemoryGroceries;
 import 'package:salapiya/life/life_controller.dart';
+import 'package:salapiya/life/meals_source.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_finance_controller.dart';
 
@@ -135,5 +137,59 @@ void main() {
     life.dispose();
     finance.dispose();
     await f.close();
+  });
+
+  test('Meals: cook days remind and show; planned meals only show', () async {
+    final g = MemoryGroceries();
+    await g.load();
+    final m = MealsSource(g);
+    addTearDown(m.dispose);
+    final dish = await m.saveDish(
+      null,
+      fields: {
+        'name': 'Tinola',
+        'servings': '4',
+        'steps': '',
+        'notes': '',
+        'tags': '',
+      },
+      ingredients: const [],
+    );
+    await m.savePlan(
+      null,
+      fields: {
+        'name': 'Week 48 prep',
+        'start': '2026-11-23',
+        'end': '2026-11-27',
+        'cookDays': '2026-11-22',
+        'notes': '',
+      },
+      dishes: [
+        {
+          'dish': dish,
+          'batches': '1',
+          'meals': '2026-11-23:lunch,2026-12-01:dinner',
+        },
+      ],
+    );
+    await m.load();
+    final items = m.agenda('2026-11-01', '2026-11-30');
+    expect(items, hasLength(1), reason: 'cook days only remind');
+    expect(
+      (items.single.kind, items.single.date, items.single.time),
+      ('Meals', '2026-11-22', 'All day'),
+    );
+    expect(items.single.title, 'Cook · Week 48 prep');
+    final rows = m.calendarRows('2026-11-01', '2026-11-30', '2026-11-25');
+    expect(
+      [for (final r in rows) (r.date, r.title)],
+      [('2026-11-22', 'Cook · Week 48 prep'), ('2026-11-23', 'Lunch · Tinola')],
+    );
+    // They go by like events: never late, never money.
+    expect(
+      rows.every((r) => r.module == 'Meals' && r.event && !r.late),
+      isTrue,
+    );
+    expect(rows.every((r) => r.amount == null), isTrue);
   });
 }

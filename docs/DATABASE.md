@@ -1232,7 +1232,7 @@ Every public table has forced RLS, a SELECT-only grant to `authenticated` and th
 - **Roles.** In a group, any active member adds and edits items, tasks and notes, and the creator or an admin deletes them. Any member adds a list or a bill template, and the creator or an admin edits, archives or deletes it. A plan and its lines are for admins only. Anyone active can tick. Since Group admins, `salapiya_p8.role_of` returns `owner` (the main admin), `admin` or `member`, so `p8_member` carries admins and `p8_apply` treats them as admins. Removing someone's admin role takes it away at the next publish.
 - **Versions.** Every `put`, `archive` and `delete` names the version it started from; `expectedVersion` 0 creates. A stale version is refused as `changed`, or `deleted` when the row is a tombstone. A `put` on a tombstone's current version brings it back, only on purpose. A list is archived before it's deleted, and deleting it removes its items. Deleting an item keeps a tombstone with empty fields so other devices learn about it.
 - **Ticks.** `tick` is for `grocery` and `groupTasks` items. It never checks or moves `version`, so a tick never refuses anyone's edit, and the last one to arrive wins. `change_no` moves on every write, ticks included; the app uses it to know when the download has caught up with its own change.
-- **Caps.** Per profile and per group: 500 lists and 10,000 items that aren't deleted. One `usual` and one `food` list per profile, and one `foodLog` per date.
+- **Caps.** Per profile and per group: 500 lists and 10,000 items that aren't deleted. One `usual` and one `food` list per profile, and one `foodLog` per date (Meals writes one a month, dated its first day).
 - **Refusals.** `changed`, `deleted`, `full`, `access` or `invalid`, stored in the receipt like an acceptance.
 - **Pruning.** Each call deletes the caller's receipts older than 30 days, and tombstones older than 30 days in the scope it writes. It runs inside the request, so there's no scheduler, no extension and no extra cost on the free tier. PowerSync's own removal tells devices about a pruned tombstone, and a retry older than its receipt meets the version check instead.
 - **Pictures.** `target` `avatar` takes `icon:<name>:<n>`, or `png:<base64>` of a 96 × 96 PNG of at most 32 KB, checked from its header. Turning sharing off deletes every copy.
@@ -1248,7 +1248,7 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `food` | personal, one per profile | name | name, unit, basis (empty, 100g, 100ml or piece; empty allowed since Groceries), calories, protein, carbs, fat, price, priceUnit, store |
 | `dish` | personal | name, servings, steps, notes, tags | food, name, amount, unit, position |
 | `mealPlan` | personal | name, start, end, cookDays, notes | dish, batches, meals, position |
-| `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
+| `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | day, meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
 | `groupList` | group | name, notes | name, amount, unit, price, link, handler, status (toBuy/bought/notDoing), priority (high/normal/low), notes, bill, position |
 | `groupTasks` | group | name | title, assignee, due, notes, position |
 | `groupNotes` | group | name | title, text, links, pinned |
@@ -1256,6 +1256,12 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start | — |
 
 **Groceries' change (20 November 2026).** `20261120004900_p8_food_basis.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:100g|100ml|piece` to `enum:|100g|100ml|piece`, so the Foods catalog can remember a price before it has any nutrition. It refuses to run if the row isn't what it expects. The new format is a superset, so every stored row and backup stays valid; no table, function, stream or stored row changes. `list_kinds.dart` and two cases in `p8_lists.json` match it. Groceries uses `grocery.source` for the record id of the expense a trip was logged as; it was defined with the kind and nothing else used it.
+
+**Meals' change (23 November 2026).** `20261123005000_p8_food_log_day.sql` adds one row to `salapiya_p8.field`: `foodLog` items get `day` (format `date`, required). A log a day would fill a profile's 500 lists in about sixteen months, so Meals keeps one log a month and each entry carries its day. It refuses to run if the field is already there or if any `foodLog` item exists (none can yet: Meals is the first screen to write one). No table, function, stream or stored row changes. `list_kinds.dart` and three new cases in `p8_lists.json` match it. Meals uses `grocery.from` for the plan or recipe an item was added from, and `food`, `dish` and `mealPlan` as defined.
+
+**Meals' second change (24 November 2026).** `20261124005100_p8_food_basis_any.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:|100g|100ml|piece` to `label`, so a food's numbers can be per any amount typed ("30 g", "1 cup"). It refuses to run unless the row is what `…4900` left. `label` takes every old value, so every stored row and backup stays valid. `list_kinds.dart` and two cases in `p8_lists.json` match it.
+
+**Applied to the hosted project on 24 November 2026:** `20261120004900_p8_food_basis`, `20261123005000_p8_food_log_day` and `20261124005100_p8_food_basis_any`, in one push after a dry run; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
 
 | Format | Accepts |
 | --- | --- |

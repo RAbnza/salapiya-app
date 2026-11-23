@@ -4,7 +4,8 @@ import '../app/demo_routes.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
-import 'device_reminders.dart' show reminderModules;
+import 'device_reminders.dart' show reminderTypes;
+import 'meals_source.dart' show mealsShown;
 import 'life_data.dart';
 import 'life_forms.dart' show timezoneOptions;
 import 'life_hub.dart';
@@ -363,13 +364,15 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final m in reminderModules)
-            SwitchRow(
-              label: lifeModuleName(m),
-              value: modules[m] == true,
-              onChanged: (v) => module(m, v),
-              switchKey: ValueKey('life-reminders-module-$m'),
-            ),
+          for (final m in reminderTypes)
+            // Meals' row shows while Meals does.
+            if (m != 'Meals' || mealsShown(widget.hub.session))
+              SwitchRow(
+                label: lifeModuleName(m),
+                value: modules[m] == true,
+                onChanged: (v) => module(m, v),
+                switchKey: ValueKey('life-reminders-module-$m'),
+              ),
         ],
       ),
     );

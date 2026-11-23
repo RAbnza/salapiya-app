@@ -18,6 +18,7 @@ import '../local/local_store.dart' show ListItem;
 import '../prototype/scenarios.dart';
 import 'groceries_data.dart';
 import 'groceries_source.dart';
+import 'meals_source.dart' show mealsOf;
 
 /// "1.5 kg", "10 pc", or nothing.
 String quantityWords(Map<String, String> f) => [
@@ -547,6 +548,19 @@ class _ItemFormState extends State<_ItemForm> {
           textCapitalization: TextCapitalization.sentences,
           onChanged: (_) => setState(() {}),
         ),
+        // Meals' Add ingredients: the plan this item came from.
+        if (mealsOf(widget.session).plan(f['from'] ?? '')?.name ??
+                mealsOf(widget.session).dish(f['from'] ?? '')?.name
+            case final from?)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              'Added from $from',
+              key: const ValueKey('grocery-item-from'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: c.secondary),
+            ),
+          ),
         // Opening an item shows all of it; More details folds it away.
         FormMoreDetails(
           open: true,

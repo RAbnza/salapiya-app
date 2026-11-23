@@ -87,6 +87,25 @@ class LifeRow {
     today: today,
   );
 
+  /// A Meals row (0.8): a plan's cook day or a planned meal. All day; it
+  /// goes by and is never late, and it opens the plan.
+  factory LifeRow.meal({
+    required String id,
+    required String plan,
+    required String title,
+    required String date,
+    required String today,
+  }) => LifeRow(
+    id: id,
+    sourceId: plan,
+    module: 'Meals',
+    title: title,
+    date: date,
+    time: 'All day',
+    type: LifeRowType.event,
+    today: today,
+  );
+
   /// A due from the user's records. It reminds; it never asks for anything.
   factory LifeRow.money(FinancialReminderSource s, String today) => LifeRow(
     id: s.id,
@@ -1321,6 +1340,9 @@ class LifeActions {
 }
 
 /// What the Life screens read, on both builds.
+/// No Meals rows: a source without Meals, or Meals not shown.
+List<LifeRow> noMealRows(String from, String through) => const [];
+
 class LifeSource {
   const LifeSource({
     required this.today,
@@ -1343,6 +1365,7 @@ class LifeSource {
     this.documents,
     this.log = const [],
     this.groceries = const [],
+    this.meals = noMealRows,
   });
   final String today, timezone;
   final String? now, error;
@@ -1382,6 +1405,9 @@ class LifeSource {
   /// Groceries.
   final List<GroceryList> groceries;
 
+  /// Meals' cook days and planned meals between two dates.
+  final List<LifeRow> Function(String from, String through) meals;
+
   /// The Calendar's rows between two dates, in order.
   List<LifeRow> rows(String from, String through) => [
     for (final item in lifeAgendaItems(
@@ -1405,6 +1431,7 @@ class LifeSource {
             l.date.compareTo(from) >= 0 &&
             l.date.compareTo(through) <= 0)
           LifeRow.grocery(l, today),
+    if (visible('Meals')) ...meals(from, through),
   ]..sort(LifeRow.compare);
 
   /// Everything from the earliest late row through [through].

@@ -15,8 +15,9 @@ class StartChoices {
     this.groups = false,
     this.tasks = true,
     this.groceries = false,
+    this.meals = false,
   });
-  final bool debts, cards, groups, tasks, groceries;
+  final bool debts, cards, groups, tasks, groceries, meals;
 
   StartChoices copyWith({
     bool? debts,
@@ -24,12 +25,14 @@ class StartChoices {
     bool? groups,
     bool? tasks,
     bool? groceries,
+    bool? meals,
   }) => StartChoices(
     debts: debts ?? this.debts,
     cards: cards ?? this.cards,
     groups: groups ?? this.groups,
     tasks: tasks ?? this.tasks,
     groceries: groceries ?? this.groceries,
+    meals: meals ?? this.meals,
   );
 
   /// What to show's saved set: Money's optional tabs, the two topics and
@@ -41,6 +44,7 @@ class StartChoices {
     if (debts) 'debts',
     if (groups) 'groups',
     if (groceries) 'groceries',
+    if (meals) 'meals',
   };
 
   /// Life's tabs as they'll show, in Life's own order.
@@ -48,6 +52,7 @@ class StartChoices {
     'Calendar',
     if (tasks) 'Tasks',
     if (groceries) 'Groceries',
+    if (meals) 'Meals',
   ];
 
   /// Life's tabs. Calendar always shows; Learning, Books and Career start

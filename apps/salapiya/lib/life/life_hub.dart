@@ -22,6 +22,8 @@ import 'career_documents.dart' show LocalLifeDocuments;
 import 'groceries_source.dart'
     show groceriesInUse, groceriesOf, groceriesOnCalendar;
 import 'groceries_tab.dart' show openGroceryList;
+import 'meals_source.dart' show mealsInUse, mealsOf, mealsOnCalendar;
+import 'meals_tab.dart' show openMealPlan;
 import 'career_forms.dart';
 import 'career_pages.dart';
 import 'progress_forms.dart';
@@ -190,6 +192,7 @@ class LifeHub extends ChangeNotifier {
     if (life is! DurableLifeController) return const {};
     return {
       if (groceriesInUse(session)) 'Groceries',
+      if (mealsInUse(session)) 'Meals',
       for (final r in life.records.values)
         switch (r.type) {
           LifeType.task => 'Tasks',
@@ -420,8 +423,14 @@ LifeSource localLifeSource(BuildContext context, LocalSession session) {
     writer: LocalLifeWriter(c),
     visible: (module) => module == 'Groceries'
         ? groceriesOnCalendar(session)
+        : module == 'Meals'
+        ? mealsOnCalendar(session)
         : c.calendarVisible(module),
     groceries: groceriesOf(session).lists,
+    meals: mealsOnCalendar(session)
+        ? (from, through) =>
+              mealsOf(session).calendarRows(from, through, civilToday())
+        : noMealRows,
     waiting: session.pendingCount,
     error: c.error,
     reviews: lifeReviewRows(c.intents, c.records),
@@ -483,6 +492,7 @@ void openLifeRow(BuildContext context, LocalSession session, LifeRow row) =>
         row.sourceId,
       ),
       'Groceries' => openGroceryList(context, session, row.sourceId),
+      'Meals' => openMealPlan(context, session, row.sourceId),
       'Cards' || 'Recurring' => localMoneySource(
         context,
         session.localFinance,

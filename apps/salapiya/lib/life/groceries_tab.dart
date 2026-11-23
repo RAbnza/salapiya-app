@@ -15,6 +15,7 @@ import 'groceries_edit.dart';
 import 'groceries_forms.dart';
 import 'groceries_source.dart';
 import 'life_hub.dart';
+import 'meals_source.dart' show mealsOf;
 
 /// Opens one list: the shopping view while it's open, the trip once done.
 Future<void> openGroceryList(
@@ -181,6 +182,18 @@ String _problem(Object e) => e is LocalRuleException
     ? e.message
     : 'That didn’t save. Your lists are unchanged.';
 
+/// An item's note column: the plan it came from, if Meals added it
+/// ("From This week's prep"), then its own note.
+String noteWords(PrototypeSession s, Map<String, String> f) {
+  final from = f['from'] ?? '';
+  final m = mealsOf(s);
+  final name = from.isEmpty ? null : m.plan(from)?.name ?? m.dish(from)?.name;
+  return detailLine([
+    if (name != null) 'From $name',
+    if ((f['notes'] ?? '').isNotEmpty) f['notes']!,
+  ]);
+}
+
 /// One item while shopping: the tick, then the row that opens it.
 class GroceryRow extends StatelessWidget {
   const GroceryRow({
@@ -217,7 +230,7 @@ class GroceryRow extends StatelessWidget {
         details: [
           quantityWords(f),
           priceWords(session, f) ?? '',
-          f['notes'] ?? '',
+          noteWords(session, f),
         ],
         trailingWidth: estimateWidth,
         checked: chosen,
@@ -236,7 +249,7 @@ class GroceryRow extends StatelessWidget {
       details: [
         quantityWords(f),
         priceWords(session, f) ?? '',
-        f['notes'] ?? '',
+        noteWords(session, f),
       ],
       trailingWidth: estimateWidth,
       checked: item.done,

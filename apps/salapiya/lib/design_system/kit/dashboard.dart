@@ -1017,6 +1017,7 @@ class OverviewCard extends StatelessWidget {
     this.centered = false,
     this.middle = false,
     this.fill = false,
+    this.rowsFirst = false,
   });
   final String title;
   final String? caption;
@@ -1032,6 +1033,11 @@ class OverviewCard extends StatelessWidget {
   /// Gives [child] the height left under the header as its minimum, so it can
   /// place things in a card the grid row made taller.
   final bool fill;
+
+  /// The content starts with list rows, which keep their own space above
+  /// their text: the header's gap shrinks by it, so the first row's text
+  /// sits as far under the caption as any other card's content (Meals).
+  final bool rowsFirst;
 
   /// When the grid row makes the card taller than its content, center the
   /// content in the space under the header instead of leaving a gap below.
@@ -1092,7 +1098,11 @@ class OverviewCard extends StatelessWidget {
                 child: trailing,
               ),
             ],
-            const SizedBox(height: Space.md),
+            SizedBox(
+              height: rowsFirst
+                  ? Space.md - ListRow.verticalPadding(context)
+                  : Space.md,
+            ),
           ],
         );
         // The row's height reaches the card as a minimum; pass it on, less

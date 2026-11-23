@@ -20,6 +20,14 @@ const reminderModules = [
   'Cards',
   'Recurring',
 ];
+
+/// Every reminder type in Settings › Notifications: Life's modules, then
+/// Meals' cook days (0.8). Meals isn't in [reminderModules], which also
+/// seeds `life:view`'s Calendar switches: 0.7 refuses a key it doesn't
+/// know there. It's off until turned on, and a device that saved its
+/// preferences before it existed has no key for it, which reads as off.
+const reminderTypes = [...reminderModules, 'Meals'];
+
 const reminderModes = [
   'Inherited',
   'At due time',
@@ -90,7 +98,7 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     'end': '07:00',
     'timezone': 'Device',
     'showDate': false,
-    'modules': {for (final m in reminderModules) m: true},
+    'modules': {for (final m in reminderModules) m: true, 'Meals': false},
   };
   Map<String, dynamic> choices = {};
   bool allowed = false, ready = false, closed = false;
