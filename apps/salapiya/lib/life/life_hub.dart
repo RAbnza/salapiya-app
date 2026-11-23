@@ -19,6 +19,9 @@ import 'life_domain.dart';
 import 'life_forms.dart';
 import 'life_pages_detail.dart';
 import 'career_documents.dart' show LocalLifeDocuments;
+import 'groceries_source.dart'
+    show groceriesInUse, groceriesOf, groceriesOnCalendar;
+import 'groceries_tab.dart' show openGroceryList;
 import 'career_forms.dart';
 import 'career_pages.dart';
 import 'progress_forms.dart';
@@ -70,6 +73,10 @@ class LifeHub extends ChangeNotifier {
 
   /// Opens a Settings tab, such as Notifications; the shell sets this.
   ValueChanged<String>? openSettings;
+
+  /// Opens a Profile tab (Connection, where refused list changes are
+  /// checked); the shell sets it.
+  ValueChanged<String>? openProfile;
 
   /// The day on show.
   String selected(String today) => _selected ?? today;
@@ -182,6 +189,7 @@ class LifeHub extends ChangeNotifier {
     final life = session.life;
     if (life is! DurableLifeController) return const {};
     return {
+      if (groceriesInUse(session)) 'Groceries',
       for (final r in life.records.values)
         switch (r.type) {
           LifeType.task => 'Tasks',
@@ -410,7 +418,10 @@ LifeSource localLifeSource(BuildContext context, LocalSession session) {
     log: c.log,
     snapshot: finance.snapshot,
     writer: LocalLifeWriter(c),
-    visible: c.calendarVisible,
+    visible: (module) => module == 'Groceries'
+        ? groceriesOnCalendar(session)
+        : c.calendarVisible(module),
+    groceries: groceriesOf(session).lists,
     waiting: session.pendingCount,
     error: c.error,
     reviews: lifeReviewRows(c.intents, c.records),
@@ -471,6 +482,7 @@ void openLifeRow(BuildContext context, LocalSession session, LifeRow row) =>
         localDebtsSource(context, session.localFinance, session),
         row.sourceId,
       ),
+      'Groceries' => openGroceryList(context, session, row.sourceId),
       'Cards' || 'Recurring' => localMoneySource(
         context,
         session.localFinance,

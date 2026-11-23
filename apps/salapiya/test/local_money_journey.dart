@@ -53,7 +53,11 @@ Future<void> localCreateProfile(
     final hub = lifeHubOf(session);
     await hub.saveView({
       ...hub.view,
-      'tabs': {for (final tab in lifeTabs) tab: true},
+      // Groceries' switch is in `show`, never in `life:view`.
+      'tabs': {
+        for (final tab in lifeTabs)
+          if (tab != 'Groceries') tab: true,
+      },
     });
   });
   await localSettle(tester);

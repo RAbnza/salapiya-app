@@ -223,6 +223,11 @@ class _Pane extends StatelessWidget {
             const _Tabs(),
           ),
           ('List rows', 'Right side centered on the row.', const _Rows()),
+          (
+            'Tick rows and quantities',
+            'A 48 tall tick; an exact amount with its unit.',
+            const _Ticks(),
+          ),
           ('Status', 'Icon and words, never color alone.', const _Status()),
           ('Amounts', 'Formatted by the app; display only.', const _Amounts()),
           (
@@ -915,6 +920,59 @@ class _Rows extends StatelessWidget {
           subtitle: 'Shared expenses',
           trailing: MoneyAmount(_php(40000), kind: MoneyKind.owedToYou),
           onTap: () {},
+        ),
+      ],
+    ),
+  );
+}
+
+class _Ticks extends StatefulWidget {
+  const _Ticks();
+  @override
+  State<_Ticks> createState() => _TicksState();
+}
+
+class _TicksState extends State<_Ticks> {
+  final ticked = <String>{'Eggs'};
+  final amount = TextEditingController(text: '1.5');
+  final unit = TextEditingController(text: 'kg');
+
+  @override
+  void dispose() {
+    amount.dispose();
+    unit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (name, line, price) in [
+          ('Chicken thighs', '1.5 kg', 33000),
+          ('Eggs', '1 dozen', 9500),
+        ])
+          CheckRow(
+            title: name,
+            subtitle: line,
+            checked: ticked.contains(name),
+            trailing: MoneyAmount(_php(price)),
+            onChanged: (on) =>
+                setState(() => on ? ticked.add(name) : ticked.remove(name)),
+            onTap: () {},
+          ),
+        const SizedBox(height: Space.md),
+        CompactForm(
+          child: QuantityField(
+            amount: amount,
+            unit: unit,
+            units: const [
+              ('pc', 'Piece (pc)'),
+              ('kg', 'Kilogram (kg)'),
+              ('L', 'Litre (L)'),
+            ],
+          ),
         ),
       ],
     ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'groceries_source.dart' show groceriesShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
@@ -54,6 +55,18 @@ class _LifeSettingsState extends State<LifeSettings> {
                   onChanged: (v) => save(hub, {
                     ...view,
                     'calendar': {...calendar, module: v},
+                  }),
+                ),
+              // Kept apart from `life:view`, which 0.7 can't take a new key
+              // in; only while Groceries shows.
+              if (groceriesShown(session))
+                SwitchRow(
+                  label: 'Groceries',
+                  switchKey: const ValueKey('life-setting-calendar-Groceries'),
+                  value: !session.calendarOff.contains('groceries'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'groceries'),
+                    if (!v) 'groceries',
                   }),
                 ),
             ],

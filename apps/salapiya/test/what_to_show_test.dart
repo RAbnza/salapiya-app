@@ -312,8 +312,8 @@ void main() {
         final life = tester.getTopLeft(find.text('LIFE'));
         expect(money.dx, life.dx);
         expect(money.dy, lessThan(life.dy));
-        // Every switch is still there to reach.
-        expect(find.byType(SwitchRow), findsNWidgets(14));
+        // Every switch is still there to reach (Groceries made it 15).
+        expect(find.byType(SwitchRow), findsNWidgets(15));
       }
       // A note keeps its row whole at 200%.
       expect(find.text('Always on'), findsNWidgets(2));

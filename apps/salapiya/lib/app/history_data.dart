@@ -1,4 +1,5 @@
 import '../finance/card_data.dart' show cardRecordTypes;
+import '../life/groceries_data.dart' show GroceryList;
 import '../finance/money_data.dart' show moneyLabel, recordTitle;
 import '../life/life_domain.dart';
 import '../local/finance_domain.dart';
@@ -56,6 +57,12 @@ final class LifeTarget extends HistoryTarget {
   const LifeTarget(this.id, this.type);
   final String id;
   final LifeType type;
+}
+
+/// A grocery list's page (Life › Groceries).
+final class GroceryTarget extends HistoryTarget {
+  const GroceryTarget(this.list);
+  final String list;
 }
 
 /// A group's bill or payment page, or else the group's own History tab.
@@ -406,6 +413,33 @@ List<HistoryEntry> lifeHistory(
   }
   return out;
 }
+
+// Groceries
+
+/// A finished trip as one row under Life: "Finished shopping", the list and
+/// its store, and the expense it was logged as. Filed on the day of its last
+/// tick, since lists keep no per-change history; for the same reason ticks
+/// and edits aren't rows. Search looks through the store and every item.
+List<HistoryEntry> groceryHistory(
+  List<GroceryList> lists, {
+  required String? Function(GroceryList l) logged,
+}) => [
+  for (final (i, l) in lists.indexed)
+    if (l.done && l.tripDay.isNotEmpty)
+      HistoryEntry(
+        id: 'grocery-${l.id}',
+        part: HistoryPart.life,
+        day: l.tripDay,
+        order: i,
+        target: GroceryTarget(l.id),
+        make: () => HistoryWords(
+          'Finished shopping',
+          l.store.isEmpty ? l.name : '${l.name} · ${l.store}',
+          amount: logged(l),
+          where: l.searchWords,
+        ),
+      ),
+];
 
 // Groups
 

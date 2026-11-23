@@ -1,5 +1,9 @@
 import 'dart:async';
 
+import '../life/groceries_data.dart' show GroceryList;
+import '../life/groceries_source.dart' show groceriesOf, groceriesShown;
+import '../life/groceries_tab.dart' show openGroceryList;
+
 import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
@@ -76,7 +80,7 @@ class HistoryFeed extends ChangeNotifier {
   ].join(' · ');
 
   // The index, made again only when a source changes.
-  Object? _money, _life, _hidden, _groupsKey;
+  Object? _money, _life, _hidden, _groupsKey, _groceries;
   List<SharedGroup> _groups = const [];
   HistoryIndex? _index;
   bool _complete = true;
@@ -91,15 +95,20 @@ class HistoryFeed extends ChangeNotifier {
     final shared = hub.source();
     final groups = shared.complete ? shared.groups : const <SharedGroup>[];
     final hidden = session.hideAmounts;
+    final groceries = groceriesShown(session)
+        ? groceriesOf(session).lists
+        : const <GroceryList>[];
     final same =
         identical(_money, money.snapshot) &&
         identical(_life, life.log) &&
+        identical(_groceries, groceries) &&
         _hidden == hidden &&
         _complete == money.complete &&
         _sameGroups(groups);
     if (same && _index != null) return _index!;
     _money = money.snapshot;
     _life = life.log;
+    _groceries = groceries;
     _hidden = hidden;
     _groups = groups;
     _groupsKey = Object();
@@ -114,6 +123,17 @@ class HistoryFeed extends ChangeNotifier {
           categoryName: money.categoryName,
         ),
       ...lifeHistory(life.log, exists: life.records.containsKey),
+      ...groceryHistory(
+        groceries,
+        logged: (l) {
+          if (l.logged.isEmpty || !money.complete) return null;
+          final r = money.snapshot.current
+              .where((r) => r.actionId == l.logged)
+              .lastOrNull;
+          if (r == null) return null;
+          return hidden ? 'Amount hidden' : money.amount(r.amount.abs());
+        },
+      ),
       ...groupHistory(
         groups,
         me: (g) => g.participant(shared.actor ?? ''),
@@ -152,6 +172,10 @@ class HistoryFeed extends ChangeNotifier {
             a.openStep(id);
           case LifeType.document:
             break;
+        }
+      case GroceryTarget(:final list):
+        if (groceriesOf(session).list(list) != null) {
+          openGroceryList(context, session, list);
         }
       case GroupTarget():
         final shared = hub.source();
@@ -518,11 +542,19 @@ class _HistoryTableState extends State<HistoryTable> {
           narrow: KeyedSubtree(
             key: ValueKey('history-row-${e.id}'),
             child: LayoutBuilder(
+              // The part above the amount, both at the row's end, so every
+              // row's part lines up whatever its amount (or none).
               builder: (context, box) => ListRow(
                 title: w.what,
-                titleEnd: Text(e.part.label, style: muted),
                 subtitle: w.title.isEmpty ? null : w.title,
-                trailing: w.amount == null ? null : MoneyAmount(w.amount),
+                trailing: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(e.part.label, style: muted),
+                    if (w.amount != null) MoneyAmount(w.amount),
+                  ],
+                ),
                 stackTrailing: narrowAt(context, box.maxWidth),
                 onTap: open,
               ),

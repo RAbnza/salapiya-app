@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'groceries_source.dart' show groceriesOf, groceriesOnCalendar;
+import 'groceries_tab.dart' show openGroceryList;
 import '../app/demo_routes.dart';
 import '../app/overview_data.dart';
 import '../finance/debt_demo.dart';
@@ -997,6 +999,7 @@ LifeSource demoLifeSource(BuildContext context, PrototypeSession session) {
     'Debts' => openDebtDue(demoDebtsSource(context, session), id),
     'Cards' ||
     'Recurring' => demoMoneySource(context, session).actions.openItem(id),
+    'Groceries' => openGroceryList(context, session, id),
     _ => hub.openTab?.call(module),
   };
   return LifeSource(
@@ -1009,7 +1012,10 @@ LifeSource demoLifeSource(BuildContext context, PrototypeSession session) {
     log: life.log,
     snapshot: s,
     writer: writer,
-    visible: hub.calendarShown,
+    visible: (module) => module == 'Groceries'
+        ? groceriesOnCalendar(session)
+        : hub.calendarShown(module),
+    groceries: groceriesOf(session).lists,
     waiting: session.pending ? 1 : 0,
     reviews: session.needsReview ? demoReviews(life) : const [],
     reminders: hub.demoReminders..items = demoReminderItems(life, s, today),

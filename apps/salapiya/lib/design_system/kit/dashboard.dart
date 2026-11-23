@@ -1015,6 +1015,7 @@ class OverviewCard extends StatelessWidget {
     this.stackBelow = rowBase,
     this.accent = false,
     this.centered = false,
+    this.middle = false,
     this.fill = false,
   });
   final String title;
@@ -1035,6 +1036,10 @@ class OverviewCard extends StatelessWidget {
   /// When the grid row makes the card taller than its content, center the
   /// content in the space under the header instead of leaving a gap below.
   final bool centered;
+
+  /// When the grid row makes the card taller than its content, center the
+  /// header and content together, so the space is shared above and below.
+  final bool middle;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -1095,7 +1100,7 @@ class OverviewCard extends StatelessWidget {
         final inset =
             EdgeInsets.all(Space.cardPaddingOf(context)).vertical +
             Border.all(color: c.divider).dimensions.vertical;
-        final minimum = (centered || fill) && box.minHeight > inset
+        final minimum = (centered || middle || fill) && box.minHeight > inset
             ? box.minHeight - inset
             : 0.0;
         final card = SurfaceCard(
@@ -1109,7 +1114,9 @@ class OverviewCard extends StatelessWidget {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: centered
+                    mainAxisAlignment: middle
+                        ? MainAxisAlignment.center
+                        : centered
                         ? MainAxisAlignment.spaceBetween
                         : MainAxisAlignment.start,
                     children: [

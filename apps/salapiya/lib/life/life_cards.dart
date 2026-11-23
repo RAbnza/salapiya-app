@@ -37,6 +37,7 @@ IconData lifeIcon(LifeRow r) => r.money
         'Tasks' => Icons.check_circle_outline,
         'Learning' => Icons.school_outlined,
         'Books' => Icons.auto_stories_outlined,
+        'Groceries' => Icons.shopping_basket_outlined,
         _ => Icons.work_outline,
       };
 

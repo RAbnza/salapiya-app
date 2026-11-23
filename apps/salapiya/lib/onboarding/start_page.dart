@@ -107,6 +107,12 @@ class StartQuestion extends StatelessWidget {
                   choices.tasks,
                   (on) => choices.copyWith(tasks: on),
                 ),
+                tick(
+                  'groceries',
+                  'Groceries',
+                  choices.groceries,
+                  (on) => choices.copyWith(groceries: on),
+                ),
                 if (error != null) ...[
                   SizedBox(height: CompactForm.fieldGap(context)),
                   InlineNotice(error!, tone: NoticeTone.error, live: true),
@@ -147,7 +153,7 @@ class _Sample extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           FactRow('Money', choices.moneyTabs.join(' · ')),
-          FactRow('Life', choices.tasks ? 'Calendar · Tasks' : 'Calendar'),
+          FactRow('Life', choices.lifeShown.join(' · ')),
           FactRow(
             'New',
             [
@@ -157,6 +163,7 @@ class _Sample extends StatelessWidget {
               if (choices.debts) 'Log a debt payment',
               if (choices.groups) 'Add shared expense',
               if (choices.tasks) 'Add task',
+              if (choices.groceries) 'Add to groceries',
             ].join(' · '),
           ),
           FactRow(

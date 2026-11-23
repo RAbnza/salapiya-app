@@ -351,6 +351,9 @@ enum FieldInput {
   amount(r'^\d*(\.\d{0,2})?$', money: true),
   signedAmount(r'^-?\d*(\.\d{0,2})?$', money: true),
   wholeNumber(r'^\d*$'),
+
+  /// An exact quantity to three decimals, like 1.5 or 0.25 (lists, 0.8).
+  quantity(r'^\d*(\.\d{0,3})?$'),
   rating(r'^\d?(\.\d{0,4})?$'),
   numberList(r'^[\d,\s]*$'),
   date(r'^\d{0,4}(-\d{0,2}(-\d{0,2})?)?$');
@@ -368,6 +371,11 @@ enum FieldInput {
   /// Why [text] was refused, in a few plain words.
   String reason(String text) => switch (this) {
     FieldInput.wholeNumber => 'Whole numbers only.',
+    FieldInput.quantity when '.'.allMatches(text).length > 1 =>
+      'Only one decimal point.',
+    FieldInput.quantity when RegExp(r'[^\d.]').hasMatch(text) =>
+      'Numbers only, like 1.5.',
+    FieldInput.quantity => 'Up to three decimals.',
     FieldInput.rating => 'A number from 0 to 5, like 4.5.',
     FieldInput.numberList => 'Numbers and commas only.',
     FieldInput.date => 'Dates only, like 2026-10-30.',
@@ -591,7 +599,7 @@ class HelpTextField extends StatelessWidget {
       keyboardType:
           keyboardType ??
           switch (guarded) {
-            FieldInput.amount || FieldInput.rating =>
+            FieldInput.amount || FieldInput.rating || FieldInput.quantity =>
               const TextInputType.numberWithOptions(decimal: true),
             FieldInput.signedAmount => const TextInputType.numberWithOptions(
               decimal: true,

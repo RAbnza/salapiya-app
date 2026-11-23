@@ -158,6 +158,24 @@ class PrototypeSession extends ChangeNotifier {
   /// shows.
   Set<String>? show;
 
+  /// Calendar sources turned off that 0.7 can't hold in `life:view`
+  /// (`groceries`; Meals' later). Empty means every one shows.
+  Set<String> calendarOff = {};
+
+  void setCalendarOff(Set<String> value) {
+    calendarOff = value;
+    notifyListeners();
+  }
+
+  /// The open grocery list Next trip shows, picked on Windows. Null, or a
+  /// list that's done, archived or gone, means the nearest-dated open list.
+  String? groceryNext;
+
+  void setGroceryNext(String? id) {
+    groceryNext = id;
+    notifyListeners();
+  }
+
   void setStarted(String? value, {bool? skip}) {
     started = value;
     startedSkip = skip ?? startedSkip;
