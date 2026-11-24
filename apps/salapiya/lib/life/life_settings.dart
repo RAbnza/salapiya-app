@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'groceries_source.dart' show groceriesShown;
 import 'meals_source.dart' show mealsShown;
+import '../shared/group_tools.dart' show groupTasksShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
@@ -80,6 +81,19 @@ class _LifeSettingsState extends State<LifeSettings> {
                   onChanged: (v) => session.setCalendarOff({
                     ...session.calendarOff.where((m) => m != 'meals'),
                     if (!v) 'meals',
+                  }),
+                ),
+              // My group tasks (0.8): the same, while I have any.
+              if (groupTasksShown(session))
+                SwitchRow(
+                  label: 'Group tasks',
+                  switchKey: const ValueKey(
+                    'life-setting-calendar-Group tasks',
+                  ),
+                  value: !session.calendarOff.contains('groupTasks'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'groupTasks'),
+                    if (!v) 'groupTasks',
                   }),
                 ),
             ],

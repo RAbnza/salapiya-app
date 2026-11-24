@@ -26,7 +26,10 @@ const reminderModules = [
 /// seeds `life:view`'s Calendar switches: 0.7 refuses a key it doesn't
 /// know there. It's off until turned on, and a device that saved its
 /// preferences before it existed has no key for it, which reads as off.
-const reminderTypes = [...reminderModules, 'Meals'];
+///
+/// Group tasks (0.8) are mine in my groups, under the same rule: off until
+/// turned on, and a missing key reads as off.
+const reminderTypes = [...reminderModules, 'Meals', 'Group tasks'];
 
 const reminderModes = [
   'Inherited',
@@ -98,7 +101,11 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     'end': '07:00',
     'timezone': 'Device',
     'showDate': false,
-    'modules': {for (final m in reminderModules) m: true, 'Meals': false},
+    'modules': {
+      for (final m in reminderModules) m: true,
+      'Meals': false,
+      'Group tasks': false,
+    },
   };
   Map<String, dynamic> choices = {};
   bool allowed = false, ready = false, closed = false;

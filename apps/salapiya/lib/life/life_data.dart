@@ -106,6 +106,25 @@ class LifeRow {
     today: today,
   );
 
+  /// One of my group tasks with a due date (0.8): a deadline, so it can be
+  /// late, under Group tasks. It opens the group's Tasks.
+  factory LifeRow.groupTask({
+    required String id,
+    required String group,
+    required String title,
+    required String date,
+    required String today,
+  }) => LifeRow(
+    id: id,
+    sourceId: group,
+    module: 'Group tasks',
+    title: title,
+    date: date,
+    time: 'All day',
+    type: LifeRowType.deadline,
+    today: today,
+  );
+
   /// A due from the user's records. It reminds; it never asks for anything.
   factory LifeRow.money(FinancialReminderSource s, String today) => LifeRow(
     id: s.id,
@@ -1366,6 +1385,7 @@ class LifeSource {
     this.log = const [],
     this.groceries = const [],
     this.meals = noMealRows,
+    this.groupTasks = noMealRows,
   });
   final String today, timezone;
   final String? now, error;
@@ -1408,6 +1428,9 @@ class LifeSource {
   /// Meals' cook days and planned meals between two dates.
   final List<LifeRow> Function(String from, String through) meals;
 
+  /// My group tasks with a due date between two dates (0.8).
+  final List<LifeRow> Function(String from, String through) groupTasks;
+
   /// The Calendar's rows between two dates, in order.
   List<LifeRow> rows(String from, String through) => [
     for (final item in lifeAgendaItems(
@@ -1432,6 +1455,7 @@ class LifeSource {
             l.date.compareTo(through) <= 0)
           LifeRow.grocery(l, today),
     if (visible('Meals')) ...meals(from, through),
+    if (visible('Group tasks')) ...groupTasks(from, through),
   ]..sort(LifeRow.compare);
 
   /// Everything from the earliest late row through [through].

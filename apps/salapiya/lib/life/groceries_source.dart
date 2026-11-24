@@ -34,6 +34,11 @@ abstract class GroceriesSource extends ChangeNotifier {
 
   /// The demo: nothing is kept past this session.
   bool get demo;
+
+  /// A group's shopping lists (Groups as a shared space), or null for mine.
+  /// A group's source has no usual items and remembers no prices: both stay
+  /// personal.
+  String? get groupId => null;
   bool get ready => _ready;
 
   /// Every grocery list that isn't deleted, archived ones too.
@@ -501,6 +506,7 @@ abstract class GroceriesSource extends ChangeNotifier {
   /// Price memory: the catalog keeps the last price, the unit it's per and
   /// the store. Nothing is written without a price.
   Future<void> _remember(Map<String, String> item, String store) async {
+    if (groupId != null) return;
     if ((item['price'] ?? '').isEmpty ||
         cleanName(item['name'] ?? '').isEmpty) {
       return;

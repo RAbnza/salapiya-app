@@ -706,7 +706,7 @@ List<OpenInvitation> openInvitations(
   return rows.reversed.toList();
 }
 
-enum HistoryKind { bill, payment, people, group }
+enum HistoryKind { bill, payment, people, group, tools }
 
 /// What History can narrow to.
 enum HistoryFilter {
@@ -714,7 +714,10 @@ enum HistoryFilter {
   bills('Bills'),
   payments('Payments'),
   people('People'),
-  group('Group');
+  group('Group'),
+
+  /// Bought items, finished tasks and plans (0.8), while a tool is on.
+  tools('Lists & tasks');
 
   const HistoryFilter(this.label);
   final String label;
@@ -725,6 +728,7 @@ enum HistoryFilter {
     payments => r.kind == HistoryKind.payment,
     people => r.kind == HistoryKind.people,
     group => r.kind == HistoryKind.group,
+    tools => r.kind == HistoryKind.tools,
   };
 }
 
@@ -898,6 +902,33 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
         title = 'An account was deleted';
       case 'create':
         title = '$who started the group';
+      case 'tools':
+        String names(Object? list) => [
+          for (final t in (list as List?) ?? const [])
+            switch (t) {
+              'lists' => 'Lists',
+              'tasks' => 'Tasks',
+              'plan' => 'Plan',
+              'notes' => 'Notes',
+              _ => '$t',
+            },
+        ].join(', ');
+        final now = (e['tools'] as List?) ?? const [];
+        final was = (e['from'] as List?) ?? const [];
+        final added = names([
+          for (final t in now)
+            if (!was.contains(t)) t,
+        ]);
+        final dropped = names([
+          for (final t in was)
+            if (!now.contains(t)) t,
+        ]);
+        title = [
+          if (added.isNotEmpty) '$who turned on $added',
+          if (dropped.isNotEmpty)
+            added.isEmpty ? '$who turned off $dropped' : 'turned off $dropped',
+        ].join(' and ');
+        if (title.isEmpty) title = '$who changed the group’s tools';
       case 'archive':
         title = '$who archived or restored the group';
       default:

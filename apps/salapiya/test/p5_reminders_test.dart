@@ -365,7 +365,7 @@ void main() {
     // Meals isn't a Life module: life:view's Calendar keys stay as 0.7 has
     // them, so this build's backups still restore there.
     expect(reminderModules, isNot(contains('Meals')));
-    expect(reminderTypes, [...reminderModules, 'Meals']);
+    expect(reminderTypes, [...reminderModules, 'Meals', 'Group tasks']);
     final f = await LocalFixture.open(), native = FakeNotificationDevice();
     expect(
       () => validateLifeView(
@@ -410,6 +410,48 @@ void main() {
     });
     expect(d.views[id]?.state, ReminderState.moduleOff);
     expect(native.scheduled, isEmpty);
+    await d.stop();
+    d.dispose();
+    await f.close();
+  });
+
+  test('my group tasks remind only once the Group tasks type is on', () async {
+    // Like Meals: not a Life module, off until turned on, and a device's
+    // saved choices from before it read as off (0.8).
+    expect(reminderModules, isNot(contains('Group tasks')));
+    final f = await LocalFixture.open(), native = FakeNotificationDevice();
+    const id = 'group-task:t1';
+    final d = DeviceReminders(
+      f.store,
+      () => [
+        const AgendaItem(
+          id,
+          't1',
+          'Group tasks',
+          'Call the plumber · Household',
+          '2026-11-22',
+          'All day',
+          1,
+          sourceGeneration: '$id:2026-11-22:1',
+        ),
+      ],
+      device: native,
+      clock: () => DateTime.utc(2026, 11, 1, 1),
+    );
+    await d.initialize();
+    await d.configure({'enabled': true}, request: true);
+    expect(d.preferences['modules']['Group tasks'], isFalse);
+    expect(d.views[id]?.state, ReminderState.moduleOff);
+    expect(native.scheduled, isEmpty);
+    await d.configure({
+      'modules': {...d.preferences['modules'] as Map, 'Group tasks': true},
+    });
+    expect(d.views[id]?.state, ReminderState.scheduled);
+    expect(native.scheduled, hasLength(1));
+    await d.configure({
+      'modules': {for (final m in reminderModules) m: true},
+    });
+    expect(d.views[id]?.state, ReminderState.moduleOff);
     await d.stop();
     d.dispose();
     await f.close();

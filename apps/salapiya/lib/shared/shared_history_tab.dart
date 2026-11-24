@@ -23,10 +23,16 @@ class SharedHistoryTab extends StatefulWidget {
     required this.onRow,
     required this.onPage,
     this.pageSize = 25,
+    this.tools,
   });
   final SharedSource source;
   final SharedGroup group;
   final ValueChanged<HistoryRow> onRow;
+
+  /// Bought items, finished tasks and plans (0.8), while a tool is on. Lists
+  /// keep no history of every change, so each is one row from its current
+  /// state.
+  final List<HistoryRow>? tools;
 
   /// Opens the shareable list.
   final VoidCallback onPage;
@@ -66,9 +72,19 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
     final source = widget.source, g = widget.group;
     final me = g.participant(source.actor ?? '');
     final loaded = source.complete;
+    final extra = widget.tools;
     final all = loaded
-        ? historyRows(g, me, source.today)
+        ? [...historyRows(g, me, source.today), ...?extra]
         : const <HistoryRow>[];
+    if (extra != null && loaded) {
+      DateTime when(HistoryRow r) =>
+          DateTime.tryParse(r.at ?? '') ?? DateTime.utc(1900);
+      all.sort((a, b) => when(b).compareTo(when(a)));
+    }
+    final filters = [
+      for (final f in HistoryFilter.values)
+        if (f != HistoryFilter.tools || extra != null) f,
+    ];
     final rows = all.where(filter.matches).toList();
     return OverviewCard(
       key: const ValueKey('history-card'),
@@ -112,9 +128,7 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
                   alignment: AlignmentDirectional.centerStart,
                   child: MiniSegmented<HistoryFilter>(
                     label: 'Show',
-                    options: [
-                      for (final f in HistoryFilter.values) (f, f.label),
-                    ],
+                    options: [for (final f in filters) (f, f.label)],
                     selected: filter,
                     onSelected: (f) => setState(() {
                       filter = f;
@@ -126,7 +140,7 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
                 // A swipe on the list changes the filter; the filter's row and any
                 // search stay put (24 November).
                 SwipeChoices<HistoryFilter>(
-                  choices: HistoryFilter.values,
+                  choices: filters,
                   selected: filter,
                   onSelected: (f) => setState(() {
                     filter = f;

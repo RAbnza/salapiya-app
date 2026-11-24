@@ -46,6 +46,8 @@ import '../life/meals_forms.dart' show openLogFood;
 import '../life/meals_tab.dart' show addDish;
 import '../local/finance_domain.dart' show civilToday;
 import '../profile/profile_data.dart' show settingsTabs;
+import '../shared/group_tool_forms.dart' show GroupToolFlows;
+import '../shared/group_tools.dart' show GroupTool, groupTabs, groupTools;
 import '../shared/shared_hub.dart';
 import '../shared/shared_cards.dart' show confirmedForIcon;
 import '../shared/shared_data.dart' show personLabel;
@@ -420,15 +422,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       AppDestination.debts: [
         for (final t in debtsTabsShown(android: !isDesktop(context))) t.label,
       ],
-      AppDestination.shared: const [
-        'Bills',
-        'Payments',
-        'Balances',
-        'People',
-        'My Records',
-        'History',
-        'Manage Group',
-      ],
+      // A group with tools adds Home and a tab per tool (0.8).
+      AppDestination.shared: () {
+        final s = sharedHub.source(), g = sharedHub.group(s);
+        return groupTabs(
+          g,
+          member: g == null || g.active(g.participant(s.actor ?? '')),
+        );
+      }(),
       AppDestination.life: lifeShownTabs(lifeHubOf(session)),
     };
   }
@@ -700,6 +701,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final money = moneyShownTabs(session);
     final life = lifeShownTabs(lifeHubOf(session));
     final debts = debtsShown(session);
+    // The open group's tools (0.8): Add to a list and Add a task while on.
+    final tools = groupTools(sharedHub.group(sharedHub.source()));
     // Log expense and Log income come first everywhere (0.8, F12), then the
     // section's own.
     const log = (
@@ -813,6 +816,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               'Log a payment between members',
               Icons.payments_outlined,
             ),
+            if (tools.contains(GroupTool.lists))
+              ('Add to a list', 'Add to a list', Icons.playlist_add),
+            if (tools.contains(GroupTool.tasks))
+              ('Add a group task', 'Add a task', Icons.add_task),
           ],
         ),
       ],
@@ -942,6 +949,22 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       SharedFlows(sharedHub).addBill(content);
     } else if (key == 'Report payment' && session.complete) {
       SharedFlows(sharedHub).startPayment(content);
+    } else if (key == 'Add to a list' || key == 'Add a group task') {
+      final g = sharedHub.group(sharedHub.source());
+      if (g == null) return;
+      final flows = GroupToolFlows(sharedHub, g);
+      if (key == 'Add a group task') {
+        flows.task(content);
+      } else {
+        final lists = [
+          for (final l in flows.tools.things)
+            if (!l.archived) l,
+        ];
+        // The newest open list; with none yet, New list.
+        lists.isEmpty
+            ? flows.newList(content)
+            : flows.thing(content, lists.last);
+      }
     } else {
       void form() => open(actionPage(key, label), 'action/$key', title: label);
       // Logging needs an account to log on: Add account comes first.
@@ -1579,7 +1602,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     AppDestination.shared => SharedScreen(
       key: ValueKey(navigation.revisionOf(destination)),
       session: session,
-      initial: navigation.tabOf(destination)!,
+      // Nothing chosen yet: the group's start, Home when it has tools.
+      initial: navigation.chose(destination)
+          ? navigation.tabOf(destination)
+          : null,
       hub: sharedHub,
     ),
     AppDestination.life => LifeScreen(

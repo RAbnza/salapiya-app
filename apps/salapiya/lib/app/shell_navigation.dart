@@ -115,6 +115,11 @@ class ShellNavigation extends ChangeNotifier {
   String? get tab => _tabs[destination];
   String? tabOf(AppDestination destination) => _tabs[destination];
 
+  /// Destinations whose tab was chosen (a tap, a swipe or a link), not left
+  /// at its default. A group with tools opens on Home until one is (0.8).
+  final _chosen = <AppDestination>{};
+  bool chose(AppDestination destination) => _chosen.contains(destination);
+
   /// Changes when the shell asks [destination]'s section to show another
   /// tab. Sections are keyed on it, so they reopen on [tabOf].
   int revisionOf(AppDestination destination) => _revisions[destination] ?? 0;
@@ -215,12 +220,14 @@ class ShellNavigation extends ChangeNotifier {
     }
     if (hasPages && !await closePages()) return;
     final tabChange = tab != null && tab != _tabs[next];
+    if (tab != null) _chosen.add(next);
     if (next == destination && !tabChange) return;
     _remember();
     _go((destination: next, tab: tab ?? _tabs[next]));
   }
 
   void _tabChanged(String tab) {
+    _chosen.add(destination);
     if (_tabs[destination] == tab) return;
     _remember();
     _tabs[destination] = tab;

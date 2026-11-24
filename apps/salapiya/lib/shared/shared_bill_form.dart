@@ -11,6 +11,9 @@ import '../local/finance_domain.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_plan_data.dart' show GroupPlan;
+import 'group_templates.dart' show weekdays;
+import 'group_tools.dart';
 import 'shared_hub.dart';
 
 /// What a group form does when its answer doesn't come back.
@@ -479,12 +482,27 @@ class SharedBillForm extends StatefulWidget {
     this.bill,
     this.draftId,
     this.purchase,
+    this.prefill,
+    this.template,
+    this.onSaved,
   });
   final SharedHub hub;
 
   /// Null when the form should ask which group.
   final SharedGroup? group;
   final SharedPurchase? purchase;
+
+  /// What a list item or a repeating bill fills in (0.8): the form's own
+  /// keys ("name", "total", "date", "payer", "method", "include:‹id›",
+  /// "share:‹id›", "plan").
+  final Map<String, String>? prefill;
+
+  /// The tag of the repeating bill's period this adds (`‹id›:‹due›`).
+  final String? template;
+
+  /// After the group has it, or it's waiting for the group, with the bill's
+  /// id: a list item marks itself bought with it.
+  final ValueChanged<String>? onSaved;
 
   /// The bill being corrected.
   final String? bill;
@@ -548,6 +566,8 @@ class _SharedBillFormState extends State<SharedBillForm>
       // A correction keeps the bill's own split; it used to turn into Exact.
       'method': r?['method'] as String? ?? 'equal',
       'reason': '',
+      'plan': r?['plan'] as String? ?? '',
+      'repeat': '',
       if (widget.group == null) 'group': group.id,
     };
     final payers = <String>[];
@@ -566,7 +586,92 @@ class _SharedBillFormState extends State<SharedBillForm>
     }
     many = payers.length > 1;
     out['payer'] = payers.length == 1 ? payers.single : me ?? '';
+    for (final e in (widget.prefill ?? const <String, String>{}).entries) {
+      if (out.containsKey(e.key)) out[e.key] = e.value;
+    }
     return out;
+  }
+
+  /// The group's open plans while Plan is on, and the bill's own even if
+  /// it has finished since (0.8).
+  List<GroupPlan> get plans => !groupHas(group, GroupTool.plan)
+      ? const []
+      : [
+          for (final d in hub.toolsFor(group).docs('groupPlan', archived: true))
+            if (!d.archived || d.id == (revision?['plan'] ?? ''))
+              GroupPlan(d, const []),
+        ];
+  String planName(String id) =>
+      plans.where((p) => p.id == id).firstOrNull?.name ?? 'A plan';
+
+  /// Repeats is offered on a new bill with one payer (0.8, S3).
+  bool get canRepeat =>
+      bill == null &&
+      widget.purchase == null &&
+      widget.template == null &&
+      !many;
+
+  String repeatWords(String repeat) {
+    final date = DateTime.tryParse(values['date'] ?? '');
+    if (repeat.isEmpty || date == null) return 'Doesn’t repeat';
+    return repeat == 'weekly'
+        ? 'Every week on ${weekdays[date.weekday - 1]}'
+        : 'Every month on day ${date.day}';
+  }
+
+  /// "Part of a plan" and "Repeats", for what most bills skip.
+  Widget moreDetails() {
+    final open = plans;
+    return Padding(
+      padding: gapAbove(),
+      child: FormMoreDetails(
+        key: const ValueKey('bill-more-details'),
+        open: (values['plan'] ?? '').isNotEmpty,
+        children: [
+          if (open.isNotEmpty)
+            pickInput('plan', 'Part of a plan', {
+              '': 'None',
+              for (final p in open) p.id: p.name,
+            }, helper: 'Counts as spent on the plan. Balances don’t change.'),
+          if (canRepeat)
+            pickInput(
+              'repeat',
+              'Repeats',
+              {
+                '': 'Doesn’t repeat',
+                'monthly': repeatWords('monthly'),
+                'weekly': repeatWords('weekly'),
+              },
+              helper: 'Each time it’s due it shows as ready to add. Nothing adds itself.',
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// A repeating bill like this one, from the day after its date, so this
+  /// bill isn't asked for again.
+  Future<void> saveRepeat() async {
+    final repeat = values['repeat'] ?? '';
+    if (repeat.isEmpty || source.demo) return;
+    final t = total!, date = DateTime.parse(values['date']!);
+    final shares = shareAxis(t);
+    final next = date.add(const Duration(days: 1));
+    await hub.toolsFor(group).saveList('billTemplate', {
+      'title': answer('name'),
+      'amount': phpDecimal(t),
+      'payer': values['payer'] ?? '',
+      'split': values['method'] == 'equal' ? 'equal' : 'exact',
+      'repeat': repeat,
+      'day': '${repeat == 'weekly' ? date.weekday : date.day}',
+      'category': '',
+      'notes': '',
+      'start': next.toIso8601String().substring(0, 10),
+      'shares': [
+        for (final e in shares.entries)
+          '${e.key}=${phpDecimal(sharedMinor(e.value))}',
+      ].join(','),
+    });
   }
 
   @override
@@ -766,6 +871,14 @@ class _SharedBillFormState extends State<SharedBillForm>
     final shared = widget.purchase;
     if (shared != null) await hub.repo?.linkPurchase(id, group.id, shared.id);
     await super.send();
+    if (!saved) return;
+    widget.onSaved?.call(id);
+    try {
+      await saveRepeat();
+    } catch (_) {
+      // The bill is saved; the repeating bill can be set up again.
+      error = 'Saved, but it isn’t set to repeat. Add it again with Repeats.';
+    }
   }
 
   @override
@@ -784,6 +897,13 @@ class _SharedBillFormState extends State<SharedBillForm>
         'revision': revision!['id'],
         'reason': answer('reason'),
       },
+      // A tag only when there's one to set or take off: a correction that
+      // leaves it out keeps the bill's own (0.8).
+      if (bill == null && (values['plan'] ?? '').isNotEmpty)
+        'plan': values['plan'],
+      if (bill != null && values['plan'] != (revision!['plan'] ?? ''))
+        'plan': values['plan'],
+      if (widget.template != null) 'template': widget.template,
     };
   }
 
@@ -956,6 +1076,7 @@ class _SharedBillFormState extends State<SharedBillForm>
         onChanged: (_) => setState(() {}),
       ),
       whosIn(),
+      if (plans.isNotEmpty || canRepeat) moreDetails(),
       if (bill != null)
         textInput(
           'reason',
@@ -990,6 +1111,10 @@ class _SharedBillFormState extends State<SharedBillForm>
         FactRow('Date', civilDay(values['date']!)),
         FactRow('Total', a(t)),
         if (bill != null) FactRow('Why', answer('reason')),
+        if ((values['plan'] ?? '').isNotEmpty)
+          FactRow('Part of a plan', planName(values['plan']!)),
+        if (canRepeat && (values['repeat'] ?? '').isNotEmpty)
+          FactRow('Repeats', repeatWords(values['repeat']!)),
         SizedBox(height: CompactForm.fieldGap(context)),
         SharedMoneyTable(
           key: const ValueKey('shared-review-table'),

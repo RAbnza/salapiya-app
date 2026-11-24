@@ -5,6 +5,7 @@
 - [Salapiya data model (product blueprint section 10)](#salapiya-data-model-product-blueprint-section-10) (from `docs/SALAPIYA_PRODUCT_AND_PLATFORM_BLUEPRINT.md`)
 - [Database Architecture](#database-architecture) (formerly `docs/reference/DATABASE_ARCHITECTURE.md`)
 - [Lists: the p8 tables and local schema 8](#lists-the-p8-tables-and-local-schema-8) (0.8)
+- [Group tools, plan tags and repeating bills](#group-tools-plan-tags-and-repeating-bills) (0.8)
 - [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
@@ -1249,11 +1250,11 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `dish` | personal | name, servings, steps, notes, tags | food, name, amount, unit, position |
 | `mealPlan` | personal | name, start, end, cookDays, notes | dish, batches, meals, position |
 | `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | day, meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
-| `groupList` | group | name, notes | name, amount, unit, price, link, handler, status (toBuy/bought/notDoing), priority (high/normal/low), notes, bill, position |
+| `groupList` | group | name, notes, plan (since Groups as a shared space) | name, amount, unit, price, link, handler, status (toBuy/bought/notDoing), priority (high/normal/low), notes, bill, position |
 | `groupTasks` | group | name | title, assignee, due, notes, position |
 | `groupNotes` | group | name | title, text, links, pinned |
 | `groupPlan` | group, admins only | name, target, shareMode (equal/exact/percent), shares | name, amount, position |
-| `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start | — |
+| `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start, shares (since Groups as a shared space) | — |
 
 **Groceries' change (20 November 2026).** `20261120004900_p8_food_basis.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:100g|100ml|piece` to `enum:|100g|100ml|piece`, so the Foods catalog can remember a price before it has any nutrition. It refuses to run if the row isn't what it expects. The new format is a superset, so every stored row and backup stays valid; no table, function, stream or stored row changes. `list_kinds.dart` and two cases in `p8_lists.json` match it. Groceries uses `grocery.source` for the record id of the expense a trip was logged as; it was defined with the kind and nothing else used it.
 
@@ -1336,6 +1337,29 @@ I built this in the Group admins milestone of 0.8 (rule R3). Everything lives in
 
 - **Checks on behalf.** The same source and balance checks as the recipient's own confirmation, word for word: each allocation's revision is current and within what's owed, and an advance needs the report's `acknowledge`. Amounts never change.
 - **0.7 clients** ignore the new keys. A payment confirmed on behalf reads there as plain Confirmed.
+
+## Group tools, plan tags and repeating bills
+
+I built this in the Groups as a shared space milestone of 0.8 (rule R9). The tools' lists are the lists kind in group scope, with the kinds defined since the Lists milestone; the group document gains one key, and bills and payments one tag each. No table, policy, stream or stored group document changes. The migration is `20261124005200_p8_group_tools.sql`.
+
+- **`tools`.** An optional array in the group document: `lists`, `tasks`, `plan`, `notes`, kept in that order. A group without it reads as one that only splits bills. `create` may carry it; the new `tools` operation changes it.
+- **`plan`.** An optional key on a bill revision (`bill`, `correct`) and on a payment (`report`): the id of one of the group's `groupPlan` lists. A payment carrying it is a contribution to that plan. On `correct`, a left-out `plan` keeps the bill's current one, so an older app's correction doesn't untag it; an empty string takes it off.
+- **`template`.** An optional key on a bill revision: `‹billTemplate id›:‹due date›`, the repeating bill's period the bill was added for. Carried on `correct` the same way.
+- **Two fields.** `groupList.plan` (`ref`: the plan a list counts toward, or empty) and `billTemplate.shares` (`shares`: who's in and their parts, or empty for everyone active, equally). Existing rows of those kinds got the key with an empty value and `change_no` + 1, `version` unchanged, because every write names a kind's whole key set. `list_kinds.dart` and six cases in `p8_lists.json` match them.
+- **`apply`.** The earlier `apply` became `apply_tools_base`. The new one sends `tools` to `salapiya_p3.apply_tools`. For `bill`, `correct` and `report` it checks the tags against the group's lists first, under the group lock: a plan must be a `groupPlan` list of this group that isn't deleted, and not archived for a new bill or payment (a correction may keep a finished plan's tag); a template must name this group's `billTemplate` list and a real date, and no other bill may carry the same tag. Needle-checked patches to `apply_v1` add the keys to the allowed lists and store them only when present.
+- **Operations.**
+
+  | Op | Values | Who | Records |
+  | --- | --- | --- | --- |
+  | `tools` | `tools` (an array of distinct names) | Main admin and admins, active, open group, current version | `tools` in canonical order; activity `tools` and `from`. Refused as "Tool in use" for a tool turned off while it holds open lists (`groupList`, `grocery`), open tasks, an unarchived plan or notes (`salapiya_p3.tool_in_use`) |
+  | `bill`, `correct` | optional `plan`, `template` | As before | The revision's `plan` and `template` |
+  | `report` | optional `plan` | As before | The payment's `plan`; it stays through confirmation, dispute and the rest |
+
+- **Refusals.** "Unsupported tools", "Admin required", "Tools unchanged", "Tool in use", "Plan unavailable", "Repeating bill unavailable", "Already added for this period", alongside the earlier ones.
+- **Streams and RLS.** None new: `p8_group_lists` and `p8_group_items` already carry every group kind for active members, and the group's own stream carries `tools` and the tags. No `deploy-powersync` is needed.
+- **0.7 clients** ignore `tools`, `plan` and `template`, and the p8 rows stay in `ps_untyped`. A tagged bill shows as an ordinary bill, and a 0.7 correction keeps its tag. Backups add nothing: group lists come back from the group, and group rows still waiting to upload are in the `lists` section, which already makes a backup one 0.7 can't open.
+- **Applied to the hosted project on 24 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+- **On the device.** Group lists need a connected profile (they sync). `GroupTaskDues` reads my open group tasks with a due date from `list_item` and the groups' copies in `shared_snapshot_cache`, for Life's Calendar and the Group tasks reminder type; nothing new is stored.
 
 ## V1 CSV export contract
 

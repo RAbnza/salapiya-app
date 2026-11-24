@@ -11,6 +11,8 @@ import 'shared_bill_form.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_plan_data.dart' show GroupPlan;
+import 'group_tools.dart';
 import 'shared_hub.dart';
 
 /// Log a payment between members. It starts from what's owed, and it only
@@ -24,9 +26,13 @@ class SharedPaymentForm extends StatefulWidget {
     this.sender,
     this.recipient,
     this.draftId,
+    this.plan,
   });
   final SharedHub hub;
   final SharedGroup group;
+
+  /// Log a contribution (0.8): the plan this payment starts tagged to.
+  final String? plan;
 
   /// Prefilled, from a row that says who's owed. The sender is set when the
   /// admin logs for someone who isn't registered.
@@ -92,8 +98,57 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       'mode': due > BigInt.zero ? 'full' : 'custom',
       'amount': '',
       'acknowledge': 'no',
+      'plan': widget.plan ?? '',
       for (final b in group.bills.keys) 'allocation:$b': '',
     };
+  }
+
+  /// The group's open plans a payment can be a contribution to (0.8), while
+  /// Plan is on.
+  List<GroupPlan> get plans => !groupHas(group, GroupTool.plan)
+      ? const []
+      : [
+          for (final d in hub.toolsFor(group).docs('groupPlan'))
+            GroupPlan(d, const []),
+        ];
+  String planName(String id) =>
+      plans.where((p) => p.id == id).firstOrNull?.name ?? 'a plan';
+
+  /// "This is a contribution to ‹plan›": a tick with one open plan, a choice
+  /// with several. Counts toward the sender's planned share once confirmed.
+  Widget contribution() {
+    final open = plans;
+    final c = CraftTheme.of(context);
+    final note = Text(
+      'It counts toward ${sender == me ? 'your' : '${who(sender)}’s'} planned share once it’s confirmed, like any payment.',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: c.secondary),
+    );
+    if (open.length == 1) {
+      final p = open.single;
+      return Padding(
+        padding: gapAbove(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PersonCheck(
+              key: const ValueKey('payment-contribution'),
+              name: 'This is a contribution to ${p.name}',
+              value: values['plan'] == p.id,
+              onChanged: (yes) {
+                setState(() => values['plan'] = yes ? p.id : '');
+                retain();
+              },
+            ),
+            note,
+          ],
+        ),
+      );
+    }
+    return pickInput('plan', 'Contribution to', {
+      '': 'Not a contribution',
+      for (final p in open) p.id: p.name,
+    }, helper: 'Counts toward the sender’s planned share once it’s confirmed.');
   }
 
   @override
@@ -255,6 +310,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       'mode': mode,
       'allocations': mode == 'selected' ? selected : <String, dynamic>{},
       'acknowledge': values['acknowledge'] == 'yes',
+      if ((values['plan'] ?? '').isNotEmpty) 'plan': values['plan'],
     };
   }
 
@@ -392,6 +448,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       if (mode == 'selected') billFields(),
       if (needsConsent) consent(),
       dateInput('date', 'Date paid', required: true),
+      if (plans.isNotEmpty) contribution(),
     ];
   }
 
@@ -406,6 +463,8 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
         FactRow('Payment', '${who(sender)} → ${who(recipient)}'),
         FactRow('Amount', a(amount)),
         FactRow('Date paid', civilDay(values['date']!)),
+        if ((values['plan'] ?? '').isNotEmpty)
+          FactRow('Contribution to', planName(values['plan']!)),
         if (bills.isNotEmpty) ...[
           SizedBox(height: CompactForm.fieldGap(context)),
           SharedMoneyTable(

@@ -79,11 +79,12 @@ void main() {
     SharedHub? hub,
     String tab = 'Bills',
     bool choose = false,
+    String group = demoHouseholdId,
   }) {
     var used = hub;
     if (used == null) {
       used = SharedHub(session);
-      if (!choose) used.selected = demoHouseholdId;
+      if (!choose) used.selected = group;
       addTearDown(used.dispose);
     }
     return app(
@@ -121,7 +122,16 @@ void main() {
                 brightness: brightness,
               );
               expect(tester.takeException(), isNull);
-              expect(find.text('Where you stand'), findsOneWidget);
+              // The Household has tools, so a phone's Bills leads with my
+              // part and Home has where I stand (0.8).
+              expect(
+                find.text(
+                  platform == android
+                      ? 'Your part this month'
+                      : 'Where you stand',
+                ),
+                findsOneWidget,
+              );
               expect(find.text('Household'), findsWidgets);
               await tester.pumpWidget(const SizedBox.shrink());
             },
@@ -253,16 +263,25 @@ void main() {
   });
 
   group('a phone', () {
+    // A group that only splits bills has no Home, so its Bills keeps where
+    // I stand and who owes whom (Boracay trip in the demo).
+    const trip = '20000000-0000-4000-8000-000000000002';
     testWidgets('Bills: where you stand, who owes whom, the bills, then '
         'Charts folded', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      await section(tester, session, platform: android, width: 412);
+      await section(
+        tester,
+        session,
+        platform: android,
+        width: 412,
+        group: trip,
+      );
       double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
       final order = [
         'shared-standing',
         'bills-who-owes',
-        'bills-$demoHouseholdId',
+        'bills-$trip',
         'bills-charts',
       ];
       for (final (i, key) in order.indexed.skip(1)) {
@@ -281,6 +300,32 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('bills-charts')));
       await tester.pump();
       expect(find.text('Who paid, whose part'), findsWidgets);
+    });
+
+    testWidgets('Bills with Home: my part leads, ready to add, the bills, '
+        'Repeating bills, Charts folded; who owes whom is on Home', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: android, width: 412);
+      await tester.pumpAndSettle();
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'shared-part',
+        'bills-$demoHouseholdId',
+        'bills-repeating',
+        'bills-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      expect(find.byKey(const ValueKey('shared-standing')), findsNothing);
+      expect(find.byKey(const ValueKey('bills-who-owes')), findsNothing);
+      expect(find.byType(KpiTile), findsOneWidget);
+      // The demo's internet bill repeats: its due periods wait to be added.
+      expect(find.byKey(const ValueKey('bills-ready')), findsOneWidget);
+      expect(find.textContaining('Home internet for'), findsWidgets);
     });
 
     testWidgets('Windows keeps its four tiles and no Who owes whom on Bills', (

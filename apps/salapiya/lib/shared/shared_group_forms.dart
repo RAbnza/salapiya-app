@@ -4,6 +4,7 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'shared_bill_form.dart' show lostResponseMessage, lostResponseTitle;
+import 'group_tools.dart' show GroupPurpose;
 import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_hub.dart';
@@ -45,6 +46,9 @@ class _CreateGroupState extends State<_CreateGroup> {
   String? nameError, displayError, problem;
   bool lost = false;
 
+  /// "What's this group for?": it only decides which tools start on (0.8).
+  GroupPurpose purpose = GroupPurpose.bills;
+
   @override
   void dispose() {
     name.dispose();
@@ -67,6 +71,8 @@ class _CreateGroupState extends State<_CreateGroup> {
         'name': a,
         'display': b,
         'participant': participant,
+        if (purpose.tools.isNotEmpty)
+          'tools': [for (final t in purpose.tools) t.name],
       }, id: command);
       widget.hub.choose(group);
       return true;
@@ -121,6 +127,19 @@ class _CreateGroupState extends State<_CreateGroup> {
           required: true,
           readOnly: lost,
           errorText: displayError,
+        ),
+        SizedBox(height: CompactForm.fieldGap(context)),
+        OptionPicker<GroupPurpose>(
+          key: const ValueKey('group-purpose'),
+          label: 'What’s this group for?',
+          style: PickerStyle.radio,
+          value: purpose,
+          helper: 'Admins can change its tools later in Manage Group.',
+          options: [
+            for (final p in GroupPurpose.values)
+              PickerOption(value: p, label: p.label, description: p.line),
+          ],
+          onChanged: lost ? null : (p) => setState(() => purpose = p),
         ),
       ],
     ),
