@@ -81,11 +81,10 @@ class _FileDetailViewState extends State<FileDetailView> {
               child: const Text('Restore from original'),
             ),
           if (here)
-            MenuItemButton(
+            DeleteMenuItem(
               key: const ValueKey('file-remove'),
-              leadingIcon: const Icon(Icons.delete_outline),
+              label: 'Remove from this device',
               onPressed: () => act(() => files.removeCopy(context, r.record)),
-              child: const Text('Remove from this device'),
             ),
           if (!r.archived)
             MenuItemButton(

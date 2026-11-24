@@ -174,8 +174,8 @@ class AppButton extends StatelessWidget {
   }
 }
 
-/// `destructive`: removes or deletes something, so its icon is in the
-/// error color (0.8, Meals; the rest of the app follows in its own pass).
+/// `destructive`: deletes, removes, discards or lets go of something, so its
+/// icon is in the error color (0.8). Archive, clear and sign out aren't.
 enum AppIconButtonVariant { standard, filled, outlined, destructive }
 
 /// An icon-only action. [tooltip] is required: it is the visible hover label
@@ -232,7 +232,7 @@ class AppIconButton extends StatelessWidget {
 }
 
 /// A ⋯ menu's Delete (or Remove) item, in the error color like every
-/// destructive action (0.8, Meals).
+/// destructive action (0.8). Null [onPressed] disables it.
 class DeleteMenuItem extends StatelessWidget {
   const DeleteMenuItem({
     super.key,
@@ -241,13 +241,17 @@ class DeleteMenuItem extends StatelessWidget {
     this.icon = Icons.delete_outline,
   });
   final String label;
-  final VoidCallback onPressed;
-  final IconData icon;
+  final VoidCallback? onPressed;
+
+  /// Null in a menu whose other items have no icons.
+  final IconData? icon;
   @override
   Widget build(BuildContext context) {
-    final error = Theme.of(context).colorScheme.error;
+    final error = onPressed == null
+        ? CraftTheme.of(context).secondary
+        : Theme.of(context).colorScheme.error;
     return MenuItemButton(
-      leadingIcon: Icon(icon, color: error),
+      leadingIcon: icon == null ? null : Icon(icon, color: error),
       onPressed: onPressed,
       style: MenuItemButton.styleFrom(foregroundColor: error, iconColor: error),
       child: Text(label),

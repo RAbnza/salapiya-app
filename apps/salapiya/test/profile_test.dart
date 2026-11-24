@@ -357,7 +357,7 @@ void main() {
       });
     });
 
-    testWidgets('At a glance hands Backup & recovery to Settings', (
+    testWidgets('At a glance hands Backup & Recovery to Settings', (
       tester,
     ) async {
       final session = PrototypeSession();
@@ -373,11 +373,11 @@ void main() {
         platform: windows,
         width: 1200,
       );
-      expect(find.byKey(const ValueKey('Backup & recovery')), findsNothing);
+      expect(find.byKey(const ValueKey('Backup & Recovery')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('glance-backup')));
       await tester.pumpAndSettle();
       // It isn't one of Profile's tabs, so the shell opens it on Settings.
-      expect(other, ['Backup & recovery']);
+      expect(other, ['Backup & Recovery']);
       expect(find.byKey(const ValueKey('profile-glance')), findsOneWidget);
     });
 

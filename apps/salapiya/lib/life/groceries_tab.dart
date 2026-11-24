@@ -164,7 +164,7 @@ class _AddItemFieldState extends State<_AddItemField> {
     label: widget.label,
     controller: text,
     focusNode: focus,
-    hintText: 'Eggs',
+    hintText: 'Example: eggs',
     errorText: problem,
     textInputAction: TextInputAction.done,
     textCapitalization: TextCapitalization.sentences,
@@ -585,7 +585,9 @@ CardMenu listMenu(
         child: Text(l.archived ? 'Restore list' : 'Archive list'),
       ),
       if (l.archived)
-        MenuItemButton(
+        DeleteMenuItem(
+          label: 'Delete list',
+          icon: null,
           onPressed: () async {
             final yes = await showAdaptiveModal<bool>(
               context,
@@ -605,7 +607,6 @@ CardMenu listMenu(
               if (context.mounted) Navigator.of(context).maybePop();
             }
           },
-          child: const Text('Delete list'),
         ),
     ],
   );

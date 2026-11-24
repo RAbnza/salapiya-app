@@ -10,7 +10,7 @@ const profileTabs = ['Profile', 'Connection', 'Devices'];
 
 /// The tabs of Settings, in order: how the app behaves on this device, and
 /// keeping a copy of its data.
-const settingsTabs = ['General', 'Notifications', 'Backup & recovery', 'Help'];
+const settingsTabs = ['General', 'Notifications', 'Backup & Recovery', 'Help'];
 
 /// What each tab is for, under the page's title.
 String profileCaption(String tab) => switch (tab) {
@@ -18,7 +18,7 @@ String profileCaption(String tab) => switch (tab) {
   'Notifications' => 'Reminders on this device',
   'Connection' => 'Where your data is and whether it’s syncing',
   'Devices' => 'Which devices have your profile',
-  'Backup & recovery' => 'Keeping a copy, and getting it back',
+  'Backup & Recovery' => 'Keeping a copy, and getting it back',
   'Help' => 'Answers to common questions',
   _ => 'Who this profile is and where it’s kept',
 };

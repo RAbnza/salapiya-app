@@ -755,7 +755,7 @@ class _ListFormState extends State<_ListForm> {
           required: true,
           controller: name,
           errorText: nameError,
-          hintText: 'Weekly groceries',
+          hintText: 'Example: weekly groceries',
           textCapitalization: TextCapitalization.sentences,
         ),
         FormMoreDetails(
@@ -1085,7 +1085,7 @@ Future<void> openAddToGroceries(
               : 'Adds to ${next.name}.',
           controller: field,
           errorText: error,
-          hintText: 'Eggs',
+          hintText: 'Example: eggs',
           textCapitalization: TextCapitalization.sentences,
           onChanged: (v) => ready.value = cleanName(v).isNotEmpty,
         ),

@@ -1529,6 +1529,7 @@ class _SavedDraftsPageState extends State<SavedDraftsPage> {
                     AppIconButton(
                       icon: Icons.delete_outline,
                       tooltip: 'Discard draft',
+                      variant: AppIconButtonVariant.destructive,
                       onPressed: () => unawaited(discard(d)),
                     ),
                   ],

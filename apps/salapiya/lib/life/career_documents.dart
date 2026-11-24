@@ -447,7 +447,7 @@ class _LifeDocumentsCardState extends State<LifeDocumentsCard> {
       body: const Text(
         'It was never attached, so nothing else changes. Its encrypted copy goes from this device, and your original stays where it is.',
       ),
-      primary: const ModalAction('Let go', value: true),
+      primary: const ModalAction('Let go', value: true, destructive: true),
     );
     if (yes == true) await run(() => documents.letGo(pending));
   }
@@ -498,11 +498,10 @@ class _LifeDocumentsCardState extends State<LifeDocumentsCard> {
             () => run(() => documents.restore(r)),
           ),
         if (onDevice)
-          item(
-            'remove',
-            'Remove from this device',
-            Icons.delete_outline,
-            () => removeCopy(r),
+          DeleteMenuItem(
+            key: ValueKey('life-document-remove-${r.id}'),
+            label: 'Remove from this device',
+            onPressed: busy ? null : () => removeCopy(r),
           ),
         if (r.archived)
           item(
@@ -572,6 +571,7 @@ class _LifeDocumentsCardState extends State<LifeDocumentsCard> {
             children: [
               CardLink(
                 'Let go',
+                destructive: true,
                 key: ValueKey(
                   'life-document-letgo-${pending.command.recordId}',
                 ),

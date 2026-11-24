@@ -266,7 +266,7 @@ void main() {
       }
     });
 
-    testWidgets('Backup & recovery, in every state', (tester) async {
+    testWidgets('Backup & Recovery, in every state', (tester) async {
       final d = demo();
       final actions = DemoProfile(d.session);
       addTearDown(actions.dispose);
@@ -276,7 +276,7 @@ void main() {
           for (final text in [1.0, 2.0]) {
             await app(
               tester,
-              page(d.session, d.settings, actions, 'Backup & recovery'),
+              page(d.session, d.settings, actions, 'Backup & Recovery'),
               platform: platform,
               width: width,
               text: text,
@@ -294,7 +294,7 @@ void main() {
       final actions = DemoProfile(d.session)
         ..phase = ConnectionPhase.needsReview;
       addTearDown(actions.dispose);
-      for (final tab in const ['Connection', 'Devices', 'Backup & recovery']) {
+      for (final tab in const ['Connection', 'Devices', 'Backup & Recovery']) {
         for (final (platform, width) in sizes) {
           for (final brightness in Brightness.values) {
             await app(
@@ -329,7 +329,7 @@ void main() {
         for (final tab in const [
           'Connection',
           'Devices',
-          'Backup & recovery',
+          'Backup & Recovery',
         ]) {
           await app(tester, page(d.session, d.settings, actions, tab));
           await tester.pump();
@@ -1067,7 +1067,7 @@ void main() {
     });
   });
 
-  group('Backup & recovery', () {
+  group('Backup & Recovery', () {
     Future<void> withProfile(
       WidgetTester tester,
       Future<void> Function(LocalRuntime, GallerySettings) body,
@@ -1102,7 +1102,7 @@ void main() {
       session: runtime.session!,
       settings: settings,
       settingsPage: true,
-      tab: ValueNotifier('Backup & recovery'),
+      tab: ValueNotifier('Backup & Recovery'),
       actions: actions,
     );
 
@@ -1128,7 +1128,7 @@ void main() {
         addTearDown(actions.dispose);
         await app(
           tester,
-          page(d.session, d.settings, actions, 'Backup & recovery'),
+          page(d.session, d.settings, actions, 'Backup & Recovery'),
         );
         final inside = key('backup-inside');
         expect(
@@ -1320,7 +1320,7 @@ void main() {
       addTearDown(actions.dispose);
       await app(
         tester,
-        page(d.session, d.settings, actions, 'Backup & recovery'),
+        page(d.session, d.settings, actions, 'Backup & Recovery'),
       );
       await tester.tap(key('backup-save'));
       await tester.pumpAndSettle();
@@ -1352,7 +1352,7 @@ void main() {
       );
       await app(
         tester,
-        page(d.session, d.settings, actions, 'Backup & recovery'),
+        page(d.session, d.settings, actions, 'Backup & Recovery'),
       );
       await tester.tap(key('backup-save'));
       await tester.pumpAndSettle();
@@ -1500,7 +1500,7 @@ void main() {
       tester,
     ) async {
       final d = demo();
-      for (final tab in const ['Connection', 'Devices', 'Backup & recovery']) {
+      for (final tab in const ['Connection', 'Devices', 'Backup & Recovery']) {
         await app(
           tester,
           ProfilePage(

@@ -270,6 +270,7 @@ class _ForecastPageState extends State<ForecastPage> {
       key: ValueKey('what-if-remove-$i'),
       icon: Icons.close,
       tooltip: 'Remove this what-if',
+      variant: AppIconButtonVariant.destructive,
       onPressed: () => setState(() => whatIfs.removeAt(i).dispose()),
     );
     return LayoutBuilder(

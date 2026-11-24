@@ -865,14 +865,15 @@ class RecurringDetailView extends StatelessWidget {
                       ),
                     ],
                     for (final l in links)
-                      MenuItemButton(
+                      DeleteMenuItem(
                         key: ValueKey('date-unlink-${l.id}'),
+                        label: 'Remove link: ${l.title}',
+                        icon: null,
                         onPressed: () => actions.form(
                           'recurrenceUnlink',
                           formTitles['recurrenceUnlink']!,
                           initial: {'link': l.id},
                         ),
-                        child: Text('Remove link: ${l.title}'),
                       ),
                   ],
                 )

@@ -299,7 +299,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   /// Settings' doors at the end of the profile sheet (Android and Windows
   /// below 600). On Windows the sidebar footer has Settings and Help, and Go
-  /// to has them all. The demo has no Backup & recovery row, as before.
+  /// to has them all. The demo has no Backup & Recovery row, as before.
   List<SidebarLink> get settingsLinks => [
     (
       label: 'Settings',
@@ -308,9 +308,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     ),
     if (local != null)
       (
-        label: 'Backup & recovery',
+        label: 'Backup & Recovery',
         icon: Icons.restore,
-        onSelected: () => openSettings('Backup & recovery'),
+        onSelected: () => openSettings('Backup & Recovery'),
       ),
     (
       label: 'Help',
@@ -529,7 +529,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         // Reminders used to be a Life tab; this is where they went.
         ('Reminders', Icons.notifications_none, 'Notifications'),
         if (local != null)
-          ('Backup & recovery', Icons.restore, 'Backup & recovery'),
+          ('Backup & Recovery', Icons.restore, 'Backup & Recovery'),
         ('Help', Icons.help_outline, 'Help'),
       ])
         GoToEntry(

@@ -300,6 +300,7 @@ class _AdminsCard extends StatelessWidget {
                           'Remove',
                           key: ValueKey('admin-remove-${m.person}'),
                           chevron: false,
+                          destructive: true,
                           onPressed: () => onRemoveAdmin!(m.person),
                         ),
                     ],

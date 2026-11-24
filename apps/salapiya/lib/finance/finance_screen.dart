@@ -23,6 +23,7 @@ import '../design_system/kit/kit.dart'
     show
         AmountField,
         AppIconButton,
+        AppIconButtonVariant,
         CardLink,
         CompactForm,
         DateField,
@@ -2470,6 +2471,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
               AppIconButton(
                 icon: Icons.close,
                 tooltip: 'Remove this due date',
+                variant: AppIconButtonVariant.destructive,
                 onPressed: () {
                   final next = [
                     for (final (n, row) in extras.indexed)

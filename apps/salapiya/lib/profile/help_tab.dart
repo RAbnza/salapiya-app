@@ -86,7 +86,7 @@ class _HelpTabState extends State<HelpTab> {
           child: HelpTextField(
             key: const ValueKey('help-search'),
             label: 'Search help',
-            hintText: 'Try “backup” or “card”',
+            hintText: 'Example: backup, card',
             controller: search,
             onChanged: (_) => setState(() {}),
           ),

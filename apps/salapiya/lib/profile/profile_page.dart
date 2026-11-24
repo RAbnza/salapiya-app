@@ -197,7 +197,7 @@ class _ProfilePageState extends State<ProfilePage> {
         source: source,
         onTab: toTab,
       ),
-      'Backup & recovery' => BackupTab(
+      'Backup & Recovery' => BackupTab(
         source: source,
         note: note,
         loaded: noteLoaded,
@@ -230,10 +230,10 @@ class _ProfilePageState extends State<ProfilePage> {
       // A tab from the other page falls back to this page's first.
       final shown = tabs.contains(tab.value) ? tab.value : tabs.first;
       final problem = current.preferenceError;
-      // The demo's state bar is for Connection, Devices and Backup & recovery.
+      // The demo's state bar is for Connection, Devices and Backup & Recovery.
       final showing =
           demo != null &&
-          const ['Connection', 'Devices', 'Backup & recovery'].contains(shown);
+          const ['Connection', 'Devices', 'Backup & Recovery'].contains(shown);
       // Notifications counts what the tab counts, as Life's header did.
       final reminders = shown == 'Notifications'
           ? lifeSource(context, session).reminders
