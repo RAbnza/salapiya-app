@@ -543,6 +543,9 @@ class _GroceryEditTableState extends State<GroceryEditTable> {
                     tooltip: r.deleted
                         ? 'Keep ${r.name.text.trim()}'
                         : 'Delete ${r.name.text.trim()}',
+                    variant: r.deleted
+                        ? AppIconButtonVariant.standard
+                        : AppIconButtonVariant.destructive,
                     onPressed: () => setState(() => r.deleted = !r.deleted),
                   ),
           ),
@@ -869,7 +872,7 @@ class _GroceryAddRowState extends State<GroceryAddRow> {
                     field(
                       row.name,
                       'Name',
-                      hint: 'Eggs',
+                      hint: 'Example: eggs',
                       node: focus,
                       required: true,
                     ),

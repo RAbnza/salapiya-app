@@ -54,32 +54,39 @@ class QuantityField extends StatelessWidget {
       label: unitLabel,
       controller: unit,
       errorText: unitError,
-      hintText: units.isEmpty ? null : units.first.$1,
+      hintText: units.isEmpty ? null : 'Example: ${units.first.$1}',
       onChanged: (_) => onChanged?.call(),
       suffix: units.isEmpty
           ? null
-          : MenuAnchor(
-              useRootOverlay: true,
-              alignmentOffset: const Offset(0, Space.xs),
-              menuChildren: [
-                for (final (value, label) in units)
-                  MenuItemButton(
-                    key: ValueKey('quantity-unit-$value'),
-                    trailingIcon: unit.text.trim() == value
-                        ? const Icon(Icons.check)
-                        : null,
-                    onPressed: () {
-                      unit.text = value;
-                      onChanged?.call();
-                    },
-                    child: Text(label),
-                  ),
-              ],
-              builder: (context, controller, _) => AppIconButton(
-                icon: Icons.arrow_drop_down,
-                tooltip: 'Choose a unit',
-                onPressed: () =>
-                    controller.isOpen ? controller.close() : controller.open(),
+          // Its own semantics node, so the menu's button is clipped with the
+          // field when a list scrolls it away (the menu and the tooltip are
+          // overlay portals, which kept it in the tree on its own).
+          : Semantics(
+              container: true,
+              child: MenuAnchor(
+                useRootOverlay: true,
+                alignmentOffset: const Offset(0, Space.xs),
+                menuChildren: [
+                  for (final (value, label) in units)
+                    MenuItemButton(
+                      key: ValueKey('quantity-unit-$value'),
+                      trailingIcon: unit.text.trim() == value
+                          ? const Icon(Icons.check)
+                          : null,
+                      onPressed: () {
+                        unit.text = value;
+                        onChanged?.call();
+                      },
+                      child: Text(label),
+                    ),
+                ],
+                builder: (context, controller, _) => AppIconButton(
+                  icon: Icons.arrow_drop_down,
+                  tooltip: 'Choose a unit',
+                  onPressed: () => controller.isOpen
+                      ? controller.close()
+                      : controller.open(),
+                ),
               ),
             ),
     );

@@ -110,7 +110,7 @@ class _CreateGroupState extends State<_CreateGroup> {
           required: true,
           // A lost answer freezes the values: the command must stay the same.
           readOnly: lost,
-          hintText: 'Apartment, Boracay trip, Family',
+          hintText: 'Example: apartment, Boracay trip, family',
           errorText: nameError,
         ),
         SizedBox(height: CompactForm.fieldGap(context)),

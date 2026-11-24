@@ -466,6 +466,42 @@ class _ButtonsState extends State<_Buttons> {
                   tooltip: 'Delete (unavailable)',
                   onPressed: null,
                 ),
+                AppIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Remove',
+                  variant: AppIconButtonVariant.destructive,
+                  onPressed: noop,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.groupGap),
+          // Delete, remove, discard and let go are red wherever they show.
+          _labelled(
+            context,
+            'DESTRUCTIVE',
+            Wrap(
+              spacing: Space.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                CardMenu(
+                  tooltip: 'More actions',
+                  items: [
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.edit_outlined),
+                      onPressed: noop,
+                      child: const Text('Edit details'),
+                    ),
+                    const Divider(height: 1),
+                    DeleteMenuItem(label: 'Delete debt', onPressed: noop),
+                  ],
+                ),
+                CardLink(
+                  'Remove',
+                  chevron: false,
+                  destructive: true,
+                  onPressed: noop,
+                ),
               ],
             ),
           ),
@@ -524,7 +560,7 @@ class _FieldsState extends State<_Fields> {
           const SizedBox(height: Space.fieldGap),
           const HelpTextField(
             label: 'Debt name',
-            hintText: 'e.g. Car loan',
+            hintText: 'Example: car loan',
             required: true,
           ),
           const SizedBox(height: Space.fieldGap),

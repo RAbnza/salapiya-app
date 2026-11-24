@@ -168,7 +168,7 @@ reset scripts or test-account deletion against real user records.
 
 ### Existing backup and recovery
 
-In **Profile → Backup & recovery**, generate a recovery secret, save it separately,
+In **Settings › Backup & Recovery**, generate a recovery secret, save it separately,
 confirm it is stored safely, and choose **Save encrypted backup**. Keep protected
 copies after meaningful changes and before updates. The accepted retention policy
 is seven recent generations plus four weekly generations in two independent

@@ -556,10 +556,10 @@ void main() {
     await tapKey(tester, 'shell-profile');
     await tapKey(tester, 'profile-menu-Profile');
     expect(shellOf(tester).pages.single.title, 'Profile');
-    // Backup & recovery is on Settings, so At a glance's row swaps pages.
+    // Backup & Recovery is on Settings, so At a glance's row swaps pages.
     await tapKey(tester, 'glance-backup');
     expect(shellOf(tester).pages.single.title, 'Settings');
-    expect(find.text(profileCaption('Backup & recovery')), findsOneWidget);
+    expect(find.text(profileCaption('Backup & Recovery')), findsOneWidget);
     await tapKey(tester, 'shell-profile');
     await tapKey(tester, 'profile-menu-Profile');
     expect(shellOf(tester).pages.single.title, 'Profile');

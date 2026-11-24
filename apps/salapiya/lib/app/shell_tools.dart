@@ -158,7 +158,16 @@ class NotificationPanel extends StatelessWidget {
     final pad = header ? Space.md : 0.0;
     Widget eyebrow(String label) => Padding(
       padding: EdgeInsets.fromLTRB(pad, Space.md, pad, Space.xs),
-      child: Text(label, style: text.labelSmall?.copyWith(color: c.secondary)),
+      // Written in sentence case and shown in capitals, so screen readers
+      // read the words.
+      child: Semantics(
+        header: true,
+        child: Text(
+          label.toUpperCase(),
+          semanticsLabel: label,
+          style: text.labelSmall?.copyWith(color: c.secondary),
+        ),
+      ),
     );
     final shown = coming.take(NotificationsButton.comingShown).toList();
     return Padding(
@@ -224,7 +233,7 @@ class NotificationPanel extends StatelessWidget {
               ),
             ),
           if (notices.isNotEmpty) ...[
-            eyebrow('NEEDS YOU'),
+            eyebrow('Needs you'),
             for (final n in notices)
               _NoticeRow(
                 key: ValueKey('notice-${n.label}'),
@@ -237,7 +246,7 @@ class NotificationPanel extends StatelessWidget {
               ),
           ],
           if (shown.isNotEmpty) ...[
-            eyebrow('COMING UP'),
+            eyebrow('Coming up'),
             for (final (i, n) in shown.indexed)
               _NoticeRow(
                 key: ValueKey('coming-$i'),

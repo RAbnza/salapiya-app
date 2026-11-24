@@ -246,9 +246,9 @@ class _AtAGlance extends StatelessWidget {
             AdaptiveRow(
               key: const ValueKey('glance-backup'),
               leading: Icons.restore,
-              title: 'Backup & recovery',
+              title: 'Backup & Recovery',
               subtitle: backup,
-              onTap: () => onTab('Backup & recovery'),
+              onTap: () => onTab('Backup & Recovery'),
             ),
           ],
         ),

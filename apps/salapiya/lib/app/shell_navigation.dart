@@ -599,10 +599,14 @@ class _ShellSidebarState extends State<ShellSidebar> {
       Divider(height: Space.xl, indent: Space.xs, endIndent: Space.xs),
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.xs),
-        child: Text(
-          'NEEDS ATTENTION',
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: c.secondary),
+        child: Semantics(
+          header: true,
+          child: Text(
+            'Needs attention'.toUpperCase(),
+            semanticsLabel: 'Needs attention',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.secondary),
+          ),
         ),
       ),
       if (widget.notices.isEmpty)
@@ -631,10 +635,14 @@ class _ShellSidebarState extends State<ShellSidebar> {
       Divider(height: Space.xl, indent: Space.xs, endIndent: Space.xs),
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.xs),
-        child: Text(
-          'QUICK CREATE',
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: c.secondary),
+        child: Semantics(
+          header: true,
+          child: Text(
+            'Quick create'.toUpperCase(),
+            semanticsLabel: 'Quick create',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.secondary),
+          ),
         ),
       ),
       for (final link in widget.quickCreate)

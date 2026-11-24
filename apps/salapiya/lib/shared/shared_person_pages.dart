@@ -726,12 +726,12 @@ class _PersonPage extends StatelessWidget {
                   child: const Text('Make admin'),
                 ),
               if (choices.removeAdmin)
-                MenuItemButton(
+                DeleteMenuItem(
                   key: const ValueKey('person-remove-admin'),
-                  leadingIcon: const Icon(Icons.remove_moderator_outlined),
+                  label: 'Remove admin',
+                  icon: Icons.remove_moderator_outlined,
                   onPressed: () =>
                       flows.role(context, g, admin: false, person: person),
-                  child: const Text('Remove admin'),
                 ),
               if (choices.makeOwner)
                 MenuItemButton(
@@ -741,11 +741,11 @@ class _PersonPage extends StatelessWidget {
                   child: const Text('Make them the main admin'),
                 ),
               if (choices.remove)
-                MenuItemButton(
+                DeleteMenuItem(
                   key: const ValueKey('person-remove'),
-                  leadingIcon: const Icon(Icons.person_remove_outlined),
+                  label: 'Remove from group',
+                  icon: Icons.person_remove_outlined,
                   onPressed: () => flows.remove(context, g, person: person),
-                  child: const Text('Remove from group'),
                 ),
             ],
           ),

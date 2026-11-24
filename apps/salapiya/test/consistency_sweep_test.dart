@@ -4,7 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/app/overview_dashboard.dart' show OverviewTab;
+import 'package:salapiya/features/finance/presentation/money_screen.dart'
+    show moneyTabs;
+import 'package:salapiya/features/finance/presentation/shared_screen.dart'
+    show sharedTabs;
+import 'package:salapiya/features/life/presentation/life_screen.dart'
+    show lifeTabs;
+import 'package:salapiya/finance/debt_data.dart' show DebtsTab;
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/profile/profile_data.dart'
+    show profileTabs, settingsTabs;
 import 'package:salapiya/prototype/scenarios.dart';
 
 import 'shell_parity_test.dart' show key, shellOf;
@@ -73,6 +83,56 @@ List<String> hits(RegExp pattern, {bool Function(String match)? allowed}) => [
         if (!(allowed?.call(m[0]!) ?? false))
           '${_path(f)}:${i + 1}: ${line.trim()}',
 ];
+
+/// A single-quoted string literal and its words.
+final _literal = RegExp(r"'((?:[^'\\]|\\.)*)'");
+
+/// Hints that aren't placeholders, so they don't start with "Example:": a
+/// search box with no label says what it searches, and the grocery edit
+/// table's blank last row says what it's for.
+const labellessHints = [
+  'Search',
+  'Go to a place, or search what you did',
+  'New item',
+];
+
+/// A dropdown's, a picker's or a date cell's empty value, which sits where a
+/// placeholder would.
+const emptyValues = {'Other', 'No date', 'Your recipes'};
+
+/// A ⋯ item, icon button or link in [source] that deletes, removes, discards
+/// or lets go of something and isn't red (§5 Buttons): a plain
+/// `MenuItemButton` (`DeleteMenuItem` is the red one), or an `AppIconButton`
+/// or `CardLink` without its destructive option. Each is "path: words".
+List<String> plainDeletes(String path, String source) {
+  final call = RegExp(r'\b(MenuItemButton|AppIconButton|CardLink)\(');
+  final deletes = RegExp(r'^(Delete|Remove|Discard|Let go)\b');
+  final red = RegExp(
+    r'AppIconButtonVariant\.destructive|destructive:\s*(?!false)',
+  );
+  final found = <String>[];
+  for (final m in call.allMatches(source)) {
+    // The call's arguments, up to its closing parenthesis; parentheses
+    // inside a string don't count.
+    var depth = 1, i = m.end;
+    var quoted = false;
+    while (i < source.length && depth > 0) {
+      final ch = source[i];
+      if (ch == "'" && source[i - 1] != r'\') quoted = !quoted;
+      if (!quoted && ch == '(') depth++;
+      if (!quoted && ch == ')') depth--;
+      i++;
+    }
+    final args = source.substring(m.end, i - 1);
+    final words = [for (final s in _literal.allMatches(args)) s[1]!];
+    final label = words.where(deletes.hasMatch).firstOrNull;
+    if (label == null) continue;
+    if (m[1] == 'MenuItemButton' || !red.hasMatch(args)) {
+      found.add('$path: $label');
+    }
+  }
+  return found;
+}
 
 /// Rows of a screen that a screen reader reaches as a button but can't
 /// press: `Semantics(excludeSemantics: true)` over a `Pressable` drops the
@@ -168,6 +228,71 @@ void main() {
         r"import '[^']*(components|workspace|editorial|form_presentation)\.dart'",
       );
       expect(hits(older), isEmpty);
+    });
+
+    test('placeholders give an example (§5 Form field with help)', () {
+      // The kit passes its callers' hints through; the screens write them.
+      final hint = RegExp(r'\b(hintText|hint):');
+      final found = [
+        for (final f in realUseFiles())
+          if (!_path(f).startsWith('lib/design_system/'))
+            for (final (i, line) in f.readAsLinesSync().indexed)
+              for (final h in hint.allMatches(line))
+                for (final s in _literal.allMatches(line.substring(h.end)))
+                  if (!s[1]!.startsWith('Example: ') &&
+                      !labellessHints.any(s[1]!.startsWith) &&
+                      !emptyValues.contains(s[1]))
+                    '${_path(f)}:${i + 1}: ${s[1]}',
+      ];
+      expect(found, isEmpty);
+    });
+
+    test('the delete check catches a delete that isn’t red', () {
+      const source = '''
+        MenuItemButton(child: Text('Delete list'), onPressed: go),
+        DeleteMenuItem(label: 'Delete plan', onPressed: go),
+        AppIconButton(icon: Icons.close, tooltip: 'Remove step', onPressed: go),
+        AppIconButton(
+          tooltip: 'Remove this',
+          variant: AppIconButtonVariant.destructive,
+          onPressed: go,
+        ),
+        CardLink('Let go (keeps the original)', onPressed: go),
+        CardLink('Remove', destructive: true, onPressed: go),
+        AppIconButton(tooltip: 'Clear search', onPressed: go),
+      ''';
+      expect(plainDeletes('x', source), [
+        'x: Delete list',
+        'x: Remove step',
+        'x: Let go (keeps the original)',
+      ]);
+    });
+
+    test('deletes, removes and discards are red (§5 Buttons)', () {
+      expect([
+        for (final f in realUseFiles())
+          ...plainDeletes(_path(f), f.readAsStringSync()),
+      ], isEmpty);
+    });
+
+    test('tab labels capitalize each main word (§2)', () {
+      const minor = {'&', 'and', 'of', 'to', 'in', 'on', 'a', 'the'};
+      final labels = [
+        for (final t in OverviewTab.values) t.label,
+        ...moneyTabs,
+        for (final t in DebtsTab.values) t.label,
+        ...sharedTabs,
+        ...lifeTabs,
+        ...profileTabs,
+        ...settingsTabs,
+      ];
+      expect([
+        for (final l in labels)
+          if (l
+              .split(' ')
+              .any((w) => !minor.contains(w) && w[0] != w[0].toUpperCase()))
+            l,
+      ], isEmpty);
     });
   });
 

@@ -151,10 +151,15 @@ class CardLink extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.chevron = true,
+    this.destructive = false,
   });
   final String label;
   final VoidCallback onPressed;
   final IconData? icon;
+
+  /// Deletes, removes or lets go of something: the error color, like every
+  /// destructive action (0.8).
+  final bool destructive;
 
   /// Off inside a row that already ends in its own chevron. The link then
   /// ends flush with its text, so it lines up with an amount above it.
@@ -162,6 +167,7 @@ class CardLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
+    final ink = destructive ? Theme.of(context).colorScheme.error : c.primary;
     return TouchArea(
       onTap: onPressed,
       alignment: chevron ? Alignment.center : AlignmentDirectional.centerEnd,
@@ -183,18 +189,18 @@ class CardLink extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: Space.lg, color: c.primary),
+                Icon(icon, size: Space.lg, color: ink),
                 const SizedBox(width: Space.xxs),
               ],
               Flexible(
                 child: Text(
                   label,
                   style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: c.primary),
+                      ?.copyWith(color: ink),
                 ),
               ),
               if (icon == null && chevron)
-                Icon(Icons.chevron_right, size: Space.lg, color: c.primary),
+                Icon(Icons.chevron_right, size: Space.lg, color: ink),
             ],
           ),
         ),
