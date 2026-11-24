@@ -473,6 +473,8 @@ class _SharedPrivateFormState extends State<SharedPrivateForm>
     commandId: id,
     quietNotes: true,
     title: (r) => sharedRecordTitle(r.title),
+    // The record and its main rows; What changes folded (24 November).
+    summary: true,
   );
 
   Widget body(PrivateContext p) {

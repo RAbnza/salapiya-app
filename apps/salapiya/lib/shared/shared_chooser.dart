@@ -78,6 +78,50 @@ class SharedGroupChooser extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Windows has these in the header. A phone has them as a card of
+        // rows on top (picked 24 November), not small links under the
+        // groups.
+        if (android) ...[
+          PlacesCard(
+            key: const ValueKey('chooser-places'),
+            places: [
+              (
+                key: const ValueKey('chooser-create'),
+                icon: Icons.group_add_outlined,
+                title: 'Create a group',
+                line: 'Start one and add people',
+                onTap: onCreate,
+              ),
+              (
+                key: const ValueKey('chooser-join'),
+                icon: Icons.qr_code_2_outlined,
+                title: 'Join with a code',
+                line: 'From an invitation someone sent you',
+                onTap: onJoin,
+              ),
+            ],
+          ),
+          // A heading sets the groups apart from the rows above them (24
+          // November); written in sentence case, shown in capitals.
+          Padding(
+            padding: EdgeInsets.only(
+              top: Space.cardGapOf(context) + Space.sm,
+              bottom: Space.sm,
+              left: Space.xs,
+            ),
+            child: Semantics(
+              header: true,
+              label: 'Your groups',
+              excludeSemantics: true,
+              child: Text(
+                'Your groups'.toUpperCase(),
+                key: const ValueKey('chooser-heading'),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: CraftTheme.of(context).secondary),
+              ),
+            ),
+          ),
+        ],
         DashboardGrid(
           key: const ValueKey('shared-chooser'),
           cards: android
@@ -88,26 +132,6 @@ class SharedGroupChooser extends StatelessWidget {
                 ],
           stacked: [...cards, ?others],
         ),
-        // Windows has these in the header; phones have no action buttons there.
-        if (android) ...[
-          SizedBox(height: Space.cardGapOf(context)),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: Space.lg,
-            children: [
-              CardLink(
-                'Create a group',
-                key: const ValueKey('chooser-create'),
-                onPressed: onCreate,
-              ),
-              CardLink(
-                'Join with a code',
-                key: const ValueKey('chooser-join'),
-                onPressed: onJoin,
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }

@@ -273,7 +273,7 @@ class NotificationPanel extends StatelessWidget {
               ),
           ],
           if (!header && onSettings != null) ...[
-            const Divider(height: Space.lg),
+            const SectionRule(),
             _NoticeRow(
               key: const ValueKey('notices-settings'),
               icon: Icons.settings_outlined,

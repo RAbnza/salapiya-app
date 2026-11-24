@@ -727,7 +727,7 @@ void main() {
         await localTap(tester, submit());
         await localTap(tester, submit());
         expect(find.text('Debt added'), findsOneWidget);
-        expect(find.text('Schedule not saved'), findsOneWidget);
+        expect(find.textContaining('Schedule not saved'), findsOneWidget);
         expect(
           find.textContaining('it needs a connection to check your latest'),
           findsOneWidget,

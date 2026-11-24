@@ -121,7 +121,7 @@ void main() {
     await localTap(tester, submit());
     expect(find.textContaining('Step 2 of 2'), findsOneWidget);
     await localTap(tester, submit());
-    expect(find.text('Saved securely on this device.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
   }
 
   String? errorOn(WidgetTester tester, String key) {
@@ -629,7 +629,7 @@ void main() {
         await localTap(tester, submit());
         expect(find.textContaining('next 90 days'), findsOneWidget);
         await localTap(tester, submit());
-        expect(find.text('Dates added'), findsOneWidget);
+        expect(find.textContaining('Dates added'), findsOneWidget);
         final dates = saved('recurrenceGenerate');
         expect(dates.values['rule'], saved('recurrence').id);
         expect(dates.values['from'], civilToday());
@@ -650,7 +650,7 @@ void main() {
         await enter(tester, 'start', '2199-12-15');
         await localTap(tester, submit());
         await localTap(tester, submit());
-        expect(find.text('Dates not added'), findsOneWidget);
+        expect(find.textContaining('Dates not added'), findsOneWidget);
         expect(find.textContaining('Add to Upcoming'), findsOneWidget);
         expect(saved('recurrence').title, 'Far away');
         expect(
@@ -1042,7 +1042,7 @@ void main() {
           expect(find.text('Home Credit loan → HC phone loan'), findsOneWidget);
           expect(find.text('Personal loan → Installment loan'), findsOneWidget);
           await localTap(tester, submit());
-          expect(find.text('Saved securely on this device.'), findsOneWidget);
+          expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
           // Screens read the new labels; the record underneath is as it was.
           expect(c.snapshot.revision(id).title, 'HC phone loan');
           expect(

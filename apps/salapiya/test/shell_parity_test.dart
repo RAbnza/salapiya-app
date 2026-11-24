@@ -10,6 +10,7 @@ import 'package:salapiya/app/profile_utilities.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/app/title_bar.dart';
+import 'package:salapiya/design_system/craft.dart' show BrandMark;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -236,6 +237,75 @@ void main() {
     });
   });
 
+  group('Back on Android', () {
+    // Picked 24 November: Back goes to the section's start, then Money's,
+    // then leaves; the ← shows only away from a start, the logo on one.
+    Finder logo() => find.descendant(
+      of: find.byType(SalapiyaShell),
+      matching: find.byType(BrandMark),
+    );
+
+    androidTest('a section start has the logo and no ←; a tab away from it '
+        'has the ←, which goes to the start', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      final shell = shellOf(tester);
+      expect(shell.destination, AppDestination.money);
+      expect(key('shell-back'), findsNothing);
+      expect(logo(), findsWidgets);
+
+      await tapKey(tester, 'nav-life');
+      // Life's start: no ←, even though Money is behind it.
+      expect(shell.destination, AppDestination.life);
+      expect(key('shell-back'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
+      await tester.pumpAndSettle();
+      expect(shell.tab, 'Tasks');
+      expect(key('shell-back'), findsOneWidget);
+
+      await tapKey(tester, 'shell-back');
+      expect(shell.destination, AppDestination.life);
+      expect(shell.tab, 'Calendar');
+      expect(key('shell-back'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('the gesture: the section start, then Money’s, never '
+        'another section', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      final shell = shellOf(tester);
+      await tapKey(tester, 'nav-debts');
+      await tapKey(tester, 'nav-life');
+      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect((shell.destination, shell.tab), (AppDestination.life, 'Calendar'));
+      // Not back into Debts: straight to Money's start.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        (shell.destination, shell.tab),
+        (AppDestination.money, 'Accounts'),
+      );
+      expect(key('shell-back'), findsNothing);
+      expect(key('shell-forward'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('History says only "History", whatever the chip', (
+      tester,
+    ) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'nav-history');
+      await shellOf(tester).select(AppDestination.history, tab: 'Money');
+      await tester.pumpAndSettle();
+      expect(find.text('History · Money'), findsNothing);
+      // The chip is away from History's start, so the ← is there.
+      expect(key('shell-back'), findsOneWidget);
+    });
+  });
+
   group('Go to', () {
     androidTest('a full-screen page that filters and opens', (tester) async {
       await pumpDemo(tester);
@@ -455,30 +525,34 @@ void main() {
         'More',
         'Calculator',
       ]);
+      // Each short-list row sits under its own group's heading.
+      expect(find.text('LOG'), findsOneWidget);
+      expect(find.text('CARDS AND ACCOUNTS'), findsOneWidget);
+      expect(find.text('UTILITIES'), findsOneWidget);
+      // More shows the whole list in place, nothing twice (24 November).
       await tapKey(tester, 'new-more');
       expect(sheetRows(tester), [
         'Log expense',
         'Log income',
         'Log a transfer',
-        'Add account',
-        'More',
         'Log a card payment',
         'Log a debt payment',
         'Add a budget',
         'Add a goal',
         'Add a recurring item',
         'Add a card',
+        'Add account',
         'Import a file',
         'Attach a file',
+        'Fewer',
         'Calculator',
       ]);
       // Each heading sits between its group and the one before.
       for (final (heading, after, first) in [
-        // The More row's key is lower case, as its own.
-        ('Log', 'more', 'Log a card payment'),
         ('Plan', 'Log a debt payment', 'Add a budget'),
         ('Cards and accounts', 'Add a recurring item', 'Add a card'),
-        ('Import and files', 'Add a card', 'Import a file'),
+        ('Import and files', 'Add account', 'Import a file'),
+        ('Utilities', 'more', 'calculator'),
       ]) {
         final top = tester.getTopLeft(key('new-heading-$heading')).dy;
         expect(top, lessThan(tester.getTopLeft(key('new-$first')).dy));
@@ -493,7 +567,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
-      // History's New is one group, so no heading.
+      // History's New is one group, so no heading but Utilities.
       await tapKey(tester, 'nav-history');
       await tapKey(tester, 'shell-new');
       expect(find.byKey(const ValueKey('new-heading-Log')), findsNothing);

@@ -1472,9 +1472,10 @@ class GroceryListCard extends StatelessWidget {
   }
 }
 
-/// A phone's Groceries (picked 23 November): a card per open list, which
-/// opens it as its own page, so Back comes here; New list and Usual items;
-/// then Done and archived.
+/// A phone's Groceries (picked 23 November): New list and Usual items as a
+/// card of rows on top (picked 24 November), then a card per open list,
+/// which opens it as its own page, so Back comes here; then Done and
+/// archived.
 class _PhoneGroceries extends StatelessWidget {
   const _PhoneGroceries({required this.session, required this.source});
   final PrototypeSession session;
@@ -1485,25 +1486,33 @@ class _PhoneGroceries extends StatelessWidget {
     final g = source;
     final gap = SizedBox(height: Space.cardGapOf(context));
     final closed = g.lists.length - g.open.length;
-    final links = Wrap(
-      alignment: WrapAlignment.center,
-      spacing: Space.lg,
-      children: [
-        CardLink(
-          'New list',
+    final usual = g.usual.length;
+    final places = PlacesCard(
+      key: const ValueKey('grocery-places'),
+      places: [
+        (
           key: const ValueKey('grocery-new-list-link'),
-          onPressed: () => newGroceryList(context, session),
+          icon: Icons.add_shopping_cart_outlined,
+          title: 'New list',
+          line: 'For your next trip, empty or from usual items',
+          onTap: () => newGroceryList(context, session),
         ),
-        CardLink(
-          'Usual items',
+        (
           key: const ValueKey('grocery-usual-link'),
-          onPressed: () => openUsualItems(context, session),
+          icon: Icons.replay_outlined,
+          title: 'Usual items',
+          line: usual == 0
+              ? 'What you buy every time'
+              : '$usual ${usual == 1 ? 'item' : 'items'}',
+          onTap: () => openUsualItems(context, session),
         ),
       ],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        places,
+        gap,
         if (g.open.isEmpty) ...[
           SurfaceCard(
             child: Column(
@@ -1515,19 +1524,9 @@ class _PhoneGroceries extends StatelessWidget {
                   title: g.lists.isEmpty
                       ? 'No grocery lists yet'
                       : 'No list open',
-                  message: 'Make a list, then tick things off as you shop.',
-                  action: AppButton(
-                    'New list',
-                    key: const ValueKey('grocery-new-list'),
-                    onPressed: () => newGroceryList(context, session),
-                  ),
-                ),
-                Align(
-                  child: CardLink(
-                    'Usual items',
-                    key: const ValueKey('grocery-usual-link'),
-                    onPressed: () => openUsualItems(context, session),
-                  ),
+                  message:
+                      'Make a list with New list above, then tick '
+                      'things off as you shop.',
                 ),
               ],
             ),
@@ -1537,8 +1536,6 @@ class _PhoneGroceries extends StatelessWidget {
             if (n > 0) gap,
             GroceryListCard(session: session, source: g, list: l),
           ],
-          gap,
-          links,
         ],
         if (closed > 0) ...[
           gap,

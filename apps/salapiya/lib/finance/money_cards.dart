@@ -44,6 +44,7 @@ class AccountsCard extends StatefulWidget {
     this.cards,
     this.onCards,
     this.corner,
+    this.after = const [],
   });
   final List<AccountRow> rows, archived;
   final BigInt total;
@@ -56,6 +57,10 @@ class AccountsCard extends StatefulWidget {
   final (BigInt, BigInt)? cards;
   final VoidCallback? onCards;
   final Widget? corner;
+
+  /// Rows at the card's end, under the totals: a phone's Needs your
+  /// attention, so it isn't a card between the headline and the list.
+  final List<Widget> after;
   @override
   State<AccountsCard> createState() => _AccountsCardState();
 }
@@ -115,33 +120,58 @@ class _AccountsCardState extends State<AccountsCard> {
                 ),
       ],
       money: [if (!hidden) change, balance],
+      // A phone's row is two lines: the name and balance, then the kind
+      // (the share and this month are on the account's page).
       narrow: KeyedSubtree(
         key: ValueKey('row-account-${a.account.id}'),
-        child: AdaptiveRow(
-          leading: accountIcon(a.account.kind),
-          title: a.account.name,
-          subtitle: detailLine([
-            ..._accountParts(a),
-            if (!hidden && share != null) percentLabel(share),
-            if (!hidden) 'This month $change',
-          ]),
-          trailing: MoneyAmount(balance),
-          onTap: () => widget.onOpen(a.account.id),
-        ),
+        child: isDesktop(context)
+            ? AdaptiveRow(
+                leading: accountIcon(a.account.kind),
+                title: a.account.name,
+                subtitle: detailLine([
+                  ..._accountParts(a),
+                  if (!hidden && share != null) percentLabel(share),
+                  if (!hidden) 'This month $change',
+                ]),
+                trailing: MoneyAmount(balance),
+                onTap: () => widget.onOpen(a.account.id),
+              )
+            : AdaptiveRow(
+                amountUp: true,
+                leading: accountIcon(a.account.kind),
+                title: a.account.name,
+                subtitle: _account(a),
+                trailing: MoneyAmount(balance),
+                onTap: () => widget.onOpen(a.account.id),
+              ),
       ),
     );
   }
 
-  Widget line(String label, String value, {String? caption, Key? key}) {
+  Widget line(
+    String label,
+    String value, {
+    String? caption,
+    Key? key,
+    IconData? icon,
+    bool opens = false,
+  }) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.sm,
-        vertical: Space.xs,
-      ),
-      child: LabelAmount(
+    final phone = !isDesktop(context);
+    final size = ListRow.leadingSize(context);
+    final figures = LayoutBuilder(
+      builder: (context, box) => LabelAmount(
+        // On a phone the amount stays beside the label while a readable
+        // label fits next to it at its real width.
+        stackBelow: !phone
+            ? rowBase
+            : box.maxWidth <
+                  moneyColumnWidth(context, [value]) +
+                      Space.md +
+                      titleBase * MediaQuery.textScalerOf(context).scale(1)
+            ? double.infinity
+            : 0,
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -154,6 +184,39 @@ class _AccountsCardState extends State<AccountsCard> {
           ],
         ),
         amount: MoneyAmount(value),
+      ),
+    );
+    if (!phone) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.sm,
+          vertical: Space.xs,
+        ),
+        child: figures,
+      );
+    }
+    // A phone's totals line up with its rows: the label with the account
+    // names (an icon in the icons' column when it has one), the amount with
+    // the balances, and a chevron where the line opens something.
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(
+        horizontal: ListRow.horizontalPadding,
+        vertical: Space.sm,
+      ),
+      child: Row(
+        children: [
+          icon == null
+              ? SizedBox(width: size)
+              : Icon(icon, size: size, color: c.secondary),
+          const SizedBox(width: ListRow.leadingGap),
+          Expanded(child: figures),
+          const SizedBox(width: Space.sm),
+          opens
+              ? Icon(Icons.chevron_right, size: size, color: c.secondary)
+              : SizedBox(width: size),
+        ],
       ),
     );
   }
@@ -170,7 +233,11 @@ class _AccountsCardState extends State<AccountsCard> {
       caption: showing
           ? 'Archived accounts keep their history'
           : 'Balances today · largest first',
-      stackBelow: Space.xxxl * 10,
+      // A phone keeps Add account beside the title, unless the archived
+      // switch needs the room.
+      stackBelow: !isDesktop(context) && widget.archived.isEmpty
+          ? rowBase
+          : Space.xxxl * 10,
       corner: widget.corner,
       trailing: widget.available
           ? Wrap(
@@ -223,7 +290,10 @@ class _AccountsCardState extends State<AccountsCard> {
                     amount(widget.total),
                     key: const ValueKey('accounts-total'),
                   ),
-                  if (widget.cards case (final debt, final credit)?)
+                  // A phone has Card debt as its own card under this one: it
+                  // isn't where my money is (24 November).
+                  if (widget.cards case (final debt, final credit)?
+                      when isDesktop(context)) ...[
                     Semantics(
                       button: true,
                       child: Pressable(
@@ -235,9 +305,16 @@ class _AccountsCardState extends State<AccountsCard> {
                           caption: credit > BigInt.zero
                               ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
                               : 'Not counted in Available money',
+                          icon: Icons.credit_card_outlined,
+                          opens: widget.onCards != null,
                         ),
                       ),
                     ),
+                  ],
+                ],
+                if (widget.after.isNotEmpty) ...[
+                  Divider(height: 1, color: c.divider),
+                  ListGroup(leading: true, children: widget.after),
                 ],
               ],
             ),
@@ -251,29 +328,33 @@ class AttentionCard extends StatelessWidget {
   const AttentionCard({super.key, required this.tasks, required this.onOpen});
   final List<MoneyTask> tasks;
   final ValueChanged<MoneyTask> onOpen;
+
+  /// Its rows, which a phone puts at the end of Where your money is.
+  static List<Widget> rows(
+    List<MoneyTask> tasks,
+    ValueChanged<MoneyTask> onOpen,
+  ) => [
+    for (final t in tasks)
+      AdaptiveRow(
+        key: ValueKey('attention-${t.need.name}-${t.id}'),
+        leading: switch (t.need) {
+          MoneyNeed.belowZero => Icons.error_outline,
+          MoneyNeed.balanceCheck => Icons.fact_check_outlined,
+          MoneyNeed.drafts => Icons.drafts_outlined,
+        },
+        title: t.title,
+        subtitle: t.subtitle,
+        onTap: () => onOpen(t),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) => OverviewCard(
     title: 'Needs your attention',
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListGroup(
-          leading: true,
-          children: [
-            for (final t in tasks)
-              AdaptiveRow(
-                key: ValueKey('attention-${t.need.name}-${t.id}'),
-                leading: switch (t.need) {
-                  MoneyNeed.belowZero => Icons.error_outline,
-                  MoneyNeed.balanceCheck => Icons.fact_check_outlined,
-                  MoneyNeed.drafts => Icons.drafts_outlined,
-                },
-                title: t.title,
-                subtitle: t.subtitle,
-                onTap: () => onOpen(t),
-              ),
-          ],
-        ),
+        ListGroup(leading: true, children: rows(tasks, onOpen)),
         const ListEnd(key: ValueKey('attention-end')),
       ],
     ),

@@ -104,7 +104,7 @@ void main() {
     await localTap(tester, submit());
     expect(find.textContaining('Step 2 of 2'), findsOneWidget);
     await localTap(tester, submit());
-    expect(find.text('Saved securely on this device.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
   }
 
   /// The saved record kept every value the form started from: nothing it
@@ -1170,7 +1170,7 @@ void main() {
         await localTap(tester, submit());
         await localSettle(tester);
         // No saved screen: the page closed and the wanted form took over.
-        expect(find.text('Saved securely on this device.'), findsNothing);
+        expect(find.byKey(const ValueKey('form-saved')), findsNothing);
         expect(find.text('Log it'), findsOneWidget);
         expect(opened, [1]);
         expect(c.snapshot.accounts.single.name, 'Cash wallet');

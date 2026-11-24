@@ -18,9 +18,17 @@ class ListRow extends StatelessWidget {
     this.onTap,
     this.stackTrailing = false,
     this.titleEnd,
+    this.status,
+    this.statusColor,
   });
   final String title;
   final String? subtitle;
+
+  /// A status in words that starts the second line ("Overdue 3 days"),
+  /// in [statusColor] (`secondary` if null), before [subtitle]. A phone's
+  /// two-line row says its status this way instead of with a pill.
+  final String? status;
+  final Color? statusColor;
   final IconData? leading;
 
   /// The leading icon's color, such as a status tone; `secondary` if null.
@@ -57,8 +65,9 @@ class ListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final twoLine = subtitle != null;
+    final twoLine = subtitle != null || status != null;
     final compact = isDesktop(context);
+    final muted = text.bodySmall?.copyWith(color: c.secondary);
     final iconSize = leadingSize(context);
     return MergeSemantics(
       child: Semantics(
@@ -107,11 +116,25 @@ class ListRow extends StatelessWidget {
                         )
                       else
                         Text(title, style: text.titleSmall),
-                      if (twoLine)
-                        Text(
-                          subtitle!,
-                          style: text.bodySmall?.copyWith(color: c.secondary),
-                        ),
+                      if (status != null)
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: status,
+                                style: muted?.copyWith(
+                                  color: statusColor ?? c.secondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              if (subtitle?.isNotEmpty ?? false)
+                                TextSpan(text: ' · $subtitle'),
+                            ],
+                          ),
+                          style: muted,
+                        )
+                      else if (twoLine)
+                        Text(subtitle!, style: muted),
                       if (stackTrailing && trailing != null) ...[
                         const SizedBox(height: Space.xs),
                         Align(
@@ -162,5 +185,19 @@ class ListGroup extends StatelessWidget {
         row,
       ],
     ],
+  );
+}
+
+/// The line between groups of rows in a sheet (24 November): full width and
+/// thicker than a row's hairline, so it reads as a different thing, not a
+/// row divider that's the wrong length.
+class SectionRule extends StatelessWidget {
+  const SectionRule({super.key});
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: Space.lg + Space.xs,
+    // 2.5: 2 read the same as a row's 1 on a phone, 3 and 4 too heavy.
+    thickness: Space.xxs * 1.25,
+    color: CraftTheme.of(context).divider,
   );
 }

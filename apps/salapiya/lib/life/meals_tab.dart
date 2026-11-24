@@ -689,39 +689,37 @@ class _MealsPlaces extends StatelessWidget {
     final m = mealsOf(session);
     final p = currentPlan(m, today);
     String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
-    return SurfaceCard(
+    return PlacesCard(
       key: const ValueKey('meals-places'),
-      child: ListGroup(
-        children: [
-          AdaptiveRow(
-            key: const ValueKey('meals-prep-link'),
-            leading: Icons.kitchen_outlined,
-            title: 'Meal prep',
-            subtitle: p == null
-                ? 'Plan the cooking for a week or more'
-                : detailLine([p.name, planWhen(p)]),
-            onTap: () => openMealPrep(context, session),
-          ),
-          AdaptiveRow(
-            key: const ValueKey('meals-dishes-link'),
-            leading: Icons.menu_book_outlined,
-            title: 'Recipes',
-            subtitle: m.dishes.isEmpty
-                ? 'What you cook, with its calories added up'
-                : count(m.dishes.length, 'recipe', 'recipes'),
-            onTap: () => openDishes(context, session),
-          ),
-          AdaptiveRow(
-            key: const ValueKey('meals-foods-link'),
-            leading: Icons.egg_outlined,
-            title: 'Your ingredients',
-            subtitle: m.foods.isEmpty
-                ? 'Each with its calories, typed once'
-                : count(m.foods.length, 'ingredient', 'ingredients'),
-            onTap: () => openFoods(context, session),
-          ),
-        ],
-      ),
+      places: [
+        (
+          key: const ValueKey('meals-prep-link'),
+          icon: Icons.kitchen_outlined,
+          title: 'Meal prep',
+          line: p == null
+              ? 'Plan the cooking for a week or more'
+              : detailLine([p.name, planWhen(p)]),
+          onTap: () => openMealPrep(context, session),
+        ),
+        (
+          key: const ValueKey('meals-dishes-link'),
+          icon: Icons.menu_book_outlined,
+          title: 'Recipes',
+          line: m.dishes.isEmpty
+              ? 'What you cook, with its calories added up'
+              : count(m.dishes.length, 'recipe', 'recipes'),
+          onTap: () => openDishes(context, session),
+        ),
+        (
+          key: const ValueKey('meals-foods-link'),
+          icon: Icons.egg_outlined,
+          title: 'Your ingredients',
+          line: m.foods.isEmpty
+              ? 'Each with its calories, typed once'
+              : count(m.foods.length, 'ingredient', 'ingredients'),
+          onTap: () => openFoods(context, session),
+        ),
+      ],
     );
   }
 }

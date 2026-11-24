@@ -195,7 +195,7 @@ Future<void> localConfirm(WidgetTester tester) async {
   await localTap(tester, submit);
   await localWait(
     tester,
-    () => find.text('Saved securely on this device.').evaluate().isNotEmpty,
+    () => find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty,
   );
   await localTap(tester, find.text('Done'));
 }

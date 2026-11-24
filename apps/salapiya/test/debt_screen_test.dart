@@ -152,6 +152,10 @@ void main() {
           find.text(DateField.format(DateTime.parse(_offset(25)))),
           findsWidgets,
         );
+        // A phone folds About into Details (24 November).
+        if (find.byKey(const ValueKey('debt-details')).evaluate().isNotEmpty) {
+          await localTap(tester, find.byKey(const ValueKey('debt-details')));
+        }
         expect(find.text('Monthly'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('debt-more')));
         expect(find.text('Edit schedule'), findsOneWidget);
@@ -351,7 +355,7 @@ void main() {
         findsOneWidget,
       );
       await localTap(tester, find.byKey(const ValueKey('native-submit')));
-      expect(find.text('Schedule saved'), findsOneWidget);
+      expect(find.textContaining('Schedule saved'), findsOneWidget);
 
       final saved = controller.snapshot.current.firstWhere(
         (r) =>
@@ -474,7 +478,7 @@ void main() {
         expect(find.textContaining('3 payments of ₱2,000.00'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('native-submit')));
         expect(find.text('Debt added'), findsOneWidget);
-        expect(find.text('Schedule saved'), findsOneWidget);
+        expect(find.textContaining('Schedule saved'), findsOneWidget);
 
         final s = controller.snapshot;
         final debt = s.current.firstWhere((r) => r.title == 'Motorcycle loan');
@@ -524,7 +528,7 @@ void main() {
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
       await localTap(tester, find.byKey(const ValueKey('native-submit')));
       expect(find.text('Debt added'), findsOneWidget);
-      expect(find.text('Schedule saved'), findsNothing);
+      expect(find.textContaining('Schedule saved'), findsNothing);
       final debt = controller.snapshot.current.firstWhere(
         (r) => r.title == 'Plain loan',
       );
@@ -647,7 +651,7 @@ void main() {
         findsOneWidget,
       );
       await localTap(tester, find.byKey(const ValueKey('native-submit')));
-      expect(find.text('Schedule saved'), findsOneWidget);
+      expect(find.textContaining('Schedule saved'), findsOneWidget);
 
       final s = controller.snapshot;
       final debt = s.current.firstWhere((r) => r.title == 'Tuition loan');

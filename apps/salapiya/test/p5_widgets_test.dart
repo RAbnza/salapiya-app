@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
-import 'package:salapiya/design_system/kit/kit.dart' show AppTabs;
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
@@ -74,10 +73,8 @@ void main() {
             findsWidgets,
           );
           expect(tester.takeException(), isNull);
-          // A phone shows three tabs and More; Career is under it.
-          if (mobile) {
-            await localTap(tester, find.byKey(AppTabs.moreKey));
-          }
+          // A phone's tabs scroll sideways (24 November): bring Career in.
+          await tester.ensureVisible(find.text('Career').first);
           await localTap(tester, find.text('Career').first);
           await localTap(tester, find.text('Synthetic salary employer'));
           expect(find.text('12345.67'), findsNothing);

@@ -239,6 +239,17 @@ class _SharedScreenState extends State<SharedScreen> {
         onPeople: () => select('People'),
         onPayments: () => select('Payments'),
         onPage: () => flows.openBillsList(context, g),
+        onPair: (a, b) => flows.openPair(context, g, a, b),
+        onLog: cantAdd(source, g) == null && g.people.length > 1
+            ? (sender, recipient) => flows.logPayment(
+                context,
+                g,
+                sender: sender,
+                recipient: recipient,
+              )
+            : null,
+        onBalances: () => select('Balances'),
+        onWhoOwes: () => flows.openWhoOwes(context, g),
       );
     }
     if (tab == 'Payments') {

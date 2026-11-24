@@ -127,7 +127,12 @@ void main() {
               text: text,
               brightness: brightness,
             );
-            expect(find.byType(KpiTile), findsNWidgets(4));
+            // A phone keeps the one accent tile (picked 24 November).
+            expect(
+              find.byType(KpiTile),
+              findsNWidgets(platform == android ? 1 : 4),
+              reason: '$platform $width $text $brightness',
+            );
             await everyTab(tester, '$platform $width $text $brightness');
           }
         }
@@ -349,8 +354,8 @@ void main() {
       expect(find.byKey(const ValueKey('accounts-total')), findsNothing);
     });
 
-    testWidgets('the attention card sits beside the table and lists first '
-        'on phones', (tester) async {
+    testWidgets('the attention card sits beside the table; on phones its '
+        'rows close the accounts card', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440);
@@ -363,12 +368,60 @@ void main() {
       expect(side.top, table.top);
       expect(side.bottom, table.bottom);
       await show(tester, session, platform: android, width: 360);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('money-attention'))).dy,
-        lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('money-accounts'))).dy,
+      expect(find.byKey(const ValueKey('money-attention')), findsNothing);
+      final rows = find.descendant(
+        of: find.byKey(const ValueKey('money-accounts')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('attention-'),
         ),
       );
+      expect(rows, findsWidgets);
+    });
+
+    testWidgets('a phone: the accent, Needs you, the accounts, Recent, the '
+        'card of rows, then Charts folded', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'money-available',
+        'money-accounts',
+        'money-recent',
+        'money-places',
+        'money-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // In and Out are one line in the accent; what it counts is behind ⓘ.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('money-available')),
+          matching: find.byType(InfoControl),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('In ₱'), findsOneWidget);
+      expect(find.text('Cash and bank · card credit excluded'), findsNothing);
+      // Where your money is starts on the first screen.
+      expect(top('money-accounts'), lessThan(800));
+      // The ways into Money's pages are rows, not a corner menu.
+      expect(find.byKey(const ValueKey('money-accounts-menu')), findsNothing);
+      for (final key in const [
+        'money-categories',
+        'money-drafts',
+        'money-history',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // Charts are folded until asked for.
+      expect(find.byKey(const ValueKey('money-balance')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('money-charts')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('money-balance')), findsOneWidget);
     });
 
     testWidgets('a card header\'s link and menu center on each other', (

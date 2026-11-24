@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../connected/financial_contract.dart' show dependencySensitive;
 import '../design_system/kit/kit.dart';
+import '../design_system/kit/review.dart' show FormNote;
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
@@ -253,12 +254,11 @@ mixin FinanceFormFields<T extends StatefulWidget> on FormInputs<T> {
 
   /// What Review says about syncing, under the review itself.
   List<Widget> syncNotices() => [
-    if (c.connected) ...[
-      SizedBox(height: CompactForm.fieldGap(context)),
-      const InlineNotice(
+    // A small line, not a card: it's true of every save (24 November).
+    if (c.connected)
+      const FormNote(
         'On a connected profile, this waits to sync after you save.',
       ),
-    ],
     if (syncBlocked || rechecked || needsLatest)
       SizedBox(height: CompactForm.fieldGap(context)),
     if (syncBlocked)

@@ -88,8 +88,9 @@ Future<void> overviewPolishJourney(
             of: overview,
             matching: find.byKey(ValueKey('overview-$name')),
           );
+    // A phone keeps the one accent tile (Phone-first sections, 24 November).
     final tiles = android
-        ? [tile('available'), tile('in'), tile('out'), tile('due')]
+        ? [tile('available')]
         : [tile('available'), tile('spent'), tile('income'), tile('owed')];
     String? value(Finder tile) => tester
         .widget<MoneyAmount>(

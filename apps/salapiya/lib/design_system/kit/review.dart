@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'focus_ring.dart';
 import 'modals.dart';
 
 /// A form's Review step and saved state, moved from `form_presentation.dart`,
@@ -9,28 +10,150 @@ import 'modals.dart';
 
 /// Transport state is supplied separately from the local-save outcome.
 class FormSyncStatus extends StatelessWidget {
-  const FormSyncStatus({super.key, required this.state});
+  const FormSyncStatus({super.key, required this.state, this.line = false});
   final String? state;
+
+  /// A small line under a saved form's title card (24 November): "Synced",
+  /// or the state and what it means when it isn't synced yet.
+  final bool line;
   @override
-  Widget build(BuildContext context) => FormStatus(
-    title: switch (state) {
-      'pending' => 'Waiting to sync',
-      'accepted' => 'Reached the service',
-      'reconciled' => 'Synced',
-      'review' || 'restored' => 'Needs review',
-      _ => 'Sync status unknown',
-    },
-    message: switch (state) {
-      'pending' => 'Saved on this device. It syncs when there’s a connection.',
-      'accepted' => 'It shows as synced after the next download.',
-      'reconciled' => 'Saved on this device and synced.',
-      'review' => 'The service didn’t accept this change. It’s kept; check it on Profile › Connection.',
-      'restored' => 'This change came back with a restored backup. Check it on Profile › Connection before it’s sent.',
-      _ =>
-        'Saved on this device. Profile › Connection shows whether it synced.',
-    },
-    tone: state == 'reconciled' ? NoticeTone.success : NoticeTone.warning,
-  );
+  Widget build(BuildContext context) {
+    final status = FormStatus(
+      title: switch (state) {
+        'pending' => 'Waiting to sync',
+        'accepted' => 'Reached the service',
+        'reconciled' => 'Synced',
+        'review' || 'restored' => 'Needs review',
+        _ => 'Sync status unknown',
+      },
+      message: switch (state) {
+        'pending' =>
+          'Saved on this device. It syncs when there’s a connection.',
+        'accepted' => 'It shows as synced after the next download.',
+        'reconciled' => 'Saved on this device and synced.',
+        'review' => 'The service didn’t accept this change. It’s kept; check it on Profile › Connection.',
+        'restored' => 'This change came back with a restored backup. Check it on Profile › Connection before it’s sent.',
+        _ =>
+          'Saved on this device. Profile › Connection shows whether it synced.',
+      },
+      tone: state == 'reconciled' ? NoticeTone.success : NoticeTone.warning,
+    );
+    return !line
+        ? status
+        : FormNote(
+            state == 'reconciled'
+                ? status.title
+                : '${status.title}. ${status.message}',
+            tone: status.tone,
+          );
+  }
+}
+
+/// A small outcome line with its icon, under a saved form's one title card:
+/// what else happened ("Schedule saved", "Synced") without the title's
+/// weight (24 November).
+class FormNote extends StatelessWidget {
+  const FormNote(this.text, {super.key, this.tone = NoticeTone.information});
+  final String text;
+  final NoticeTone tone;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final (ink, _) = c.tone(tone);
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.xs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              switch (tone) {
+                NoticeTone.success => Icons.check_rounded,
+                NoticeTone.error => Icons.error_outline,
+                NoticeTone.warning => Icons.pending_actions_outlined,
+                _ => Icons.info_outline,
+              },
+              color: ink,
+              size: Space.lg,
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.text),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A Review step's or saved form's fold: "What changes" or "View details",
+/// closed until asked for, so the form's button shows without scrolling
+/// (24 November). The same look as a form's More details.
+class ReviewFold extends StatefulWidget {
+  const ReviewFold({
+    super.key,
+    required this.title,
+    required this.children,
+    this.open = false,
+  });
+  final String title;
+  final List<Widget> children;
+  final bool open;
+  @override
+  State<ReviewFold> createState() => _ReviewFoldState();
+}
+
+class _ReviewFoldState extends State<ReviewFold> {
+  late bool open = widget.open;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    void toggle() => setState(() => open = !open);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          onTap: toggle,
+          button: true,
+          expanded: open,
+          label: widget.title,
+          excludeSemantics: true,
+          child: Pressable(
+            key: ValueKey('review-fold-${widget.title}'),
+            onTap: toggle,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: hitTarget(context)),
+              child: Row(
+                children: [
+                  Icon(
+                    open ? Icons.expand_less : Icons.expand_more,
+                    size: Space.lg,
+                    color: c.primary,
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: c.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (open) ...widget.children,
+      ],
+    );
+  }
 }
 
 /// Presentation only: callers supply the authoritative outcome and recovery.
@@ -121,17 +244,22 @@ class ReviewRow extends StatelessWidget {
     super.key,
     this.detail,
     this.emphasis = false,
+    this.compact = false,
   });
   final String label, value;
   final String? detail;
   final bool emphasis;
+
+  /// A Review step's summary row: side by side down to a phone's width,
+  /// with less space around it.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Space.sm),
+      padding: EdgeInsets.symmetric(vertical: compact ? Space.xs : Space.sm),
       child: LayoutBuilder(
         builder: (context, bounds) {
           final labelWidget = Text(
@@ -154,7 +282,7 @@ class ReviewRow extends StatelessWidget {
               ],
             ],
           );
-          if (bounds.maxWidth < Space.xxxl * 10 ||
+          if (bounds.maxWidth < Space.xxxl * (compact ? 5 : 10) ||
               MediaQuery.textScalerOf(context).scale(1) > 1.5) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,

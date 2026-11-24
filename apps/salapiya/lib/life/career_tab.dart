@@ -412,38 +412,53 @@ class _LifeApplicationListState extends State<LifeApplicationList> {
             },
           ),
           const SizedBox(height: Space.md),
-          if (found.isEmpty)
-            EmptyState(
-              icon: Icons.work_outline,
-              title: narrowed
-                  ? 'Nothing matches that'
-                  : switch (hub.careerFilter) {
-                      ApplicationFilter.closed => 'Nothing closed yet',
-                      ApplicationFilter.archived => 'Nothing archived',
-                      _ => 'No applications yet',
-                    },
-              message: narrowed
-                  ? 'Try other words, or another filter.'
-                  : 'Applications you add show here.',
-            )
-          else ...[
-            AppTable(
-              columns: const [
-                (label: 'Company and role', flex: 4, width: null),
-                (label: 'Stage', flex: 3, width: null),
-                (label: 'Applied', flex: 2, width: null),
-                (label: 'Next step', flex: 3, width: null),
+          // A swipe on the list changes the filter; the filter's row and any
+          // search stay put (24 November).
+          SwipeChoices<ApplicationFilter>(
+            choices: ApplicationFilter.values,
+            selected: hub.careerFilter,
+            onSelected: (f) {
+              shown = page;
+              hub.setCareerFilter(f);
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (found.isEmpty)
+                  EmptyState(
+                    icon: Icons.work_outline,
+                    title: narrowed
+                        ? 'Nothing matches that'
+                        : switch (hub.careerFilter) {
+                            ApplicationFilter.closed => 'Nothing closed yet',
+                            ApplicationFilter.archived => 'Nothing archived',
+                            _ => 'No applications yet',
+                          },
+                    message: narrowed
+                        ? 'Try other words, or another filter.'
+                        : 'Applications you add show here.',
+                  )
+                else ...[
+                  AppTable(
+                    columns: const [
+                      (label: 'Company and role', flex: 4, width: null),
+                      (label: 'Stage', flex: 3, width: null),
+                      (label: 'Applied', flex: 2, width: null),
+                      (label: 'Next step', flex: 3, width: null),
+                    ],
+                    rows: [for (final r in found.take(shown)) row(context, r)],
+                  ),
+                  if (found.length > shown)
+                    ShowMore(
+                      left: found.length - shown,
+                      onPressed: () => setState(() => shown += page),
+                    )
+                  else
+                    const ListEnd(),
+                ],
               ],
-              rows: [for (final r in found.take(shown)) row(context, r)],
             ),
-            if (found.length > shown)
-              ShowMore(
-                left: found.length - shown,
-                onPressed: () => setState(() => shown += page),
-              )
-            else
-              const ListEnd(),
-          ],
+          ),
         ],
       ),
     );

@@ -3032,7 +3032,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       planLocal(c.snapshot, schedule);
       await c.store.commit(schedule);
       await c.reload();
-      scheduleNote = 'Payment schedule saved: $schedulePreview.';
+      scheduleNote = '$schedulePreview.';
     } catch (e) {
       scheduleFailed = true;
       final why = isSyncBlock(e)
@@ -3086,7 +3086,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       planLocal(c.snapshot, dates);
       await c.store.commit(dates);
       await c.reload();
-      scheduleNote = 'The next 90 days are in Upcoming.';
+      scheduleNote = 'the next 90 days are in Upcoming.';
     } catch (e) {
       scheduleFailed = true;
       final why = isSyncBlock(e)
@@ -3280,22 +3280,32 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       if (loading)
         const LinearProgressIndicator()
       else if (result != null) ...[
+        // One title card, what else happened as small lines, the rest under
+        // View details, so Done shows without scrolling (24 November).
         FormStatus(
+          key: const ValueKey('form-saved'),
           title: widget.replacing != null
               ? 'Changes saved'
               : savedTitles[widget.operation] ?? 'Saved',
-          message: 'Saved securely on this device.',
+          message:
+              FinancialReview.recordLine(
+                plan,
+                c.amount,
+                hidden: c.amountsHidden,
+              ) ??
+              'Saved securely on this device.',
           tone: NoticeTone.success,
         ),
         if (scheduleNote != null)
-          FormStatus(
-            title: addsDates
-                ? (scheduleFailed ? 'Dates not added' : 'Dates added')
-                : (scheduleFailed ? 'Schedule not saved' : 'Schedule saved'),
-            message: scheduleNote!,
+          FormNote(
+            // The outcome first: "Schedule saved: 10 payments of …".
+            scheduleFailed
+                ? '${addsDates ? 'Dates not added' : 'Schedule not saved'}. $scheduleNote'
+                : '${addsDates ? 'Dates added' : 'Schedule saved'}: $scheduleNote',
             tone: scheduleFailed ? NoticeTone.warning : NoticeTone.success,
           ),
-        if (c.connected) FormSyncStatus(state: c.synchronizationStates[id]),
+        if (c.connected)
+          FormSyncStatus(state: c.synchronizationStates[id], line: true),
         if (plan != null)
           FinancialReview(
             plan: plan!,
@@ -3305,6 +3315,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             commandId: id,
             details: reviewDetails,
             quietNotes: true,
+            receipt: true,
           ),
         if (plan == null)
           FormEvidence(children: [SelectableText('Change: $id')]),
@@ -3341,6 +3352,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         if (reviewed == null)
           ...(simplePayment ? paymentFields() : formFields())
         else ...[
+          // The record and its main rows, What changes folded, the notes as
+          // small lines (24 November).
           FinancialReview(
             plan: plan!,
             snapshot: reviewSnapshot!,
@@ -3349,21 +3362,18 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             commandId: id,
             details: reviewDetails,
             quietNotes: true,
+            summary: true,
           ),
-          if (schedulePreview != null) ...[
-            SizedBox(height: CompactForm.fieldGap(context)),
-            InlineNotice(
+          if (schedulePreview != null)
+            FormNote(
               recordType == 'installment'
-                  ? 'Installment plan to save: $schedulePreview.\nCheck these dates and amounts match your card issuer’s plan.'
-                  : 'Payment schedule to save: $schedulePreview.\nCheck these dates and amounts match your loan agreement or lender statement. A payment only counts toward a due date when you log it against that date.',
+                  ? 'Installment plan to save: $schedulePreview. Check these dates and amounts match your card issuer’s plan.'
+                  : 'Payment schedule to save: $schedulePreview. Check these dates and amounts match your loan agreement or lender statement. A payment only counts toward a due date when you log it against that date.',
             ),
-          ],
-          if (addsDates) ...[
-            SizedBox(height: CompactForm.fieldGap(context)),
-            const InlineNotice(
+          if (addsDates)
+            const FormNote(
               'Saving also adds the next 90 days to Upcoming. Nothing is logged when a date arrives.',
             ),
-          ],
           ...syncNotices(),
         ],
         SizedBox(height: CompactForm.groupGap(context)),

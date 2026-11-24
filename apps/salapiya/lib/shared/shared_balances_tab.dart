@@ -105,7 +105,7 @@ class SharedBalancesTab extends StatelessWidget {
               if (disputed > 0) '$disputed disputed',
             ].join(' · '),
     );
-    final pairs = _WhoOwesCard(
+    final pairs = WhoOwesCard(
       source: source,
       group: g,
       me: me,
@@ -165,9 +165,11 @@ Widget balancesUnavailable(SharedSource source) => NotAvailable(
       : 'This shows once your records are complete.',
 );
 
-/// Every pair after netting, the user's own first. Each row opens why.
-class _WhoOwesCard extends StatelessWidget {
-  const _WhoOwesCard({
+/// Every pair after netting, the user's own first. Each row opens why. A
+/// phone's Bills shows the first [limit] with "All balances" ([onAll]).
+class WhoOwesCard extends StatelessWidget {
+  const WhoOwesCard({
+    super.key,
     required this.source,
     required this.group,
     required this.me,
@@ -175,6 +177,8 @@ class _WhoOwesCard extends StatelessWidget {
     required this.onLog,
     required this.onPeople,
     required this.onPage,
+    this.limit,
+    this.onAll,
   });
   final SharedSource source;
   final SharedGroup group;
@@ -183,11 +187,18 @@ class _WhoOwesCard extends StatelessWidget {
   final void Function(String sender, String recipient)? onLog;
   final VoidCallback onPeople, onPage;
 
+  /// How many pairs to show; null shows every one.
+  final int? limit;
+
+  /// Opens Balances, closing a list cut to [limit].
+  final VoidCallback? onAll;
+
   @override
   Widget build(BuildContext context) {
     final g = group, amount = source.amount;
     final whole = source.complete && g.complete;
-    final rows = whole ? whoOwesRows(g, me) : const <SharedEdge>[];
+    final every = whole ? whoOwesRows(g, me) : const <SharedEdge>[];
+    final rows = limit == null ? every : every.take(limit!).toList();
     final sources = rows.isEmpty
         ? const <(String, String), (int, int)>{}
         : pairSources(g);
@@ -199,7 +210,7 @@ class _WhoOwesCard extends StatelessWidget {
       key: const ValueKey('balances-who-owes'),
       title: 'Who owes whom',
       caption: 'Confirmed payments only · what each pair owes after netting',
-      corner: rows.isEmpty
+      corner: rows.isEmpty || onAll != null
           ? null
           : CardMenu(
               key: const ValueKey('balances-who-owes-menu'),
@@ -277,7 +288,15 @@ class _WhoOwesCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const ListEnd(key: ValueKey('balances-who-owes-end')),
+                onAll == null
+                    ? const ListEnd(key: ValueKey('balances-who-owes-end'))
+                    : ListEnd(
+                        key: const ValueKey('balances-who-owes-end'),
+                        label: every.length > rows.length
+                            ? '${every.length - rows.length} more in Balances'
+                            : 'All balances',
+                        onPressed: onAll,
+                      ),
               ],
             ),
     );

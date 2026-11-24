@@ -779,42 +779,60 @@ class _SharedPaymentsCardState extends State<SharedPaymentsCard> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.xs,
-                  children: [
-                    for (final f in PaymentFilter.values)
-                      ChoiceChip(
-                        key: ValueKey('payment-filter-${f.name}'),
-                        label: Text(f.label),
-                        selected: filter == f,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          filter = f;
-                          shown = widget.pageSize;
-                        }),
-                      ),
-                  ],
+                // One line, scrolling sideways when it doesn't fit (24 November).
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MiniSegmented<PaymentFilter>(
+                    label: 'Show',
+                    options: [
+                      for (final f in PaymentFilter.values) (f, f.label),
+                    ],
+                    selected: filter,
+                    onSelected: (f) => setState(() {
+                      filter = f;
+                      shown = widget.pageSize;
+                    }),
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                    child: Text(
-                      'No payments here.',
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(color: c.secondary),
-                    ),
-                  )
-                else
-                  table,
-                if (rows.length > shown)
-                  ShowMore(
-                    left: rows.length - shown,
-                    onPressed: () => setState(() => shown += widget.pageSize),
-                  )
-                else
-                  const ListEnd(key: ValueKey('shared-payments-end')),
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<PaymentFilter>(
+                  choices: PaymentFilter.values,
+                  selected: filter,
+                  onSelected: (f) => setState(() {
+                    filter = f;
+                    shown = widget.pageSize;
+                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Space.lg,
+                          ),
+                          child: Text(
+                            'No payments here.',
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        )
+                      else
+                        table,
+                      if (rows.length > shown)
+                        ShowMore(
+                          left: rows.length - shown,
+                          onPressed: () =>
+                              setState(() => shown += widget.pageSize),
+                        )
+                      else
+                        const ListEnd(key: ValueKey('shared-payments-end')),
+                    ],
+                  ),
+                ),
               ],
             ),
     );

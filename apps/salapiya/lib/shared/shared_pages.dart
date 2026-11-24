@@ -1017,13 +1017,30 @@ class _BillPage extends StatelessWidget {
                 (history, 12, 12),
               ]
             : null,
-        stacked: [
-          how,
-          about,
-          payments,
-          if (refunds.isNotEmpty) refundCard,
-          history,
-        ],
+        // A phone folds About into Details, last (F16, picked 24 November);
+        // a narrow Windows window keeps its order.
+        stacked: isDesktop(context)
+            ? [
+                how,
+                about,
+                payments,
+                if (refunds.isNotEmpty) refundCard,
+                history,
+              ]
+            : [
+                how,
+                payments,
+                if (refunds.isNotEmpty) refundCard,
+                history,
+                FoldCard(
+                  key: const ValueKey('bill-details'),
+                  icon: Icons.info_outline,
+                  title: 'Details',
+                  summary:
+                      'Added by $creator · ${civilDay(r['date'] as String)}',
+                  children: [about],
+                ),
+              ],
       ),
     );
   }

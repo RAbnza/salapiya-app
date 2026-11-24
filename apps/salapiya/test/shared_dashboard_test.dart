@@ -230,6 +230,13 @@ void main() {
         await section(tester, session, platform: platform, width: width);
         expect(tester.takeException(), isNull);
         expect(find.textContaining('₱'), findsNothing);
+        // A phone folds the chart under Charts (picked 24 November).
+        if (platform == android) {
+          expect(find.text('Amounts hidden'), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('bills-charts')));
+          await tester.pump();
+          expect(find.textContaining('₱'), findsNothing);
+        }
         expect(find.text('Amounts hidden'), findsOneWidget);
         await section(
           tester,
@@ -243,6 +250,51 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
+  });
+
+  group('a phone', () {
+    testWidgets('Bills: where you stand, who owes whom, the bills, then '
+        'Charts folded', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'shared-standing',
+        'bills-who-owes',
+        'bills-$demoHouseholdId',
+        'bills-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // Who owes whom starts on the first screen (F22).
+      expect(top('bills-who-owes'), lessThan(700));
+      expect(find.byType(KpiTile), findsOneWidget);
+      expect(find.textContaining('Your part this month'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('balances-who-owes-end')),
+        findsOneWidget,
+      );
+      // The charts are folded until asked for.
+      expect(find.text('Who paid, whose part'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('bills-charts')));
+      await tester.pump();
+      expect(find.text('Who paid, whose part'), findsWidgets);
+    });
+
+    testWidgets('Windows keeps its four tiles and no Who owes whom on Bills', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      for (final width in const [720.0, 1440.0]) {
+        await section(tester, session, platform: windows, width: width);
+        expect(find.byType(KpiTile), findsNWidgets(4), reason: '$width');
+        expect(find.byKey(const ValueKey('bills-who-owes')), findsNothing);
+        expect(find.byKey(const ValueKey('bills-charts')), findsNothing);
+      }
+    });
   });
 
   group('states', () {
@@ -351,8 +403,12 @@ void main() {
       expect(find.text('1 to confirm'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('shared-switcher')));
       await tester.pumpAndSettle();
-      expect(find.text('Your groups'), findsOneWidget);
-      await tester.tap(find.text('Boracay trip'));
+      // A dropdown under a label, not every group listed (24 November).
+      expect(find.text('Choose a group'), findsOneWidget);
+      expect(find.byKey(const ValueKey('switch-about')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('switch-group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Boracay trip').last);
       await tester.pumpAndSettle();
       expect(find.text('Hotel, two nights'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -416,7 +472,7 @@ void main() {
     ) async {
       await open(tester);
       final table = find.byKey(const ValueKey('shared-payments-table'));
-      await tester.tap(find.byKey(const ValueKey('payment-filter-disputed')));
+      await tester.tap(find.byKey(const ValueKey(PaymentFilter.disputed)));
       await tester.pump();
       expect(
         find.descendant(of: table, matching: find.text('Disputed')),
@@ -426,7 +482,7 @@ void main() {
         find.descendant(of: table, matching: find.text('Confirmed')),
         findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('payment-filter-closed')));
+      await tester.tap(find.byKey(const ValueKey(PaymentFilter.closed)));
       await tester.pump();
       expect(
         find.descendant(of: table, matching: find.text('Cancelled')),

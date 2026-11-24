@@ -167,6 +167,11 @@ Future<void> polishFormJourney(WidgetTester tester) async {
     );
     await localSettle(tester);
     await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
+    // The Review step folds what changes (24 November).
+    await localTap(
+      tester,
+      find.byKey(const ValueKey('review-fold-What changes')),
+    );
     expect(
       find.text('Card debt'),
       findsOneWidget,
@@ -278,7 +283,7 @@ Future<void> uncertainFormJourney(WidgetTester tester) async {
     await localTap(tester, find.text('Check the result'));
     await localWait(
       tester,
-      () => find.text('Saved securely on this device.').evaluate().isNotEmpty,
+      () => find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty,
     );
     expect(controller!.snapshot.balance(wallet), BigInt.from(47500));
     expect(

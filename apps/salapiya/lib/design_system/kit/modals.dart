@@ -169,11 +169,15 @@ class ModalScaffold<T> extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(title, style: text.headlineSmall),
-          ),
-          const SizedBox(height: Space.dialogTitleGap),
+          // An empty title leaves the heading to the body (the profile sheet
+          // names its profile under the picture).
+          if (title.isNotEmpty) ...[
+            Semantics(
+              header: true,
+              child: Text(title, style: text.headlineSmall),
+            ),
+            const SizedBox(height: Space.dialogTitleGap),
+          ],
           Flexible(
             child: SingleChildScrollView(
               child: DefaultTextStyle.merge(

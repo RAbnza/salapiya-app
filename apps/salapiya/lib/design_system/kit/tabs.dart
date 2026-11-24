@@ -5,18 +5,19 @@ import 'package:flutter/rendering.dart';
 
 import '../theme.dart';
 import 'focus_ring.dart';
-import 'modals.dart';
-import 'rows.dart';
+import 'dashboard.dart' show TouchArea;
 
-/// Underline tabs that switch between views of one page. The selected tab
-/// is `primary` with a 2 px underline on the row's divider hairline; the row
-/// scrolls sideways when it doesn't fit. Each tab is `hitTarget` tall (32 on
-/// Windows, 48 on Android). Each tab's key is `ValueKey(value)`.
+/// Tabs that switch between views of one page. Each tab's key is
+/// `ValueKey(value)`.
 ///
-/// On a phone a row of more than [phoneMax] tabs shows the first three, then
-/// More, which opens a sheet listing the rest. While one of those is open
-/// the fourth tab reads its name, so the row always says where you are.
-/// Windows shows every tab.
+/// Windows: underline tabs. The selected tab is `primary` with a 2 px
+/// underline on the row's divider hairline; the row scrolls sideways when
+/// it doesn't fit. Each tab is `hitTarget` tall (32).
+///
+/// A phone (since 24 November, replacing three tabs and More): every tab
+/// as a pill in one line, the open one filled `primary`. The row scrolls
+/// sideways, fades at an edge with more beyond it, and brings the open
+/// pill into view. Each pill keeps a 48 touch area.
 class AppTabs<T> extends StatelessWidget {
   const AppTabs({
     super.key,
@@ -28,100 +29,68 @@ class AppTabs<T> extends StatelessWidget {
   final T selected;
   final ValueChanged<T> onSelected;
 
-  /// The most tabs a phone's row shows; with more, the last place is More.
-  static const phoneMax = 4;
-
-  /// More's key, whatever it reads.
-  static const moreKey = ValueKey('tabs-more');
-
-  Future<void> _more(BuildContext context, List<(T, String)> rest) async {
-    final chosen = await showAppSheet<(T,)>(
-      context,
-      title: 'More',
-      primary: null,
-      secondary: const ModalAction.cancel(label: 'Close'),
-      body: Builder(
-        builder: (sheet) => ListGroup(
-          children: [
-            for (final (value, label) in rest)
-              ListRow(
-                key: ValueKey('tabs-more-$label'),
-                title: label,
-                trailing: value == selected
-                    ? Icon(Icons.check, color: CraftTheme.of(sheet).primary)
-                    : null,
-                onTap: () => Navigator.pop(sheet, (value,)),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (chosen != null) onSelected(chosen.$1);
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final style = Theme.of(context).textTheme.labelLarge;
-    final folds = !isDesktop(context) && tabs.length > phoneMax;
-    final row = folds ? tabs.take(phoneMax - 1).toList() : tabs;
-    final rest = folds ? tabs.skip(phoneMax - 1).toList() : <(T, String)>[];
-    final inRest = rest.where((t) => t.$1 == selected).firstOrNull;
+    final phone = !isDesktop(context);
 
-    Widget tab({
+    Widget semantics({
       required Key key,
       required String label,
-      required String spoken,
       required bool on,
       required VoidCallback onTap,
-      bool opens = false,
+      required Widget child,
     }) => Semantics(
+      key: key,
       container: true,
       onTap: onTap,
       button: true,
       selected: on,
       inMutuallyExclusiveGroup: true,
-      label: spoken,
+      label: label,
       excludeSemantics: true,
-      child: _Reveal(
-        selected: on,
-        child: Pressable(
-          key: key,
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: hitTarget(context)),
-            padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  width: Space.xxs,
-                  color: on ? c.primary : Colors.transparent,
+      child: _Reveal(selected: on, child: child),
+    );
+
+    if (phone) {
+      return _PillRow(
+        children: [
+          for (final (i, (value, label)) in tabs.indexed) ...[
+            if (i > 0) const SizedBox(width: Space.sm),
+            semantics(
+              key: ValueKey(value),
+              label: label,
+              on: value == selected,
+              onTap: () => onSelected(value),
+              child: TouchArea(
+                onTap: () => onSelected(value),
+                child: Pressable(
+                  onTap: () => onSelected(value),
+                  radius: Radii.pill,
+                  color: value == selected ? c.primary : c.subtle,
+                  hoverColor: value == selected ? c.primary : null,
+                  border: c.highContrast ? Border.all(color: c.text) : null,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Space.md,
+                    vertical: Space.xs + Space.xxs,
+                  ),
+                  child: Text(
+                    label,
+                    style: style?.copyWith(
+                      color: value == selected ? c.onPrimary : c.text,
+                      fontWeight: value == selected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: style?.copyWith(
-                    color: on ? c.primary : c.secondary,
-                    fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                if (opens)
-                  Icon(
-                    Icons.expand_more,
-                    size: Space.lg,
-                    color: on ? c.primary : c.secondary,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+          ],
+        ],
+      );
+    }
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -132,30 +101,102 @@ class AppTabs<T> extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            for (final (i, (value, label)) in row.indexed) ...[
+            for (final (i, (value, label)) in tabs.indexed) ...[
               if (i > 0) const SizedBox(width: Space.md),
-              tab(
+              semantics(
                 key: ValueKey(value),
                 label: label,
-                spoken: label,
                 on: value == selected,
                 onTap: () => onSelected(value),
-              ),
-            ],
-            if (folds) ...[
-              const SizedBox(width: Space.md),
-              tab(
-                key: moreKey,
-                label: inRest?.$2 ?? 'More',
-                spoken: inRest == null
-                    ? 'More tabs'
-                    : '${inRest.$2}. More tabs',
-                on: inRest != null,
-                onTap: () => _more(context, rest),
-                opens: true,
+                child: Pressable(
+                  onTap: () => onSelected(value),
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: hitTarget(context)),
+                    padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: Space.xxs,
+                          color: value == selected
+                              ? c.primary
+                              : Colors.transparent,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: style?.copyWith(
+                        color: value == selected ? c.primary : c.secondary,
+                        fontWeight: value == selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A phone's pills in one line that scrolls sideways, fading at an edge
+/// with more beyond it, so the row reads as one that goes on.
+class _PillRow extends StatefulWidget {
+  const _PillRow({required this.children});
+  final List<Widget> children;
+  @override
+  State<_PillRow> createState() => _PillRowState();
+}
+
+class _PillRowState extends State<_PillRow> {
+  bool before = false, after = false;
+
+  bool update(ScrollMetrics m) {
+    final b = m.extentBefore > 0, a = m.extentAfter > 0;
+    if (b != before || a != after) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          before = b;
+          after = a;
+        });
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => update(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => update(n.metrics),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) {
+            final fade = rect.width <= 0
+                ? 0.0
+                : math.min(Space.xl / rect.width, .25);
+            return LinearGradient(
+              colors: [
+                before ? Colors.transparent : c.text,
+                c.text,
+                c.text,
+                after ? Colors.transparent : c.text,
+              ],
+              stops: [0, fade, 1 - fade, 1],
+            ).createShader(rect);
+          },
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: widget.children),
+          ),
         ),
       ),
     );
@@ -225,11 +266,8 @@ class PinnedTabs extends MultiChildRenderObjectWidget {
       : null;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => RenderPinnedTabs(
-    gap,
-    _position(context),
-    CraftTheme.of(context).canvas,
-  );
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderPinnedTabs(gap, _position(context), CraftTheme.of(context).canvas);
 
   @override
   void updateRenderObject(

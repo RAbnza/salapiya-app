@@ -60,11 +60,17 @@ String nextLine(DebtProgress d, Amount amount, {bool hidden = false}) {
   ].join(' · ');
 }
 
-/// Log payment, kept small: a card link.
-Widget logPaymentLink(String id, VoidCallback onPressed) => CardLink(
+/// Log payment, kept small: a card link. Under a phone's row it sits at
+/// the top of its touch area ([underRow]).
+Widget logPaymentLink(
+  String id,
+  VoidCallback onPressed, {
+  bool underRow = false,
+}) => CardLink(
   'Log payment',
   key: ValueKey('debt-log-$id'),
   onPressed: onPressed,
+  alignment: underRow ? AlignmentDirectional.topEnd : null,
 );
 
 const _logLabel = 'Log payment';
@@ -164,37 +170,86 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
           children: progress(d),
         ),
       ],
-      narrow: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            container: true,
-            onTap: () => widget.onOpen(d),
-            button: true,
-            label: spoken(d),
-            excludeSemantics: true,
-            child: Pressable(
-              key: ValueKey('row-debt-${d.debt.actionId}'),
-              onTap: () => widget.onOpen(d),
-              padding: const EdgeInsets.symmetric(
-                horizontal: ListRow.horizontalPadding,
-                vertical: Space.md,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LabelAmount(label: name, amount: owed),
-                  const SizedBox(height: Space.sm),
-                  ...progress(d),
-                ],
-              ),
+      // A phone's row opens the debt, whose page logs a payment, so it
+      // has no Log payment link of its own (24 November).
+      narrow: !isDesktop(context)
+          ? phoneRow(d, null)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  container: true,
+                  onTap: () => widget.onOpen(d),
+                  button: true,
+                  label: spoken(d),
+                  excludeSemantics: true,
+                  child: Pressable(
+                    key: ValueKey('row-debt-${d.debt.actionId}'),
+                    onTap: () => widget.onOpen(d),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: ListRow.horizontalPadding,
+                      vertical: Space.md,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LabelAmount(label: name, amount: owed),
+                        const SizedBox(height: Space.sm),
+                        ...progress(d),
+                      ],
+                    ),
+                  ),
+                ),
+                if (log != null)
+                  Align(alignment: AlignmentDirectional.centerEnd, child: log),
+              ],
             ),
+    );
+  }
+
+  /// A phone's row (picked 24 November): the name and what you owe, then
+  /// the status in words, the lender, the next date and the count logged.
+  /// Log payment stays at its end.
+  Widget phoneRow(DebtProgress d, Widget? log) {
+    final c = CraftTheme.of(context);
+    final lender = d.debt.values['lender'] ?? '';
+    final next = d.due.next;
+    final days = d.due.daysUntilNext;
+    final late = !d.paidOff && d.due.status == DebtDueStatus.overdue;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        KeyedSubtree(
+          key: ValueKey('row-debt-${d.debt.actionId}'),
+          child: AdaptiveRow(
+            amountUp: true,
+            title: d.debt.title,
+            status: late && days != null && days < 0
+                ? 'Overdue ${_plural(-days, 'day')}'
+                : d.statusLabel,
+            statusColor: late ? c.overdue.$1 : null,
+            // The status and lender, then when and how far along, each on
+            // its own line, so neither wraps mid-way (24 November).
+            subtitle: [
+              detailLine([if (lender.isNotEmpty) lender]),
+              detailLine([
+                if (!late && !d.paidOff && next != null)
+                  'Next ${civilLabel(next.$1.date)}',
+                if (d.scheduled && !d.paidOff) '${d.done} of ${d.total} logged',
+              ]),
+            ].where((l) => l.isNotEmpty).join('\n'),
+            trailing: MoneyAmount(
+              widget.amount(d.outstanding),
+              kind: MoneyKind.owed,
+            ),
+            onTap: () => widget.onOpen(d),
           ),
-          if (log != null)
-            Align(alignment: AlignmentDirectional.centerEnd, child: log),
-        ],
-      ),
+        ),
+        if (log != null)
+          Align(alignment: AlignmentDirectional.centerEnd, child: log),
+      ],
     );
   }
 
@@ -215,36 +270,42 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
               selected: filter,
               onSelected: (f) => setState(() => filter = f),
             ),
-      child: !widget.available
-          ? const NotAvailable(
-              'Debts show once your first download is complete.',
-            )
-          : widget.debts.isEmpty
-          ? EmptyState(
-              icon: Icons.account_balance_outlined,
-              title: 'No debts yet',
-              message: 'Add a debt you already have to see what you owe and what’s next.',
-              action: AppButton.secondary(
-                'Add a debt',
-                onPressed: widget.onAdd,
+      child: SwipeChoices<DebtFilter>(
+        // A swipe here changes the filter (24 November).
+        choices: DebtFilter.values,
+        selected: filter,
+        onSelected: (f) => setState(() => filter = f),
+        child: !widget.available
+            ? const NotAvailable(
+                'Debts show once your first download is complete.',
+              )
+            : widget.debts.isEmpty
+            ? EmptyState(
+                icon: Icons.account_balance_outlined,
+                title: 'No debts yet',
+                message: 'Add a debt you already have to see what you owe and what’s next.',
+                action: AppButton.secondary(
+                  'Add a debt',
+                  onPressed: widget.onAdd,
+                ),
+              )
+            : shown.isEmpty
+            ? const EmptyState(
+                icon: Icons.filter_alt_off_outlined,
+                title: 'No debts match this filter',
+                message: 'Choose All to see every debt.',
+              )
+            : AppTable(
+                key: const ValueKey('debts-table'),
+                columns: const [
+                  (label: 'Debt', flex: 4, width: null),
+                  (label: 'Progress', flex: 5, width: null),
+                ],
+                moneyColumns: const ['What you owe'],
+                actionLabel: _logLabel,
+                rows: [for (final d in shown) row(d)],
               ),
-            )
-          : shown.isEmpty
-          ? const EmptyState(
-              icon: Icons.filter_alt_off_outlined,
-              title: 'No debts match this filter',
-              message: 'Choose All to see every debt.',
-            )
-          : AppTable(
-              key: const ValueKey('debts-table'),
-              columns: const [
-                (label: 'Debt', flex: 4, width: null),
-                (label: 'Progress', flex: 5, width: null),
-              ],
-              moneyColumns: const ['What you owe'],
-              actionLabel: _logLabel,
-              rows: [for (final d in shown) row(d)],
-            ),
+      ),
     );
   }
 }

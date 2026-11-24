@@ -125,6 +125,7 @@ class ShellNavigation extends ChangeNotifier {
   ];
   bool get hasPages => _routes.isNotEmpty;
   bool get canGoBack => hasPages || _back.isNotEmpty;
+
   bool get canGoForward => !hasPages && _forward.isNotEmpty;
 
   /// Section › Tab › Page › …
