@@ -28,8 +28,9 @@ void main() {
             android ? 'destination-money' : 'destination-overview',
           ),
         );
+        // A phone's Money ends with Charts, folded (24 November).
         final last = android
-            ? find.byKey(const ValueKey('money-balance'))
+            ? find.byKey(const ValueKey('money-charts'))
             : find.textContaining('Tala logged');
         final dock = find.byKey(const ValueKey('floating-dock-surface'));
         final dockRect = platform == TargetPlatform.android
@@ -116,7 +117,7 @@ void main() {
         controller.jumpTo(controller.position.maxScrollExtent);
         await tester.pumpAndSettle();
         expect(
-          tester.getBottomLeft(find.byKey(const ValueKey('money-balance'))).dy,
+          tester.getBottomLeft(find.byKey(const ValueKey('money-charts'))).dy,
           lessThan(dock.top),
         );
       }

@@ -1232,7 +1232,8 @@ class OwedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final color = c.chartSeries[1];
+    // The theme's first series, purple, as the other charts (24 November).
+    final color = c.chartSeries.first;
     final now = owed.last.$2, before = owed[owed.length - 2];
     final change = now - before.$2;
     final peak = owed.reduce((a, b) => b.$2 > a.$2 ? b : a);

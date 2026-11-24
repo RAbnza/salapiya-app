@@ -346,102 +346,126 @@ class _SharedRecordsCardState extends State<SharedRecordsCard> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.xs,
-                  children: [
-                    for (final f in PrivateFilter.values)
-                      ChoiceChip(
-                        key: ValueKey('record-filter-${f.name}'),
-                        label: Text(f.label),
-                        selected: filter == f,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          filter = f;
-                          shown = widget.pageSize;
-                        }),
-                      ),
-                  ],
+                // One line, scrolling sideways when it doesn't fit (24 November).
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MiniSegmented<PrivateFilter>(
+                    label: 'Show',
+                    options: [
+                      for (final f in PrivateFilter.values) (f, f.label),
+                    ],
+                    selected: filter,
+                    onSelected: (f) => setState(() {
+                      filter = f;
+                      shown = widget.pageSize;
+                    }),
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                    child: Text(
-                      'Nothing here.',
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(color: c.secondary),
-                    ),
-                  )
-                else
-                  AppTable(
-                    key: const ValueKey('records-table'),
-                    columns: const [
-                      (label: 'Date', flex: 0, width: dateColumn),
-                      (label: 'What', flex: 3, width: null),
-                      (label: 'Where it stands', flex: 2, width: null),
-                    ],
-                    moneyColumns: const ['The group', 'My record'],
-                    rows: [
-                      for (final r in rows.take(shown))
-                        AppTableRow(
-                          id: '${r.kind.name}-${r.id}',
-                          money: [shownAmount(r.group), shownAmount(r.mine)],
-                          spoken: [
-                            r.title,
-                            r.kind.label,
-                            civilDay(r.date),
-                            r.state.label,
-                            'The group ${shownAmount(r.group)}',
-                            'My record ${shownAmount(r.mine)}',
-                          ].join(', '),
-                          onTap: () => widget.onOpen(r),
-                          cells: [
-                            Text(
-                              '${civilMonth(r.date)} ${DateTime.parse(r.date).day}',
-                              style: text.bodySmall?.copyWith(
-                                color: c.secondary,
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(r.title, style: text.titleSmall),
-                                Text(
-                                  r.kind.label,
-                                  style: text.bodySmall?.copyWith(
-                                    color: c.secondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: privatePill(r.state),
-                            ),
-                          ],
-                          narrow: AdaptiveRow(
-                            key: ValueKey('record-${r.kind.name}-${r.id}'),
-                            title: r.title,
-                            subtitle: detailLine([
-                              civilDay(r.date),
-                              r.kind.label,
-                              r.state.label,
-                            ]),
-                            trailing: MoneyAmount(shownAmount(r.group)),
-                            onTap: () => widget.onOpen(r),
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<PrivateFilter>(
+                  choices: PrivateFilter.values,
+                  selected: filter,
+                  onSelected: (f) => setState(() {
+                    filter = f;
+                    shown = widget.pageSize;
+                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Space.lg,
                           ),
+                          child: Text(
+                            'Nothing here.',
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        )
+                      else
+                        AppTable(
+                          key: const ValueKey('records-table'),
+                          columns: const [
+                            (label: 'Date', flex: 0, width: dateColumn),
+                            (label: 'What', flex: 3, width: null),
+                            (label: 'Where it stands', flex: 2, width: null),
+                          ],
+                          moneyColumns: const ['The group', 'My record'],
+                          rows: [
+                            for (final r in rows.take(shown))
+                              AppTableRow(
+                                id: '${r.kind.name}-${r.id}',
+                                money: [
+                                  shownAmount(r.group),
+                                  shownAmount(r.mine),
+                                ],
+                                spoken: [
+                                  r.title,
+                                  r.kind.label,
+                                  civilDay(r.date),
+                                  r.state.label,
+                                  'The group ${shownAmount(r.group)}',
+                                  'My record ${shownAmount(r.mine)}',
+                                ].join(', '),
+                                onTap: () => widget.onOpen(r),
+                                cells: [
+                                  Text(
+                                    '${civilMonth(r.date)} ${DateTime.parse(r.date).day}',
+                                    style: text.bodySmall?.copyWith(
+                                      color: c.secondary,
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(r.title, style: text.titleSmall),
+                                      Text(
+                                        r.kind.label,
+                                        style: text.bodySmall?.copyWith(
+                                          color: c.secondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: privatePill(r.state),
+                                  ),
+                                ],
+                                narrow: AdaptiveRow(
+                                  key: ValueKey(
+                                    'record-${r.kind.name}-${r.id}',
+                                  ),
+                                  title: r.title,
+                                  subtitle: detailLine([
+                                    civilDay(r.date),
+                                    r.kind.label,
+                                    r.state.label,
+                                  ]),
+                                  trailing: MoneyAmount(shownAmount(r.group)),
+                                  onTap: () => widget.onOpen(r),
+                                ),
+                              ),
+                          ],
                         ),
+                      if (rows.length > shown)
+                        ShowMore(
+                          left: rows.length - shown,
+                          onPressed: () =>
+                              setState(() => shown += widget.pageSize),
+                        )
+                      else
+                        const ListEnd(key: ValueKey('records-list-end')),
                     ],
                   ),
-                if (rows.length > shown)
-                  ShowMore(
-                    left: rows.length - shown,
-                    onPressed: () => setState(() => shown += widget.pageSize),
-                  )
-                else
-                  const ListEnd(key: ValueKey('records-list-end')),
+                ),
               ],
             ),
     );

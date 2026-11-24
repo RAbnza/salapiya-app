@@ -5,6 +5,7 @@ import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
+import 'package:salapiya/finance/debt_cards.dart' show AboutDebtCard;
 import 'package:salapiya/finance/debt_data.dart';
 import 'package:salapiya/finance/debt_demo.dart';
 import 'package:salapiya/finance/debt_screen.dart';
@@ -117,8 +118,13 @@ void main() {
     );
   }
 
-  Future<void> everyTab(WidgetTester tester, String label) async {
-    for (final tab in DebtsTab.values) {
+  Future<void> everyTab(
+    WidgetTester tester,
+    String label, {
+    required TargetPlatform platform,
+  }) async {
+    // A phone has no Payments tab (milestone 11).
+    for (final tab in debtsTabsShown(android: platform == android)) {
       await tester.ensureVisible(find.byKey(ValueKey(tab)));
       await tester.pump();
       await tester.tap(find.byKey(ValueKey(tab)));
@@ -144,8 +150,16 @@ void main() {
               text: text,
               brightness: brightness,
             );
-            expect(find.byType(KpiTile), findsNWidgets(4));
-            await everyTab(tester, '$platform $width $text $brightness');
+            // A phone keeps the one accent tile (picked 24 November).
+            expect(
+              find.byType(KpiTile),
+              findsNWidgets(platform == android ? 1 : 4),
+            );
+            await everyTab(
+              tester,
+              '$platform $width $text $brightness',
+              platform: platform,
+            );
           }
         }
       }
@@ -200,7 +214,7 @@ void main() {
         expect(find.text('Amount hidden'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         expect(find.textContaining('Amount hidden of'), findsNothing);
-        await everyTab(tester, 'hidden $platform $width');
+        await everyTab(tester, 'hidden $platform $width', platform: platform);
         session.togglePrivacy();
 
         session.select(OverviewScenario.incomplete);
@@ -211,7 +225,11 @@ void main() {
         );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
-        await everyTab(tester, 'incomplete $platform $width');
+        await everyTab(
+          tester,
+          'incomplete $platform $width',
+          platform: platform,
+        );
 
         session.select(OverviewScenario.empty);
         await show(tester, session, platform: platform, width: width);
@@ -220,7 +238,7 @@ void main() {
         expect(find.byKey(const ValueKey('debts-add-first')), findsOneWidget);
         expect(find.byKey(const ValueKey('debts-next')), findsNothing);
         expect(find.textContaining('₱0.00'), findsNothing);
-        await everyTab(tester, 'empty $platform $width');
+        await everyTab(tester, 'empty $platform $width', platform: platform);
         session.select(OverviewScenario.local);
       }
     });
@@ -271,14 +289,8 @@ void main() {
             ),
           )
           .dy;
+      // A phone has only the accent tile (picked 24 November).
       for (final (platform, width, rows) in const [
-        (
-          android,
-          412.0,
-          [
-            ['debts-overdue', 'debts-next'],
-          ],
-        ),
         (
           windows,
           1440.0,
@@ -299,7 +311,8 @@ void main() {
     ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      for (final (platform, width) in [(windows, 1440.0), (android, 360.0)]) {
+      // A phone's rows say the status in words (see the next test).
+      for (final (platform, width) in [(windows, 1440.0)]) {
         await show(tester, session, platform: platform, width: width);
         final yours = find.byKey(const ValueKey('debts-yours'));
         final lines = find.descendant(of: yours, matching: find.byType(Wrap));
@@ -338,6 +351,63 @@ void main() {
           }
         }
       }
+    });
+
+    testWidgets('a phone: the accent, the debts, the card of rows, then '
+        'Charts folded; two tabs', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'debts-owed',
+        'debts-yours',
+        'debts-places',
+        'debts-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // Your debts starts on the first screen.
+      expect(top('debts-yours'), lessThan(700));
+      expect(find.byKey(const ValueKey(DebtsTab.payments)), findsNothing);
+      expect(find.byKey(const ValueKey('debts-due-next')), findsNothing);
+      expect(find.byKey(const ValueKey('debts-menu')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('debts-owed')),
+          matching: find.byType(InfoControl),
+        ),
+        findsOneWidget,
+      );
+      // A two-line row: the amount on the name's line, the status in words.
+      final row = find.byKey(
+        ValueKey(
+          'row-debt-${overviewDebtProgress(demoSample(civilToday()), civilToday()).first.debt.actionId}',
+        ),
+      );
+      final name = find.descendant(of: row, matching: find.byType(Text)).first;
+      final amount = find.descendant(
+        of: row,
+        matching: find.byType(MoneyAmount),
+      );
+      expect(
+        (tester.getTopLeft(amount).dy - tester.getTopLeft(name).dy).abs(),
+        lessThan(Space.sm),
+      );
+      expect(
+        find.descendant(of: row, matching: find.byType(StatusPill)),
+        findsNothing,
+      );
+      // Charts are folded; Payments you logged opens as a page.
+      expect(find.byKey(const ValueKey('debts-owed-trend')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('debts-charts')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('debts-owed-trend')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('debts-payments-link')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('debts-payments-page')), findsOneWidget);
+      expect(find.byKey(const ValueKey('debts-payments')), findsOneWidget);
     });
 
     testWidgets('lists start at the top and say where they end', (
@@ -609,6 +679,40 @@ void main() {
   });
 
   group('details', () {
+    testWidgets('a phone folds About into Details, last; Windows keeps it '
+        'beside Payoff', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await detail(
+        tester,
+        session,
+        'Phone installment',
+        platform: android,
+        width: 412,
+      );
+      final fold = find.byKey(const ValueKey('debt-details'));
+      expect(fold, findsOneWidget);
+      expect(find.byType(AboutDebtCard), findsNothing);
+      expect(
+        tester.getTopLeft(fold).dy,
+        greaterThan(
+          tester.getTopLeft(find.byKey(const ValueKey('debt-activity'))).dy,
+        ),
+      );
+      await tester.tap(fold);
+      await tester.pump();
+      expect(find.byType(AboutDebtCard), findsOneWidget);
+      await detail(
+        tester,
+        session,
+        'Phone installment',
+        platform: windows,
+        width: 1440,
+      );
+      expect(find.byKey(const ValueKey('debt-details')), findsNothing);
+      expect(find.byType(AboutDebtCard), findsOneWidget);
+    });
+
     testWidgets('a scheduled debt shows progress, payments and history', (
       tester,
     ) async {

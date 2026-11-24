@@ -79,7 +79,21 @@ Widget? lifePill(LifeRow r) => r.money
     ? duePill(DebtDueStatus.dueToday)
     : null;
 
-/// One row of a list.
+/// A phone row's status in words, and whether it's late: what the pill
+/// says on Windows, with how late.
+(String, bool)? lifeStatus(LifeRow r) => r.late
+    ? ('Overdue ${_plural(-r.days, 'day')}', true)
+    : r.money
+    ? (r.status.label, false)
+    : r.past
+    ? ('Past', false)
+    : !r.event && r.days == 0
+    ? ('Due today', false)
+    : null;
+
+/// One row of a list. A phone's is two lines (F15, picked 24 November): the
+/// title with the amount at its end, then the status in words, the kind and
+/// when.
 Widget lifeRowTile(
   BuildContext context,
   LifeRow r,
@@ -87,6 +101,25 @@ Widget lifeRowTile(
   ValueChanged<LifeRow> onOpen, {
   bool date = true,
 }) {
+  if (!isDesktop(context)) {
+    final status = lifeStatus(r);
+    return AdaptiveRow(
+      key: ValueKey('life-row-${r.id}'),
+      amountUp: true,
+      leading: lifeIcon(r),
+      title: r.title,
+      status: status?.$1,
+      statusColor: status?.$2 ?? false
+          ? CraftTheme.of(context).overdue.$1
+          : null,
+      subtitle: detailLine([
+        lifeKindLabel(r),
+        ...lifeWhen(context, r, date: date),
+      ]),
+      trailing: r.money ? MoneyAmount(amount(r.amount!)) : null,
+      onTap: () => onOpen(r),
+    );
+  }
   return AdaptiveRow(
     key: ValueKey('life-row-${r.id}'),
     leading: lifeIcon(r),
@@ -136,6 +169,7 @@ class LifeRowsCard extends StatelessWidget {
     this.limit = 6,
     this.onMore,
     this.date = true,
+    this.after = const [],
   });
   final String title;
   final String? caption;
@@ -151,6 +185,10 @@ class LifeRowsCard extends StatelessWidget {
 
   /// Off in a card that's already about one day.
   final bool date;
+
+  /// Rows after the list's own, such as a phone's "2 money dues are
+  /// overdue" on Overdue.
+  final List<Widget> after;
   @override
   Widget build(BuildContext context) {
     final left = rows.length - limit;
@@ -159,7 +197,7 @@ class LifeRowsCard extends StatelessWidget {
       title: title,
       caption: caption,
       corner: corner,
-      child: rows.isEmpty
+      child: rows.isEmpty && after.isEmpty
           ? empty
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,6 +207,7 @@ class LifeRowsCard extends StatelessWidget {
                   children: [
                     for (final r in shown)
                       lifeRowTile(context, r, amount, onOpen, date: date),
+                    ...after,
                   ],
                 ),
                 if (shown.any((r) => r.money)) const LifeMoneyNote(),

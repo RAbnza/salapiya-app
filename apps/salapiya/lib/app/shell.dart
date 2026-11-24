@@ -17,6 +17,7 @@ import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
+import 'release_identity.dart' show salapiyaReleaseVersion;
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
@@ -29,6 +30,7 @@ import '../features/life/presentation/life_screen.dart';
 import '../features/life/application/life_controller.dart';
 import '../local/local_runtime.dart';
 import '../local/local_finance_controller.dart';
+import '../finance/debt_screen.dart' show debtsTabsShown;
 import '../finance/finance_screen.dart';
 import '../finance/money_editor.dart';
 import '../life/life_controller.dart';
@@ -325,41 +327,68 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   Future<void> profileSheet() async {
     final chosen = await showAppSheet<SidebarLink>(
       context,
-      title: session.profile.name,
+      // The picture and the name head the sheet (picked 24 November).
+      title: '',
       body: Builder(
         builder: (sheet) {
+          final text = Theme.of(sheet).textTheme;
           ListRow row(SidebarLink link) => ListRow(
             key: ValueKey('profile-menu-${link.label}'),
             title: link.label,
             leading: link.icon,
-            trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.pop(sheet, link),
           );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  ProfileInitial(name: session.profile.name),
-                  const SizedBox(width: Space.md),
-                  Expanded(
-                    child: Text(
-                      status.label,
-                      style: Theme.of(sheet).textTheme.bodyMedium
-                          ?.copyWith(color: CraftTheme.of(sheet).secondary),
-                    ),
-                  ),
-                ],
+              // Centred, a picture's size: the profile picture milestone
+              // puts a photo here.
+              Center(
+                child: ProfileInitial(
+                  key: const ValueKey('profile-sheet-picture'),
+                  name: session.profile.name,
+                  size: Space.xxxl + Space.lg,
+                ),
+              ),
+              const SizedBox(height: Space.sm),
+              Semantics(
+                header: true,
+                child: Text(
+                  session.profile.name,
+                  textAlign: TextAlign.center,
+                  style: text.titleLarge,
+                ),
+              ),
+              const SizedBox(height: Space.xs),
+              Center(
+                child: SyncStatusButton(
+                  key: const ValueKey('profile-sheet-sync'),
+                  status: status,
+                  onTap: () => Navigator.pop(sheet, (
+                    label: 'Sync',
+                    icon: status.icon,
+                    onSelected: syncDetails,
+                  )),
+                ),
               ),
               const SizedBox(height: Space.sm),
               ListGroup(
                 leading: true,
                 children: [for (final link in profileLinks) row(link)],
               ),
-              const Divider(height: Space.lg),
+              const SectionRule(),
               ListGroup(
                 leading: true,
                 children: [for (final link in settingsLinks) row(link)],
+              ),
+              const SizedBox(height: Space.md),
+              Text(
+                'Salapiya ${salapiyaReleaseVersion.split('+').first}',
+                key: const ValueKey('profile-sheet-version'),
+                textAlign: TextAlign.center,
+                style: text.bodySmall?.copyWith(
+                  color: CraftTheme.of(sheet).secondary,
+                ),
               ),
             ],
           );
@@ -386,8 +415,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   Map<AppDestination, List<String>> get sectionTabs {
     return {
       AppDestination.money: moneyShownTabs(session),
-      // Debts' History tab became History › Debts (0.8).
-      AppDestination.debts: const ['Summary', 'Schedule', 'Payments'],
+      // Debts' History tab became History › Debts (0.8); a phone has no
+      // Payments tab (milestone 11), its cards are a page.
+      AppDestination.debts: [
+        for (final t in debtsTabsShown(android: !isDesktop(context))) t.label,
+      ],
       AppDestination.shared: const [
         'Bills',
         'Payments',
@@ -946,31 +978,22 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Pay credit card': 1,
   };
 
-  /// Android: New's bottom sheet (the dock's last slot). Each group under its
-  /// heading (none when there's only one), then the calculator after a
-  /// divider. Money's is long, so it shows Log expense and Log income, then
-  /// Log a transfer and Add account, and the rest under More, which opens in
-  /// place (F12).
+  /// Android's New: one scrolling list, every group under its heading, then
+  /// a section line and Calculator under Utilities (24 November). Money's is
+  /// long, so it opens on Log expense, Log income, Log a transfer and Add
+  /// account, each under its own group's heading, and More shows the whole
+  /// list in place (F12).
   Future<void> showNewSheet() async {
     final all = newGroups;
     final money = navigation.destination == AppDestination.money;
     const top = {'Add expense', 'Record income'};
     const pinned = {'Transfer money', 'account'};
-    final firstItems = [
-      for (final g in all)
-        for (final item in g.items)
-          if (top.contains(item.$1)) item,
-    ];
-    final pinnedItems = [
-      for (final g in all)
-        for (final item in g.items)
-          if (pinned.contains(item.$1)) item,
-    ];
-    final rest = <NewGroup>[
+    // Money's short list keeps each item under its own group's heading.
+    final short = <NewGroup>[
       for (final g in all)
         if ([
               for (final item in g.items)
-                if (!top.contains(item.$1) && !pinned.contains(item.$1)) item,
+                if (top.contains(item.$1) || pinned.contains(item.$1)) item,
             ]
             case final items when items.isNotEmpty)
           (heading: g.heading, items: items),
@@ -1010,32 +1033,42 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               rows(group.items),
             ],
           ];
+          // Every group under its heading; Money's opens on a short list
+          // and More shows the whole one, nothing twice; Calculator is
+          // under Utilities, after a section line (picked 24 November).
+          final hasMore =
+              short.expand((g) => g.items).length <
+              all.expand((g) => g.items).length;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!money || firstItems.isEmpty)
+              if (!money || short.isEmpty)
                 ...grouped(all)
               else ...[
-                rows(firstItems),
-                if (pinnedItems.isNotEmpty || rest.isNotEmpty)
-                  const Divider(height: Space.lg),
-                if (pinnedItems.isNotEmpty) rows(pinnedItems),
-                if (rest.isNotEmpty) ...[
+                ...grouped(more ? all : short),
+                if (hasMore)
                   ListGroup(
                     leading: true,
                     children: [
                       ListRow(
                         key: const ValueKey('new-more'),
-                        title: 'More',
+                        title: more ? 'Fewer' : 'More',
                         leading: more ? Icons.expand_less : Icons.expand_more,
                         onTap: () => setSheet(() => more = !more),
                       ),
                     ],
                   ),
-                  if (more) ...grouped(rest, first: false),
-                ],
               ],
-              const Divider(height: Space.lg),
+              const SectionRule(),
+              const _NewHeading(
+                'Utilities',
+                padding: EdgeInsets.fromLTRB(
+                  ListRow.horizontalPadding,
+                  0,
+                  ListRow.horizontalPadding,
+                  Space.xs,
+                ),
+              ),
               ListGroup(
                 leading: true,
                 children: [
@@ -1108,15 +1141,43 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         : FinancialEditor(controller: finance, action: action);
   }
 
-  /// System Back and Esc: close the top page; on Android, return to Money
-  /// (home) before leaving the app.
+  /// System Back and Esc: close the top page. On Android (picked 24
+  /// November), then go to the section's start, then to Money's start, then
+  /// leave the app. It never steps back into another section.
   void back(bool desktop) {
     if (navigation.hasPages) {
       navigation.navigatorKey.currentState?.maybePop();
     } else if (!desktop) {
-      select(navigation.home);
+      stepBack();
     }
   }
+
+  /// Where a section starts: its first shown tab (History's All chip).
+  String? startOf(AppDestination destination) =>
+      sectionTabs[destination]?.firstOrNull ??
+      ShellNavigation.defaultTabs[destination];
+
+  /// On a section's start: no ← there, and its logo instead.
+  bool get atStart {
+    final start = startOf(navigation.destination);
+    return start == null || navigation.tab == null || navigation.tab == start;
+  }
+
+  /// Android's ← and the system gesture with no page open: the section's
+  /// start, then Money's.
+  void stepBack() => atStart
+      ? navigation.select(
+          navigation.home,
+          tab: startOf(navigation.home),
+        )
+      : navigation.select(
+          navigation.destination,
+          tab: startOf(navigation.destination),
+        );
+
+  /// Whether Android's Back has somewhere to go before leaving the app.
+  bool get canStepBack =>
+      !atStart || navigation.destination != navigation.home;
 
   /// A section's own create actions, without the Log expense and Log income
   /// every New lists first: what a section's Windows header shows.
@@ -1420,15 +1481,21 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             ],
           )
         : _AppBarRow(
-            // Phones use the dock's names, so the bar keeps one row. History
-            // says which chip is on ("History · Debts").
-            title: navigation.destination == AppDestination.history
+            // Phones use the dock's names, so the bar keeps one row. A
+            // phone's History says only "History": its chips show the part
+            // (24 November); Windows below 600 says which chip is on.
+            title: desktop && navigation.destination == AppDestination.history
                 ? history.heading(HistoryPart.named(navigation.tab))
                 : width == WidthClass.compact
                 ? dockLabel(navigation.destination)
                 : navigation.destination.label,
-            logo: navigation.destination == AppDestination.overview,
+            // Android: the Salapiya mark on a section's start, the ← away
+            // from it (picked 24 November).
+            logo: desktop
+                ? navigation.destination == AppDestination.overview
+                : atStart,
             actions: actions,
+            onBack: !desktop && !atStart ? stepBack : null,
           );
     // The status row is as tall as its targets, and its spare height under
     // the pill is the header's gap on Android. On Windows the title bar
@@ -1621,9 +1688,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               calendar: lifeShownTabs(lifeHubOf(session)).contains('Calendar'),
             ),
             child: PopScope(
-              canPop:
-                  !paged &&
-                  (desktop || navigation.destination == navigation.home),
+              canPop: !paged && (desktop || !canStepBack),
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop) back(desktop);
               },
@@ -1834,10 +1899,14 @@ class _AppBarRow extends StatelessWidget {
     required this.title,
     required this.logo,
     required this.actions,
+    this.onBack,
   });
   final String title;
   final bool logo;
   final List<Widget> actions;
+
+  /// Android's ← at the start, while there's a step to go back to.
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -1849,6 +1918,7 @@ class _AppBarRow extends StatelessWidget {
         maxLines: 1,
       )..layout();
       final needed =
+          (onBack == null ? 0 : hitTarget(context)) +
           (logo ? Space.xl + Space.sm : 0) +
           painter.width +
           Space.sm +
@@ -1860,11 +1930,20 @@ class _AppBarRow extends StatelessWidget {
         child: Text(title, style: style),
       );
       const mark = BrandMark(size: Space.xl);
+      final back = onBack == null
+          ? null
+          : AppIconButton(
+              key: const ValueKey('shell-back'),
+              icon: Icons.arrow_back,
+              tooltip: 'Back',
+              onPressed: onBack,
+            );
       if (needed <= box.maxWidth) {
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: hitTarget(context)),
           child: Row(
             children: [
+              ?back,
               if (logo) ...[mark, const SizedBox(width: Space.sm)],
               Expanded(child: heading),
               const SizedBox(width: Space.sm),
@@ -1876,7 +1955,7 @@ class _AppBarRow extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [if (logo) mark, const Spacer(), ...actions]),
+          Row(children: [?back, if (logo) mark, const Spacer(), ...actions]),
           heading,
         ],
       );

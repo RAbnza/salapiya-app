@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../theme.dart';
 import 'buttons.dart';
 import 'charts.dart';
+import 'fields.dart' show InfoControl;
 import 'focus_ring.dart';
 import 'money.dart';
 import 'rows.dart';
@@ -152,10 +153,16 @@ class CardLink extends StatelessWidget {
     this.icon,
     this.chevron = true,
     this.destructive = false,
+    this.alignment,
   });
   final String label;
   final VoidCallback onPressed;
   final IconData? icon;
+
+  /// Where the link sits in its 48 touch area on a phone. A link under a
+  /// row passes `AlignmentDirectional.topEnd`, so the area's spare height
+  /// falls below it, not between it and the row.
+  final AlignmentGeometry? alignment;
 
   /// Deletes, removes or lets go of something: the error color, like every
   /// destructive action (0.8).
@@ -170,7 +177,9 @@ class CardLink extends StatelessWidget {
     final ink = destructive ? Theme.of(context).colorScheme.error : c.primary;
     return TouchArea(
       onTap: onPressed,
-      alignment: chevron ? Alignment.center : AlignmentDirectional.centerEnd,
+      alignment:
+          alignment ??
+          (chevron ? Alignment.center : AlignmentDirectional.centerEnd),
       child: Semantics(
         container: true,
         onTap: onPressed,
@@ -211,7 +220,7 @@ class CardLink extends StatelessWidget {
 
 /// A compact segmented control for 2–3 view options (§5 option picker):
 /// a `subtle` track with the selected segment raised on it.
-class MiniSegmented<T> extends StatelessWidget {
+class MiniSegmented<T> extends StatefulWidget {
   const MiniSegmented({
     super.key,
     required this.options,
@@ -226,17 +235,74 @@ class MiniSegmented<T> extends StatelessWidget {
   /// What the options choose, for screen readers ("Period").
   final String label;
   @override
+  State<MiniSegmented<T>> createState() => _MiniSegmentedState<T>();
+}
+
+/// The chosen option's white pill slides to the next choice (24 November),
+/// and a row that scrolls brings it into view, so a swipe on what the
+/// filter shows is followed here without the row itself moving.
+class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
+  final _stack = GlobalKey();
+  final _keys = <Object?, GlobalKey>{};
+  final _scroll = ScrollController();
+  Rect? _thumb;
+
+  GlobalKey _keyOf(T value) => _keys.putIfAbsent(value, GlobalKey.new);
+
+  /// Where the chosen option sits, once laid out.
+  void _measure({bool reveal = false}) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final option = _keyOf(widget.selected).currentContext
+            ?.findRenderObject();
+        final stack = _stack.currentContext?.findRenderObject();
+        if (option is! RenderBox || stack is! RenderBox || !option.hasSize) {
+          return;
+        }
+        final rect =
+            option.localToGlobal(Offset.zero, ancestor: stack) & option.size;
+        if (rect != _thumb) setState(() => _thumb = rect);
+        if (reveal && _scroll.hasClients) {
+          _scroll.position.ensureVisible(
+            option,
+            alignment: .5,
+            duration: Motion.of(context, Motion.short),
+            curve: Motion.enter,
+          );
+        }
+      });
+
+  @override
+  void didUpdateWidget(MiniSegmented<T> old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _measure(reveal: true);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme.labelMedium;
     final radius = Radii.controlOf(context);
+    final selected = widget.selected;
+    // Sizes can change with the text or the options: measure every build;
+    // it only rebuilds when the pill moved.
+    _measure();
+    final thumb = _thumb;
     // Scrolls sideways rather than shrink its text when it can't fit.
     return Semantics(
-      label: label,
+      label: widget.label,
       container: true,
       child: SingleChildScrollView(
+        controller: _scroll,
         scrollDirection: Axis.horizontal,
         child: Stack(
+          key: _stack,
           alignment: Alignment.center,
           children: [
             Positioned.fill(
@@ -250,43 +316,65 @@ class MiniSegmented<T> extends StatelessWidget {
                 ),
               ),
             ),
+            if (thumb != null)
+              AnimatedPositioned.fromRect(
+                rect: thumb,
+                duration: Motion.of(context, Motion.short),
+                curve: Motion.enter,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    border: Border.all(color: c.divider),
+                    borderRadius: BorderRadius.circular(radius - Space.xxs),
+                  ),
+                ),
+              ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final (value, name) in options)
+                for (final (value, name) in widget.options)
                   TouchArea(
-                    onTap: () => onSelected(value),
+                    onTap: () => widget.onSelected(value),
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xxs),
                       child: Semantics(
                         container: true,
-                        onTap: () => onSelected(value),
+                        onTap: () => widget.onSelected(value),
                         button: true,
                         selected: value == selected,
                         inMutuallyExclusiveGroup: true,
                         label: name,
                         excludeSemantics: true,
-                        child: Pressable(
-                          key: ValueKey(value),
-                          onTap: () => onSelected(value),
-                          radius: radius - Space.xxs,
-                          color: value == selected ? c.surface : null,
-                          border: value == selected
-                              ? Border.all(color: c.divider)
-                              : null,
-                          child: Container(
-                            height: Space.pointerTarget - Space.xs,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Space.md,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              name,
-                              style: text?.copyWith(
-                                color: value == selected ? c.text : c.secondary,
-                                fontWeight: value == selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                        child: KeyedSubtree(
+                          key: _keyOf(value),
+                          child: Pressable(
+                            key: ValueKey(value),
+                            onTap: () => widget.onSelected(value),
+                            radius: radius - Space.xxs,
+                            // Until the sliding pill is measured, the chosen
+                            // option draws its own.
+                            color: value == selected && thumb == null
+                                ? c.surface
+                                : null,
+                            border: value == selected && thumb == null
+                                ? Border.all(color: c.divider)
+                                : null,
+                            child: Container(
+                              height: Space.pointerTarget - Space.xs,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: Space.md,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                name,
+                                style: text?.copyWith(
+                                  color: value == selected
+                                      ? c.text
+                                      : c.secondary,
+                                  fontWeight: value == selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
                               ),
                             ),
                           ),
@@ -537,9 +625,14 @@ class KpiTile extends StatelessWidget with PairCard {
     this.labels = const [],
     this.compactSpark = false,
     this.footer,
+    this.info,
   });
   final IconData icon;
   final String label;
+
+  /// A footnote behind ⓘ beside the label, in place of [caption]'s line: a
+  /// phone keeps what a figure counts one tap away (F29).
+  final String? info;
 
   /// A link under the caption, such as Money's "You owe" on a phone.
   final Widget? footer;
@@ -599,6 +692,7 @@ class KpiTile extends StatelessWidget with PairCard {
                       ),
                     ),
                   ),
+                  if (info != null) InfoControl(label: label, message: info!),
                   if (onTap != null)
                     Icon(
                       Icons.chevron_right,
@@ -943,11 +1037,25 @@ class AdaptiveRow extends StatelessWidget {
     this.pill,
     this.onTap,
     this.narrowBelow = rowBase,
+    this.amountUp = false,
+    this.status,
+    this.statusColor,
   });
   final String title;
   final String? subtitle;
   final IconData? leading;
   final Widget? trailing;
+
+  /// A phone's two-line row (§5 List rows): the amount ([trailing], a
+  /// `MoneyAmount`) at the end of the title's line, so amounts line up, and
+  /// the status in words ([status]) starting the second line. [pill] isn't
+  /// shown. The amount drops under the text only when the title would be
+  /// left too narrow beside it (large text).
+  final bool amountUp;
+
+  /// See `ListRow.status`.
+  final String? status;
+  final Color? statusColor;
 
   /// The width, at 100% text, below which [trailing] moves under the text. A
   /// short link can stay beside it in a narrower row than an amount can.
@@ -961,10 +1069,16 @@ class AdaptiveRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      if (amountUp) return _amountUp(context, box.maxWidth);
       final status = pill ?? (trailing is StatusPill ? trailing : null);
       final rest = identical(status, trailing) ? null : trailing;
       final narrow = narrowAt(context, box.maxWidth, narrowBelow);
-      final onTitle = narrow && _fits(context, box.maxWidth, status);
+      // A pill with no amount beside it sits in the row's middle, as the
+      // chevron does, while the title keeps a readable width (24
+      // November); otherwise on the title's line.
+      final fits = narrow && _fits(context, box.maxWidth, status);
+      final middle = fits && rest == null;
+      final onTitle = fits && !middle;
       return ListRow(
         title: title,
         subtitle: subtitle,
@@ -984,10 +1098,34 @@ class AdaptiveRow extends StatelessWidget {
                 ],
               ),
         onTap: onTap,
-        stackTrailing: narrow,
+        stackTrailing: narrow && !middle,
       );
     },
   );
+
+  Widget _amountUp(BuildContext context, double width) {
+    final amount = trailing;
+    final icons = ListRow.leadingSize(context);
+    final room =
+        width -
+        ListRow.horizontalPadding * 2 -
+        (leading == null ? 0 : icons + ListRow.leadingGap) -
+        (onTap == null ? 0 : icons + Space.sm) -
+        Space.sm -
+        (amount is MoneyAmount ? moneyColumnWidth(context, [amount.text]) : 0);
+    final beside = amount == null || !narrowAt(context, room, titleBase);
+    return ListRow(
+      title: title,
+      subtitle: subtitle,
+      status: status,
+      statusColor: statusColor,
+      leading: leading,
+      titleEnd: beside ? amount : null,
+      trailing: beside ? null : amount,
+      stackTrailing: !beside,
+      onTap: onTap,
+    );
+  }
 
   /// Whether the title keeps a readable width with a pill on its line.
   bool _fits(BuildContext context, double width, Widget? status) {
@@ -1001,6 +1139,107 @@ class AdaptiveRow extends StatelessWidget {
         Space.sm -
         status.widthIn(context);
     return !narrowAt(context, room, titleBase);
+  }
+}
+
+/// One way into a section's own pages: its icon, name, what's there in a
+/// line ("3 recipes", the current plan) and where it goes.
+typedef Place = ({
+  Key? key,
+  IconData icon,
+  String title,
+  String line,
+  VoidCallback onTap,
+});
+
+/// A card of rows (§2 Section screen standard, approved 24 November): on a
+/// phone, the ways into a section's own pages, each a full-width row at
+/// least 48 tall with a chevron, never loose text links under the content.
+class PlacesCard extends StatelessWidget {
+  const PlacesCard({super.key, required this.places});
+  final List<Place> places;
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+    child: ListGroup(
+      children: [
+        for (final p in places)
+          AdaptiveRow(
+            key: p.key,
+            leading: p.icon,
+            title: p.title,
+            subtitle: p.line,
+            onTap: p.onTap,
+          ),
+      ],
+    ),
+  );
+}
+
+/// Cards folded behind one row (§2 Section screen standard): "Charts" on a
+/// phone's section screen, "Details" on a phone's page. Closed, it's a card
+/// with the icon, the title, a line saying what's inside and ⌄; a tap opens
+/// [children] under it, each its own card, so nothing nests.
+class FoldCard extends StatefulWidget {
+  const FoldCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.children,
+    this.summary,
+    this.open = false,
+  });
+  final IconData icon;
+  final String title;
+
+  /// What's inside, in a line ("Balance over time").
+  final String? summary;
+  final List<Widget> children;
+
+  /// Starts open.
+  final bool open;
+  @override
+  State<FoldCard> createState() => _FoldCardState();
+}
+
+class _FoldCardState extends State<FoldCard> {
+  late bool open = widget.open;
+
+  void toggle() => setState(() => open = !open);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          container: true,
+          button: true,
+          expanded: open,
+          label: [widget.title, ?widget.summary].join('. '),
+          onTap: toggle,
+          excludeSemantics: true,
+          child: SurfaceCard(
+            onTap: toggle,
+            child: ListRow(
+              leading: widget.icon,
+              title: widget.title,
+              subtitle: widget.summary,
+              trailing: Icon(
+                open ? Icons.expand_less : Icons.expand_more,
+                size: ListRow.leadingSize(context),
+                color: c.secondary,
+              ),
+            ),
+          ),
+        ),
+        if (open)
+          for (final child in widget.children) ...[
+            SizedBox(height: Space.cardGapOf(context)),
+            child,
+          ],
+      ],
+    );
   }
 }
 
@@ -1077,7 +1316,12 @@ class OverviewCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              // On a phone the corner's 48 touch area is taller than the
+              // title: centre them, so the icon sits level with it (24
+              // November). Windows' 32 controls start with the title.
+              crossAxisAlignment: isDesktop(context)
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
               children: [
                 Expanded(child: heading),
                 if (floating) const SizedBox(width: Space.target),

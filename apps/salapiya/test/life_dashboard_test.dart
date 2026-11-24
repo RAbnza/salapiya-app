@@ -101,7 +101,11 @@ void main() {
                 text: text,
                 brightness: brightness,
               );
-              expect(find.byType(KpiTile), findsNWidgets(4));
+              // A phone keeps the one accent tile (picked 24 November).
+              expect(
+                find.byType(KpiTile),
+                findsNWidgets(platform == android ? 1 : 4),
+              );
               clean(tester, '$agenda $platform $width $text $brightness');
             }
           }
@@ -973,7 +977,8 @@ void main() {
     testWidgets('tile values line up', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      for (final (platform, width) in sizes) {
+      // A phone has only the accent tile (picked 24 November).
+      for (final (platform, width) in sizes.where((s) => s.$1 == windows)) {
         await app(tester, life(session), platform: platform, width: width);
         final week = tester.getTopLeft(find.byKey(const ValueKey('life-week')));
         final late = tester.getTopLeft(
@@ -993,6 +998,56 @@ void main() {
                 .dy,
         };
         expect(tops, hasLength(1), reason: '$platform $width');
+      }
+    });
+
+    testWidgets('a phone: Today, the Month and day, Life\'s own overdue, '
+        'Coming up, then the card of rows', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(tester, life(session), platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final overdue = find.byKey(const ValueKey('life-overdue-card'));
+      final order = [
+        'life-today',
+        'life-month',
+        'life-day',
+        if (overdue.evaluate().isNotEmpty) 'life-overdue-card',
+        'life-coming',
+        'life-places',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // The Month starts on the first screen.
+      expect(top('life-month'), lessThan(600));
+      // Overdue lists Life's own things; money dues are one row to Debts
+      // (the demo has an overdue debt).
+      expect(overdue, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('life-overdue-money')),
+        findsOneWidget,
+      );
+      if (overdue.evaluate().isNotEmpty) {
+        expect(
+          find.descendant(of: overdue, matching: find.byType(MoneyAmount)),
+          findsNothing,
+        );
+      }
+      // Rows are two lines with the status in words, no pills.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('life-coming')),
+          matching: find.byType(StatusPill),
+        ),
+        findsNothing,
+      );
+      for (final key in const [
+        'life-week-link',
+        'life-retired-link',
+        'life-reminders-link',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
       }
     });
 

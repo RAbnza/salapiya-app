@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilMonth;
+import 'shared_balances_tab.dart' show WhoOwesCard;
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -18,6 +19,10 @@ class SharedBillsTab extends StatelessWidget {
     required this.onAdd,
     required this.onPeople,
     required this.onPayments,
+    required this.onPair,
+    required this.onLog,
+    required this.onBalances,
+    required this.onWhoOwes,
     this.onPage,
   });
   final SharedSource source;
@@ -31,6 +36,12 @@ class SharedBillsTab extends StatelessWidget {
 
   /// Opens the shareable list.
   final VoidCallback? onPage;
+
+  /// Who owes whom on a phone (F22): a pair's page, Log payment (null when
+  /// the group can't take one), Balances, and its shareable page.
+  final void Function(String a, String b) onPair;
+  final void Function(String sender, String recipient)? onLog;
+  final VoidCallback onBalances, onWhoOwes;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +76,17 @@ class SharedBillsTab extends StatelessWidget {
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         );
-    final where = standingTile(source, g, labels);
+    // A phone keeps the one accent tile, with your part this month as its
+    // last line (picked 24 November).
+    final where = standingTile(
+      source,
+      g,
+      labels,
+      line: android && whole && !source.hidden
+          ? 'Your part this month ${amount(monthPart(rows, month))} of '
+                '${amount(monthTotal(rows, month))}'
+          : null,
+    );
     final part = KpiTile(
       key: const ValueKey('shared-part'),
       labels: labels,
@@ -183,22 +204,54 @@ class SharedBillsTab extends StatelessWidget {
               (chart, side == null ? 7 : 12, 12),
               ?(side == null ? (who, 5, 12) : null),
             ],
-      // On phones Where you stand takes the full width; the next two pair up.
-      stacked: [
-        KeyedSubtree(child: where),
-        part,
-        spending,
-        ?attention,
-        bills,
-        who,
-        chart,
-      ],
+      // A phone's order, from its question (picked 24 November): where I
+      // stand, what needs me, who owes whom, the bills, then the charts
+      // folded. A narrow Windows window keeps its column.
+      stacked: !android
+          ? [
+              KeyedSubtree(child: where),
+              part,
+              spending,
+              ?attention,
+              bills,
+              who,
+              chart,
+            ]
+          : [
+              KeyedSubtree(child: where),
+              ?attention,
+              WhoOwesCard(
+                key: const ValueKey('bills-who-owes'),
+                source: source,
+                group: g,
+                me: me,
+                onPair: onPair,
+                onLog: onLog,
+                onPeople: onPeople,
+                onPage: onWhoOwes,
+                limit: 3,
+                onAll: onBalances,
+              ),
+              bills,
+              FoldCard(
+                key: const ValueKey('bills-charts'),
+                icon: Icons.show_chart,
+                title: 'Charts',
+                summary: 'Shared over time · Who paid, whose part',
+                children: [chart, who],
+              ),
+            ],
     );
   }
 }
 
 /// Where the user stands, the accent tile on Bills and Balances.
-KpiTile standingTile(SharedSource source, SharedGroup g, List<String> labels) {
+KpiTile standingTile(
+  SharedSource source,
+  SharedGroup g,
+  List<String> labels, {
+  String? line,
+}) {
   final amount = source.amount;
   final loaded = source.complete, whole = loaded && g.complete;
   final standing = sharedStanding(g, g.participant(source.actor ?? ''));
@@ -231,11 +284,14 @@ KpiTile standingTile(SharedSource source, SharedGroup g, List<String> labels) {
     change: hasAmount && whole ? StandingWords(standing.kind) : null,
     caption: !loaded
         ? null
-        : !g.complete
-        ? 'You’ve left this group, so this is only your earlier records.'
-        : standing.projected == null
-        ? 'Confirmed payments only'
-        : '${positionWords(standing.projected!, amount)} if waiting payments are confirmed',
+        : [
+            !g.complete
+                ? 'You’ve left this group, so this is only your earlier records.'
+                : standing.projected == null
+                ? 'Confirmed payments only'
+                : '${positionWords(standing.projected!, amount)} if waiting payments are confirmed',
+            ?line,
+          ].join('\n'),
   );
 }
 

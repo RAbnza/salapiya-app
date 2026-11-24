@@ -204,6 +204,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
 
   Widget dashboard(BuildContext context, DebtsSource source) {
     final android = !isDesktop(context);
+    // A phone has Summary and Schedule (F23, picked 24 November); Payments'
+    // cards are a page from Summary's card of rows.
+    final tabs = debtsTabsShown(android: android);
+    final tab = tabs.contains(this.tab) ? this.tab : DebtsTab.summary;
     final s = source.snapshot, today = source.today;
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
@@ -412,7 +416,25 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
               )
             : null,
         spark: trend ? [for (final p in owed) p.$2] : const [],
-        caption: 'Debts through today · cards are separate',
+        // A phone says what's late and what's next in one line, which opens
+        // Schedule, and what the figure counts behind ⓘ (F10, F29).
+        caption: !android
+            ? 'Debts through today · cards are separate'
+            : !complete
+            ? null
+            : [
+                if (overdue.isNotEmpty) '${overdue.length} overdue',
+                if (next.isEmpty)
+                  'Nothing scheduled'
+                else
+                  [
+                    overdue.isEmpty ? 'Next' : 'next',
+                    if (!hidden) amount(summary.nextTotal),
+                    civilLabel(next.first.date),
+                  ].join(' '),
+              ].join(' · '),
+        info: android ? 'Debts through today · cards are separate' : null,
+        onTap: android ? () => select(DebtsTab.schedule) : null,
       ),
       KpiTile(
         key: const ValueKey('debts-overdue'),
@@ -483,19 +505,23 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       onOpen: actions.openDebt,
       onLog: (d) => actions.logPayment(d, null),
       onAdd: actions.addDebt,
-      // Debts' History tab became History › Debts (0.8).
-      corner: CardMenu(
-        key: const ValueKey('debts-menu'),
-        tooltip: 'More',
-        items: [
-          MenuItemButton(
-            key: const ValueKey('debts-history'),
-            leadingIcon: const Icon(Icons.history),
-            onPressed: () => showHistory(context, part: HistoryPart.debts),
-            child: const Text('History'),
-          ),
-        ],
-      ),
+      // Debts' History tab became History › Debts (0.8). A phone has it in
+      // the card of rows.
+      corner: android
+          ? null
+          : CardMenu(
+              key: const ValueKey('debts-menu'),
+              tooltip: 'More',
+              items: [
+                MenuItemButton(
+                  key: const ValueKey('debts-history'),
+                  leadingIcon: const Icon(Icons.history),
+                  onPressed: () =>
+                      showHistory(context, part: HistoryPart.debts),
+                  child: const Text('History'),
+                ),
+              ],
+            ),
     );
     Widget dueNext() => DueNextCard(
       key: const ValueKey('debts-due-next'),
@@ -553,16 +579,65 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           (owedOverTime(), needs == null ? 12 : 7, 12),
           ?(needs == null ? null : (needs, 5, 12)),
         ],
-        // On phones What you owe takes the full width, sparkline beside its
-        // value; the other tiles pair up.
-        [
-          KeyedSubtree(child: tiles.first),
-          ...tiles.skip(1),
-          dueNext(),
-          yourDebts(),
-          ?needs,
-          owedOverTime(),
-        ],
+        // A phone's order, from its question (picked 24 November): the
+        // accent, the debts, what needs input, the ways into Debts' pages,
+        // then the chart folded. A narrow Windows window keeps its column.
+        !android
+            ? [
+                KeyedSubtree(child: tiles.first),
+                ...tiles.skip(1),
+                dueNext(),
+                yourDebts(),
+                ?needs,
+                owedOverTime(),
+              ]
+            : [
+                KeyedSubtree(child: tiles.first),
+                yourDebts(),
+                ?needs,
+                PlacesCard(
+                  key: const ValueKey('debts-places'),
+                  places: [
+                    (
+                      key: const ValueKey('debts-payments-link'),
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Payments you logged',
+                      line: switch (complete
+                          ? debtPaymentRows(s).length
+                          : null) {
+                        null => 'Shows once your records are complete',
+                        0 => 'No payments yet',
+                        1 => '1 payment',
+                        final n => '$n payments',
+                      },
+                      onTap: () => openDemoPage<void>(
+                        context,
+                        DebtPaymentsPage(
+                          listenable: widget.listenable,
+                          source: widget.source,
+                        ),
+                        'debts/payments',
+                        title: 'Payments you logged',
+                      ),
+                    ),
+                    (
+                      key: const ValueKey('debts-history'),
+                      icon: Icons.history,
+                      title: 'History',
+                      line: 'What you did in Debts',
+                      onTap: () =>
+                          showHistory(context, part: HistoryPart.debts),
+                    ),
+                  ],
+                ),
+                FoldCard(
+                  key: const ValueKey('debts-charts'),
+                  icon: Icons.show_chart,
+                  title: 'Charts',
+                  summary: 'What you owe over time',
+                  children: [owedOverTime()],
+                ),
+              ],
       );
     }
 
@@ -652,57 +727,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       );
     }
 
-    (List<GridCard>, List<Widget>) paymentsTab() {
-      final rows = complete ? debtPaymentRows(s) : const <DebtPaymentRow>[];
-      final open = rows.where((p) => p.left > BigInt.zero).toList();
-      final months = complete
-          ? paidByMonth(s, today)
-          : const <(String, BigInt)>[];
-      final paid = months.isEmpty ? BigInt.zero : months.last.$2;
-      final before = months.length < 2
-          ? BigInt.zero
-          : months[months.length - 2].$2;
-      final over = MonthBarsCard(
-        key: const ValueKey('debts-paid'),
-        title: 'Paid over time',
-        caption: 'Payments you logged, by month',
-        summary: 'Paid',
-        months: months,
-        amount: amount,
-        available: complete,
-        hidden: hidden,
-        emptyTitle: 'No payments yet',
-        emptyMessage: 'What you log on your debts each month shows here.',
-        stats: [
-          (label: 'This month', value: amount(paid), detail: null),
-          (label: 'Last month', value: amount(before), detail: null),
-          (
-            label: 'Paid down this month',
-            value: amount(paidDownBetween(s, monthStart(today), today)),
-            detail: 'Off what you owe',
-          ),
-        ],
-      );
-      final breakdowns = BreakdownsCard(
-        key: const ValueKey('debts-breakdowns'),
-        rows: open,
-        debts: debts,
-        amount: amount,
-        available: complete,
-        onBreakDown: (d, id) => actions.breakDown(d, id),
-      );
-      final history = PaymentHistoryCard(
-        key: const ValueKey('debts-payments'),
-        rows: rows,
-        amount: amount,
-        available: complete,
-        onOpen: actions.openRecord,
-      );
-      return (
-        [(over, 7, 12), (breakdowns, 5, 12), (history, 12, 12)],
-        [breakdowns, over, history],
-      );
-    }
+    (List<GridCard>, List<Widget>) paymentsTab() => debtPaymentCards(source);
 
     final (wide, stacked) = switch (tab) {
       DebtsTab.summary => summaryTab(),
@@ -719,13 +744,13 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         PinnedTabs(
           tabs: AppTabs<DebtsTab>(
             key: const ValueKey('debts-tabs'),
-            tabs: [for (final t in DebtsTab.values) (t, t.label)],
+            tabs: [for (final t in tabs) (t, t.label)],
             selected: tab,
             onSelected: select,
           ),
           gap: Space.cardGapOf(context) + Space.xs,
           child: SwipeTabs<DebtsTab>(
-            tabs: DebtsTab.values,
+            tabs: tabs,
             selected: tab,
             onSelected: select,
             child: Column(
@@ -747,6 +772,93 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       ],
     );
   }
+}
+
+/// Debts' tabs on this platform: a phone has no Payments tab (F23).
+List<DebtsTab> debtsTabsShown({required bool android}) =>
+    android ? const [DebtsTab.summary, DebtsTab.schedule] : DebtsTab.values;
+
+/// The Payments tab's cards: what was paid each month, what to break down,
+/// and every payment logged. A phone shows them as a page.
+(List<GridCard>, List<Widget>) debtPaymentCards(DebtsSource source) {
+  final s = source.snapshot, today = source.today;
+  final complete = source.complete, hidden = source.hidden;
+  final amount = source.amount, actions = source.actions;
+  final debts = complete
+      ? overviewDebtProgress(s, today)
+      : const <DebtProgress>[];
+  final rows = complete ? debtPaymentRows(s) : const <DebtPaymentRow>[];
+  final open = rows.where((p) => p.left > BigInt.zero).toList();
+  final months = complete ? paidByMonth(s, today) : const <(String, BigInt)>[];
+  final paid = months.isEmpty ? BigInt.zero : months.last.$2;
+  final before = months.length < 2 ? BigInt.zero : months[months.length - 2].$2;
+  final over = MonthBarsCard(
+    key: const ValueKey('debts-paid'),
+    title: 'Paid over time',
+    caption: 'Payments you logged, by month',
+    summary: 'Paid',
+    months: months,
+    amount: amount,
+    available: complete,
+    hidden: hidden,
+    emptyTitle: 'No payments yet',
+    emptyMessage: 'What you log on your debts each month shows here.',
+    stats: [
+      (label: 'This month', value: amount(paid), detail: null),
+      (label: 'Last month', value: amount(before), detail: null),
+      (
+        label: 'Paid down this month',
+        value: amount(paidDownBetween(s, monthStart(today), today)),
+        detail: 'Off what you owe',
+      ),
+    ],
+  );
+  final breakdowns = BreakdownsCard(
+    key: const ValueKey('debts-breakdowns'),
+    rows: open,
+    debts: debts,
+    amount: amount,
+    available: complete,
+    onBreakDown: (d, id) => actions.breakDown(d, id),
+  );
+  final history = PaymentHistoryCard(
+    key: const ValueKey('debts-payments'),
+    rows: rows,
+    amount: amount,
+    available: complete,
+    onOpen: actions.openRecord,
+  );
+  return (
+    [(over, 7, 12), (breakdowns, 5, 12), (history, 12, 12)],
+    [breakdowns, over, history],
+  );
+}
+
+/// Payments you logged, as a page: a phone's way to the Payments tab's
+/// cards, from Summary's card of rows.
+class DebtPaymentsPage extends StatelessWidget {
+  const DebtPaymentsPage({
+    super.key,
+    required this.listenable,
+    required this.source,
+  });
+  final Listenable listenable;
+  final DebtsSource Function(BuildContext context) source;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: listenable,
+    builder: (context, _) {
+      final (wide, stacked) = debtPaymentCards(source(context));
+      return SectionPage(
+        title: 'Payments you logged',
+        child: DashboardGrid(
+          key: const ValueKey('debts-payments-page'),
+          cards: isDesktop(context) ? wide : null,
+          stacked: stacked,
+        ),
+      );
+    },
+  );
 }
 
 /// The shareable list on its own page: on Android the app bar, dock and +
@@ -966,12 +1078,13 @@ class DebtDetailView extends StatelessWidget {
         emptyMessage: 'Payments you log on this debt show here.',
         onOpen: actions.openRecord,
       );
+      final facts = [
+        if (lender.isNotEmpty) lender,
+        debtTypeLabel(d.debt.values['debtType']),
+      ].join(' · ');
       return SectionPage(
         title: d.debt.title,
-        caption: [
-          if (lender.isNotEmpty) lender,
-          debtTypeLabel(d.debt.values['debtType']),
-        ].join(' · '),
+        caption: facts,
         status: DebtStatusBadge(d),
         actions: [
           if (!d.paidOff)
@@ -995,7 +1108,22 @@ class DebtDetailView extends StatelessWidget {
                   (installments, 12, 12),
                   (activity, 12, 12),
                 ],
-          stacked: [payoff, installments, activity, about],
+          // A phone folds About into Details, last (F16, picked 24
+          // November). A narrow Windows window keeps it open.
+          stacked: [
+            payoff,
+            installments,
+            activity,
+            android
+                ? FoldCard(
+                    key: const ValueKey('debt-details'),
+                    icon: Icons.info_outline,
+                    title: 'Details',
+                    summary: facts,
+                    children: [about],
+                  )
+                : about,
+          ],
         ),
       );
     },

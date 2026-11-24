@@ -43,9 +43,14 @@ class OptionPicker<T> extends StatelessWidget {
     this.hintText = 'Choose one',
     this.required = false,
     this.disabledReason,
+    this.chosenLine = true,
   });
   final String label;
   final List<PickerOption<T>> options;
+
+  /// A dropdown repeats the chosen option's description under it. False
+  /// where the menu already says it (Groups' switcher).
+  final bool chosenLine;
   final T? value;
 
   /// Null disables the picker; give a [disabledReason].
@@ -99,7 +104,7 @@ class OptionPicker<T> extends StatelessWidget {
       enabled: enabled,
       disabledReason: disabledReason,
       errorText: errorText,
-      helper: effective == PickerStyle.dropdown
+      helper: effective == PickerStyle.dropdown && chosenLine
           ? selected?.description ?? helper
           : helper,
       child: control,

@@ -703,13 +703,14 @@ class _AccountDetailViewState extends State<AccountDetailView> {
                 message: 'What you log on this account shows here.',
               ),
             );
+      final facts = [
+        a.kind,
+        if (a.institution.isNotEmpty) a.institution,
+        'Since ${civilDay(a.cutoff)}',
+      ].join(' · ');
       return SectionPage(
         title: a.name,
-        caption: [
-          a.kind,
-          if (a.institution.isNotEmpty) a.institution,
-          'Since ${civilDay(a.cutoff)}',
-        ].join(' · '),
+        caption: facts,
         status: a.archived
             ? const StatusPill('Archived', icon: Icons.archive_outlined)
             : balance.isNegative
@@ -737,7 +738,21 @@ class _AccountDetailViewState extends State<AccountDetailView> {
           cards: android
               ? null
               : [(overview, 8, 12), (about, 4, 12), (activity, 12, 12)],
-          stacked: [overview, activity, about],
+          // A phone folds About into Details, last (F16, picked 24
+          // November).
+          stacked: [
+            overview,
+            activity,
+            android
+                ? FoldCard(
+                    key: const ValueKey('account-details'),
+                    icon: Icons.info_outline,
+                    title: 'Details',
+                    summary: facts,
+                    children: [about],
+                  )
+                : about,
+          ],
         ),
       );
     },

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/overview_cards.dart' show civilLabel;
+import '../app/shell_navigation.dart';
+import '../prototype/scenarios.dart' show AppDestination;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import 'agenda_page.dart';
@@ -118,11 +120,19 @@ class LifeCalendarTab extends StatelessWidget {
         icon: Icons.today_outlined,
         label: 'Today',
         value: done ? words('${on.length}') : unknown,
+        // A phone keeps this one tile, so it says what the other three did
+        // in a line (F10, picked 24 November).
         caption: !done
             ? null
-            : on.isEmpty
-            ? 'Nothing today'
-            : todayLine(on),
+            : [
+                on.isEmpty ? 'Nothing today' : todayLine(on),
+                if (!isDesktop(context))
+                  [
+                    if (late.isNotEmpty) '${late.length} overdue',
+                    '${week.length} this week',
+                    if (next != null) 'next ${next.title}',
+                  ].join(' · '),
+              ].join('\n'),
         onTap: () => hub.select(today),
       ),
       KpiTile(
@@ -211,7 +221,7 @@ class LifeCalendarTab extends StatelessWidget {
     );
   }
 
-  Widget corner(ValueChanged<LifeListScope> openList) {
+  Widget corner(ValueChanged<LifeListScope> openList, {bool phone = false}) {
     final actions = source.actions;
     final modules = [
       for (final m in [...reminderModules, 'Groceries', 'Meals'])
@@ -255,22 +265,25 @@ class LifeCalendarTab extends StatelessWidget {
           onPressed: () => openList(const LifeListScope.month()),
           child: const Text('Open as a page'),
         ),
-        MenuItemButton(
-          key: const ValueKey('life-open-retired'),
-          leadingIcon: const Icon(Icons.history),
-          onPressed: () => actions.openList(
-            LifeRetiredPage(listenable: listenable, source: live),
-            'Past and cancelled',
+        if (!phone)
+          MenuItemButton(
+            key: const ValueKey('life-open-retired'),
+            leadingIcon: const Icon(Icons.history),
+            onPressed: () => actions.openList(
+              LifeRetiredPage(listenable: listenable, source: live),
+              'Past and cancelled',
+            ),
+            child: const Text('Past and cancelled'),
           ),
-          child: const Text('Past and cancelled'),
-        ),
-        const Divider(height: 1),
-        MenuItemButton(
-          key: const ValueKey('life-open-reminders'),
-          leadingIcon: const Icon(Icons.notifications_none),
-          onPressed: actions.reminders,
-          child: const Text('Reminders'),
-        ),
+        if (!phone) ...[
+          const Divider(height: 1),
+          MenuItemButton(
+            key: const ValueKey('life-open-reminders'),
+            leadingIcon: const Icon(Icons.notifications_none),
+            onPressed: actions.reminders,
+            child: const Text('Reminders'),
+          ),
+        ],
         if (actions.preferences != null)
           MenuItemButton(
             key: const ValueKey('life-open-preferences'),
@@ -297,27 +310,36 @@ class LifeCalendarTab extends StatelessWidget {
       title: lifeMonthName(month),
       caption: showing,
       trailing: monthControls(context),
-      corner: corner(openList),
+      corner: corner(openList, phone: !isDesktop(context)),
       stackBelow: Space.xxxl * 8,
       centered: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonthGrid(
-            keyPrefix: 'life-day-',
-            days: calendar.days,
-            today: today,
-            selected: calendar.selected,
-            onSelected: hub.select,
-            spoken: (day) => [
-              civilLabel(day.date),
-              if (day.date == today) 'today',
-              day.count == 0
-                  ? 'nothing on'
-                  : day.late
-                  ? '${day.count} on, something overdue'
-                  : '${day.count} on',
-            ].join(', '),
+          // A swipe on the month goes to the next or the previous one, as
+          // ‹ › do, sliding inside the card (24 November).
+          SwipeTabs<int>(
+            tabs: const [-1, 0, 1],
+            selected: 0,
+            onSelected: (by) => hub.moveMonth(today, by),
+            joinArea: false,
+            clip: true,
+            child: MonthGrid(
+              keyPrefix: 'life-day-',
+              days: calendar.days,
+              today: today,
+              selected: calendar.selected,
+              onSelected: hub.select,
+              spoken: (day) => [
+                civilLabel(day.date),
+                if (day.date == today) 'today',
+                day.count == 0
+                    ? 'nothing on'
+                    : day.late
+                    ? '${day.count} on, something overdue'
+                    : '${day.count} on',
+              ].join(', '),
+            ),
           ),
           const SizedBox(height: Space.md),
           StatStrip(
@@ -429,7 +451,7 @@ class LifeCalendarTab extends StatelessWidget {
     hub: hub,
     calendar: calendar,
     trailing: monthControls(context),
-    corner: corner(openList),
+    corner: corner(openList, phone: !isDesktop(context)),
     caption: showing,
   );
 
@@ -463,6 +485,83 @@ class LifeCalendarTab extends StatelessWidget {
     ];
   }
 
+  /// A phone's Overdue (F24, picked 24 November): Life's own things, then
+  /// one row for the money dues, which opens Debts › Schedule. The money
+  /// rows stay on the Month and the day.
+  Widget? phoneOverdue(
+    BuildContext context,
+    LifeCalendar calendar,
+    ValueChanged<LifeListScope> openList,
+  ) {
+    final own = [
+      for (final r in calendar.late)
+        if (!r.money) r,
+    ];
+    final money = calendar.late.length - own.length;
+    if (own.isEmpty && money == 0) return null;
+    final shell = ShellNavigation.maybeOf(context);
+    return LifeRowsCard(
+      key: const ValueKey('life-overdue-card'),
+      title: 'Overdue',
+      caption: 'Tasks and due dates past their date',
+      rows: own,
+      amount: source.amount,
+      onOpen: source.actions.openRow,
+      onMore: () => openList(const LifeListScope.overdue()),
+      empty: const SizedBox.shrink(),
+      after: [
+        if (money > 0)
+          AdaptiveRow(
+            key: const ValueKey('life-overdue-money'),
+            leading: Icons.account_balance_outlined,
+            title: money == 1
+                ? '1 money due is overdue'
+                : '$money money dues are overdue',
+            subtitle: 'Open Debts',
+            onTap: shell == null
+                ? null
+                : () => shell.select(AppDestination.debts, tab: 'Schedule'),
+          ),
+      ],
+    );
+  }
+
+  /// A phone's ways into the Calendar's pages (picked 24 November).
+  Widget places(LifeCalendar all, ValueChanged<LifeListScope> openList) {
+    final week = all.thisWeek.length;
+    return PlacesCard(
+      key: const ValueKey('life-places'),
+      places: [
+        (
+          key: const ValueKey('life-week-link'),
+          icon: Icons.date_range_outlined,
+          title: 'This week',
+          line: week == 0
+              ? 'Nothing left this week'
+              : '$week ${week == 1 ? 'thing' : 'things'} · today to Sunday',
+          onTap: () => openList(const LifeListScope.week()),
+        ),
+        (
+          key: const ValueKey('life-retired-link'),
+          icon: Icons.history,
+          title: 'Past and cancelled',
+          line: 'Events that left the Calendar',
+          onTap: () => source.actions.openList(
+            LifeRetiredPage(listenable: listenable, source: live),
+            'Past and cancelled',
+          ),
+        ),
+        (
+          key: const ValueKey('life-reminders-link'),
+          icon: Icons.notifications_none,
+          title: 'Reminders',
+          line: 'In Settings › Notifications',
+          onTap: source.actions.reminders,
+        ),
+      ],
+    );
+  }
+
   List<Widget> stackedCards(
     BuildContext context,
     LifeCalendar calendar,
@@ -470,6 +569,24 @@ class LifeCalendarTab extends StatelessWidget {
     ValueChanged<LifeListScope> openList,
   ) {
     final t = tiles(context, all, openList);
+    if (!isDesktop(context)) {
+      // A phone's order, from its question (picked 24 November): Today, the
+      // Month and the chosen day, Life's overdue, Coming up, then the ways
+      // into the Calendar's pages.
+      return [
+        KeyedSubtree(child: t.first),
+        if (hub.agenda) ...[
+          ?phoneOverdue(context, calendar, openList),
+          agendaCard(context, calendar, openList),
+        ] else ...[
+          monthCard(context, calendar, openList),
+          dayCard(context, calendar, openList),
+          ?phoneOverdue(context, calendar, openList),
+          comingCard(calendar, openList),
+        ],
+        places(all, openList),
+      ];
+    }
     return [
       KeyedSubtree(child: t.first),
       t[1],

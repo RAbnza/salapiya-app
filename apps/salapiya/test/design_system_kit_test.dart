@@ -292,6 +292,65 @@ void main() {
       expect(panned, greaterThan(0));
     });
 
+    testWidgets('a filter swipes over its own area; the rest of the tab '
+        'still changes tab', (tester) async {
+      final tab = ValueNotifier('One');
+      final filter = ValueNotifier('All');
+      addTearDown(tab.dispose);
+      addTearDown(filter.dispose);
+      await tester.pumpWidget(
+        harness(
+          SwipeArea(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([tab, filter]),
+              builder: (context, _) => SwipeTabs<String>(
+                tabs: tabs,
+                selected: tab.value,
+                onSelected: (t) => tab.value = t,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(
+                      key: ValueKey('outside'),
+                      height: Space.xxxl * 3,
+                    ),
+                    SwipeChoices<String>(
+                      choices: const ['All', 'In', 'Out'],
+                      selected: filter.value,
+                      onSelected: (f) => filter.value = f,
+                      child: const SizedBox(
+                        key: ValueKey('filtered'),
+                        height: Space.xxxl * 3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          platform: TargetPlatform.android,
+        ),
+      );
+      await fling(
+        tester,
+        find.byKey(const ValueKey('filtered')),
+        -Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('One', 'In'));
+      await fling(
+        tester,
+        find.byKey(const ValueKey('outside')),
+        -Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('Two', 'In'));
+      await fling(
+        tester,
+        find.byKey(const ValueKey('filtered')),
+        Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('Two', 'All'));
+    });
+
     testWidgets('Windows keeps the tab row for choosing', (tester) async {
       final selected = await pumpSwipe(
         tester,
@@ -335,65 +394,41 @@ void main() {
       return selected;
     }
 
-    Finder more() => find.byKey(AppTabs.moreKey);
-    Finder moreReads(String label) =>
-        find.descendant(of: more(), matching: find.text(label));
-
-    testWidgets('over four on a phone gives three and More', (tester) async {
+    // A phone's tabs are pills in one scrolling line (24 November); there's
+    // no More.
+    testWidgets('a phone shows every tab as a pill, 48 tall to touch', (
+      tester,
+    ) async {
       await pumpTabs(tester);
-      for (final tab in ['One', 'Two', 'Three']) {
+      for (final tab in five) {
         expect(find.byKey(ValueKey(tab)), findsOneWidget);
       }
-      expect(find.byKey(const ValueKey('Four')), findsNothing);
-      expect(find.byKey(const ValueKey('Five')), findsNothing);
-      expect(moreReads('More'), findsOneWidget);
-      // A 48 target, like the tabs beside it.
+      expect(find.text('More'), findsNothing);
       expect(
-        tester.getSize(more()).height,
+        tester.getSize(find.byKey(const ValueKey('One'))).height,
         greaterThanOrEqualTo(Space.target),
       );
-    });
-
-    testWidgets('four fit, so there’s no More', (tester) async {
-      await pumpTabs(tester, tabs: five.take(4).toList());
-      expect(find.byKey(const ValueKey('Four')), findsOneWidget);
-      expect(more(), findsNothing);
-    });
-
-    testWidgets('More opens a sheet of the rest, and the fourth tab takes '
-        'the open tab’s name', (tester) async {
-      final selected = await pumpTabs(tester);
-      await tester.tap(more());
-      await tester.pumpAndSettle();
-      // Only what the row doesn't show.
-      expect(find.byKey(const ValueKey('tabs-more-Four')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tabs-more-Five')), findsOneWidget);
-      expect(find.byKey(const ValueKey('tabs-more-One')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('tabs-more-Five')));
-      await tester.pumpAndSettle();
-      expect(selected.value, 'Five');
-      expect(find.byKey(const ValueKey('tabs-more-Five')), findsNothing);
-      expect(moreReads('Five'), findsOneWidget);
-      expect(moreReads('More'), findsNothing);
       expect(
-        tester.getSemantics(more()),
-        isSemantics(label: 'Five. More tabs', isSelected: true),
+        tester.getSemantics(find.byKey(const ValueKey('One'))),
+        isSemantics(label: 'One', isSelected: true, isButton: true),
       );
-      // A tab in the row takes it back, and the fourth reads More again.
-      await tester.tap(find.byKey(const ValueKey('Two')));
-      await tester.pumpAndSettle();
-      expect(selected.value, 'Two');
-      expect(moreReads('More'), findsOneWidget);
     });
 
-    testWidgets('closing the sheet changes nothing', (tester) async {
-      final selected = await pumpTabs(tester);
-      await tester.tap(more());
+    testWidgets('a tab out of view is reached by scrolling, and the open '
+        'one is brought into view', (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const many = [...five, 'Six', 'Seven', 'Eight'];
+      final selected = await pumpTabs(tester, tabs: many);
+      final last = find.byKey(const ValueKey('Eight'));
+      expect(tester.getTopLeft(last).dx, greaterThan(320));
+      selected.value = 'Eight';
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
-      expect(selected.value, 'One');
-      expect(moreReads('More'), findsOneWidget);
+      expect(tester.getTopRight(last).dx, lessThanOrEqualTo(320));
+      await tester.tap(find.byKey(const ValueKey('Eight')));
+      expect(selected.value, 'Eight');
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Windows shows every tab', (tester) async {
@@ -401,7 +436,7 @@ void main() {
       for (final tab in five) {
         expect(find.byKey(ValueKey(tab)), findsOneWidget);
       }
-      expect(more(), findsNothing);
+      expect(find.text('More'), findsNothing);
     });
 
     /// A date row, then the tab row over content taller than the screen.
@@ -556,12 +591,18 @@ void main() {
               body: Center(
                 child: SizedBox(
                   width: width,
-                  child: AdaptiveRow(
-                    title: 'Rent',
-                    subtitle: 'Due Fri, 30 Oct',
-                    trailing: trailing,
-                    pill: pill,
-                    onTap: () {},
+                  // As in a list: the row takes the height it needs.
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AdaptiveRow(
+                        title: 'Rent',
+                        subtitle: 'Due Fri, 30 Oct',
+                        trailing: trailing,
+                        pill: pill,
+                        onTap: () {},
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -572,14 +613,18 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('its pill stays on the title’s line', (tester) async {
+    testWidgets('a pill with no amount sits in the row’s middle, beside '
+        'the text', (tester) async {
+      // Picked 24 November: level with the chevron, not on the title's line.
       await show(tester, const StatusPill.overdue());
       final title = tester.getRect(find.text('Rent'));
-      final pill = tester.getRect(find.byType(StatusPill));
       final details = tester.getRect(find.text('Due Fri, 30 Oct'));
-      expect(pill.bottom, lessThanOrEqualTo(details.top));
-      expect(pill.top, lessThan(title.bottom));
+      final pill = tester.getRect(find.byType(StatusPill));
       expect(pill.left, greaterThan(title.right - Space.xxs));
+      expect(
+        pill.center.dy,
+        moreOrLessEquals((title.top + details.bottom) / 2, epsilon: Space.xs),
+      );
       expect(
         tester.getRect(find.byType(Row).first).right,
         greaterThanOrEqualTo(pill.right),

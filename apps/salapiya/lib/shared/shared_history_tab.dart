@@ -107,47 +107,65 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.xs,
-                  children: [
-                    for (final f in HistoryFilter.values)
-                      ChoiceChip(
-                        key: ValueKey('history-filter-${f.name}'),
-                        label: Text(f.label),
-                        selected: filter == f,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          filter = f;
-                          shown = widget.pageSize;
-                        }),
-                      ),
-                  ],
+                // One line, scrolling sideways when it doesn't fit (24 November).
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MiniSegmented<HistoryFilter>(
+                    label: 'Show',
+                    options: [
+                      for (final f in HistoryFilter.values) (f, f.label),
+                    ],
+                    selected: filter,
+                    onSelected: (f) => setState(() {
+                      filter = f;
+                      shown = widget.pageSize;
+                    }),
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                    child: Text(
-                      'Nothing here.',
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(color: c.secondary),
-                    ),
-                  )
-                else
-                  historyTable(
-                    context,
-                    rows.take(shown),
-                    source.amount,
-                    widget.onRow,
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<HistoryFilter>(
+                  choices: HistoryFilter.values,
+                  selected: filter,
+                  onSelected: (f) => setState(() {
+                    filter = f;
+                    shown = widget.pageSize;
+                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Space.lg,
+                          ),
+                          child: Text(
+                            'Nothing here.',
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        )
+                      else
+                        historyTable(
+                          context,
+                          rows.take(shown),
+                          source.amount,
+                          widget.onRow,
+                        ),
+                      if (rows.length > shown)
+                        ShowMore(
+                          left: rows.length - shown,
+                          onPressed: () =>
+                              setState(() => shown += widget.pageSize),
+                        )
+                      else
+                        const ListEnd(key: ValueKey('history-end')),
+                    ],
                   ),
-                if (rows.length > shown)
-                  ShowMore(
-                    left: rows.length - shown,
-                    onPressed: () => setState(() => shown += widget.pageSize),
-                  )
-                else
-                  const ListEnd(key: ValueKey('history-end')),
+                ),
               ],
             ),
     );

@@ -29,7 +29,18 @@ class SwipeTabs<T> extends StatefulWidget {
     required this.onSelected,
     required this.child,
     this.enabled,
+    this.joinArea = true,
+    this.clip = false,
   });
+
+  /// Keeps the moving content inside its own bounds, so a filter's swipe
+  /// stays in its card ([SwipeChoices]).
+  final bool clip;
+
+  /// False for a filter's swipe inside a tab ([SwipeChoices]): it swipes
+  /// only on its own [child] and leaves the section's [SwipeArea] to the
+  /// tabs.
+  final bool joinArea;
 
   /// The tabs on show, in order: a hidden tab isn't here, so it's skipped.
   final List<T> tabs;
@@ -84,7 +95,9 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final area = context.getInheritedWidgetOfExactType<_SwipeAreaScope>()?.area;
+    final area = widget.joinArea
+        ? context.getInheritedWidgetOfExactType<_SwipeAreaScope>()?.area
+        : null;
     if (area != _area) {
       _area?.release(this);
       _area = area?..hold(this);
@@ -172,7 +185,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
     final content = LayoutBuilder(
       builder: (context, box) {
         width = math.max(box.maxWidth, 1);
-        return AnimatedBuilder(
+        final moving = AnimatedBuilder(
           animation: offset,
           builder: (context, child) => Transform.translate(
             offset: Offset(offset.value, 0),
@@ -180,6 +193,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
           ),
           child: widget.child,
         );
+        return widget.clip ? ClipRect(child: moving) : moving;
       },
     );
     // Under an area, the area takes the gesture; the detector stays (with
@@ -194,6 +208,36 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
       ),
     );
   }
+}
+
+/// Swiping between a filter's options (All, Money out, Money in…) on
+/// Android, over what the filter shows (24 November): wrap the content
+/// only, never the filter's row or a search field. A swipe that starts
+/// there changes the filter, as a tap on it does, and the content moves
+/// inside its own bounds while the row stays and its pill slides; anywhere
+/// else in the tab it still changes the tab, because this is deeper in the
+/// hit path and wins only where it is.
+class SwipeChoices<T> extends StatelessWidget {
+  const SwipeChoices({
+    super.key,
+    required this.choices,
+    required this.selected,
+    required this.onSelected,
+    required this.child,
+  });
+  final List<T> choices;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => SwipeTabs<T>(
+    tabs: choices,
+    selected: selected,
+    onSelected: onSelected,
+    joinArea: false,
+    clip: true,
+    child: child,
+  );
 }
 
 /// Widens the [SwipeTabs] inside it to the whole of [child], so a swipe

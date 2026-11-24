@@ -454,7 +454,14 @@ class _HistoryPageState extends State<HistoryPage> {
           notice,
           SizedBox(height: Space.cardGapOf(context)),
         ],
-        body,
+        // A swipe on the list changes the chip; the search and the chips
+        // stay put (24 November).
+        SwipeChoices<HistoryPart?>(
+          choices: [null, ...parts],
+          selected: part,
+          onSelected: choose,
+          child: body,
+        ),
       ],
     );
   }

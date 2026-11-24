@@ -1032,7 +1032,9 @@ class _MoneyEditorState extends State<MoneyEditor>
     }
   }
 
-  Widget review() => FinancialReview(
+  /// The Review step's summary, or after saving everything under View
+  /// details (24 November).
+  Widget review({bool receipt = false}) => FinancialReview(
     plan: plan!,
     snapshot: reviewSnapshot!,
     amount: c.amount,
@@ -1041,6 +1043,8 @@ class _MoneyEditorState extends State<MoneyEditor>
     details: reviewDetails,
     quietNotes: true,
     title: recordTitle,
+    summary: !receipt,
+    receipt: receipt,
   );
 
   Widget body() => Column(
@@ -1049,13 +1053,24 @@ class _MoneyEditorState extends State<MoneyEditor>
       if (loading)
         const LinearProgressIndicator()
       else if (saved) ...[
+        // One title card, sync as a small line, the rest under View details,
+        // so Done shows without scrolling (24 November).
         FormStatus(
+          key: const ValueKey('form-saved'),
           title: savedTitle,
-          message: 'Saved securely on this device.',
+          message:
+              FinancialReview.recordLine(
+                plan,
+                c.amount,
+                hidden: c.amountsHidden,
+                title: recordTitle,
+              ) ??
+              'Saved securely on this device.',
           tone: NoticeTone.success,
         ),
-        if (c.connected) FormSyncStatus(state: c.synchronizationStates[id]),
-        if (plan != null) review(),
+        if (c.connected)
+          FormSyncStatus(state: c.synchronizationStates[id], line: true),
+        if (plan != null) review(receipt: true),
         if (shareProblem != null) ...[
           SizedBox(height: CompactForm.fieldGap(context)),
           InlineNotice(shareProblem!, tone: NoticeTone.error, live: true),

@@ -138,25 +138,21 @@ class SharedHeader extends StatelessWidget {
                 ),
               ),
             );
-      return ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: Space.target),
-        child: LayoutBuilder(
-          builder: (context, box) =>
-              pill != null && narrowAt(context, box.maxWidth)
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [switcher, pill],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: switcher),
-                    if (pill != null) ...[
-                      const SizedBox(width: Space.sm),
-                      pill,
-                    ],
-                  ],
-                ),
-        ),
+      // Centred like the profile sheet's top (picked 24 November): the
+      // group's picture, its name with ⌄ (a tap changes group), then its
+      // people and bills, and anything to confirm.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          switcher,
+          Text(
+            groupFacts(g),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: CraftTheme.of(context).secondary),
+          ),
+          if (pill != null) ...[const SizedBox(height: Space.xs), pill],
+        ],
       );
     }
     final c = CraftTheme.of(context);
@@ -226,64 +222,66 @@ class _GroupSwitcher extends StatelessWidget {
   final ValueChanged<String> onChoose;
   final VoidCallback onCreate, onJoin, onAll, onAbout;
 
+  /// A phone's switcher (picked 24 November): the group as a dropdown under
+  /// a label, so a long list of groups is one control, then the doors.
   Future<void> sheet(BuildContext context) async {
     final rows = sharedGroupRows(source);
-    Widget row(BuildContext context, SharedGroupRow r) => AdaptiveRow(
-      key: ValueKey('switch-${r.group.id}'),
-      title: r.group.name,
-      subtitle: groupRowLine(r, source),
-      trailing: r.toConfirm > 0
-          ? StatusPill(
-              '${r.toConfirm}',
-              icon: Icons.how_to_reg_outlined,
-              tone: PillTone.warning,
-            )
-          : null,
-      onTap: () => Navigator.pop(context, r.group.id),
-    );
-    final earlier = rows.where((r) => !r.current).toList();
     final chosen = await showAppSheet<String>(
       context,
-      title: 'Your groups',
+      title: 'Groups',
       primary: null,
       body: Builder(
         builder: (context) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ListGroup(
-              children: [
-                for (final r in rows.where((r) => r.current)) row(context, r),
-              ],
-            ),
-            if (earlier.isNotEmpty) ...[
-              const SizedBox(height: Space.md),
-              Text(
-                'Archived or left',
-                style: Theme.of(context).textTheme.labelMedium
-                    ?.copyWith(color: CraftTheme.of(context).secondary),
+            CompactForm(
+              child: OptionPicker<String>(
+                key: const ValueKey('switch-group'),
+                label: 'Choose a group',
+                style: PickerStyle.dropdown,
+                // The menu says where I stand in each; not again under it.
+                chosenLine: false,
+                value: group.id,
+                options: [
+                  for (final r in rows)
+                    PickerOption(
+                      value: r.group.id,
+                      label: r.group.name,
+                      description: [
+                        groupRowLine(r, source),
+                        if (r.toConfirm > 0) '${r.toConfirm} to confirm',
+                      ].join(' · '),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id != group.id) Navigator.pop(context, id);
+                },
               ),
-              ListGroup(children: [for (final r in earlier) row(context, r)]),
-            ],
-            const SizedBox(height: Space.sm),
+            ),
+            const SectionRule(),
             ListGroup(
               leading: true,
               children: [
                 ListRow(
+                  key: const ValueKey('switch-about'),
                   title: 'About this group',
                   leading: Icons.info_outline,
                   onTap: () => Navigator.pop(context, 'about'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-create'),
                   title: 'Create a group',
                   leading: Icons.add,
                   onTap: () => Navigator.pop(context, 'create'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-join'),
                   title: 'Join with a code',
                   leading: Icons.vpn_key_outlined,
                   onTap: () => Navigator.pop(context, 'join'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-all'),
                   title: 'See all groups',
                   leading: Icons.list_alt_outlined,
                   onTap: () => Navigator.pop(context, 'all'),
@@ -426,7 +424,44 @@ class _GroupSwitcher extends StatelessWidget {
         ),
       ),
     );
-    if (android) return name(() => sheet(context));
+    if (android) {
+      return Semantics(
+        container: true,
+        onTap: () => sheet(context),
+        button: true,
+        label: 'Group: ${group.name}. Change group',
+        excludeSemantics: true,
+        child: Pressable(
+          key: const ValueKey('shared-switcher'),
+          onTap: () => sheet(context),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Space.sm,
+            vertical: Space.xs,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GroupInitial(group.name, size: Space.xxxl),
+              const SizedBox(height: Space.xs),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      group.name,
+                      textAlign: TextAlign.center,
+                      style: text.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Icon(Icons.expand_more, size: Space.lg, color: c.primary),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return MenuAnchor(
       useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
@@ -439,21 +474,27 @@ class _GroupSwitcher extends StatelessWidget {
 }
 
 class GroupInitial extends StatelessWidget {
-  const GroupInitial(this.name, {super.key});
+  const GroupInitial(this.name, {super.key, this.size = Space.navAvatar});
   final String name;
+
+  /// Across; a phone's group header uses a picture's size.
+  final double size;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     return ExcludeSemantics(
       child: Container(
-        width: Space.navAvatar,
-        height: Space.navAvatar,
+        width: size,
+        height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(color: c.selection, shape: BoxShape.circle),
         child: Text(
           name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-          style: Theme.of(context).textTheme.labelMedium
-              ?.copyWith(color: c.onSelection),
+          style:
+              (size > Space.navAvatar
+                      ? Theme.of(context).textTheme.titleLarge
+                      : Theme.of(context).textTheme.labelMedium)
+                  ?.copyWith(color: c.onSelection),
         ),
       ),
     );
