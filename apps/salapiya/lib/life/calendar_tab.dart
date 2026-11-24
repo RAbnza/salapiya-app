@@ -224,7 +224,7 @@ class LifeCalendarTab extends StatelessWidget {
   Widget corner(ValueChanged<LifeListScope> openList, {bool phone = false}) {
     final actions = source.actions;
     final modules = [
-      for (final m in [...reminderModules, 'Groceries', 'Meals'])
+      for (final m in [...reminderModules, 'Groceries', 'Meals', 'Group tasks'])
         if (source.visible(m)) m,
     ];
     return CardMenu(

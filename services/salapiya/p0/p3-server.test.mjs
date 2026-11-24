@@ -398,4 +398,123 @@ test('a removed or departed admin loses their rights and comes back as a member;
  await yes(r,'role',{participant:pk,admin:true});
  assert.equal(await memberRole(k),'admin');
 });
+
+// Groups as a shared space (0.8): tools, and the plan and repeating-bill tags.
+const t=randomUUID(),pt=randomUUID(),pu=randomUUID(),pv=randomUUID(),tu=randomUUID(),tv=randomUUID();
+for(const id of [tu,tv]){
+ await db.query('INSERT INTO auth.users VALUES($1,$2,now(),NULL,NULL)',[id,id+'@example.test']);
+ await db.query('INSERT INTO auth.sessions VALUES($1,$1)',[id]);
+ await db.query('INSERT INTO p2_profile VALUES($1,$2,$3,0)',[randomUUID(),id,'P3 tools']);
+}
+let tvn=0;
+async function on(user,op,values={},id=randomUUID(),v=tvn,group=t){
+ const payload=JSON.stringify({contract:3,group,op,version:v,values});
+ const result=(await asUser(user,tx=>tx.query('SELECT p3_submit_command($1,$2) AS r',[id,payload]))).rows[0].r;
+ if(result.outcome==='accepted'&&group===t)tvn=Math.max(tvn,result.version);
+ return result;
+}
+const sure=async(...args)=>{const x=await on(...args);assert.equal(x.outcome,'accepted',x.reason);return x;};
+const refused=async(reason,...args)=>{const x=await on(...args);assert.equal(x.outcome,'rejected');assert.equal(x.reason,reason);return x;};
+const space=async()=>(await db.query('SELECT document FROM salapiya_p3.groups WHERE id=$1',[t])).rows[0].document;
+const sorted=v=>JSON.stringify((function s(x){return Array.isArray(x)?x.map(s):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,s(x[k])])):x;})(v));
+async function list(user,p,group=t){
+ const payload=sorted({contract:8,op:'put',target:'list',scope:'group',profile:'',group,list:'',record:'',kind:'',expectedVersion:0,fields:null,archived:null,done:null,recordedAt:new Date().toISOString(),...p});
+ const x=(await asUser(user,tx=>tx.query('SELECT public.p8_apply($1,$2) AS r',[randomUUID(),payload]))).rows[0].r;
+ assert.equal(x.outcome,'accepted',x.reason);return x;
+}
+const planFields={name:'Renovation',target:'500000',shareMode:'equal',shares:''};
+const rentFields={title:'Rent',amount:'18000',payer:pt,split:'equal',repeat:'monthly',day:'5',category:'',notes:'',start:'2026-11-01',shares:''};
+const cost=(paid,shares)=>({name:'Tiles',date:'2026-11-20',total:String(Object.values(paid).reduce((x,y)=>x+Number(y),0)),paid,shares,method:'exact'});
+let plan,rent;
+
+test('tools: chosen when the group is made, switched by admins only, and never off while they hold something',async()=>{
+ await refused('Unsupported tools',tu,'create',{name:'Bad',participant:pt,display:'Ate',tools:['wallet']},randomUUID(),0,randomUUID());
+ await refused('Unsupported tools',tu,'create',{name:'Bad',participant:pt,display:'Ate',tools:['lists','lists']},randomUUID(),0,randomUUID());
+ await sure(tu,'create',{name:'Renovation',participant:pt,display:'Ate',tools:['plan','lists']});
+ assert.deepEqual((await space()).tools,['lists','plan'],'Kept in one order');
+ const plain=randomUUID();await sure(tu,'create',{name:'Just bills',participant:randomUUID(),display:'Ate'},randomUUID(),0,plain);
+ assert.equal((await db.query('SELECT document FROM salapiya_p3.groups WHERE id=$1',[plain])).rows[0].document.tools,undefined,'No tools key: it only splits bills');
+ const token=randomBytes(32).toString('hex');
+ await sure(tu,'invite',{email:tv+'@example.test',hash:hash(token)});
+ await sure(tv,'accept',{token,consent:true,display:'Bunso',participant:pu});
+ await sure(tu,'manual',{participant:pv,name:'Lola'});
+ await refused('Admin required',tv,'tools',{tools:['lists']});
+ await refused('Tools unchanged',tu,'tools',{tools:['plan','lists']});
+ await refused('Unsupported group fields',tu,'tools',{tools:['lists'],reason:'no'});
+ await refused('Group changed; refresh and review',tu,'tools',{tools:['lists','tasks','plan','notes']},randomUUID(),tvn-1);
+ await sure(tu,'tools',{tools:['notes','tasks','plan','lists']});
+ let d=await space();
+ assert.deepEqual(d.tools,['lists','tasks','plan','notes']);
+ assert.deepEqual([d.activity.at(-1).op,d.activity.at(-1).tools,d.activity.at(-1).from],['tools',['lists','tasks','plan','notes'],['lists','plan']]);
+ // An admin can switch too.
+ await sure(tu,'role',{participant:pu,admin:true});
+ await sure(tv,'tools',{tools:['lists','tasks','plan']});
+ await sure(tv,'tools',{tools:['lists','tasks','plan','notes']});
+ // A tool with an open task, an open list or an unfinished plan stays on.
+ const tasks=randomUUID(),task=randomUUID();
+ await list(tv,{list:tasks,record:tasks,kind:'groupTasks',fields:{name:'Tasks'}});
+ await list(tv,{target:'item',list:tasks,record:task,kind:'groupTasks',fields:{title:'Measure the kitchen',assignee:pv,due:'',notes:'',position:''}});
+ await refused('Tool in use',tu,'tools',{tools:['lists','plan','notes']});
+ await list(tv,{op:'tick',target:'item',list:tasks,record:task,kind:'groupTasks',done:true});
+ await sure(tu,'tools',{tools:['lists','plan','notes']});
+ await sure(tu,'tools',{tools:['lists','tasks','plan','notes']});
+ plan=randomUUID();await list(tu,{list:plan,record:plan,kind:'groupPlan',fields:planFields});
+ await refused('Tool in use',tu,'tools',{tools:['lists','tasks','notes']});
+ await sure(tu,'archive',{archived:true,reason:'Pause'});
+ await refused('Group is archived',tu,'tools',{tools:['lists']});
+ await sure(tu,'archive',{archived:false,reason:'Resume'});
+});
+
+test('a plan tag on bills and payments: only this group\'s open plan, kept on a correction unless taken off',async()=>{
+ const bill=randomUUID();
+ await sure(tv,'bill',{...cost({[pu]:'1200'},{[pt]:'600',[pu]:'600'}),plan},bill);
+ let d=await space();assert.equal(d.bills[bill].revisions.at(-1).plan,plan);
+ const untagged=randomUUID();await sure(tv,'bill',cost({[pu]:'400'},{[pt]:'200',[pu]:'200'}),untagged);
+ assert.equal((await space()).bills[untagged].revisions.at(-1).plan,undefined);
+ await refused('Plan unavailable',tv,'bill',{...cost({[pu]:'100'},{[pu]:'100'}),plan:randomUUID()});
+ await refused('Plan unavailable',tv,'bill',{...cost({[pu]:'100'},{[pu]:'100'}),plan:'Renovation'});
+ await refused('Unsupported group fields',tv,'bill',{...cost({[pu]:'100'},{[pu]:'100'}),plan:7});
+ // Another group's plan isn't this group's.
+ const elsewhere=randomUUID();await list(r,{list:elsewhere,record:elsewhere,kind:'groupPlan',fields:planFields},h);
+ await refused('Plan unavailable',tv,'bill',{...cost({[pu]:'100'},{[pu]:'100'}),plan:elsewhere});
+ // A payment tagged as a contribution.
+ const payment=randomUUID();
+ await sure(tu,'report',{sender:pt,recipient:pu,date:'2026-11-21',amount:'20000',mode:'custom',acknowledge:true,plan},payment);
+ assert.equal((await space()).settlements[payment].plan,plan);
+ await sure(tv,'resolve',{settlement:payment,state:'confirmed'});
+ assert.equal((await space()).settlements[payment].plan,plan,'Confirming keeps it');
+ // A correction that leaves the tag out keeps it; an empty one takes it off.
+ let revision=(await space()).bills[bill].revisions.at(-1).id;
+ await sure(tv,'correct',{bill,revision,reason:'Right date',...cost({[pu]:'1200'},{[pt]:'600',[pu]:'600'}),date:'2026-11-19'});
+ d=await space();assert.equal(d.bills[bill].revisions.at(-1).plan,plan);
+ revision=d.bills[bill].revisions.at(-1).id;
+ await sure(tv,'correct',{bill,revision,reason:'Not part of it',...cost({[pu]:'1200'},{[pt]:'600',[pu]:'600'}),plan:''});
+ d=await space();assert.equal(d.bills[bill].revisions.at(-1).plan,undefined);assert.equal(d.bills[bill].revisions.at(-2).plan,plan,'Earlier versions keep theirs');
+ revision=d.bills[bill].revisions.at(-1).id;
+ await sure(tv,'correct',{bill,revision,reason:'It was after all',...cost({[pu]:'1200'},{[pt]:'600',[pu]:'600'}),plan});
+ // A finished (archived) plan takes nothing new, but its bills keep it.
+ const v=(await db.query('SELECT version FROM p8_list WHERE id=$1',[plan])).rows[0].version;
+ await list(tu,{op:'archive',list:plan,record:plan,kind:'groupPlan',expectedVersion:v,archived:true});
+ await refused('Plan unavailable',tv,'bill',{...cost({[pu]:'100'},{[pu]:'100'}),plan});
+ await refused('Plan unavailable',tu,'report',{sender:pt,recipient:pu,date:'2026-11-21',amount:'100',mode:'custom',acknowledge:true,plan});
+ revision=(await space()).bills[bill].revisions.at(-1).id;
+ await sure(tv,'correct',{bill,revision,reason:'Amount',...cost({[pu]:'1300'},{[pt]:'650',[pu]:'650'})});
+ assert.equal((await space()).bills[bill].revisions.at(-1).plan,plan);
+});
+
+test('a repeating bill\'s period takes one bill, and nothing adds itself',async()=>{
+ rent=randomUUID();await list(tv,{list:rent,record:rent,kind:'billTemplate',fields:rentFields});
+ assert.equal(Object.values((await space()).bills).filter(b=>b.revisions.at(-1).template).length,0,'Saving a repeating bill adds no bill');
+ const november=`${rent}:2026-11-05`,first=randomUUID();
+ await sure(tu,'bill',{...cost({[pt]:'18000'},{[pt]:'9000',[pu]:'9000'}),template:november},first);
+ assert.equal((await space()).bills[first].revisions.at(-1).template,november);
+ await refused('Already added for this period',tv,'bill',{...cost({[pu]:'18000'},{[pt]:'9000',[pu]:'9000'}),template:november});
+ await refused('Repeating bill unavailable',tv,'bill',{...cost({[pu]:'18000'},{[pt]:'9000',[pu]:'9000'}),template:`${randomUUID()}:2026-11-05`});
+ await refused('Repeating bill unavailable',tv,'bill',{...cost({[pu]:'18000'},{[pt]:'9000',[pu]:'9000'}),template:'rent:november'});
+ await sure(tv,'bill',{...cost({[pu]:'18000'},{[pt]:'9000',[pu]:'9000'}),template:`${rent}:2026-12-05`});
+ // Correcting the period's bill keeps its tag, and doesn't count as a second.
+ const revision=(await space()).bills[first].revisions.at(-1).id;
+ await sure(tu,'correct',{bill:first,revision,reason:'Water too',...cost({[pt]:'18500'},{[pt]:'9250',[pu]:'9250'})});
+ assert.equal((await space()).bills[first].revisions.at(-1).template,november);
+});
 after(()=>db.close());

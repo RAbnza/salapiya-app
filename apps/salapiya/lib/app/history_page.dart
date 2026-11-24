@@ -16,6 +16,7 @@ import '../life/life_hub.dart' show lifeSource;
 import '../local/finance_domain.dart' show civilToday;
 import '../prototype/scenarios.dart';
 import '../shared/shared_domain.dart' show SharedGroup;
+import '../shared/group_tools.dart' show groupTools, toolHistoryRows;
 import '../shared/shared_hub.dart';
 import '../shared/shared_pages.dart' show SharedFlows;
 import 'history_data.dart';
@@ -80,7 +81,7 @@ class HistoryFeed extends ChangeNotifier {
   ].join(' · ');
 
   // The index, made again only when a source changes.
-  Object? _money, _life, _hidden, _groupsKey, _groceries;
+  Object? _money, _life, _hidden, _groupsKey, _groceries, _tools;
   List<SharedGroup> _groups = const [];
   HistoryIndex? _index;
   bool _complete = true;
@@ -98,10 +99,25 @@ class HistoryFeed extends ChangeNotifier {
     final groceries = groceriesShown(session)
         ? groceriesOf(session).lists
         : const <GroceryList>[];
+    // Bought items, finished tasks and plans in groups with tools (0.8),
+    // under Groups. Lists keep no history, so these come from their state.
+    final tools = [
+      for (final g in groups)
+        if (groupTools(g).isNotEmpty &&
+            g.active(g.participant(shared.actor ?? '')))
+          for (final r in toolHistoryRows(
+            hub.toolsFor(g),
+            g,
+            g.participant(shared.actor ?? ''),
+          ))
+            (g, r),
+    ];
+    final toolsKey = tools.map((x) => '${x.$2.id}:${x.$2.at}').join(',');
     final same =
         identical(_money, money.snapshot) &&
         identical(_life, life.log) &&
         identical(_groceries, groceries) &&
+        _tools == toolsKey &&
         _hidden == hidden &&
         _complete == money.complete &&
         _sameGroups(groups);
@@ -109,6 +125,7 @@ class HistoryFeed extends ChangeNotifier {
     _money = money.snapshot;
     _life = life.log;
     _groceries = groceries;
+    _tools = toolsKey;
     _hidden = hidden;
     _groups = groups;
     _groupsKey = Object();
@@ -140,6 +157,17 @@ class HistoryFeed extends ChangeNotifier {
         today: today,
         amount: shared.amount,
       ),
+      for (final (g, r) in tools)
+        if (r.date != null)
+          HistoryEntry(
+            id: 'group-tool-${g.id}-${r.id}',
+            part: HistoryPart.groups,
+            day: r.date!,
+            at: DateTime.tryParse(r.at ?? ''),
+            order: 0,
+            target: GroupTarget(g.id, bill: r.bill),
+            make: () => HistoryWords(r.title, g.name),
+          ),
     ]);
   }
 

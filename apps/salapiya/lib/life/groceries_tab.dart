@@ -21,12 +21,13 @@ import 'meals_source.dart' show mealsOf;
 Future<void> openGroceryList(
   BuildContext context,
   PrototypeSession session,
-  String id,
-) {
-  final g = groceriesOf(session);
+  String id, {
+  GroceriesSource? source,
+}) {
+  final g = source ?? groceriesOf(session);
   return openDemoPage<void>(
     context,
-    GroceryListPage(session: session, id: id),
+    GroceryListPage(session: session, id: id, source: source),
     'life/groceries/list',
     title: g.list(id)?.name ?? 'List',
   );
@@ -553,10 +554,12 @@ CardMenu listMenu(
     tooltip: 'More for ${l.name}',
     items: [
       if (!l.done && !l.archived) ...[
-        MenuItemButton(
-          onPressed: () => openAddUsual(context, source: g, list: l),
-          child: const Text('Add usual items'),
-        ),
+        // Usual items are mine, so a group's list doesn't offer them.
+        if (g.groupId == null)
+          MenuItemButton(
+            onPressed: () => openAddUsual(context, source: g, list: l),
+            child: const Text('Add usual items'),
+          ),
         if (l.items.isNotEmpty)
           MenuItemButton(
             onPressed: () => g.startSelecting(l.id),
@@ -571,6 +574,16 @@ CardMenu listMenu(
         MenuItemButton(
           onPressed: () => run(() => g.copyList(l), 'Copied to a new list'),
           child: const Text('Copy list'),
+        ),
+      // A group's list can be copied into mine (S8).
+      if (g.groupId != null && !l.archived)
+        MenuItemButton(
+          key: ValueKey('grocery-copy-mine-${l.id}'),
+          onPressed: () => run(
+            () => groceriesOf(session).copyList(l),
+            'Copied to your lists',
+          ),
+          child: const Text('Copy to my lists'),
         ),
       if (l.done && !l.archived)
         MenuItemButton(
@@ -653,6 +666,15 @@ class DoneTripCard extends StatelessWidget {
                     : () => openLogged(context, session, logged.open!),
               ),
             )
+          // Logging is personal money: a group's list never holds a record
+          // of mine, so a shared trip is added as a shared expense instead.
+          else if (source.groupId != null)
+            Text(
+              'If you shared the cost, add it on Bills as a shared expense.',
+              style: text.bodySmall?.copyWith(
+                color: CraftTheme.of(context).secondary,
+              ),
+            )
           else if (session.complete)
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -684,12 +706,20 @@ class DoneTripCard extends StatelessWidget {
 
 /// One list, as a page: shopping while it's open, the trip once done.
 class GroceryListPage extends StatelessWidget {
-  const GroceryListPage({super.key, required this.session, required this.id});
+  const GroceryListPage({
+    super.key,
+    required this.session,
+    required this.id,
+    this.source,
+  });
   final PrototypeSession session;
   final String id;
+
+  /// A group's shopping lists (0.8); my own by default.
+  final GroceriesSource? source;
   @override
   Widget build(BuildContext context) {
-    final g = groceriesOf(session);
+    final g = source ?? groceriesOf(session);
     return ListenableBuilder(
       listenable: Listenable.merge([session, g]),
       builder: (context, _) {

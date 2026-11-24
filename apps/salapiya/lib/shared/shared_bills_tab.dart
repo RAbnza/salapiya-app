@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilMonth;
+import '../finance/debt_cards.dart' show civilDay;
+import 'group_templates.dart' show ReadyBill;
 import 'shared_balances_tab.dart' show WhoOwesCard;
 import 'shared_cards.dart';
 import 'shared_data.dart';
@@ -24,6 +26,11 @@ class SharedBillsTab extends StatelessWidget {
     required this.onBalances,
     required this.onWhoOwes,
     this.onPage,
+    this.home = false,
+    this.ready = const [],
+    this.onReady,
+    this.repeating = 0,
+    this.onRepeating,
   });
   final SharedSource source;
   final SharedGroup group;
@@ -42,6 +49,18 @@ class SharedBillsTab extends StatelessWidget {
   final void Function(String a, String b) onPair;
   final void Function(String sender, String recipient)? onLog;
   final VoidCallback onBalances, onWhoOwes;
+
+  /// The group has a Home (0.8), which leads with where I stand and who owes
+  /// whom, so a phone's Bills leads with my part instead.
+  final bool home;
+
+  /// Repeating bills' periods ready to add, and how to add one.
+  final List<ReadyBill> ready;
+  final ValueChanged<ReadyBill>? onReady;
+
+  /// How many repeating bills there are, and their page.
+  final int repeating;
+  final VoidCallback? onRepeating;
 
   @override
   Widget build(BuildContext context) {
@@ -167,6 +186,56 @@ class SharedBillsTab extends StatelessWidget {
     final attention = tasks.isEmpty
         ? null
         : SharedTasksCard(tasks: tasks, onOpen: onTask);
+    // Repeating bills ready to add (0.8): never added by themselves.
+    final readyCard = ready.isEmpty
+        ? null
+        : OverviewCard(
+            key: const ValueKey('bills-ready'),
+            title: 'Ready to add',
+            caption: 'Repeating bills. Nothing adds itself.',
+            child: ListGroup(
+              leading: true,
+              children: [
+                for (final r in ready)
+                  AdaptiveRow(
+                    key: ValueKey('bills-ready-${r.template.id}-${r.due}'),
+                    leading: Icons.event_repeat_outlined,
+                    title: r.template.periodTitle(r.due),
+                    subtitle: 'Due ${civilDay(r.due)}',
+                    onTap: onReady == null ? null : () => onReady!(r),
+                  ),
+              ],
+            ),
+          );
+    final repeatingCard = onRepeating == null || repeating == 0
+        ? null
+        : PlacesCard(
+            key: const ValueKey('bills-repeating'),
+            places: [
+              (
+                key: const ValueKey('bills-repeating-row'),
+                icon: Icons.event_repeat_outlined,
+                title: 'Repeating bills',
+                line:
+                    '$repeating ${repeating == 1 ? 'bill repeats' : 'bills repeat'}',
+                onTap: onRepeating!,
+              ),
+            ],
+          );
+    // With Home, a phone's accent is my part this month, with the group's
+    // spending as its line (picked 24 November, Groups as a shared space).
+    final partAccent = KpiTile(
+      key: const ValueKey('shared-part'),
+      labels: labels,
+      accent: true,
+      icon: Icons.pie_chart_outline,
+      label: 'Your part this month',
+      value: figure(whole ? amount(monthPart(rows, month)) : null),
+      caption: whole
+          ? 'Of ${amount(monthTotal(rows, month))} shared in ${civilMonth(today)}\n'
+                'Group spending ${amount(g.spending)} · refunds subtracted'
+          : null,
+    );
     final chart = SharedOverTimeCard(
       months: sharedByMonth(rows, today),
       amount: amount,
@@ -199,6 +268,7 @@ class SharedBillsTab extends StatelessWidget {
               (part, 3, 6),
               (spending, 3, 6),
               (needing, 3, 6),
+              ?(readyCard == null ? null : (readyCard, 12, 12)),
               (bills, side == null ? 12 : 8, 12),
               ?(side == null ? null : (side, 4, 12)),
               (chart, side == null ? 7 : 12, 12),
@@ -213,9 +283,25 @@ class SharedBillsTab extends StatelessWidget {
               part,
               spending,
               ?attention,
+              ?readyCard,
               bills,
               who,
               chart,
+            ]
+          : home
+          ? [
+              KeyedSubtree(child: partAccent),
+              ?attention,
+              ?readyCard,
+              bills,
+              ?repeatingCard,
+              FoldCard(
+                key: const ValueKey('bills-charts'),
+                icon: Icons.show_chart,
+                title: 'Charts',
+                summary: 'Shared over time · Who paid, whose part',
+                children: [chart, who],
+              ),
             ]
           : [
               KeyedSubtree(child: where),

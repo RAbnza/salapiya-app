@@ -14,6 +14,7 @@ import 'finance_domain.dart';
 import 'local_profiles.dart';
 import 'local_store.dart';
 import '../life/groceries_source.dart' show LocalGroceries;
+import '../shared/group_tools.dart' show GroupTaskDues;
 import '../life/meals_source.dart' show MealsSource;
 import '../life/life_controller.dart';
 
@@ -134,9 +135,13 @@ class LocalRuntime extends ChangeNotifier {
     session!.startedSkip = preferences['startedSkip'] == 'true';
     // Cook days remind under Meals (off until turned on); the source
     // exists from the start only when Meals is chosen.
-    life.extraAgenda = (from, through) =>
-        session?._meals?.agenda(from, through) ?? const [];
+    life.extraAgenda = (from, through) => [
+      ...?session?._meals?.agenda(from, through),
+      // My group tasks remind under Group tasks, off until turned on (0.8).
+      ...?session?._groupTasks?.agenda(from, through),
+    ];
     if (session!.show?.contains('meals') ?? false) session!.meals;
+    if (!session!.local) session!.groupTasks;
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
@@ -260,6 +265,20 @@ class LocalSession extends PrototypeSession {
   MealsSource? _meals;
   bool _mealsUsed = false;
 
+  /// My group tasks with a due date (0.8), for Life's Calendar and the Group
+  /// tasks reminder type. Made at start on a profile that syncs.
+  GroupTaskDues get groupTasks => _groupTasks ??= GroupTaskDues(
+    localFinance.store,
+    () => runtime.connected.binding?['remote_owner'] as String?,
+  )..addListener(_groupTasksChanged);
+  GroupTaskDues? _groupTasks;
+
+  void _groupTasksChanged() {
+    final life = this.life;
+    if (life is DurableLifeController) unawaited(life.device?.reconcile());
+    notifyListeners();
+  }
+
   void _mealsChanged() {
     // A cook day added or moved changes what reminds.
     final life = this.life;
@@ -319,6 +338,7 @@ class LocalSession extends PrototypeSession {
     runtime.connected.removeListener(notifyListeners);
     _meals?.dispose();
     _groceries?.dispose();
+    _groupTasks?.dispose();
     super.dispose();
   }
 

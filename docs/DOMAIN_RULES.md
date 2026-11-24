@@ -417,6 +417,13 @@ Shared expenses live inside an `ExpenseGroup`, for example:
 
 A two-person group covers one-to-one shared expenses. Groups are the boundary for authorization and history, and the group model is never replaced with unscoped, arbitrary person-to-person records.
 
+Since 0.8 (rule R9) a group can be a shared space for a household or a project. Expenses (bills, payments, balances) is always on; Lists, Tasks, Plan and Notes are tools the main admin or an admin turns on, and "What's this group for?" at creation only decides which start on. A tool that holds something (open lists, open tasks, an unfinished plan, notes) can't be turned off. The tools are the lists kind in the group's scope ([Lists](#lists)): they never post money or change a balance.
+
+- **A plan** has a target, optional lines and each person's planned share: Equal (the target split to the centavo, the extra centavos to the first people in canonical order, as §49), Exact amounts (adding up to the target exactly) or Percentages (two decimals adding up to exactly 100; each share rounded down to the centavo, then the leftover centavos one each in canonical order). The shares are saved and the extra centavo is named.
+- **Contributions are payments.** A payment between members can be tagged as a contribution to a plan; it counts once confirmed, by its sender, against their planned share. Waiting payments are listed, never counted; disputed, cancelled and reversed ones never count. A bill tagged "Part of a plan" counts as spent on it, refunds subtracted. Untagged records never count, and a tag changes no balance.
+- **Still planned** is the To buy items on lists that count toward the plan, at their estimates; an item with no price is counted, never guessed.
+- **Repeating bills** show each due period as ready to add until a bill carries it; nothing is ever added by itself, and a period takes one bill.
+
 ### 4. Lightweight group UX
 
 Groups are needed underneath, but creating one should stay light. When adding a shared expense, the user can pick an existing group or create a new one if they need to. A simple temporary group shouldn't drag anyone through administration it doesn't need. A future Quick Split workflow could create or reuse a lightweight group behind the scenes, as long as it keeps the same authorization and history rules.
@@ -1022,6 +1029,8 @@ instead of being quietly rewritten.
 
 Group reporting shows at least: total group spending; the current bills in effect; each participant's amount paid, shares consumed, confirmed settlements sent and confirmed settlements received; the current net position; pending outgoing and incoming settlements; the projected position if pending payments are confirmed; refunds; disputed amounts; and recent activity.
 
+Since 0.8 a group with a plan also shows, per plan: the target, spent on the plan, still planned and recorded contributions, and each person's recorded contributions against their planned share, from tagged records only (§3). Group and personal money are never added together.
+
 ### 47. Per-person detail
 
 Picking a participant opens a breakdown that explains itself. For example:
@@ -1072,8 +1081,11 @@ Roles since 0.8 (R3), all checked by the server:
 | Rename the group | Yes | Yes | No |
 | Confirm a payment for its recipient (§30) | Yes, any time | Yes, any time | Only one they sent, after 3 days pending |
 | Remove members, archive, make or remove admins, hand over the main admin role | Yes | No | No |
+| Turn tools on or off (0.8) | Yes | Yes | No |
+| Add or change a plan, its lines and shares (0.8) | Yes | Yes | No |
+| Delete someone else's list item, task, note, list or repeating bill (0.8) | Yes | Yes | No |
 
-An admin who leaves or is removed loses the role, and comes back as a member. Handing over makes the old main admin a member; the new one leaves the admins list. If the main admin's account is deleted, the owner-loss policy still applies: the group is archived, and admins keep their admin rights but get none of the main admin's. Turning group tools on or off and the plan come with Groups as a shared space.
+An admin who leaves or is removed loses the role, and comes back as a member. Handing over makes the old main admin a member; the new one leaves the admins list. If the main admin's account is deleted, the owner-loss policy still applies: the group is archived, and admins keep their admin rights but get none of the main admin's. Groups as a shared space added the last three rows (0.8, rule R9); the server checks them in `salapiya_p3.apply_tools` and `p8_apply`.
 
 ### 51. Leaving a group
 
@@ -1547,6 +1559,8 @@ A list has a kind (`grocery`, `usual`, `food`, `dish`, `mealPlan`, `foodLog`, `g
 - Any active member adds a list or a bill template. The one who added it, or an admin, edits, archives or deletes it.
 - Only admins add or change a plan and its lines.
 - Admins are the main admin and the people they make admins (Shared Expenses §50). Losing the role takes these rights away at once.
+- Only the main admin and admins turn a group's tools on or off, and never off while a tool holds something (Shared Expenses §3).
+- A bill or payment tagged to a plan names one of the group's plans; a new one only an open plan. A repeating bill's period takes one bill.
 - A former member loses the group's lists, tasks, notes and plan at once. Their money history in the group stays as before.
 - An archived group's lists can be read but not changed.
 

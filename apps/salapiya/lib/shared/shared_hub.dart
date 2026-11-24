@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../local/finance_domain.dart' show civilToday;
 import '../local/local_runtime.dart';
 import '../prototype/scenarios.dart';
+import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_demo.dart';
 import 'shared_domain.dart';
@@ -42,6 +45,25 @@ class SharedHub extends ChangeNotifier {
 
   /// Opens Profile › Connection; the shell sets this.
   VoidCallback? openConnection;
+
+  final _tools = <String, GroupToolsSource>{};
+  final _groceries = <String, GroupGroceries>{};
+
+  /// A group's lists, tasks, notes, plans and repeating bills (0.8), read
+  /// once a session and kept, so a change of tab doesn't reload them.
+  GroupToolsSource toolsFor(SharedGroup g) => _tools[g.id] ??= () {
+    final s = session;
+    final GroupToolsSource tools = s is LocalSession && repo != null
+        ? LocalGroupTools(s.localFinance.store, g.id)
+        : demoGroupTools(g.id, civilToday());
+    tools.addListener(notifyListeners);
+    unawaited(tools.load());
+    return tools;
+  }();
+
+  /// A group's shopping lists, in Life's shopping view.
+  GroupGroceries groceriesFor(SharedGroup g) =>
+      _groceries[g.id] ??= GroupGroceries(toolsFor(g));
 
   void choose(String id) {
     if (selected == id && !choosing) return;
@@ -126,6 +148,14 @@ class SharedHub extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final g in _groceries.values) {
+      g.dispose();
+    }
+    for (final t in _tools.values) {
+      t
+        ..removeListener(notifyListeners)
+        ..dispose();
+    }
     repo?.removeListener(notifyListeners);
     repo?.dispose();
     super.dispose();

@@ -27,7 +27,7 @@
       "item": {"day": "2026-11-08", "meal": "lunch", "type": "quick", "ref": "", "servings": "", "amount": "", "unit": "", "name": "Turon", "calories": "240.5", "protein": "", "carbs": "", "fat": "", "plan": ""}
     },
     "groupList": {
-      "list": {"name": "Renovation wishlist", "notes": ""},
+      "list": {"name": "Renovation wishlist", "notes": "", "plan": ""},
       "item": {"name": "Refrigerator", "amount": "1", "unit": "pc", "price": "45999", "link": "https://example.com/fridge", "handler": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22", "status": "toBuy", "priority": "high", "notes": "", "bill": "", "position": "0"}
     },
     "groupTasks": {
@@ -43,7 +43,7 @@
       "item": {"name": "Materials", "amount": "200000", "position": "0"}
     },
     "billTemplate": {
-      "list": {"title": "Rent", "amount": "18000", "payer": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23", "split": "equal", "repeat": "monthly", "day": "5", "category": "Bills", "notes": "", "start": "2026-11-01"}
+      "list": {"title": "Rent", "amount": "18000", "payer": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23", "split": "equal", "repeat": "monthly", "day": "5", "category": "Bills", "notes": "", "start": "2026-11-01", "shares": ""}
     }
   },
   "cases": [
@@ -118,6 +118,12 @@
     {"kind": "billTemplate", "target": "list", "set": {"day": "32"}, "ok": false},
     {"kind": "billTemplate", "target": "list", "set": {"day": ""}, "ok": true},
     {"kind": "billTemplate", "target": "item", "set": {}, "ok": false},
+    {"kind": "groupList", "target": "list", "set": {"plan": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f24"}, "ok": true},
+    {"kind": "groupList", "target": "list", "set": {"plan": "Renovation"}, "ok": false},
+    {"kind": "groupList", "target": "list", "set": {"plan": null}, "ok": false},
+    {"kind": "billTemplate", "target": "list", "set": {"shares": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=9000,6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23=9000"}, "ok": true},
+    {"kind": "billTemplate", "target": "list", "set": {"shares": "Rent=9000"}, "ok": false},
+    {"kind": "billTemplate", "target": "list", "set": {"shares": null}, "ok": false},
     {"kind": "unknown", "target": "list", "set": {}, "ok": false}
   ]
 }

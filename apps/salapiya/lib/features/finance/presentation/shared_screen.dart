@@ -2,6 +2,15 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../lists/list_model.dart' show ListDoc;
+import '../../../shared/group_home_tab.dart';
+import '../../../shared/group_lists_tab.dart';
+import '../../../shared/group_notes_tab.dart';
+import '../../../shared/group_plan_tab.dart';
+import '../../../shared/group_tasks_tab.dart';
+import '../../../shared/group_templates.dart';
+import '../../../shared/group_tool_forms.dart';
+import '../../../shared/group_tools.dart';
 import '../../../shared/shared_balances_tab.dart';
 import '../../../shared/shared_bills_tab.dart';
 import '../../../shared/shared_chooser.dart';
@@ -23,16 +32,9 @@ import '../../../design_system/theme.dart';
 import '../../../prototype/scenarios.dart';
 import '../application/financial_controller.dart';
 
-/// Shared Expenses' tabs, as the shell lists them.
-const sharedTabs = [
-  'Bills',
-  'Payments',
-  'Balances',
-  'People',
-  'My Records',
-  'History',
-  'Manage Group',
-];
+/// A bill-splitting group's tabs. A group with tools adds Home and a tab
+/// per tool (`groupTabs`, 0.8).
+const sharedTabs = billTabs;
 
 /// The section's frame, on both builds: the header, the tabs and the notices.
 /// Every tab is the same on both; only the private forms need a real profile.
@@ -44,7 +46,9 @@ class SharedScreen extends StatefulWidget {
     this.hub,
   });
   final PrototypeSession session;
-  final String initial;
+
+  /// Null opens on the group's first tab: Home when it has tools (0.8).
+  final String? initial;
 
   /// The shell's, so what the section shows survives a change of tab.
   final SharedHub? hub;
@@ -53,7 +57,7 @@ class SharedScreen extends StatefulWidget {
 }
 
 class _SharedScreenState extends State<SharedScreen> {
-  late String tab = widget.initial;
+  late String tab = widget.initial ?? '';
   SharedHub? own;
   SharedHub get hub => widget.hub ?? (own ??= SharedHub(widget.session));
   SharedFlows get flows => SharedFlows(hub);
@@ -69,6 +73,18 @@ class _SharedScreenState extends State<SharedScreen> {
   void select(String next) {
     ShellNavigation.reportTab(context, next);
     setState(() => tab = next);
+  }
+
+  /// The tab to show for [g]: its first (Home when it has tools) until one
+  /// is chosen, and a tab the group doesn't have (a tool turned off, another
+  /// group) falls back to its first.
+  String shownFor(SharedGroup? g) {
+    if (g == null) return tab;
+    final tabs = groupTabs(
+      g,
+      member: g.active(g.participant(hub.source().actor ?? '')),
+    );
+    return tabs.contains(tab) ? tab : tabs.first;
   }
 
   List<QuickAction> headerActions(SharedSource source, SharedGroup? g) {
@@ -224,8 +240,94 @@ class _SharedScreenState extends State<SharedScreen> {
   }
 
   Widget body(SharedSource source, SharedGroup g) {
+    final tools = GroupToolFlows(hub, g);
+    final me = g.participant(source.actor ?? '');
+    final open = cantAdd(source, g) == null && g.people.length > 1;
+    if (tab == 'Home') {
+      return GroupHomeTab(
+        key: ValueKey('group-home-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+        onSelect: select,
+        onPair: (a, b) => flows.openPair(context, g, a, b),
+        onLog: open
+            ? (sender, recipient) => flows.logPayment(
+                context,
+                g,
+                sender: sender,
+                recipient: recipient,
+              )
+            : null,
+        onPeople: () => select('People'),
+        onWhoOwes: () => flows.openWhoOwes(context, g),
+        onPayment: (id) => flows.openPayment(context, g, id),
+        onManage: () => select('Manage Group'),
+        onRow: (r) {
+          if (r.bill != null) {
+            flows.openBill(context, g, r.bill!);
+          } else if (r.payment != null) {
+            flows.openPayment(context, g, r.payment!);
+          }
+        },
+      );
+    }
+    if (tab == 'Lists') {
+      return GroupListsTab(
+        key: ValueKey('group-lists-tab-${g.id}'),
+        hub: hub,
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
+    if (tab == 'Tasks') {
+      return GroupTasksTab(
+        key: ValueKey('group-tasks-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
+    if (tab == 'Plan') {
+      return GroupPlanTab(
+        key: ValueKey('group-plan-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+        onBill: (id) => flows.openBill(context, g, id),
+      );
+    }
+    if (tab == 'Notes') {
+      return GroupNotesTab(
+        key: ValueKey('group-notes-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
     if (tab == 'Bills') {
+      final home = groupTools(g).isNotEmpty;
+      final templates = home
+          ? tools.tools.docs('billTemplate')
+          : const <ListDoc>[];
+      final waiting = [
+        for (final i in source.intents)
+          if (i['group_id'] == g.id && i['payload'] is String)
+            ?RegExp(r'"template":"([^"]+)"')
+                .firstMatch(i['payload'] as String)
+                ?.group(1),
+      ];
       return SharedBillsTab(
+        home: home,
+        ready: home && source.complete && g.active(me) && !g.archived
+            ? readyToAdd(templates, g, source.today, waiting: waiting)
+            : const [],
+        onReady: cantAdd(source, g) == null
+            ? (r) => tools.addReady(context, r)
+            : null,
+        repeating: templates.length,
+        onRepeating: home ? () => tools.openRepeating(context) : null,
         key: ValueKey('shared-bills-tab-${g.id}'),
         source: source,
         group: g,
@@ -253,7 +355,6 @@ class _SharedScreenState extends State<SharedScreen> {
       );
     }
     if (tab == 'Payments') {
-      final open = cantAdd(source, g) == null && g.people.length > 1;
       return SharedPaymentsTab(
         key: ValueKey('shared-payments-tab-${g.id}'),
         source: source,
@@ -281,7 +382,6 @@ class _SharedScreenState extends State<SharedScreen> {
       );
     }
     if (tab == 'Balances') {
-      final open = cantAdd(source, g) == null && g.people.length > 1;
       return SharedBalancesTab(
         key: ValueKey('shared-balances-tab-${g.id}'),
         source: source,
@@ -334,6 +434,9 @@ class _SharedScreenState extends State<SharedScreen> {
           }
         },
         onPage: () => flows.openHistoryList(context, g),
+        tools: groupTools(g).isEmpty
+            ? null
+            : toolHistoryRows(tools.tools, g, me),
       );
     }
     return SharedLifecycleTab(
@@ -352,6 +455,7 @@ class _SharedScreenState extends State<SharedScreen> {
       onMakeAdmin: () => flows.role(context, g, admin: true),
       onRemoveAdmin: (p) => flows.role(context, g, admin: false, person: p),
       onPerson: (p) => flows.openPerson(context, g, p),
+      tools: tools,
     );
   }
 
@@ -361,6 +465,17 @@ class _SharedScreenState extends State<SharedScreen> {
     builder: (context, _) {
       final source = hub.source();
       final g = hub.group(source);
+      final shown = shownFor(g);
+      if (shown != tab) {
+        tab = shown;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ShellNavigation.reportTab(context, shown);
+        });
+      }
+      final tabs = groupTabs(
+        g,
+        member: g == null || g.active(g.participant(source.actor ?? '')),
+      );
       // Asked to choose, or several groups and none to open by itself.
       final chooser = g == null && source.loaded && source.groups.isNotEmpty;
       final me = g?.participant(source.actor ?? '');
@@ -397,7 +512,7 @@ class _SharedScreenState extends State<SharedScreen> {
             PinnedTabs(
               tabs: AppTabs<String>(
                 key: const ValueKey('shared-tabs'),
-                tabs: [for (final t in sharedTabs) (t, t)],
+                tabs: [for (final t in tabs) (t, t)],
                 selected: tab,
                 onSelected: select,
               ),
@@ -407,7 +522,7 @@ class _SharedScreenState extends State<SharedScreen> {
                 children: [
                   for (final n in notices(source, g)) ...[n, gap],
                   SwipeTabs<String>(
-                    tabs: sharedTabs,
+                    tabs: tabs,
                     selected: tab,
                     onSelected: select,
                     child: body(source, g),

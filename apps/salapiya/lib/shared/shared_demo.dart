@@ -5,6 +5,7 @@ import '../app/overview_demo.dart' show demoSample;
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import '../prototype/scenarios.dart';
+import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 
@@ -23,6 +24,160 @@ const _jun = '10000000-0000-4000-8000-000000000007';
 
 /// The group the shell's "1 payment to confirm" sits in.
 const demoHouseholdId = '20000000-0000-4000-8000-000000000001';
+
+/// The Household's plan and repeating bill (0.8, Groups as a shared space).
+const demoPlanId = '30000000-0000-4000-8000-000000000001';
+const demoTemplateId = '30000000-0000-4000-8000-000000000002';
+
+/// A group's tools in the demo: the Household's lists, tasks, notes, plan
+/// and repeating bill, dated around [today]; the other groups have none.
+/// Kept in memory until the app closes, like Groceries' sample.
+MemoryGroupTools demoGroupTools(String groupId, String today) {
+  final m = MemoryGroupTools(groupId, actor: demoActor);
+  if (groupId != demoHouseholdId) return m;
+  String user(String person) => person == _amihan ? demoActor : '$person-user';
+  String day(int offset) => addCivilDays(today, offset);
+  m.seedList(
+    'groupPlan',
+    {
+      'name': 'Lola’s birthday',
+      'target': '10000',
+      'shareMode': 'equal',
+      'shares': '$_amihan=3333.34,$_nico=3333.33,$_tala=3333.33',
+    },
+    id: demoPlanId,
+    by: user(_nico),
+  );
+  for (final (i, (name, amount)) in const [
+    ('Food', '6500'),
+    ('Venue and chairs', '2000'),
+    ('Decorations', '1500'),
+  ].indexed) {
+    m.seedItem(demoPlanId, {
+      'name': name,
+      'amount': amount,
+      'position': '$i',
+    }, by: user(_nico));
+  }
+  final party = m.seedList('groupList', {
+    'name': 'For Lola’s party',
+    'notes': '',
+    'plan': demoPlanId,
+  }, by: user(_tala));
+  for (final (name, price, status, handler, priority) in const [
+    ('Cake', '1200', 'toBuy', _tala, 'high'),
+    ('Lechon', '3500', 'toBuy', _nico, 'normal'),
+    ('Balloons', '450', 'bought', _amihan, 'low'),
+    ('Chair rental', '800', 'notDoing', '', 'normal'),
+    ('Candles', '', 'toBuy', '', 'low'),
+  ]) {
+    m.seedItem(
+      party,
+      thingFields({
+        'name': name,
+        'amount': '1',
+        'unit': 'pc',
+        'price': price,
+        'status': status,
+        'handler': handler,
+        'priority': priority,
+      }),
+      by: user(_tala),
+    );
+  }
+  final house = m.seedList('groupList', {
+    'name': 'For the house',
+    'notes': '',
+    'plan': '',
+  });
+  m.seedItem(
+    house,
+    thingFields({
+      'name': 'Range hood',
+      'price': '8500',
+      'handler': _nico,
+      'link': 'https://example.com/range-hood',
+    }),
+    by: user(_nico),
+  );
+  final shop = m.seedList('grocery', {
+    'name': 'Weekly groceries',
+    'store': 'Puregold',
+    'date': day(2),
+    'notes': '',
+    'status': 'open',
+    'source': '',
+  }, by: user(_tala));
+  for (final (name, amount, unit, price, done) in const [
+    ('Rice', '5', 'kg', '56', false),
+    ('Eggs', '1', 'dozen', '95', true),
+    ('Cooking oil', '1', 'L', '120', false),
+  ]) {
+    m.seedItem(
+      shop,
+      {
+        'name': name,
+        'amount': amount,
+        'unit': unit,
+        'aisle': '',
+        'notes': '',
+        'price': price,
+        'food': '',
+        'from': '',
+        'position': '',
+      },
+      by: user(_tala),
+      done: done,
+    );
+  }
+  final tasks = m.seedList('groupTasks', const {'name': 'Tasks'});
+  for (final (title, who, due, done) in [
+    ('Call the plumber', _amihan, day(-1), false),
+    ('Order the cake', _tala, day(2), false),
+    ('Pick up Lola', '', day(5), false),
+    ('Book the venue', _nico, day(-2), true),
+  ]) {
+    m.seedItem(
+      tasks,
+      taskFields({'title': title, 'assignee': who, 'due': due}),
+      by: user(_nico),
+      done: done,
+    );
+  }
+  final notes = m.seedList('groupNotes', const {'name': 'Notes'});
+  m.seedItem(
+    notes,
+    noteFields({
+      'title': 'Plumber',
+      'text': 'Mang Ben, 0917 555 0134. Free on weekends.',
+      'links': 'https://example.com/mang-ben',
+      'pinned': 'true',
+    }),
+    by: user(_nico),
+  );
+  m.seedItem(
+    notes,
+    noteFields({
+      'title': 'Party guest list',
+      'text': 'Tita Rosa, Tito Jun, the Santos family, Lola’s church friends.',
+    }),
+    by: user(_tala),
+  );
+  m.seedList('billTemplate', {
+    'title': 'Home internet',
+    'amount': '1699',
+    'payer': _amihan,
+    'split': 'exact',
+    'repeat': 'monthly',
+    'day': '${int.parse(day(-30).substring(8))}',
+    'category': '',
+    'notes': '',
+    'start': day(-90),
+    'shares': '$_amihan=699.00,$_nico=500.00,$_tala=500.00',
+  }, id: demoTemplateId);
+  return m;
+}
+
 const demoNewGroupId = '20000000-0000-4000-8000-000000000005';
 
 class _Group {
@@ -485,6 +640,18 @@ List<SharedGroup> demoSharedGroups(String today, {bool empty = false}) {
   // One invitation still open, one long past its seven days.
   home.log('invite', -2, home.nextId);
   home.log('invite', -30, home.nextId);
+  // A shared space (0.8): every tool on, and Lola's party as a plan with two
+  // of its bills and Tala's ₱400 tagged to it. Tags change no balance.
+  home.data['tools'] = ['lists', 'tasks', 'plan', 'notes'];
+  for (final b in (home.data['bills'] as Map).values) {
+    final last = (b['revisions'] as List).last as Map;
+    if (const ['Dinner for Lola', 'Party supplies'].contains(last['name'])) {
+      last['plan'] = demoPlanId;
+    }
+  }
+  for (final s in (home.data['settlements'] as Map).values) {
+    if (s['sender'] == _tala && s['amount'] == '40000') s['plan'] = demoPlanId;
+  }
 
   final trip = _Group(
     today,

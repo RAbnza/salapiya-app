@@ -278,10 +278,16 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Manual recipient confirmation | The main admin or an admin, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
 | Invite, revoke, add or rename people who aren't registered, rename the group | The main admin or an admin, online, with current permission |
 | Remove members, archive, make or remove admins, hand over the main admin role | The main admin, online, with current permission and a reviewed action |
+| Turn the group's tools on or off (0.8) | The main admin or an admin, online; a tool that holds something stays on |
+| Add and edit list items, tasks and notes; add a list or a repeating bill; tick (0.8) | Active members, people who aren't registered only named in them; the one who added it or an admin deletes it or edits a list |
+| Add or change a plan, its lines and planned shares (0.8) | The main admin or an admin |
+| Tag a bill to a plan, or a payment as a contribution (0.8) | Whoever may add the bill or log the payment; the tag must be one of this group's open plans |
 | Mutate another person's private ledger | No group role ever allows it |
 | Delete published financial facts | Use the allowed versioned corrections and reversals; removing something through the lifecycle is reviewed separately |
 
 The service checks bills submitted offline automatically; there's no new owner approval queue for every ordinary bill.
+
+Since 0.8 (rule R9) a group can also be a shared space: Lists, Tasks, a Plan and Notes are tools it turns on, and bills can repeat. They're the lists kind in the group's scope, so nothing in them is money: a plan is planned shares and the group's own records, a contribution is an ordinary payment between members tagged to the plan, and balances need no new rule. DOMAIN_RULES Shared §3 and §46 and Lists §4 have the rules.
 
 Since 0.8 (rule R3) the owner is called the main admin on screen, and can make other registered members admins. The full table of who does what is DOMAIN_RULES Shared Expenses §50; confirming for someone is §30.
 
@@ -306,6 +312,8 @@ In the same way, reporting a private settlement can record the actual cash once,
 The existing difference between what you're entitled to historically and access as a new member stays. Former members can see the records they were entitled to when they left, later corrections that concern them and the settlement resolution they're allowed; they don't get unrelated bills from afterwards. Sync subscriptions have to do exactly this, not just fetch every record in every group someone once joined.
 
 Removal stops new authorized group writes once the service processes it. Data already cached or downloaded can't be reliably recalled. Removing a member doesn't cancel their debt. Deleting an account pseudonymizes or detaches the identity as appropriate, while keeping the legitimate shared financial evidence under the declared policy.
+
+Since 0.8 (rule R9) a former member also loses the group's lists, tasks, notes, plans and repeating bills at once: they're not money, so nothing of them is kept for history. Their bills and payments stay as above, plan tags included.
 
 An admin who leaves or is removed loses the role and comes back as a member. The main admin still hands over before leaving, to an admin or a member, and becomes a member. If the main admin's account is deleted, the owner-loss policy applies as before: the group is archived, and admins keep their admin rights but none of the main admin's. Payments someone confirmed for a recipient keep that label after anyone leaves.
 

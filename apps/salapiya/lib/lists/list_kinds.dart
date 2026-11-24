@@ -149,7 +149,9 @@ const listKinds = <String, ListKind>{
   ),
   'groupList': ListKind(
     scopes: {'group'},
-    list: {'name': 'name', 'notes': 'long'},
+    // `plan` came with Groups as a shared space: the plan this list counts
+    // toward, or empty.
+    list: {'name': 'name', 'notes': 'long', 'plan': 'ref'},
     item: {
       'name': 'name',
       'amount': 'qty',
@@ -205,6 +207,9 @@ const listKinds = <String, ListKind>{
       'category': 'label',
       'notes': 'long',
       'start': 'day',
+      // Who's in and their parts (Groups as a shared space); empty is
+      // everyone who's active, split equally.
+      'shares': 'shares',
     },
   ),
 };

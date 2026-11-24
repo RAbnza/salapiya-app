@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/shell_navigation.dart' show ShellNavigation;
+import '../shared/group_tools.dart' show groupTasksOnCalendar;
+import '../shared/shared_hub.dart' show SharedScope;
 import '../app/overview_data.dart';
 import '../features/life/application/life_controller.dart'
     show AgendaItem, LifeKind;
@@ -425,12 +428,25 @@ LifeSource localLifeSource(BuildContext context, LocalSession session) {
         ? groceriesOnCalendar(session)
         : module == 'Meals'
         ? mealsOnCalendar(session)
+        : module == 'Group tasks'
+        ? groupTasksOnCalendar(session)
         : c.calendarVisible(module),
     groceries: groceriesOf(session).lists,
     meals: mealsOnCalendar(session)
         ? (from, through) =>
               mealsOf(session).calendarRows(from, through, civilToday())
         : noMealRows,
+    groupTasks: (from, through) => [
+      for (final d in session.groupTasks.dues)
+        if (d.due.compareTo(from) >= 0 && d.due.compareTo(through) <= 0)
+          LifeRow.groupTask(
+            id: 'group-task:${d.id}',
+            group: d.groupId,
+            title: '${d.title} · ${d.group}',
+            date: d.due,
+            today: civilToday(),
+          ),
+    ],
     waiting: session.pendingCount,
     error: c.error,
     reviews: lifeReviewRows(c.intents, c.records),
@@ -493,6 +509,11 @@ void openLifeRow(BuildContext context, LocalSession session, LifeRow row) =>
       ),
       'Groceries' => openGroceryList(context, session, row.sourceId),
       'Meals' => openMealPlan(context, session, row.sourceId),
+      'Group tasks' => () {
+        SharedScope.maybeOf(context)?.choose(row.sourceId);
+        ShellNavigation.maybeOf(context)
+            ?.select(AppDestination.shared, tab: 'Tasks');
+      }(),
       'Cards' || 'Recurring' => localMoneySource(
         context,
         session.localFinance,

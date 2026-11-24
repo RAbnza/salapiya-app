@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../shared/group_tools.dart' show groupTasksShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
@@ -366,7 +367,8 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
         children: [
           for (final m in reminderTypes)
             // Meals' row shows while Meals does.
-            if (m != 'Meals' || mealsShown(widget.hub.session))
+            if ((m != 'Meals' || mealsShown(widget.hub.session)) &&
+                (m != 'Group tasks' || groupTasksShown(widget.hub.session)))
               SwitchRow(
                 label: lifeModuleName(m),
                 value: modules[m] == true,

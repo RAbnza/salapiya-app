@@ -793,7 +793,8 @@ Four of the nineteen come from the frontend audit of 15 November 2026 (`docs-fro
 | 9 | Groceries | Life › Groceries, shopping view, usual items, price memory, Log this trip (3.4, S6, S8) | 2, 3, 8 | Done 23 November 2026 (approved after four review rounds; the `food.basis` migration is still mine to apply) |
 | 10 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 9 | Done 24 November 2026 (approved after four review rounds; its three migrations applied to the hosted project 24 November) |
 | 11 | Phone-first sections | Money, Debts, Life and Groups first screens on a phone; two-line rows; folded Details and Charts (frontend audit) | 8 | Done 24 November 2026 (approved after five looks on the emulator) |
-| 12 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates (3.6, S3, S5) | 3, 4, 9, 11 | Not started |
+| 12 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates (3.6, S3, S5) | 3, 4, 9, 11 | Done 25 November 2026 (approved for now, with Simpler groups to follow; its migration applied to the hosted project on 24 November) |
+| 12.5 | Simpler groups | A group's first screen as a plain summary, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown of why I owe or am owed, and fewer, clearer tabs; display only (my review of 12) | 12 | Not started |
 | 13 | A fuller Overview on Windows | Summary's fourth row (Today, Groups, At home), the Life and Groups tabs (frontend audit) | 10, 12 | Not started |
 | 14 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts, one-step expense and income (3.13, S1, S2, S4, S9) | 2, 8, 9 | Not started |
 | 15 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
@@ -1412,6 +1413,47 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - The words around contributions. The glossary check in review makes sure nothing says "fund", "pool" or "wallet".
 - **A good place to stop:** after Lists and Tasks.
 
+**As built.** All four stages, on 24 November 2026, from the twelve choices I picked that day, all the recommended ones (decision log below, and DESIGN_SYSTEM's "Groups: Home and tools").
+- **No More.** The audit's Home · Bills · Payments · More came before Phone-first sections made a phone's tabs a row of pills, so a phone shows every tab that's on, in order, and the tools are also rows on Home's card of rows. A tool that's off is reached from Home's **Add a tool** row, for admins.
+- **Two fields after all.** `groupList.plan` (which plan a list counts toward, since a group can have several plans) and `billTemplate.shares` (who's in a repeating bill). The Lists milestone hadn't defined them; the migration adds them like `foodLog.day`, filling existing rows with an empty value.
+- **Server** (`20261124005200_p8_group_tools.sql`): needle patches to `apply_v1` for the keys, `apply_tools` for the `tools` op, and a new `apply` wrapper that checks tags against the group's lists. Two things beyond the plan: a correction that leaves a tag out keeps the bill's own, so a 0.7 correction doesn't untag it; and a `template` tag (`‹id›:‹due›`) on bills, so a period takes one bill and two people can't add the same rent. "Tool in use" mirrors What to show: a tool with open lists, open tasks, an unfinished plan or notes stays on. No table, RLS or stream change.
+- **Opening on Home.** A group with tools opens on Home until a tab is chosen; the shell's navigation learned which sections had a tab chosen (`chose`). A link straight to Bills still lands on Bills.
+- **Repeats** saves a repeating bill that starts the day after the bill's date, so the bill that made it isn't asked for again. Ready to add shows the current and previous due periods; older ones drop off and nothing is stored for them.
+- **Shopping lists in a group** use Life's shopping view on a group source (`GroupGroceries`) without usual items, price memory or Log this trip: those are mine, and a group's list must never hold the id of a record of mine. "Copy to my lists" and "Move a list here" (S8) are live.
+- **Group tasks on the Calendar** come from `GroupTaskDues`, which reads the lists tables and the groups' cached copies, so Life needs no Groups screen open. Calendar switch `groupTasks` in `calendarOff`; reminder type Group tasks, off until turned on.
+- **History.** Bought items, finished tasks and started plans are rows on the group's History tab (a Lists & tasks filter) and under Groups in History, from each row's current state.
+- **Demo.** Household has all four tools, Lola's birthday as a plan with two existing bills and Tala's ₱400 tagged to it, and the Home internet bill repeating. No bill was added, so every balance and figure elsewhere is the same.
+- **Not done:** a skip for a repeating bill's period (my pick), plan lines tagged by bills (a bill tags the plan, not a line), and Log this trip for a group's shopping list.
+- **Files:** new `lib/shared/group_tools.dart`, `group_plan_data.dart`, `group_templates.dart`, `group_tool_forms.dart`, `group_home_tab.dart`, `group_lists_tab.dart`, `group_tasks_tab.dart`, `group_plan_tab.dart`, `group_notes_tab.dart`; changed `lib/features/finance/presentation/shared_screen.dart`, `lib/shared/shared_hub.dart`, `shared_bills_tab.dart`, `shared_bill_form.dart`, `shared_payment_form.dart`, `shared_group_forms.dart`, `shared_lifecycle_tab.dart`, `shared_history_tab.dart`, `shared_people_data.dart`, `shared_demo.dart`, `lib/lists/list_kinds.dart`, `lib/life/groceries_source.dart`, `groceries_tab.dart`, `life_data.dart`, `life_hub.dart`, `life_cards.dart`, `life_settings.dart`, `calendar_tab.dart`, `reminders_tab.dart`, `device_reminders.dart`, `lib/local/local_runtime.dart`, `lib/app/shell.dart`, `shell_navigation.dart`, `history_page.dart`; `contracts/salapiya/p8_lists.json`. No class, field, table or route name changed; new route names `shared/list`, `shared/lists/earlier`, `shared/repeating`.
+
+### 12.5 Simpler groups
+
+**Why.** I looked at milestone 12 on 25 November. A group does what it should, but Home, Bills, Payments and Balances show too much at once, and a lot of it repeats. Someone opening a group for the first time can't tell what they owe, what they're owed and why. I want the group to read like something an ordinary person understands at a glance. What changes is what's shown and where. The rules, the data and the server stay as they are.
+
+**What I want first** when I pick a group:
+- **A summary:** how much I owe, how much the group owes me, and what my part is (my share of what the group spent). Plain words and amounts, not tiles of figures.
+- **A master list of what the group bought:** every shared expense with what it was, when, who paid, how much, and each person's part. It's the list the whole group's balances come from, so it's the centre of the group, not one card among many.
+- **Who owes whom, and how everyone stands:** I may want to see the other members too, not only my own pairs.
+- **The full breakdown, when I ask for it:** "Why do I owe Nico ₱230.26?" or "How does my ₱1,969.74 add up?", step by step in plain words: this bill, your part, what you paid, this payment, so you owe this much now. Easy to follow; the detail is there without being the first thing on screen.
+- Then the rest (payments waiting, history, the tools), each in one clear place instead of four.
+- **Gaps left from 12:** Windows has no way into Repeating bills (only a phone's Bills has the row), and a refused group change can't be dismissed from Needs review.
+
+**How I'll build it.** Planning asks me about each part in turn, as many questions as it takes to be clear on what I want, each with a recommendation and layouts for a phone and Windows. Then it's built all at once, in these parts:
+1. **A group's first screen:** the summary, and what the first tab is.
+2. **The master list of shared expenses:** a table on Windows, readable two-line rows on a phone; each one opens a plain page of its split.
+3. **Who owes whom and everyone's standing.**
+4. **The breakdown:** mine, a pair's and a person's, in steps.
+5. **The tabs:** fewer, with names a first-time user gets (Home, Bills, Payments and Balances overlap today), and where payments waiting for me, history and the tools go.
+6. **The words:** a pass over the group's labels for someone who's never used the app, with glossary rows.
+
+**Ground rules.** Display only: no money rule, command, table, stream or server change; DOMAIN_RULES Shared stays as it is (a breakdown explains `positions()` and `due()`, it never works out a figure of its own). Every figure exact, Hide amounts respected, "Not available yet" for an unfinished download. DESIGN_SYSTEM's Section screen standard and tokens; the glossary's meanings (Salapiya tracks, never pays or lends). Class, field, table and route names stay. Windows and Android share components; layouts may differ.
+
+**Files** (expected). `lib/features/finance/presentation/shared_screen.dart`, `lib/shared/group_home_tab.dart`, `shared_bills_tab.dart`, `shared_payments_tab.dart`, `shared_balances_tab.dart`, `shared_cards.dart`, `shared_person_pages.dart`, `shared_pages.dart`, `shared_data.dart` and `shared_people_data.dart` (display derivations only), `group_tools.dart` (`groupTabs`), `lib/app/shell.dart` (the tab list).
+
+**Tests.** `shared_dashboard_test`, `shared_b_dashboard_test`, `shared_form_test`, `shared_b_people_test`, `group_tools_test`, `consistency_sweep_test`, and a test for any new breakdown that its steps add up to the figure it explains.
+
+**Manual checks.** A first-time look on a phone: the summary answers "what do I owe, what am I owed, what's my part" without scrolling; the master list shows who paid and each part; the breakdown adds up to the amount it explains; Windows; 200% text; Hide amounts; an unfinished first download; a group that only splits bills and one with tools.
+
 ### 13. A fuller Overview on Windows
 
 **Builds and why now.** The Overview as the one wide dashboard for everything 0.8 has (audit §5). After Groups as a shared space, so it's built once over groceries, meals, group plans and group tasks. It replaces 3.8's "Overview: no new tab" on Windows, and takes over the Overview stage that Groups as a shared space had.
@@ -1756,3 +1798,7 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-24 | Phone-first sections, fourth look: filter swipes move only the content inside its card, the filter's pill slides, a debt row on three lines, a 2-thick section line. Still waiting for my approval. |
 | 2026-11-24 | Phone-first sections, fifth look: no Log payment link under a phone's debt rows, a lone pill centred in its row, phone card headers centred on their icon, the month swipes, Card debt's amount centred. Still waiting for my approval. |
 | 2026-11-24 | Approved Phone-first sections as built, after five looks on the emulator. Next: Groups as a shared space. |
+| 2026-11-24 | Groups as a shared space, plan approved with the twelve recommended picks: Home standing first; a phone's Bills with Home leading with my part; Lists as a card per list; Tasks mine then everyone's; Plan progress then people; Notes as rows, pinned first; Manage Group's Tools with In use; the question in Create a group; Part of a plan and Repeats under More details; several plans, each list picking one; ready to add for the current and previous periods, no Skip; Group tasks on the Calendar on, its reminder off. A phone shows every tab that's on as a pill: More went with Phone-first sections. |
+| 2026-11-24 | Built Groups as a shared space, all four stages. What differs from §3.6 and §5: `groupList.plan` and `billTemplate.shares` added by the migration; a `template` tag on bills, one bill per period; a correction keeps a tag it leaves out; a group opens on Home until a tab is chosen; Repeats starts the day after; a group's shopping list has no usual items, price memory or Log this trip. Waiting for my review. |
+| 2026-11-24 | Applied `20261124005200_p8_group_tools.sql` to the hosted project after a dry run, once the emulator showed the tools switch refused without it. |
+| 2026-11-25 | Looked at Groups as a shared space on the emulator and the Windows demo: approved for now. A group's Home, Bills, Payments and Balances show too much at once for a first-time user, so a new milestone, Simpler groups (12.5), comes before A fuller Overview on Windows: a plain summary first, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown, fewer tabs. Display only, built one part at a time. |

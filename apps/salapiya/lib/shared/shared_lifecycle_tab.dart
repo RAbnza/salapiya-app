@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
+import 'group_tool_forms.dart' show GroupToolFlows;
+import 'group_tools.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -26,6 +28,7 @@ class SharedLifecycleTab extends StatelessWidget {
     this.onMakeAdmin,
     this.onRemoveAdmin,
     this.onPerson,
+    this.tools,
   });
   final SharedSource source;
   final SharedGroup group;
@@ -33,6 +36,9 @@ class SharedLifecycleTab extends StatelessWidget {
   final ValueChanged<SharedTask> onTask;
   final VoidCallback? onRename, onMakeAdmin;
   final ValueChanged<String>? onRemoveAdmin, onPerson;
+
+  /// The group's tools (0.8): the Tools card switches them.
+  final GroupToolFlows? tools;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +74,10 @@ class SharedLifecycleTab extends StatelessWidget {
             onOpen: onTask,
             title: 'Waiting or refused',
           );
+    final flows = tools;
+    final toolsCard = flows == null || !g.active(me)
+        ? null
+        : ToolsCard(group: g, me: me, flows: flows);
     return DashboardGrid(
       key: const ValueKey('shared-lifecycle-grid'),
       cards: android
@@ -75,10 +85,83 @@ class SharedLifecycleTab extends StatelessWidget {
           : [
               (can, 7, 12),
               (about, 5, 12),
-              (admins, 12, 12),
+              if (toolsCard != null) ...[
+                (toolsCard, 7, 12),
+                (admins, 5, 12),
+              ] else
+                (admins, 12, 12),
               ?(work == null ? null : (work, 12, 12)),
             ],
-      stacked: [?work, can, about, admins],
+      stacked: [?work, can, ?toolsCard, about, admins],
+    );
+  }
+}
+
+/// Manage Group › Tools (0.8): Expenses is always on; Lists, Tasks, Plan and
+/// Notes switch on and off for the main admin and admins. A tool that holds
+/// something reads "In use" and can't be turned off, as What to show does.
+class ToolsCard extends StatelessWidget {
+  const ToolsCard({
+    super.key,
+    required this.group,
+    required this.me,
+    required this.flows,
+  });
+  final SharedGroup group;
+  final String? me;
+  final GroupToolFlows flows;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final on = groupTools(group);
+    final may = canChangeTools(group, me) && flows.source.online;
+    return OverviewCard(
+      key: const ValueKey('manage-tools'),
+      title: 'Tools',
+      caption: 'What this group keeps besides its bills',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListGroup(
+            children: [
+              const SwitchRow(
+                label: 'Expenses',
+                note: 'Bills, payments and balances · Always on',
+                value: true,
+                onChanged: null,
+              ),
+              for (final t in GroupTool.values)
+                () {
+                  final used = on.contains(t) && toolInUse(flows.tools, t);
+                  return SwitchRow(
+                    key: ValueKey('tool-row-${t.name}'),
+                    switchKey: ValueKey('tool-switch-${t.name}'),
+                    label: t.label,
+                    note: used ? '${t.line} · In use' : t.line,
+                    value: on.contains(t),
+                    onChanged: !may || used
+                        ? null
+                        : (yes) => flows.setTools(context, [
+                            for (final x in GroupTool.values)
+                              if (x == t ? yes : on.contains(x)) x,
+                          ]),
+                  );
+                }(),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            canChangeTools(group, me)
+                ? flows.source.online
+                      ? 'Turning one on shows its tab to everyone. A tool in use stays on until its lists are finished.'
+                      : 'Changing tools needs a connection.'
+                : 'Only admins change tools.',
+            style: text.bodySmall?.copyWith(color: c.secondary),
+          ),
+        ],
+      ),
     );
   }
 }
