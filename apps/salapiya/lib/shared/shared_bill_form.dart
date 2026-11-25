@@ -622,6 +622,43 @@ class _SharedBillFormState extends State<SharedBillForm>
   /// "Part of a plan" and "Repeats", for what most bills skip.
   Widget moreDetails() {
     final open = plans;
+    // From a plan's list, the plan is said where it can't be missed
+    // (review 1 of Simpler groups), not folded away.
+    final fromPlan = (widget.prefill?['plan'] ?? '').isNotEmpty &&
+        open.isNotEmpty;
+    final plan = open.isEmpty
+        ? null
+        : pickInput('plan', 'Part of a plan', {
+            '': 'None',
+            for (final p in open) p.id: p.name,
+          }, helper: 'Counts as spent on the plan. Balances don’t change.');
+    if (fromPlan) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          plan!,
+          if (canRepeat)
+            Padding(
+              padding: gapAbove(),
+              child: FormMoreDetails(
+                key: const ValueKey('bill-more-details'),
+                children: [
+                  pickInput(
+                    'repeat',
+                    'Repeats',
+                    {
+                      '': 'Doesn’t repeat',
+                      'monthly': repeatWords('monthly'),
+                      'weekly': repeatWords('weekly'),
+                    },
+                    helper: 'Each time it’s due it shows as ready to add. Nothing adds itself.',
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
     return Padding(
       padding: gapAbove(),
       child: FormMoreDetails(
@@ -1044,9 +1081,9 @@ class _SharedBillFormState extends State<SharedBillForm>
             });
           },
         ),
-      textInput('name', 'Description', required: true),
+      textInput('name', 'What was it for?', required: true),
       if (widget.purchase == null) ...[
-        amountInput('total', 'Total', required: true),
+        amountInput('total', 'Amount', required: true),
         dateInput('date', 'Date', required: true),
         FormGroupLabel(
           'Who paid',
@@ -1063,7 +1100,7 @@ class _SharedBillFormState extends State<SharedBillForm>
         FactRow('Date', civilDay(widget.purchase!.date)),
         const FactRow('Who paid', 'You'),
       ],
-      const FormGroupLabel('Who’s in'),
+      const FormGroupLabel('Split between'),
       pickInput(
         'method',
         'How to split',
@@ -1103,13 +1140,56 @@ class _SharedBillFormState extends State<SharedBillForm>
           ),
     ];
     final extra = extraCentavo({'method': values['method'], 'shares': shares});
+    // What this expense leaves between people, by the rules' own matching of
+    // each person's paid less their part (as the saved expense's page will
+    // say). A correction of an expense with refunds leaves it out, because
+    // its refunds come on top.
+    final refunded =
+        bill != null &&
+        ((group.bills[bill]?['refunds'] as List?)?.isNotEmpty ?? false);
+    final leaves = refunded
+        ? const <SharedEdge>[]
+        : guarded(
+                () => matchSharedPositions({
+                  for (final p in {...paid.keys, ...shares.keys})
+                    p:
+                        sharedMinor(paid[p] ?? '0') -
+                        sharedMinor(shares[p] ?? '0'),
+                }, source: 'review'),
+              ) ??
+              const <SharedEdge>[];
+    final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FactRow('Description', answer('name')),
+        if (!refunded) ...[
+          Text(
+            leaves.isEmpty ? 'This leaves nothing between anyone.' : 'This leaves:',
+            key: const ValueKey('shared-review-leaves'),
+            style: text.titleSmall,
+          ),
+          for (final e in leaves)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: LabelAmount(
+                key: ValueKey('shared-review-leaves-${e.sender}-${e.recipient}'),
+                label: Text(
+                  e.sender == me
+                      ? 'You owe ${personLabel(group, e.recipient, me)}'
+                      : e.recipient == me
+                      ? '${personLabel(group, e.sender, me)} owes you'
+                      : '${personLabel(group, e.sender, me)} owes ${personLabel(group, e.recipient, me)}',
+                  style: text.bodyMedium,
+                ),
+                amount: MoneyAmount(a(e.amount)),
+              ),
+            ),
+          SizedBox(height: CompactForm.fieldGap(context)),
+        ],
+        FactRow('What was it for?', answer('name')),
         FactRow('Group', group.name),
         FactRow('Date', civilDay(values['date']!)),
-        FactRow('Total', a(t)),
+        FactRow('Amount', a(t)),
         if (bill != null) FactRow('Why', answer('reason')),
         if ((values['plan'] ?? '').isNotEmpty)
           FactRow('Part of a plan', planName(values['plan']!)),

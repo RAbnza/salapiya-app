@@ -2,160 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
-import 'shared_bills_tab.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
-import 'shared_pages.dart' show SharedPositionsCard;
 import 'shared_people_data.dart';
+import 'group_formulas.dart';
 
-/// "Who owes whom, and why?" Nothing here moves money: these are records of
-/// what happened elsewhere, and suggestions are only proposals.
-class SharedBalancesTab extends StatelessWidget {
-  const SharedBalancesTab({
-    super.key,
-    required this.source,
-    required this.group,
-    required this.onPair,
-    required this.onPerson,
-    required this.onLog,
-    required this.onPayments,
-    required this.onPeople,
-    required this.onPage,
-  });
-  final SharedSource source;
-  final SharedGroup group;
-  final void Function(String a, String b) onPair;
-  final ValueChanged<String> onPerson;
-
-  /// Logs a payment from one person to another. Null when this group can't
-  /// take a new payment.
-  final void Function(String sender, String recipient)? onLog;
-  final VoidCallback onPayments, onPeople, onPage;
-
-  @override
-  Widget build(BuildContext context) {
-    final android = !isDesktop(context);
-    final g = group, amount = source.amount;
-    final me = g.participant(source.actor ?? '');
-    final loaded = source.complete;
-    final whole = loaded && g.complete;
-    const labels = ['Where you stand', 'You owe', 'Owed to you', 'Waiting'];
-    Widget figure(String? text, {MoneyKind kind = MoneyKind.neutral}) =>
-        MoneyAmount(
-          text,
-          kind: kind,
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-        );
-    String people(int n) => '$n ${n == 1 ? 'person' : 'people'}';
-    final totals = pairTotals(whole ? pairsWithMe(g, me) : const []);
-    final counts = whole ? balanceCounts(g) : null;
-    final where = standingTile(source, g, labels);
-    final owe = KpiTile(
-      key: const ValueKey('balances-you-owe'),
-      labels: labels,
-      icon: Icons.north_east,
-      label: 'You owe',
-      value: figure(
-        whole ? amount(totals.owe) : null,
-        kind: totals.owe > BigInt.zero ? MoneyKind.owed : MoneyKind.neutral,
-      ),
-      caption: !whole
-          ? null
-          : totals.toPeople == 0
-          ? 'Nothing to log'
-          : 'To ${people(totals.toPeople)}',
-    );
-    final owed = KpiTile(
-      key: const ValueKey('balances-owed-to-you'),
-      labels: labels,
-      icon: Icons.south_west,
-      label: 'Owed to you',
-      value: figure(
-        whole ? amount(totals.owed) : null,
-        kind: totals.owed > BigInt.zero
-            ? MoneyKind.owedToYou
-            : MoneyKind.neutral,
-      ),
-      caption: !whole
-          ? null
-          : totals.fromPeople == 0
-          ? 'Nobody owes you here'
-          : 'From ${people(totals.fromPeople)}',
-    );
-    final open = counts?.waitingCount ?? 0,
-        disputed = counts?.disputedCount ?? 0;
-    final waiting = KpiTile(
-      key: const ValueKey('balances-waiting'),
-      labels: labels,
-      icon: Icons.schedule,
-      label: 'Waiting',
-      onTap: open + disputed > 0 ? onPayments : null,
-      value: figure(
-        counts == null
-            ? null
-            : open == 0
-            ? 'Nothing waiting'
-            : '$open ${open == 1 ? 'payment' : 'payments'}',
-      ),
-      caption: counts == null
-          ? null
-          : [
-              if (open > 0) 'Not counted until confirmed',
-              if (disputed > 0) '$disputed disputed',
-            ].join(' · '),
-    );
-    final pairs = WhoOwesCard(
-      source: source,
-      group: g,
-      me: me,
-      onPair: onPair,
-      onLog: onLog,
-      onPeople: onPeople,
-      onPage: onPage,
-    );
-    final positions = SharedPositionsCard(
-      source: source,
-      group: g,
-      onOpen: onPerson,
-    );
-    final suggested = _SuggestedCard(
-      source: source,
-      group: g,
-      me: me,
-      waiting: open,
-      onLog: onLog,
-      onPayments: onPayments,
-    );
-    final counted = _CountedCard(source: source, group: g, counts: counts);
-    return DashboardGrid(
-      key: const ValueKey('shared-balances-grid'),
-      cards: android
-          ? null
-          : [
-              (where, 3, 6),
-              (owe, 3, 6),
-              (owed, 3, 6),
-              (waiting, 3, 6),
-              (pairs, 7, 12),
-              (positions, 5, 12),
-              (suggested, 7, 12),
-              (counted, 5, 12),
-            ],
-      // On phones Where you stand and Waiting take the full width.
-      stacked: [
-        KeyedSubtree(child: where),
-        owe,
-        owed,
-        KeyedSubtree(child: waiting),
-        pairs,
-        suggested,
-        positions,
-        counted,
-      ],
-    );
-  }
-}
+/// Who owes whom and how everyone stands (Simpler groups): Home's Everyone
+/// card, and the cards "How the group adds up" holds. Nothing here moves
+/// money: these are records of what happened elsewhere, and suggestions are
+/// only proposals. Every figure is the rules' own (`reciprocalPairs`,
+/// `positions()`).
 
 /// Why a card has no figures: the group is a partial copy, or the first
 /// download isn't finished.
@@ -165,63 +21,219 @@ Widget balancesUnavailable(SharedSource source) => NotAvailable(
       : 'This shows once your records are complete.',
 );
 
-/// Every pair after netting, the user's own first. Each row opens why. A
-/// phone's Bills shows the first [limit] with "All balances" ([onAll]).
-class WhoOwesCard extends StatelessWidget {
-  const WhoOwesCard({
+enum EveryoneView {
+  pairs('Who owes whom'),
+  people('Each person');
+
+  const EveryoneView(this.label);
+  final String label;
+}
+
+/// Everyone: every pair after netting (yours first), or each person's
+/// standing in words. Rows open the pair's steps or the person's page. A
+/// payment still waiting shows as a line on the row it touches.
+class EveryoneCard extends StatefulWidget {
+  const EveryoneCard({
     super.key,
     required this.source,
     required this.group,
-    required this.me,
     required this.onPair,
-    required this.onLog,
+    required this.onPerson,
     required this.onPeople,
-    required this.onPage,
+    this.onGroupSum,
+    this.onPage,
     this.limit,
-    this.onAll,
   });
+
+  /// Rows shown before "N more", which opens the whole list as a page
+  /// (Home beside the summary, review 1). Null shows every row.
+  final int? limit;
   final SharedSource source;
   final SharedGroup group;
-  final String? me;
   final void Function(String a, String b) onPair;
-  final void Function(String sender, String recipient)? onLog;
-  final VoidCallback onPeople, onPage;
+  final ValueChanged<String> onPerson;
 
-  /// How many pairs to show; null shows every one.
-  final int? limit;
+  /// Add someone, for a group of one.
+  final VoidCallback onPeople;
 
-  /// Opens Balances, closing a list cut to [limit].
-  final VoidCallback? onAll;
+  /// How the group adds up, and the shareable Who owes whom.
+  final VoidCallback? onGroupSum, onPage;
+
+  @override
+  State<EveryoneCard> createState() => _EveryoneCardState();
+}
+
+class _EveryoneCardState extends State<EveryoneCard> {
+  var view = EveryoneView.pairs;
 
   @override
   Widget build(BuildContext context) {
-    final g = group, amount = source.amount;
+    final g = widget.group, source = widget.source, amount = source.amount;
+    final me = g.participant(source.actor ?? '');
     final whole = source.complete && g.complete;
-    final every = whole ? whoOwesRows(g, me) : const <SharedEdge>[];
-    final rows = limit == null ? every : every.take(limit!).toList();
-    final sources = rows.isEmpty
+    final pairs = whole ? whoOwesRows(g, me) : const <SharedEdge>[];
+    final sources = pairs.isEmpty
         ? const <(String, String), (int, int)>{}
         : pairSources(g);
-    (int, int) behind(SharedEdge e) =>
-        sources[(e.sender, e.recipient)] ??
-        sources[(e.recipient, e.sender)] ??
-        (0, 0);
+    String waitingLine(String a, String b) {
+      final w = waitingBetween(g, a, b);
+      String one(String from, String to, BigInt v) =>
+          '${amount(v)} from ${personLabel(g, from, me)} waiting for ${to == me ? 'you' : personLabel(g, to, me)} to confirm';
+      return [
+        if (w.aToB > BigInt.zero) one(a, b, w.aToB),
+        if (w.bToA > BigInt.zero) one(b, a, w.bToA),
+      ].join(' · ');
+    }
+
+    final positions = whole
+        ? guarded(g.positions) ?? const <String, BigInt>{}
+        : const <String, BigInt>{};
+    final people = [
+      for (final m in sharedMembers(g, me))
+        if (m.active || positions[m.person] != BigInt.zero) m,
+    ];
+
+    Widget pairsList() => pairs.isEmpty
+        ? const EmptyState(
+            icon: Icons.handshake_outlined,
+            title: 'All square',
+            message: 'Nobody owes anyone here right now.',
+          )
+        : ListGroup(
+            leading: true,
+            children: [
+              for (final e in pairs.take(widget.limit ?? pairs.length))
+                () {
+                  final behind =
+                      sources[(e.sender, e.recipient)] ??
+                      sources[(e.recipient, e.sender)] ??
+                      (0, 0);
+                  final waiting = waitingLine(e.sender, e.recipient);
+                  return AdaptiveRow(
+                    key: ValueKey('who-owes-${e.sender}-${e.recipient}'),
+                    leading: e.recipient == me
+                        ? Icons.south_west
+                        : e.sender == me
+                        ? Icons.north_east
+                        : Icons.swap_horiz,
+                    title: owesWords(g, e.sender, e.recipient, me),
+                    subtitle: waiting.isNotEmpty
+                        ? waiting
+                        : sourceWords(behind.$1, behind.$2),
+                    trailing: MoneyAmount(
+                      amount(e.amount),
+                      kind: e.sender == me
+                          ? MoneyKind.owed
+                          : e.recipient == me
+                          ? MoneyKind.owedToYou
+                          : MoneyKind.neutral,
+                    ),
+                    // The user's side comes first, so "You and Nico".
+                    onTap: () => e.recipient == me
+                        ? widget.onPair(e.recipient, e.sender)
+                        : widget.onPair(e.sender, e.recipient),
+                  );
+                }(),
+            ],
+          );
+
+    Widget peopleList() => ListGroup(
+      children: [
+        for (final m in people.take(widget.limit ?? people.length))
+          () {
+            final p = positions[m.person] ?? BigInt.zero;
+            final you = m.person == me;
+            final name = you ? 'You' : g.personName(m.person);
+            return AdaptiveRow(
+              key: ValueKey('everyone-${m.person}'),
+              title: name,
+              subtitle: detailLine([
+                if (!m.active && m.role != MemberRole.deleted) 'Left',
+                standingWords(p, you: you),
+              ]),
+              trailing: MoneyAmount(
+                p == BigInt.zero ? null : amount(p.abs()),
+                kind: !you || p == BigInt.zero
+                    ? MoneyKind.neutral
+                    : p > BigInt.zero
+                    ? MoneyKind.owedToYou
+                    : MoneyKind.owed,
+              ),
+              onTap: () => widget.onPerson(m.person),
+            );
+          }(),
+      ],
+    );
+
+    // How each pair and the group add up (review 5).
+    void explain() {
+      showFormulas(
+        context,
+        title: 'Everyone',
+        hidden: source.hidden,
+        unavailable: !whole,
+        seeAll: widget.onGroupSum,
+        lines: [
+          for (final e in pairs)
+            if (pairBreakdown(g, e.sender, e.recipient, me, source.today)
+                case final b?)
+              () {
+                final sum = pairSum(b);
+                return pairFormula(
+                  amount,
+                  first: personLabel(g, e.sender, me),
+                  second: personLabel(g, e.recipient, me),
+                  firstOwes: sum.aOwes,
+                  secondOwes: sum.bOwes,
+                  payments: -sum.payments,
+                  net: sum.net,
+                );
+              }(),
+          groupSumFormula(amount, [
+            for (final m in people) positions[m.person] ?? BigInt.zero,
+          ]),
+        ],
+      );
+    }
+
     return OverviewCard(
       key: const ValueKey('balances-who-owes'),
-      title: 'Who owes whom',
-      caption: 'Confirmed payments only · what each pair owes after netting',
-      corner: rows.isEmpty || onAll != null
+      title: 'Everyone',
+      info: explain,
+      caption: view == EveryoneView.pairs
+          ? 'What each pair owes now'
+          : 'Where each person stands now',
+      // Under the title unless there's room beside it (review 1).
+      stackBelow: rowBase * 2,
+      trailing: !whole || g.people.length == 1
+          ? null
+          : MiniSegmented<EveryoneView>(
+              key: const ValueKey('everyone-view'),
+              label: 'Show',
+              options: [for (final v in EveryoneView.values) (v, v.label)],
+              selected: view,
+              onSelected: (v) => setState(() => view = v),
+            ),
+      corner: !whole || (widget.onGroupSum == null && widget.onPage == null)
           ? null
           : CardMenu(
               key: const ValueKey('balances-who-owes-menu'),
               tooltip: 'More',
               items: [
-                MenuItemButton(
-                  key: const ValueKey('balances-who-owes-page'),
-                  leadingIcon: const Icon(Icons.open_in_new),
-                  onPressed: onPage,
-                  child: const Text('Open as a page'),
-                ),
+                if (widget.onGroupSum != null)
+                  MenuItemButton(
+                    key: const ValueKey('everyone-group-sum'),
+                    leadingIcon: const Icon(Icons.calculate_outlined),
+                    onPressed: widget.onGroupSum,
+                    child: const Text('How the group adds up'),
+                  ),
+                if (widget.onPage != null && pairs.isNotEmpty)
+                  MenuItemButton(
+                    key: const ValueKey('balances-who-owes-page'),
+                    leadingIcon: const Icon(Icons.open_in_new),
+                    onPressed: widget.onPage,
+                    child: const Text('Open as a page'),
+                  ),
               ],
             ),
       child: !whole
@@ -230,83 +242,60 @@ class WhoOwesCard extends StatelessWidget {
           ? EmptyState(
               icon: Icons.group_add_outlined,
               title: 'Just you so far',
-              message: 'Add someone to this group to start sharing bills.',
+              message: 'Add someone to this group to start sharing expenses.',
               action: AppButton(
                 'Add someone',
                 key: const ValueKey('balances-add-someone'),
                 icon: Icons.person_add_alt_outlined,
-                onPressed: onPeople,
+                onPressed: widget.onPeople,
               ),
-            )
-          : rows.isEmpty
-          ? const EmptyState(
-              icon: Icons.handshake_outlined,
-              title: 'All square',
-              message: 'Nobody owes anyone here right now.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ListGroup(
-                  leading: true,
-                  children: [
-                    for (final e in rows)
-                      AdaptiveRow(
-                        key: ValueKey('who-owes-${e.sender}-${e.recipient}'),
-                        leading: e.recipient == me
-                            ? Icons.south_west
-                            : e.sender == me
-                            ? Icons.north_east
-                            : Icons.swap_horiz,
-                        title: owesWords(g, e.sender, e.recipient, me),
-                        subtitle: sourceWords(behind(e).$1, behind(e).$2),
-                        trailing: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            MoneyAmount(
-                              amount(e.amount),
-                              kind: e.sender == me
-                                  ? MoneyKind.owed
-                                  : e.recipient == me
-                                  ? MoneyKind.owedToYou
-                                  : MoneyKind.neutral,
-                            ),
-                            if (onLog != null && canLogFor(g, e.sender, me))
-                              CardLink(
-                                'Log payment',
-                                key: ValueKey('who-owes-log-${e.recipient}'),
-                                chevron: false,
-                                onPressed: () => onLog!(e.sender, e.recipient),
-                              ),
-                          ],
-                        ),
-                        // The user's side comes first, so "You and Nico".
-                        onTap: () => e.recipient == me
-                            ? onPair(e.recipient, e.sender)
-                            : onPair(e.sender, e.recipient),
-                      ),
-                  ],
+                SwipeChoices<EveryoneView>(
+                  choices: EveryoneView.values,
+                  selected: view,
+                  onSelected: (v) => setState(() => view = v),
+                  child: view == EveryoneView.pairs ? pairsList() : peopleList(),
                 ),
-                onAll == null
-                    ? const ListEnd(key: ValueKey('balances-who-owes-end'))
-                    : ListEnd(
-                        key: const ValueKey('balances-who-owes-end'),
-                        label: every.length > rows.length
-                            ? '${every.length - rows.length} more in Balances'
-                            : 'All balances',
-                        onPressed: onAll,
-                      ),
+                () {
+                  final count = view == EveryoneView.pairs
+                      ? pairs.length
+                      : people.length;
+                  final more = widget.limit == null
+                      ? 0
+                      : count - widget.limit!;
+                  final open = view == EveryoneView.pairs
+                      ? widget.onPage
+                      : widget.onGroupSum;
+                  return more > 0 && open != null
+                      ? ListEnd(
+                          key: const ValueKey('balances-who-owes-end'),
+                          label: '$more more',
+                          onPressed: open,
+                        )
+                      : const ListEnd(key: ValueKey('balances-who-owes-end'));
+                }(),
               ],
             ),
     );
   }
 }
 
+/// Where someone stands, in words: "Is owed", "Owes the group", "All square".
+String standingWords(BigInt position, {bool you = false}) => position >
+        BigInt.zero
+    ? (you ? 'You’re owed' : 'Is owed')
+    : position < BigInt.zero
+    ? (you ? 'You owe the group' : 'Owes the group')
+    : 'All square';
+
 /// One proposed way to even the group out (DOMAIN_RULES §20–22). It moves
 /// nothing, doesn't claim to be the fewest payments, and pauses for a dispute.
-class _SuggestedCard extends StatelessWidget {
-  const _SuggestedCard({
+class SuggestedCard extends StatelessWidget {
+  const SuggestedCard({
+    super.key,
     required this.source,
     required this.group,
     required this.me,
@@ -420,22 +409,17 @@ String suggestionWords(
 }
 
 /// What these balances are made of, and what they leave out.
-class _CountedCard extends StatelessWidget {
-  const _CountedCard({
-    required this.source,
-    required this.group,
-    required this.counts,
-  });
+class CountedCard extends StatelessWidget {
+  const CountedCard({super.key, required this.source, required this.group});
   final SharedSource source;
   final SharedGroup group;
-  final BalanceCounts? counts;
 
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final amount = source.amount;
-    final n = counts;
+    final n = source.complete && group.complete ? balanceCounts(group) : null;
     Widget row(String label, int count, BigInt value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.xs),
       child: LabelAmount(
@@ -457,7 +441,7 @@ class _CountedCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 heading('Counted'),
-                row('Bills', n.billCount, n.bills),
+                row('Expenses', n.billCount, n.bills),
                 row('Refunds', n.refundCount, n.refunds),
                 row('Confirmed payments', n.confirmedCount, n.confirmed),
                 const SizedBox(height: Space.sm),

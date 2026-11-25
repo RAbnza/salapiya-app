@@ -35,7 +35,7 @@ class SharedPeopleTab extends StatelessWidget {
     final g = group;
     final me = g.participant(source.actor ?? '');
     final choices = groupChoices(g, me);
-    final everyone = _EveryoneCard(
+    final everyone = PeopleCard(
       source: source,
       group: g,
       me: me,
@@ -44,9 +44,9 @@ class SharedPeopleTab extends StatelessWidget {
       onAdd: onAdd,
       onInvite: onInvite,
     );
-    final roles = _RolesCard(members: sharedMembers(g, me));
+    final roles = RolesCard(members: sharedMembers(g, me));
     final invitations = choices.addPeople
-        ? _InvitationsCard(
+        ? InvitationsCard(
             rows: openInvitations(g, source.intents, source.today),
             onInvite: onInvite,
             onRevoke: onRevoke,
@@ -79,8 +79,9 @@ class SharedPeopleTab extends StatelessWidget {
   }
 }
 
-class _EveryoneCard extends StatelessWidget {
-  const _EveryoneCard({
+class PeopleCard extends StatelessWidget {
+  const PeopleCard({
+    super.key,
     required this.source,
     required this.group,
     required this.me,
@@ -121,23 +122,6 @@ class _EveryoneCard extends StatelessWidget {
       key: const ValueKey('people-everyone'),
       title: 'Everyone in this group',
       caption: '${members.length} ${members.length == 1 ? 'person' : 'people'}',
-      trailing: choices.addPeople
-          ? Wrap(
-              spacing: Space.md,
-              children: [
-                CardLink(
-                  'Add a person',
-                  key: const ValueKey('people-add'),
-                  onPressed: onAdd,
-                ),
-                CardLink(
-                  'Invite someone',
-                  key: const ValueKey('people-invite'),
-                  onPressed: onInvite,
-                ),
-              ],
-            )
-          : null,
       stackBelow: periodBase + rowBase,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -203,8 +187,8 @@ class _EveryoneCard extends StatelessWidget {
 }
 
 /// What each kind of person can do, for the kinds in this group.
-class _RolesCard extends StatelessWidget {
-  const _RolesCard({required this.members});
+class RolesCard extends StatelessWidget {
+  const RolesCard({super.key, required this.members});
   final List<SharedMember> members;
 
   @override
@@ -232,8 +216,9 @@ class _RolesCard extends StatelessWidget {
 }
 
 /// Invitations that may still be open.
-class _InvitationsCard extends StatelessWidget {
-  const _InvitationsCard({
+class InvitationsCard extends StatelessWidget {
+  const InvitationsCard({
+    super.key,
     required this.rows,
     required this.onInvite,
     required this.onRevoke,

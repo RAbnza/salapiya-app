@@ -158,12 +158,13 @@ class ModalScaffold<T> extends StatelessWidget {
             overflowSpacing: Space.sm,
             children: [?extraButton, ?secondaryButton, ?primaryButton],
           );
+    // The side padding sits inside the scroll view, so its scrollbar runs
+    // along the popup's edge, not over the fields (review 4).
+    const side = EdgeInsets.symmetric(horizontal: Space.dialogPadding);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        Space.dialogPadding,
-        sheet ? 0 : Space.dialogPadding,
-        Space.dialogPadding,
-        Space.dialogPadding,
+      padding: EdgeInsets.only(
+        top: sheet ? 0 : Space.dialogPadding,
+        bottom: Space.dialogPadding,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -172,14 +173,18 @@ class ModalScaffold<T> extends StatelessWidget {
           // An empty title leaves the heading to the body (the profile sheet
           // names its profile under the picture).
           if (title.isNotEmpty) ...[
-            Semantics(
-              header: true,
-              child: Text(title, style: text.headlineSmall),
+            Padding(
+              padding: side,
+              child: Semantics(
+                header: true,
+                child: Text(title, style: text.headlineSmall),
+              ),
             ),
             const SizedBox(height: Space.dialogTitleGap),
           ],
           Flexible(
             child: SingleChildScrollView(
+              padding: side,
               child: DefaultTextStyle.merge(
                 style: text.bodyMedium,
                 child: body,
@@ -187,7 +192,7 @@ class ModalScaffold<T> extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Space.actionsGap),
-          actions,
+          Padding(padding: side, child: actions),
         ],
       ),
     );

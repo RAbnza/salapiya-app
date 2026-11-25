@@ -27,6 +27,8 @@ import 'shared_people_data.dart';
 import 'shared_person_pages.dart';
 import 'shared_private_data.dart';
 import 'shared_record_page.dart';
+import 'group_page.dart';
+import 'group_formulas.dart';
 
 /// The pages and forms Shared Expenses opens. Each page reads the hub again
 /// when it changes, so what's saved in a form shows as soon as it closes.
@@ -317,7 +319,16 @@ class SharedFlows {
     context,
     SharedBillsPage(hub: hub, group: g.id),
     'shared/bills',
-    title: 'Bills',
+    title: 'Shared expenses',
+  );
+
+  /// How the group adds up (Simpler groups): everyone's paid, part and
+  /// payments, ending on ₱0.00 across the group, then Suggested payments.
+  void openGroupSum(BuildContext context, SharedGroup g) => openDemoPage<void>(
+    context,
+    SharedGroupSumPage(hub: hub, group: g.id),
+    'shared/group-sum',
+    title: 'How the group adds up',
   );
   void openPaymentsList(BuildContext context, SharedGroup g) =>
       openDemoPage<void>(
@@ -418,7 +429,7 @@ class SharedFlows {
     hub.choose(g.id);
     await shell.select(
       AppDestination.shared,
-      tab: bill != null ? 'Bills' : 'Payments',
+      tab: bill != null ? 'Home' : 'Payments',
     );
     final content = shell.navigatorKey.currentContext;
     if (content == null || !content.mounted || shell.hasPages) return;
@@ -478,7 +489,7 @@ class SharedFlows {
         : g.archived || !g.active(g.participant(s.actor ?? ''))
         ? 'This group can’t take changes now.'
         : bill != null && !g.bills.containsKey(bill)
-        ? 'The bill it was changing isn’t here any more.'
+        ? 'The expense it was changing isn’t here any more.'
         : null;
     if (why != null) {
       final discard = await showAdaptiveModal<bool>(
@@ -530,7 +541,8 @@ class SharedFlows {
         g.active(g.participant(s.actor ?? '')) &&
         const ['bill', 'report'].contains(op);
     String? problem;
-    final fix = await showAdaptiveModal<bool>(
+    final dismissed = s.dismissed.contains(id);
+    final fix = await showAdaptiveModal<String>(
       context,
       title: refused ? 'The group didn’t accept this' : intentTitle(command, g),
       body: StatefulBuilder(
@@ -540,6 +552,13 @@ class SharedFlows {
           children: [
             if (problem != null) ...[
               InlineNotice(problem!, tone: NoticeTone.error, live: true),
+              const SizedBox(height: Space.md),
+            ],
+            if (refused) ...[
+              const InlineNotice(
+                'The group refused this change.',
+                tone: NoticeTone.error,
+              ),
               const SizedBox(height: Space.md),
             ],
             _IntentFacts(
@@ -552,8 +571,8 @@ class SharedFlows {
             Text(
               refused
                   ? canDraft
-                        ? 'Fix it starts a new draft from today’s group. This one stays on record.'
-                        : 'This stays on record. Check the group and start again if you need to.'
+                        ? 'Fix it starts a new draft from today’s group. This one stays on record. Dismiss it to stop it showing here.'
+                        : 'This stays on record and won’t be sent again. Check the group and start again if you need to. Dismiss it to stop it showing here.'
                   : op == 'invite'
                   ? 'It’s kept on this device and won’t be sent twice. Its code can’t be shown again, so send a new invitation too.'
                   : 'It’s kept on this device and won’t be sent twice.',
@@ -562,7 +581,9 @@ class SharedFlows {
         ),
       ),
       primary: canDraft
-          ? const ModalAction('Fix it', value: true)
+          ? const ModalAction('Fix it', value: 'fix')
+          : refused && !dismissed
+          ? const ModalAction('Dismiss', value: 'dismiss')
           : !refused && s.online
           ? ModalAction(
               'Send now',
@@ -579,10 +600,19 @@ class SharedFlows {
               },
             )
           : null,
+      // A refused change is dismissed on this device only: it stays on
+      // record and never sends again (Simpler groups).
+      extra: canDraft && !dismissed
+          ? const ModalAction('Dismiss', value: 'dismiss')
+          : null,
       secondary: const ModalAction.cancel(label: 'Close'),
     );
+    if (fix == 'dismiss') {
+      hub.dismiss([id]);
+      return;
+    }
     // Once the modal has closed, so the form opens on the page beneath it.
-    if (fix == true && context.mounted) {
+    if (fix == 'fix' && context.mounted) {
       await _correctedDraft(context, intent, command, g!);
     }
   }
@@ -696,7 +726,7 @@ class _IntentFacts extends StatelessWidget {
   }
 }
 
-Widget sharedGonePage(String title, String where) => SectionPage(
+Widget sharedGonePage(String title, String where) => GroupPage(
   title: title,
   child: SurfaceCard(
     child: EmptyState(
@@ -752,7 +782,7 @@ class SharedBillPage extends StatelessWidget {
       final source = hub.source();
       final g = source.groups.where((x) => x.id == group).firstOrNull;
       if (g == null || !g.bills.containsKey(bill)) {
-        return sharedGonePage('Bill', 'Bills');
+        return sharedGonePage('Expense', 'Home');
       }
       return _BillPage(hub: hub, source: source, g: g, bill: bill);
     },
@@ -789,16 +819,22 @@ class _BillPage extends StatelessWidget {
               x.values['sharedMode'] == 'bill',
         )
         .firstOrNull;
-    final left = row.left;
-    final standing = left == null || left == BigInt.zero
-        ? 'Nothing left between you'
-        : left > BigInt.zero
-        ? 'You still owe ${a(left)} on this bill'
-        : 'You’re still owed ${a(-left)} on this bill';
     final how = OverviewCard(
       key: const ValueKey('bill-split'),
-      title: 'How it was split',
-      caption: r['method'] == 'equal' ? 'Equally' : 'Exact amounts',
+      title: 'Who paid and each part',
+      info: () => showFormulas(
+        context,
+        title: 'Who paid and each part',
+        hidden: source.hidden,
+        lines: splitFormulas(
+          a,
+          total: row.total,
+          parts: [for (final p in split) (p.name, p.part)],
+          equal: r['method'] == 'equal',
+        ),
+      ),
+      caption:
+          '${row.paidBy} · ${r['method'] == 'equal' ? 'split equally' : 'split by exact amounts'}',
       accent: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -817,10 +853,9 @@ class _BillPage extends StatelessWidget {
           SharedMoneyTable(
             key: const ValueKey('bill-split-table'),
             label: 'Person',
-            columns: const ['Paid', 'Part', 'Difference'],
+            columns: const ['Paid', 'Part'],
             rows: [
-              for (final p in split)
-                (p.name, [a(p.paid), a(p.part), a(p.position)]),
+              for (final p in split) (p.name, [a(p.paid), a(p.part)]),
             ],
           ),
           if (extra.isNotEmpty) ...[
@@ -833,9 +868,85 @@ class _BillPage extends StatelessWidget {
         ],
       ),
     );
+    // What this expense left between people: its own edges, what was paid
+    // against it since, and what's still left on it (`due(…, bill:)`).
+    final lefts = source.complete ? billLeft(g, bill) : const <BillLeftRow>[];
+    final text = Theme.of(context).textTheme;
+    final left = OverviewCard(
+      key: const ValueKey('bill-left'),
+      title: 'What this left',
+      info: () => showFormulas(
+        context,
+        title: 'What this left',
+        hidden: source.hidden,
+        unavailable: !source.complete || !g.complete,
+        lines: [
+          for (final l in lefts)
+            leftFormula(
+              a,
+              debtor: personLabel(g, l.debtor, me),
+              creditor: personLabel(g, l.creditor, me),
+              left0: l.left0,
+              paid: l.paid,
+              left: l.left,
+            ),
+        ],
+      ),
+      caption: 'Who owes whom from this expense',
+      child: !source.complete || !g.complete
+          ? balancesUnavailable(source)
+          : lefts.isEmpty
+          ? const EmptyState(
+              icon: Icons.handshake_outlined,
+              title: 'Nothing between anyone',
+              message: 'Everyone paid their own part of this one.',
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListGroup(
+                  children: [
+                    for (final l in lefts)
+                      AdaptiveRow(
+                        key: ValueKey('bill-left-${l.debtor}-${l.creditor}'),
+                        title: owesWords(g, l.debtor, l.creditor, me),
+                        subtitle: detailLine([
+                          '${a(l.left0)} from this expense',
+                          if (l.paid > BigInt.zero) '${a(l.paid)} paid since',
+                          if (l.left == BigInt.zero) 'nothing left',
+                        ]),
+                        trailing: MoneyAmount(
+                          a(l.left),
+                          kind: l.left == BigInt.zero
+                              ? MoneyKind.neutral
+                              : l.debtor == me
+                              ? MoneyKind.owed
+                              : l.creditor == me
+                              ? MoneyKind.owedToYou
+                              : MoneyKind.neutral,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: Space.sm),
+                // Inset as the rows are, so the total lines up with their
+                // titles and amounts (review 6).
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ListRow.horizontalPadding,
+                  ),
+                  child: LabelAmount(
+                    key: const ValueKey('bill-left-total'),
+                    label: Text('Still left on it', style: text.titleSmall),
+                    amount: MoneyAmount(a(sumMinor(lefts.map((l) => l.left)))),
+                  ),
+                ),
+              ],
+            ),
+    );
     final about = OverviewCard(
       key: const ValueKey('bill-about'),
-      title: 'About this bill',
+      title: 'About this expense',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -843,7 +954,6 @@ class _BillPage extends StatelessWidget {
           FactRow('Added by', creator),
           FactRow('Who paid', row.paidBy),
           if (row.part != null) FactRow('Your part', a(row.part!)),
-          if (source.complete && g.complete) FactRow('Between you', standing),
           if (revisions.length > 1)
             FactRow('Edited', '${revisions.length - 1} times'),
         ],
@@ -852,12 +962,12 @@ class _BillPage extends StatelessWidget {
     final applied = billPayments(g, bill, me, source.today);
     final payments = OverviewCard(
       key: const ValueKey('bill-payments'),
-      title: 'Payments on this bill',
+      title: 'Payments on this expense',
       caption: 'Waiting ones don’t count until they’re confirmed',
       child: applied.isEmpty
           ? const EmptyState(
               icon: Icons.payments_outlined,
-              title: 'No payments on this bill',
+              title: 'No payments on this expense',
               message: 'Payments between members show here.',
             )
           : Column(
@@ -932,6 +1042,13 @@ class _BillPage extends StatelessWidget {
         ],
       ),
     );
+    final details = FoldCard(
+      key: const ValueKey('bill-details'),
+      icon: Icons.info_outline,
+      title: 'Details',
+      summary: 'Added by $creator · ${civilDay(r['date'] as String)}',
+      children: [about, history],
+    );
     final mine = canChangeBill(g, bill, me);
     final canAdopt = g.active(me) || linked != null;
     final menu = [
@@ -973,7 +1090,7 @@ class _BillPage extends StatelessWidget {
           child: Text('Add ${a(sharedMinor(f['total']))} refund to my Money'),
         ),
     ];
-    return SectionPage(
+    return GroupPage(
       title: r['name'] as String,
       caption:
           'Shared expense · ${civilDay(r['date'] as String)} · Added by $creator',
@@ -1007,40 +1124,25 @@ class _BillPage extends StatelessWidget {
           items: menu,
         ),
       ],
+      // Who paid and each part, then what it left between people (Simpler
+      // groups); About and Edit history fold under Details on both.
       child: DashboardGrid(
         cards: isDesktop(context)
             ? [
                 (how, 8, 12),
-                (about, 4, 12),
+                (left, 4, 12),
                 (payments, 12, 12),
                 ?(refunds.isEmpty ? null : (refundCard, 12, 12)),
-                (history, 12, 12),
+                (details, 12, 12),
               ]
             : null,
-        // A phone folds About into Details, last (F16, picked 24 November);
-        // a narrow Windows window keeps its order.
-        stacked: isDesktop(context)
-            ? [
-                how,
-                about,
-                payments,
-                if (refunds.isNotEmpty) refundCard,
-                history,
-              ]
-            : [
-                how,
-                payments,
-                if (refunds.isNotEmpty) refundCard,
-                history,
-                FoldCard(
-                  key: const ValueKey('bill-details'),
-                  icon: Icons.info_outline,
-                  title: 'Details',
-                  summary:
-                      'Added by $creator · ${civilDay(r['date'] as String)}',
-                  children: [about],
-                ),
-              ],
+        stacked: [
+          how,
+          left,
+          payments,
+          if (refunds.isNotEmpty) refundCard,
+          details,
+        ],
       ),
     );
   }
@@ -1095,40 +1197,46 @@ class _SharedPositionsCardState extends State<SharedPositionsCard> {
         selected: projected,
         onSelected: (v) => setState(() => projected = v),
       ),
-      child: positions == null
-          ? balancesUnavailable(widget.source)
-          : ListGroup(
-              children: [
-                for (final p in positions.entries)
-                  AdaptiveRow(
-                    key: ValueKey('position-${p.key}'),
-                    title: personLabel(g, p.key, me),
-                    subtitle: detailLine([
-                      if (!g.active(p.key)) 'Left',
-                      p.value == BigInt.zero
-                          ? 'All square'
-                          : p.key == me
-                          ? (p.value > BigInt.zero
-                                ? 'Owed to you'
-                                : 'You owe the group')
-                          : p.value > BigInt.zero
-                          ? 'Owed to them'
-                          : 'Owes the group',
-                    ]),
-                    trailing: MoneyAmount(
-                      a(p.value.abs()),
-                      kind: p.value > BigInt.zero
-                          ? MoneyKind.owedToYou
-                          : p.value < BigInt.zero
-                          ? MoneyKind.owed
-                          : MoneyKind.neutral,
+      // A swipe on the rows changes the switch (review 6).
+      child: SwipeChoices<bool>(
+        choices: const [false, true],
+        selected: projected,
+        onSelected: (v) => setState(() => projected = v),
+        child: positions == null
+            ? balancesUnavailable(widget.source)
+            : ListGroup(
+                children: [
+                  for (final p in positions.entries)
+                    AdaptiveRow(
+                      key: ValueKey('position-${p.key}'),
+                      title: personLabel(g, p.key, me),
+                      subtitle: detailLine([
+                        if (!g.active(p.key)) 'Left',
+                        p.value == BigInt.zero
+                            ? 'All square'
+                            : p.key == me
+                            ? (p.value > BigInt.zero
+                                  ? 'Owed to you'
+                                  : 'You owe the group')
+                            : p.value > BigInt.zero
+                            ? 'Owed to them'
+                            : 'Owes the group',
+                      ]),
+                      trailing: MoneyAmount(
+                        a(p.value.abs()),
+                        kind: p.value > BigInt.zero
+                            ? MoneyKind.owedToYou
+                            : p.value < BigInt.zero
+                            ? MoneyKind.owed
+                            : MoneyKind.neutral,
+                      ),
+                      onTap: widget.onOpen == null
+                          ? null
+                          : () => widget.onOpen!(p.key),
                     ),
-                    onTap: widget.onOpen == null
-                        ? null
-                        : () => widget.onOpen!(p.key),
-                  ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -1137,7 +1245,7 @@ class _SharedPositionsCardState extends State<SharedPositionsCard> {
 String activityLabel(String? op) => switch (op) {
   'create' => 'Group created',
   'bill' => 'Bill added',
-  'correct' => 'Bill corrected',
+  'correct' => 'Expense corrected',
   'refund' => 'Refund logged',
   'report' => 'Payment logged',
   'resolve' => 'Payment answered',
@@ -1169,7 +1277,7 @@ class SharedGroupPage extends StatelessWidget {
     builder: (context, _) {
       final source = hub.source();
       final g = source.groups.where((x) => x.id == group).firstOrNull;
-      if (g == null) return sharedGonePage('Group', 'Bills');
+      if (g == null) return sharedGonePage('Group', 'Home');
       final me = g.participant(source.actor ?? '');
       final flows = SharedFlows(hub);
       final left = !g.active(me);
@@ -1244,7 +1352,7 @@ class SharedGroupPage extends StatelessWidget {
         accent: true,
         onOpen: (person) => flows.openPerson(context, g, person),
       );
-      return SectionPage(
+      return GroupPage(
         title: g.name,
         caption: [
           '${g.people.length} ${g.people.length == 1 ? 'person' : 'people'}',
@@ -1372,6 +1480,21 @@ class _PaymentPage extends StatelessWidget {
     final effect = OverviewCard(
       key: const ValueKey('payment-effect'),
       title: 'What this does',
+      info: projection == null
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'What this does',
+              hidden: source.hidden,
+              lines: [
+                paymentFormula(
+                  a,
+                  now: projection.$1,
+                  amount: p.amount,
+                  after: projection.$2,
+                ),
+              ],
+            ),
       caption: switch (p.status) {
         PaymentStatus.toConfirm => 'It counts once you confirm it',
         PaymentStatus.waiting => 'It counts once it’s confirmed',
@@ -1391,9 +1514,21 @@ class _PaymentPage extends StatelessWidget {
             textAlign: TextAlign.start,
           ),
           const SizedBox(height: Space.sm),
+          // What it changes, in words, from the rules' own pair figures: now,
+          // and once it's confirmed (with any other waiting payment between
+          // them, which the rules count together).
           if (projection != null) ...[
-            FactRow('Confirmed so far', owes(projection.$1)),
-            FactRow('If it’s confirmed', owes(projection.$2)),
+            Text(
+              '${owes(projection.$1)} now.',
+              key: const ValueKey('payment-now'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            Text(
+              '${g.settlements.values.where((x) => x['state'] == 'pending' && {x['sender'], x['recipient']}.containsAll([p.sender, p.recipient])).length > 1 ? 'Once the waiting payments between them are confirmed' : 'Once it’s confirmed'}: ${owes(projection.$2)}.',
+              key: const ValueKey('payment-next'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: Space.xs),
           ],
           const FactRow(
             'Your accounts',
@@ -1430,12 +1565,12 @@ class _PaymentPage extends StatelessWidget {
     );
     final applied = OverviewCard(
       key: const ValueKey('payment-applied'),
-      title: 'Applied to',
+      title: 'Went against',
       child: p.applied.isEmpty && p.ahead == BigInt.zero
           ? const EmptyState(
               icon: Icons.receipt_long_outlined,
-              title: 'Not on any bill',
-              message: 'Bills it’s applied to show here.',
+              title: 'Not on any expense',
+              message: 'Expenses it went against show here.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1447,7 +1582,7 @@ class _PaymentPage extends StatelessWidget {
                         key: ValueKey('applied-${b.key}'),
                         title: g.bills.containsKey(b.key)
                             ? g.revision(b.key)['name'] as String
-                            : 'Earlier bill',
+                            : 'Earlier expense',
                         trailing: MoneyAmount(a(b.value)),
                         onTap: g.bills.containsKey(b.key)
                             ? () => flows.openBill(context, g, b.key)
@@ -1456,7 +1591,7 @@ class _PaymentPage extends StatelessWidget {
                     if (p.ahead > BigInt.zero)
                       AdaptiveRow(
                         title: 'Paid ahead',
-                        subtitle: 'More than was owed, on no bill',
+                        subtitle: 'More than was owed, on no expense',
                         trailing: MoneyAmount(a(p.ahead)),
                       ),
                   ],
@@ -1487,6 +1622,13 @@ class _PaymentPage extends StatelessWidget {
           const ListEnd(),
         ],
       ),
+    );
+    final details = FoldCard(
+      key: const ValueKey('payment-details'),
+      icon: Icons.info_outline,
+      title: 'Details',
+      summary: 'Who logged it, when, and each step',
+      children: [about, history],
     );
     final party = p.role != PaymentRole.other;
     final links = paymentLinks(source.current, g.id, id);
@@ -1547,7 +1689,7 @@ class _PaymentPage extends StatelessWidget {
         (_) => markOpenedForMe(hub, id),
       );
     }
-    return SectionPage(
+    return GroupPage(
       title: p.who,
       caption: 'Payment between members · ${civilDay(p.date)}',
       status: paymentPill(p),
@@ -1572,16 +1714,13 @@ class _PaymentPage extends StatelessWidget {
             notice,
             SizedBox(height: Space.cardGapOf(context)),
           ],
+          // What it does and what it went against first; About and its
+          // History fold under Details (Simpler groups).
           DashboardGrid(
             cards: isDesktop(context)
-                ? [
-                    (effect, 8, 12),
-                    (about, 4, 12),
-                    (applied, 6, 12),
-                    (history, 6, 12),
-                  ]
+                ? [(effect, 8, 12), (applied, 4, 12), (details, 12, 12)]
                 : null,
-            stacked: [effect, about, applied, history],
+            stacked: [effect, applied, details],
           ),
         ],
       ),
@@ -1666,7 +1805,7 @@ class _SharedBillsPageState extends State<SharedBillsPage> {
     builder: (context, _) {
       final source = widget.hub.source();
       final g = source.groups.where((x) => x.id == widget.group).firstOrNull;
-      if (g == null) return sharedGonePage('Bills', 'Bills');
+      if (g == null) return sharedGonePage('Shared expenses', 'Home');
       final a = source.amount, me = g.participant(source.actor ?? '');
       final text = Theme.of(context).textTheme;
       final rows = [
@@ -1674,7 +1813,7 @@ class _SharedBillsPageState extends State<SharedBillsPage> {
           if (period.holds(r.date, source.today)) r,
       ].reversed.toList();
       return ShareablePage(
-        title: 'Bills',
+        title: 'Shared expenses',
         group: g.name,
         period: period,
         onPeriod: (p) => setState(() => period = p),
@@ -1691,14 +1830,14 @@ class _SharedBillsPageState extends State<SharedBillsPage> {
             value: a(sumMinor(rows.map((r) => r.part ?? BigInt.zero))),
             detail: null,
           ),
-          (label: 'Bills', value: '${rows.length}', detail: null),
+          (label: 'Expenses', value: '${rows.length}', detail: null),
         ],
         child: AppTable(
           key: const ValueKey('shared-list-table'),
           dense: true,
           columns: const [
             (label: 'Date', flex: 0, width: dateColumn),
-            (label: 'Bill', flex: 2, width: null),
+            (label: 'What', flex: 2, width: null),
             (label: 'Paid by', flex: 2, width: null),
           ],
           moneyColumns: const ['Total', 'Your part'],
@@ -1798,13 +1937,13 @@ class SharedSplitPage extends StatelessWidget {
       final source = hub.source();
       final g = source.groups.where((x) => x.id == group).firstOrNull;
       if (g == null || !g.bills.containsKey(bill)) {
-        return sharedGonePage('Bill', 'Bills');
+        return sharedGonePage('Expense', 'Home');
       }
       final a = source.amount, me = g.participant(source.actor ?? '');
       final r = g.revision(bill), refunds = g.bills[bill]['refunds'] as List;
       final row = sharedBillRows(g, me).firstWhere((x) => x.id == bill);
       final extra = extraCentavo(r);
-      return SectionPage(
+      return GroupPage(
         title: r['name'] as String,
         caption: g.name,
         child: OverviewCard(

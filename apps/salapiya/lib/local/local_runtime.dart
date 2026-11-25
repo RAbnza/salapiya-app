@@ -119,6 +119,10 @@ class LocalRuntime extends ChangeNotifier {
       for (final id in (preferences['sharedSeenOnBehalf'] ?? '').split(','))
         if (id.isNotEmpty) id,
     };
+    session!.sharedDismissed = {
+      for (final id in (preferences['sharedDismissed'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
     // No saved choice (a profile from before What to show) stays null.
     session!.show = preferences['show'] == null
         ? null
@@ -166,6 +170,9 @@ class LocalRuntime extends ChangeNotifier {
       'sharedSeenOnBehalf': ?(s.sharedSeenOnBehalf.isEmpty
           ? null
           : s.sharedSeenOnBehalf.join(',')),
+      'sharedDismissed': ?(s.sharedDismissed.isEmpty
+          ? null
+          : s.sharedDismissed.join(',')),
       // What to show, Getting started and the Calendar's newer sources. A
       // build from before 0.8 doesn't know these keys and drops them at its
       // next save, so everything shows there.

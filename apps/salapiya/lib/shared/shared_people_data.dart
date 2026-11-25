@@ -709,15 +709,17 @@ List<OpenInvitation> openInvitations(
 enum HistoryKind { bill, payment, people, group, tools }
 
 /// What History can narrow to.
+/// History's filters, named for what a first-time user looks for (Simpler
+/// groups): people and the group's own changes are one.
 enum HistoryFilter {
   all('All'),
-  bills('Bills'),
+  bills('Expenses'),
   payments('Payments'),
-  people('People'),
-  group('Group'),
+  people('People & group'),
 
-  /// Bought items, finished tasks and plans (0.8), while a tool is on.
-  tools('Lists & tasks');
+  /// Bought items, finished tasks, plans, polls and questions (0.8), while a
+  /// tool is on.
+  tools('Plans, tasks & polls');
 
   const HistoryFilter(this.label);
   final String label;
@@ -726,8 +728,7 @@ enum HistoryFilter {
     all => true,
     bills => r.kind == HistoryKind.bill,
     payments => r.kind == HistoryKind.payment,
-    people => r.kind == HistoryKind.people,
-    group => r.kind == HistoryKind.group,
+    people => r.kind == HistoryKind.people || r.kind == HistoryKind.group,
     tools => r.kind == HistoryKind.tools,
   };
 }
@@ -969,3 +970,155 @@ String standsWords(
           : person == me
           ? 'Owe'
           : 'Owes'} ${amount(position.abs())}';
+
+// Simpler groups (0.8): the breakdowns, said in steps. Each one only adds up
+// the rules' own figures (`edges()`, `due()`, `positions()`), so its steps end
+// exactly on the figure it explains; `shared_breakdown_test` holds them to it.
+
+/// A pair's breakdown in three lines: what the expenses left one owing the
+/// other each way, and the payments between them. They add up to [net], which
+/// is `due(a, b)`.
+class PairSum {
+  const PairSum({
+    required this.aOwes,
+    required this.aBills,
+    required this.bOwes,
+    required this.bBills,
+    required this.payments,
+    required this.paymentCount,
+    required this.net,
+  });
+
+  /// Expenses that left the first person owing the second, and how many.
+  final BigInt aOwes;
+  final int aBills;
+
+  /// Expenses that left the second owing the first, and how many.
+  final BigInt bOwes;
+  final int bBills;
+
+  /// The payments' signed effect: above zero they add to what the first owes.
+  final BigInt payments;
+  final int paymentCount;
+  final BigInt net;
+}
+
+PairSum pairSum(PairBreakdown p) {
+  var aOwes = BigInt.zero, bOwes = BigInt.zero, pay = BigInt.zero;
+  var aBills = 0, bBills = 0, payments = 0;
+  for (final r in p.rows) {
+    if (r.kind == PairRowKind.payment) {
+      pay += r.change;
+      payments++;
+    } else if (r.change > BigInt.zero) {
+      aOwes += r.change;
+      aBills++;
+    } else {
+      bOwes -= r.change;
+      bBills++;
+    }
+  }
+  return PairSum(
+    aOwes: aOwes,
+    aBills: aBills,
+    bOwes: bOwes,
+    bBills: bBills,
+    payments: pay,
+    paymentCount: payments,
+    net: p.net,
+  );
+}
+
+/// What one expense left between two people (its own edges in `edges()`),
+/// what's been paid against it since (confirmed payments' allocations to it),
+/// and what's still left on it, `due(debtor, creditor, bill:)`.
+class BillLeftRow {
+  const BillLeftRow({
+    required this.debtor,
+    required this.creditor,
+    required this.left0,
+    required this.paid,
+    required this.left,
+  });
+  final String debtor, creditor;
+
+  /// What the expense itself left.
+  final BigInt left0;
+  final BigInt paid, left;
+}
+
+List<BillLeftRow> billLeft(SharedGroup g, String bill) {
+  if (!g.complete) return const [];
+  return guarded(() {
+        final edges = g.edges();
+        final pairs = <(String, String), BigInt>{};
+        for (final e in edges) {
+          if (e.source != bill) continue;
+          final key = (e.sender, e.recipient);
+          pairs[key] = (pairs[key] ?? BigInt.zero) + e.amount;
+        }
+        return [
+          for (final MapEntry(key: (debtor, creditor), value: owed)
+              in pairs.entries)
+            BillLeftRow(
+              debtor: debtor,
+              creditor: creditor,
+              left0: owed,
+              paid: sumMinor([
+                for (final e in edges)
+                  if (e.bill == bill &&
+                      e.source != bill &&
+                      e.sender == creditor &&
+                      e.recipient == debtor)
+                    e.amount,
+              ]),
+              left: g.due(debtor, creditor, bill: bill),
+            ),
+        ];
+      }) ??
+      const [];
+}
+
+/// One person in "How the group adds up": what they paid and their part
+/// across expenses, the confirmed payments they made and received, and where
+/// that leaves them, `positions()[person]`.
+class GroupPersonRow {
+  const GroupPersonRow(this.person, this.name, this.b);
+  final String person, name;
+  final PersonBreakdown b;
+}
+
+List<GroupPersonRow> groupRows(SharedGroup g, String? me) {
+  if (!g.complete) return const [];
+  final people = peopleTotals(g, me).map((p) => p.person).toList();
+  for (final p in g.people.keys) {
+    if (!people.contains(p)) people.add(p);
+  }
+  return [
+    for (final p in people)
+      if (personBreakdown(g, p) case final b?)
+        GroupPersonRow(p, personLabel(g, p, me), b),
+  ];
+}
+
+/// A person's pairs after netting, as [whoOwesRows] lists them: what each
+/// pair leaves between them. They add up to `positions()[person]`.
+List<SharedEdge> pairsOf(SharedGroup g, String person) => [
+  for (final e in whoOwesRows(g, person))
+    if (e.sender == person || e.recipient == person) e,
+];
+
+/// Payments still waiting between two people, each way: what [a] logged to
+/// [b], and what [b] logged to [a]. Not counted in any balance.
+({BigInt aToB, BigInt bToA}) waitingBetween(
+  SharedGroup g,
+  String a,
+  String b,
+) {
+  BigInt sum(String from, String to) => sumMinor([
+    for (final s in g.settlements.values)
+      if (s['state'] == 'pending' && s['sender'] == from && s['recipient'] == to)
+        sharedMinor(s['amount']),
+  ]);
+  return (aToB: sum(a, b), bToA: sum(b, a));
+}

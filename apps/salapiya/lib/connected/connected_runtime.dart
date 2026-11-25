@@ -334,12 +334,21 @@ class ConnectedRuntime extends ChangeNotifier {
           }
         }
         reviewCount = reviews.length;
-        final shared = await store.db.getAll('SELECT state FROM shared_intent');
+        final shared = await store.db.getAll(
+          'SELECT id,state FROM shared_intent',
+        );
         sharedPendingCount = shared
             .where((r) => ['pending', 'accepted'].contains(r['state']))
             .length;
+        // A refused change dismissed on this device stays on record but no
+        // longer needs review here (Simpler groups).
+        final dismissed = local.session?.sharedDismissed ?? const <String>{};
         sharedReviewCount = shared
-            .where((r) => ['review', 'restored'].contains(r['state']))
+            .where(
+              (r) =>
+                  ['review', 'restored'].contains(r['state']) &&
+                  !(r['state'] == 'review' && dismissed.contains(r['id'])),
+            )
             .length;
         needMyConfirmation = 0;
         waitingForOthers = 0;

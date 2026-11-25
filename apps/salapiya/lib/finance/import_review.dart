@@ -481,36 +481,46 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
               shown = _pageSize;
             }),
           ),
-          child: list.isEmpty
-              ? const EmptyState(
-                  icon: Icons.check_circle_outline,
-                  title: 'Nothing needs a look',
-                  message: 'Switch to All to see every row.',
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    AppTable(
-                      key: const ValueKey('import-rows-table'),
-                      columns: const [
-                        (label: 'Date', flex: 0, width: dateColumn),
-                        (label: 'Description', flex: 4, width: null),
-                        (label: 'Category', flex: 2, width: null),
-                        (label: 'Include', flex: 1, width: null),
-                      ],
-                      moneyColumns: const ['Amount'],
-                      rows: [for (final r in list.take(shown)) row(r, source)],
-                    ),
-                    if (list.length > shown) ...[
-                      const SizedBox(height: Space.sm),
-                      ShowMore(
-                        left: list.length - shown,
-                        onPressed: () => setState(() => shown += _pageSize),
+          child: SwipeChoices<bool>(
+            choices: const [true, false],
+            selected: onlyLook,
+            onSelected: (v) => setState(() {
+              needsLookOnly = v;
+              shown = _pageSize;
+            }),
+            child: list.isEmpty
+                ? const EmptyState(
+                    icon: Icons.check_circle_outline,
+                    title: 'Nothing needs a look',
+                    message: 'Switch to All to see every row.',
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AppTable(
+                        key: const ValueKey('import-rows-table'),
+                        columns: const [
+                          (label: 'Date', flex: 0, width: dateColumn),
+                          (label: 'Description', flex: 4, width: null),
+                          (label: 'Category', flex: 2, width: null),
+                          (label: 'Include', flex: 1, width: null),
+                        ],
+                        moneyColumns: const ['Amount'],
+                        rows: [
+                          for (final r in list.take(shown)) row(r, source),
+                        ],
                       ),
-                    ] else
-                      const ListEnd(key: ValueKey('import-rows-end')),
-                  ],
-                ),
+                      if (list.length > shown) ...[
+                        const SizedBox(height: Space.sm),
+                        ShowMore(
+                          left: list.length - shown,
+                          onPressed: () => setState(() => shown += _pageSize),
+                        ),
+                      ] else
+                        const ListEnd(key: ValueKey('import-rows-end')),
+                    ],
+                  ),
+          ),
         ),
         if (consent) ...[
           SizedBox(height: Space.cardGapOf(context)),

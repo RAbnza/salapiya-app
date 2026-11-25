@@ -281,6 +281,12 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Turn the group's tools on or off (0.8) | The main admin or an admin, online; a tool that holds something stays on |
 | Add and edit list items, tasks and notes; add a list or a repeating bill; tick (0.8) | Active members, people who aren't registered only named in them; the one who added it or an admin deletes it or edits a list |
 | Add or change a plan, its lines and planned shares (0.8) | The main admin or an admin |
+| Choose who keeps a plan's money, and leave shares not decided yet (0.8, R13) | The main admin or an admin, as the rest of a plan |
+| Log my own contribution to a plan (0.8, R16) | A keeper of that plan; only they change it, and an admin may delete it |
+| Spend from a plan (0.8, review 4) | Active members, as Add shared expense |
+| Log a contribution to a plan's keepers (0.8, R13) | Whoever may log that payment between members |
+| Start a poll or ask a question; vote; reply (0.8, R12) | Active registered members; a vote and a reply are their author's own |
+| Edit, close, reopen or delete a poll or question, and change a poll's options (0.8, R12) | The one who started it, or the main admin or an admin |
 | Tag a bill to a plan, or a payment as a contribution (0.8) | Whoever may add the bill or log the payment; the tag must be one of this group's open plans |
 | Mutate another person's private ledger | No group role ever allows it |
 | Delete published financial facts | Use the allowed versioned corrections and reversals; removing something through the lifecycle is reviewed separately |
@@ -327,6 +333,8 @@ Private supporting files linked to their source stay. Being in a group doesn't m
 Check the real size, type and checksum; authorize both upload and download; use opaque private object keys and bounded, resumable transfers; and keep the pending, available, rejected and deleting states. Decide the native preview and scanning approach deliberately. Don't quietly drop the existing upload safety controls, and never show an unscanned file as verified safe. Documents never execute anything. Prefer the platform's own viewers or sandboxed rendering of supported formats. A real scanner and storage path has to be validated before files are used in the shared cloud; local test adapters don't count as evidence.
 
 Track local-only, uploading, available in the cloud, downloaded and failed. Cloud uploads survive restarting the app, and a failed file doesn't hold up unrelated transactions. Cloud-backed attachments can be downloaded when needed or marked to keep offline. The local bytes stay recoverable until the transfer's outcome is known. Deleting on purpose, and cleaning up orphans, must never remove another source's evidence.
+
+**Group attachments (0.8, rule R14, 25 November 2026).** My deliberate exception for groups: pictures and PDFs on group notes, polls, poll options, questions and replies go to the shared cloud without a scanner. What I kept: a 5 MB limit per file and a count per thing; pictures drawn again on the device as a PNG of at most 1280 px, so only pixels leave it; a PDF checked by its first bytes, never opened inside the app, only saved as a copy, and labelled "Not scanned. Open it only if you trust who sent it."; a private bucket only the group's members can read; adding needs a connection. What I dropped: waiting for a validated scanner before these files reach the shared cloud. Private Money files are unchanged.
 
 #### 12.2 CSV and portable exports
 

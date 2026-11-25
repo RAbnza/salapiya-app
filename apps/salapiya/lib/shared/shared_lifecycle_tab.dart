@@ -9,11 +9,13 @@ import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_people_data.dart';
+import 'shared_people_tab.dart' show InvitationsCard, PeopleCard, RolesCard;
 import 'shared_person_pages.dart' show memberPill;
 
-/// "What can I do to this group as a whole, and what will that do?" Only what
-/// the server allows the user now is listed, with what each one does. The
-/// confirmations say what changes and what stays.
+/// Manage Group (People merged in by Simpler groups, picked 25 November): "who's
+/// in this group, and what can I do to it as a whole?" People first, then the
+/// group's own settings, then what changes the whole group. Only what the
+/// server allows the user now is offered, with what each one does.
 class SharedLifecycleTab extends StatelessWidget {
   const SharedLifecycleTab({
     super.key,
@@ -28,14 +30,22 @@ class SharedLifecycleTab extends StatelessWidget {
     this.onMakeAdmin,
     this.onRemoveAdmin,
     this.onPerson,
+    this.onAdd,
+    this.onInvite,
+    this.onRevoke,
+    this.onDismiss,
     this.tools,
   });
   final SharedSource source;
   final SharedGroup group;
   final VoidCallback onTransfer, onRemove, onArchive, onLeave;
   final ValueChanged<SharedTask> onTask;
-  final VoidCallback? onRename, onMakeAdmin;
+  final VoidCallback? onRename, onMakeAdmin, onAdd, onInvite;
   final ValueChanged<String>? onRemoveAdmin, onPerson;
+  final ValueChanged<OpenInvitation>? onRevoke;
+
+  /// Dismisses refused changes on this device (Simpler groups).
+  final ValueChanged<List<String>>? onDismiss;
 
   /// The group's tools (0.8): the Tools card switches them.
   final GroupToolFlows? tools;
@@ -65,34 +75,144 @@ class SharedLifecycleTab extends StatelessWidget {
       onPerson: onPerson,
     );
     final tasks = source.complete
-        ? sharedTasks(source, g, scope: SharedTaskScope.group)
+        ? [
+            ...sharedTasks(source, g, scope: SharedTaskScope.people),
+            ...sharedTasks(source, g, scope: SharedTaskScope.group),
+          ]
         : const <SharedTask>[];
+    final refused = [
+      for (final t in tasks)
+        if (t.kind == SharedTaskKind.refused) t.id,
+    ];
     final work = tasks.isEmpty
         ? null
-        : SharedTasksCard(
-            tasks: tasks,
-            onOpen: onTask,
+        : OverviewCard(
+            key: const ValueKey('shared-attention'),
             title: 'Waiting or refused',
+            caption: refused.isEmpty
+                ? null
+                : 'A refused change stays on record and never sends again',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListGroup(
+                  leading: true,
+                  children: [
+                    for (final t in tasks)
+                      AdaptiveRow(
+                        key: ValueKey('shared-task-${t.id}'),
+                        leading: SharedTasksCard.icon(t.kind),
+                        title: t.title,
+                        subtitle: t.detail,
+                        pill: t.kind == SharedTaskKind.refused
+                            ? refusedPill
+                            : null,
+                        onTap: () => onTask(t),
+                      ),
+                  ],
+                ),
+                if (refused.isNotEmpty && onDismiss != null) ...[
+                  const SizedBox(height: Space.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: AppButton.secondary(
+                      refused.length == 1
+                          ? 'Dismiss the refused change'
+                          : 'Dismiss all ${refused.length} refused',
+                      key: const ValueKey('shared-dismiss-all'),
+                      onPressed: () => onDismiss!(refused),
+                    ),
+                  ),
+                ],
+                const ListEnd(),
+              ],
+            ),
           );
     final flows = tools;
     final toolsCard = flows == null || !g.active(me)
         ? null
         : ToolsCard(group: g, me: me, flows: flows);
-    return DashboardGrid(
-      key: const ValueKey('shared-lifecycle-grid'),
-      cards: android
-          ? null
-          : [
-              (can, 7, 12),
-              (about, 5, 12),
-              if (toolsCard != null) ...[
-                (toolsCard, 7, 12),
-                (admins, 5, 12),
-              ] else
-                (admins, 12, 12),
-              ?(work == null ? null : (work, 12, 12)),
+    final people = PeopleCard(
+      source: source,
+      group: g,
+      me: me,
+      choices: choices,
+      onPerson: onPerson ?? (_) {},
+      onAdd: onAdd ?? () {},
+      onInvite: onInvite ?? () {},
+    );
+    final roles = FoldCard(
+      key: const ValueKey('people-roles'),
+      icon: Icons.badge_outlined,
+      title: 'What each role can do',
+      summary: 'Main admin, admin, member, not registered',
+      children: [RolesCard(members: sharedMembers(g, me))],
+    );
+    final invitations = choices.addPeople && onRevoke != null
+        ? InvitationsCard(
+            rows: openInvitations(g, source.intents, source.today),
+            onInvite: onInvite ?? () {},
+            onRevoke: onRevoke!,
+          )
+        : null;
+    // Add a person and Invite someone are this tab's own actions: buttons,
+    // never text links (picked 25 November).
+    final buttons = choices.addPeople && onAdd != null && onInvite != null
+        ? Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              AppButton(
+                'Invite someone',
+                key: const ValueKey('people-invite'),
+                icon: Icons.mail_outline,
+                onPressed: onInvite,
+              ),
+              AppButton.secondary(
+                'Add a person',
+                key: const ValueKey('people-add'),
+                icon: Icons.person_add_alt_outlined,
+                onPressed: onAdd,
+              ),
             ],
-      stacked: [?work, can, ?toolsCard, about, admins],
+          )
+        : null;
+    final side = SideStack(top: about, rest: admins);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (buttons != null) ...[
+          buttons,
+          SizedBox(height: Space.cardGapOf(context)),
+        ],
+        DashboardGrid(
+          key: const ValueKey('shared-lifecycle-grid'),
+          cards: android
+              ? null
+              : [
+                  ?(work == null ? null : (work, 12, 12)),
+                  (people, 8, 12),
+                  (side, 4, 12),
+                  (roles, 12, 12),
+                  if (toolsCard != null) ...[
+                    (toolsCard, 6, 12),
+                    (can, 6, 12),
+                  ] else
+                    (can, 12, 12),
+                  ?(invitations == null ? null : (invitations, 12, 12)),
+                ],
+          stacked: [
+            ?work,
+            people,
+            roles,
+            ?invitations,
+            about,
+            admins,
+            ?toolsCard,
+            can,
+          ],
+        ),
+      ],
     );
   }
 }

@@ -66,6 +66,7 @@ class SharedSource {
     this.onConnect,
     this.accountName,
     this.demo = false,
+    this.dismissed = const {},
   });
   final String today;
   final List<SharedGroup> groups;
@@ -92,6 +93,9 @@ class SharedSource {
 
   /// Saving here doesn't change the sample.
   final bool demo;
+
+  /// Refused changes dismissed on this device: not listed as needing me.
+  final Set<String> dismissed;
 
   /// The chosen group, or the one that needs the user most.
   SharedGroup? group(String? id) =>
@@ -197,10 +201,11 @@ List<SharedGroupRow> sharedGroupRows(SharedSource source) {
 String _plural(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : many ?? '${one}s'}';
 
-/// "4 people · 12 bills".
+/// "4 people · 12 expenses" (Simpler groups: a first-time user reads "bills"
+/// as utility bills).
 String groupFacts(SharedGroup g) => detailFacts([
   _plural(g.people.length, 'person', 'people'),
-  _plural(g.bills.length, 'bill'),
+  _plural(g.bills.length, 'expense'),
 ]);
 String detailFacts(Iterable<String> facts) => facts.join(' · ');
 
@@ -236,8 +241,17 @@ class SharedBillRow {
     this.versions = 1,
     this.refunds = 0,
     this.waiting = false,
+    this.parts = const {},
+    this.payers = const {},
   });
   final String id, name, date, paidBy;
+
+  /// Each person's part after refunds, by participant (Simpler groups' master
+  /// table). A person with no part isn't in it.
+  final Map<String, BigInt> parts;
+
+  /// Who paid it, by participant.
+  final Set<String> payers;
 
   /// After refunds, as `SharedGroup.spending` counts it.
   final BigInt total;
@@ -302,6 +316,14 @@ List<SharedBillRow> sharedBillRows(
           left: left?[id] ?? (left == null ? null : BigInt.zero),
           versions: (b['revisions'] as List).length,
           refunds: refunds.length,
+          parts: {
+            for (final p in billSplit(g, id, me))
+              if (p.part != BigInt.zero) p.person: p.part,
+          },
+          payers: {
+            for (final e in object(r['paid']).entries)
+              if (sharedMinor(e.value) > BigInt.zero) e.key,
+          },
         );
       }(),
   ];
@@ -323,6 +345,14 @@ List<SharedBillRow> sharedBillRows(
         total: sharedMinor(values['total']),
         part: me == null ? null : sharedMinor(values['shares'][me] ?? '0'),
         waiting: true,
+        parts: {
+          for (final e in object(values['shares']).entries)
+            if (sharedMinor(e.value) != BigInt.zero) e.key: sharedMinor(e.value),
+        },
+        payers: {
+          for (final e in object(values['paid']).entries)
+            if (sharedMinor(e.value) > BigInt.zero) e.key,
+        },
       ),
     );
   }
@@ -695,25 +725,25 @@ List<SharedPaymentRow> sharedPaymentRows(
 }
 
 /// What the Payments list can narrow to.
+/// Payments' filters (four since Simpler groups).
 enum PaymentFilter {
   all('All'),
-  toConfirm('To confirm'),
   waiting('Waiting'),
   confirmed('Confirmed'),
-  disputed('Disputed'),
-  closed('Cancelled or reversed');
+  closed('Disputed or cancelled');
 
   const PaymentFilter(this.label);
   final String label;
 
   bool matches(SharedPaymentRow p) => switch (this) {
     all => true,
-    toConfirm => p.status == PaymentStatus.toConfirm,
-    waiting => p.status == PaymentStatus.waiting,
+    waiting =>
+      p.status == PaymentStatus.toConfirm || p.status == PaymentStatus.waiting,
     confirmed => p.status == PaymentStatus.confirmed,
-    disputed => p.status == PaymentStatus.disputed,
     closed =>
-      p.status == PaymentStatus.cancelled || p.status == PaymentStatus.reversed,
+      p.status == PaymentStatus.disputed ||
+          p.status == PaymentStatus.cancelled ||
+          p.status == PaymentStatus.reversed,
   };
 }
 
@@ -985,6 +1015,7 @@ List<SharedTask> sharedTasks(
     if (intent['group_id'] != g.id) continue;
     final state = intent['state'];
     if (state == 'reconciled') continue;
+    if (state == 'review' && source.dismissed.contains(intent['id'])) continue;
     final command = object(jsonDecode(intent['payload'] as String));
     if (_scopeOf(command['op']) != scope) continue;
     tasks.add(

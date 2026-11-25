@@ -684,79 +684,88 @@ class _SpendingOverTimeState extends State<_SpendingOverTime> {
               selected: view,
               onSelected: (v) => setState(() => view = v),
             ),
-      child: !widget.available
-          ? const NotAvailable('Charts show once your records are complete.')
-          : widget.unavailable != null
-          ? widget.unavailable!
-          : widget.hidden
-          ? const AmountsHidden()
-          : empty
-          ? const EmptyState(
-              icon: Icons.bar_chart,
-              title: 'No spending in this period',
-              message: 'Spending shows here as you log expenses.',
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                chart(),
-                const SizedBox(height: Space.sm),
-                if (view == _ChartView.running)
-                  ChartLegend(
-                    entries: [
-                      (label: 'This period', color: current, dashed: false),
-                      (label: 'Before', color: previous, dashed: true),
+      child: SwipeChoices<_ChartView>(
+        choices: !widget.available || widget.unavailable != null
+            ? [view]
+            : _ChartView.values,
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: !widget.available
+            ? const NotAvailable('Charts show once your records are complete.')
+            : widget.unavailable != null
+            ? widget.unavailable!
+            : widget.hidden
+            ? const AmountsHidden()
+            : empty
+            ? const EmptyState(
+                icon: Icons.bar_chart,
+                title: 'No spending in this period',
+                message: 'Spending shows here as you log expenses.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  chart(),
+                  const SizedBox(height: Space.sm),
+                  if (view == _ChartView.running)
+                    ChartLegend(
+                      entries: [
+                        (label: 'This period', color: current, dashed: false),
+                        (label: 'Before', color: previous, dashed: true),
+                      ],
+                    ),
+                  const SizedBox(height: Space.md),
+                  StatStrip(
+                    key: const ValueKey('report-stats'),
+                    stats: [
+                      if (peak != null)
+                        (
+                          label: monthly == null
+                              ? 'Highest day'
+                              : 'Highest month',
+                          value: amount(peak.$2),
+                          detail: peak.$2 == BigInt.zero
+                              ? null
+                              : monthly == null
+                              ? civilLabel(peak.$1)
+                              : monthName(peak.$1),
+                        ),
+                      (
+                        label: 'Days with spending',
+                        value:
+                            '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
+                        detail: null,
+                      ),
+                      if (widget.top case final top?
+                          when top.current > BigInt.zero)
+                        (
+                          label: 'Top category',
+                          value: top.name,
+                          detail: amount(top.current),
+                        ),
+                      (
+                        label: 'Before',
+                        value: amount(priorTotal),
+                        detail: widget.earlierSpan,
+                      ),
                     ],
                   ),
-                const SizedBox(height: Space.md),
-                StatStrip(
-                  key: const ValueKey('report-stats'),
-                  stats: [
-                    if (peak != null)
-                      (
-                        label: monthly == null
-                            ? 'Highest day'
-                            : 'Highest month',
-                        value: amount(peak.$2),
-                        detail: peak.$2 == BigInt.zero
-                            ? null
-                            : monthly == null
-                            ? civilLabel(peak.$1)
-                            : monthName(peak.$1),
-                      ),
-                    (
-                      label: 'Days with spending',
-                      value:
-                          '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
-                      detail: null,
-                    ),
-                    if (widget.top case final top?
-                        when top.current > BigInt.zero)
-                      (
-                        label: 'Top category',
-                        value: top.name,
-                        detail: amount(top.current),
-                      ),
-                    (
-                      label: 'Before',
-                      value: amount(priorTotal),
-                      detail: widget.earlierSpan,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Space.lg),
-                ChartValues(
-                  rows: [
-                    for (final b in bars)
-                      if (b.$2 != BigInt.zero)
-                        (
-                          monthly == null ? civilLabel(b.$1) : monthName(b.$1),
-                          amount(b.$2),
-                        ),
-                  ],
-                ),
-              ],
-            ),
+                  const SizedBox(height: Space.lg),
+                  ChartValues(
+                    rows: [
+                      for (final b in bars)
+                        if (b.$2 != BigInt.zero)
+                          (
+                            monthly == null
+                                ? civilLabel(b.$1)
+                                : monthName(b.$1),
+                            amount(b.$2),
+                          ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

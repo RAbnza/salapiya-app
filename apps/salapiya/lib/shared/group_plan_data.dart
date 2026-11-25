@@ -17,12 +17,22 @@ final _wholePercent = BigInt.from(10000);
 enum ShareMode {
   equal('Equal', 'Everyone chosen plans the same, to the centavo.'),
   exact('Exact amounts', 'Enter each person’s planned share yourself.'),
-  percent('Percentages', 'Each person’s part of the target, to two decimals.');
+  percent('Percentages', 'Each person’s part of the target, to two decimals.'),
+
+  /// Shares not decided yet (R13): contributions are still recorded, by
+  /// person, with nothing to measure them against.
+  later(
+    'Not decided yet',
+    'Decide later. What each person puts in is still recorded.',
+  );
 
   const ShareMode(this.label, this.line);
   final String label, line;
   static ShareMode of(String? stored) =>
       values.where((m) => m.name == stored).firstOrNull ?? equal;
+
+  /// How the money is split between keepers: never "later".
+  static const keeperModes = [equal, exact, percent];
 }
 
 /// "participant=amount,…" as the kind stores it, in its stored order.
@@ -98,7 +108,7 @@ List<String> extraCentavos(
   if (shares.isEmpty) return const [];
   final ids = shares.keys.toList()..sort();
   return switch (mode) {
-    ShareMode.exact => const [],
+    ShareMode.exact || ShareMode.later => const [],
     ShareMode.equal => () {
       final low = target ~/ BigInt.from(ids.length);
       return [
@@ -145,7 +155,7 @@ class GroupPlan {
   Map<String, BigInt>? get shares {
     final t = target;
     if (t == null) return null;
-    if (stored.isEmpty) return const {};
+    if (stored.isEmpty || mode == ShareMode.later) return const {};
     if (mode == ShareMode.percent) return percentPlanShares(t, stored);
     final out = <String, BigInt>{};
     for (final e in stored.entries) {
@@ -162,6 +172,20 @@ class GroupPlan {
     return s == null || t == null
         ? const []
         : extraCentavos(mode, t, s, stored);
+  }
+
+  /// Shares not decided yet (R13).
+  bool get undecided => mode == ShareMode.later;
+
+  /// Who keeps the plan's money (R13), in their saved order, with their
+  /// weights: 1 each for Equal, amounts for Exact, percentages for
+  /// Percentages.
+  Map<String, String> get keeperWeights =>
+      parseShares(doc.fields['keepers'] ?? '');
+  List<String> get keepers => keeperWeights.keys.toList();
+  ShareMode get keeperMode {
+    final m = ShareMode.of(doc.fields['keeperMode']);
+    return m == ShareMode.later ? ShareMode.equal : m;
   }
 
   /// The lines' sum: shown against the target, never forced to match it.
@@ -204,8 +228,9 @@ class PlanFigures {
 PlanFigures planFigures(
   SharedGroup g,
   GroupPlan plan,
-  Iterable<ThingsList> lists,
-) {
+  Iterable<ThingsList> lists, {
+  Map<String, BigInt> own = const {},
+}) {
   var spent = BigInt.zero;
   final bills = <String>[];
   for (final id in g.bills.keys) {
@@ -218,7 +243,8 @@ PlanFigures planFigures(
           (g.bills[id]['refunds'] as List).map((f) => sharedMinor(f['total'])),
         );
   }
-  final recorded = <String, BigInt>{}, waiting = <String, BigInt>{};
+  // A keeper's own contributions count as recorded (review 4, R16).
+  final recorded = <String, BigInt>{...own}, waiting = <String, BigInt>{};
   for (final s in g.settlements.values) {
     if (s['plan'] != plan.id) continue;
     final sender = s['sender'] as String, amount = sharedMinor(s['amount']);
@@ -241,6 +267,127 @@ PlanFigures planFigures(
     still: still,
   );
 }
+
+/// A contribution of [amount] split between a plan's keepers (R13), leaving
+/// out [from] (a keeper's own money is already with them). Equal splits as a
+/// bill does, the extra centavo first in canonical order; Exact and
+/// Percentages split in proportion, rounded down, and the centavos left go
+/// one each in canonical order. The parts always add up to [amount]; null
+/// when no keeper is left or the saved weights aren't valid.
+Map<String, BigInt>? contributionSplit(
+  BigInt amount,
+  GroupPlan plan, {
+  String? from,
+  Set<String>? to,
+}) {
+  // [to] keeps only the keepers this contribution goes to (review 3): the
+  // plan's split between them.
+  final weights = {
+    for (final e in plan.keeperWeights.entries)
+      if (e.key != from && (to == null || to.contains(e.key))) e.key: e.value,
+  };
+  if (weights.isEmpty || amount <= BigInt.zero) return null;
+  if (plan.keeperMode == ShareMode.equal) {
+    final split = equalPlanShares(amount, weights.keys);
+    return {for (final k in weights.keys) k: split[k]!};
+  }
+  final parts = <String, BigInt>{};
+  for (final e in weights.entries) {
+    final w = plan.keeperMode == ShareMode.percent
+        ? percentHundredths(e.value)
+        : priceCentavos(e.value);
+    if (w == null || w <= BigInt.zero) return null;
+    parts[e.key] = w;
+  }
+  final whole = sumMinor(parts.values);
+  final ids = parts.keys.toList()..sort();
+  final out = {for (final id in ids) id: amount * parts[id]! ~/ whole};
+  var left = amount - sumMinor(out.values);
+  for (final id in ids) {
+    if (left <= BigInt.zero) break;
+    out[id] = out[id]! + BigInt.one;
+    left -= BigInt.one;
+  }
+  return {for (final k in weights.keys) k: out[k]!};
+}
+
+/// What one keeper holds of a plan's money (R13), from the group's own
+/// records: confirmed contributions they received, less what they paid on
+/// the plan's bills (refunds they got back taken off). Waiting
+/// contributions are listed, never counted.
+class KeeperHolds {
+  const KeeperHolds({
+    required this.received,
+    required this.paid,
+    required this.waiting,
+  });
+  final BigInt received, paid, waiting;
+
+  /// Can be below zero: the keeper put in more than they received.
+  BigInt get holds => received - paid;
+}
+
+Map<String, KeeperHolds> keeperHolds(
+  SharedGroup g,
+  GroupPlan plan, {
+  Map<String, BigInt> own = const {},
+}) {
+  final received = <String, BigInt>{}, waiting = <String, BigInt>{};
+  final paid = <String, BigInt>{};
+  for (final k in plan.keepers) {
+    received[k] = own[k] ?? BigInt.zero;
+    waiting[k] = paid[k] = BigInt.zero;
+  }
+  for (final s in g.settlements.values) {
+    if (s['plan'] != plan.id) continue;
+    final to = s['recipient'] as String;
+    if (!received.containsKey(to)) continue;
+    final amount = sharedMinor(s['amount']);
+    if (s['state'] == 'confirmed') {
+      received[to] = received[to]! + amount;
+    } else if (s['state'] == 'pending') {
+      waiting[to] = waiting[to]! + amount;
+    }
+  }
+  for (final id in g.bills.keys) {
+    final r = g.revision(id);
+    if (r['plan'] != plan.id) continue;
+    final payers = r['paid'] as Map;
+    for (final k in plan.keepers) {
+      var v = sharedMinor(payers[k] ?? '0');
+      for (final f in g.bills[id]['refunds'] as List) {
+        v -= sharedMinor((f['received'] as Map)[k] ?? '0');
+      }
+      paid[k] = paid[k]! + v;
+    }
+  }
+  return {
+    for (final k in plan.keepers)
+      k: KeeperHolds(received: received[k]!, paid: paid[k]!, waiting: waiting[k]!),
+  };
+}
+
+/// What I gave [keeper] for open plans they keep the money of: my confirmed
+/// contributions to them, by plan name, for a line under our pair.
+List<(String plan, BigInt amount)> contributionsTo(
+  SharedGroup g,
+  Iterable<GroupPlan> plans,
+  String me,
+  String keeper,
+) => [
+  for (final p in plans)
+    if (!p.archived && p.keepers.contains(keeper))
+      if (sumMinor([
+            for (final s in g.settlements.values)
+              if (s['plan'] == p.id &&
+                  s['state'] == 'confirmed' &&
+                  s['sender'] == me &&
+                  s['recipient'] == keeper)
+                sharedMinor(s['amount']),
+          ])
+          case final sum when sum > BigInt.zero)
+        (p.name, sum),
+];
 
 /// A plan's progress as a fraction of its target, for a bar: spent, then
 /// spent and still planned.
@@ -266,3 +413,99 @@ String sharesText(
 ) => mode == ShareMode.percent
     ? writeShares(percents)
     : writeShares({for (final e in amounts.entries) e.key: pesoText(e.value)});
+
+/// Keepers' own contributions to [plan] (review 4, R16), by the person
+/// who made each: the group's `groupPlanOwn` items, their creator read as
+/// the group's person. Only current keepers count.
+Map<String, BigInt> ownContributions(
+  SharedGroup g,
+  GroupPlan plan,
+  Iterable<ListDoc> lists,
+  List<ListItem> Function(String list) items,
+) {
+  final out = <String, BigInt>{};
+  for (final l in lists) {
+    if (l.deleted || l.fields['plan'] != plan.id) continue;
+    for (final i in items(l.id)) {
+      if (i.deleted) continue;
+      final who = g.participant(i.createdBy ?? '');
+      final v = priceCentavos(i.fields['amount'] ?? '');
+      if (who == null || v == null || !plan.keepers.contains(who)) continue;
+      out[who] = (out[who] ?? BigInt.zero) + v;
+    }
+  }
+  return out;
+}
+
+/// What each keeper should end up holding: their part of the target by the
+/// keepers' split (review 4). Null without a target, or when a saved split
+/// doesn't add up.
+Map<String, BigInt>? keeperShould(GroupPlan plan) {
+  final t = plan.target;
+  final keepers = plan.keepers;
+  if (t == null || keepers.isEmpty) return null;
+  if (keepers.length == 1) return {keepers.single: t};
+  final split = switch (plan.keeperMode) {
+    ShareMode.percent => percentPlanShares(t, plan.keeperWeights),
+    ShareMode.exact => () {
+      final out = <String, BigInt>{};
+      for (final k in keepers) {
+        final v = priceCentavos(plan.keeperWeights[k] ?? '');
+        if (v == null) return null;
+        out[k] = v;
+      }
+      return sumMinor(out.values) == t ? out : null;
+    }(),
+    _ => equalPlanShares(t, keepers),
+  };
+  return split == null ? null : {for (final k in keepers) k: split[k]!};
+}
+
+/// How [amount] spent from a plan is split between people (review 4): by
+/// the planned shares, in proportion and to the centavo (the centavos left
+/// go one each in canonical order); equally among the plan's people, or
+/// everyone [active], while shares aren't decided or are Equal. Returns the
+/// bill's method and each person's part.
+(String method, Map<String, BigInt> parts) splitByShares(
+  BigInt amount,
+  GroupPlan plan,
+  Iterable<String> active,
+) {
+  final shares = plan.undecided ? null : plan.shares;
+  final people = [
+    for (final p in plan.stored.keys)
+      if (active.contains(p)) p,
+  ];
+  if (shares == null ||
+      shares.isEmpty ||
+      plan.mode == ShareMode.equal ||
+      sumMinor(shares.values) == BigInt.zero) {
+    final who = people.isEmpty ? active.toList() : people;
+    return ('equal', equalPlanShares(amount, who));
+  }
+  final weights = {
+    for (final e in shares.entries)
+      if (active.contains(e.key) && e.value > BigInt.zero) e.key: e.value,
+  };
+  if (weights.isEmpty) return ('equal', equalPlanShares(amount, active));
+  final whole = sumMinor(weights.values);
+  final ids = weights.keys.toList()..sort();
+  final out = {for (final id in ids) id: amount * weights[id]! ~/ whole};
+  var left = amount - sumMinor(out.values);
+  for (final id in ids) {
+    if (left <= BigInt.zero) break;
+    out[id] = out[id]! + BigInt.one;
+    left -= BigInt.one;
+  }
+  return ('exact', out);
+}
+
+/// Each expense tagged to a plan, refunds taken off: the parts of Spent on
+/// the plan, for "How it's worked out" (review 5).
+List<BigInt> spentAmounts(SharedGroup g, PlanFigures f) => [
+  for (final id in f.spentBills)
+    sharedMinor(g.revision(id)['total']) -
+        sumMinor(
+          (g.bills[id]['refunds'] as List).map((x) => sharedMinor(x['total'])),
+        ),
+];

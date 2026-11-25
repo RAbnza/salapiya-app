@@ -170,6 +170,76 @@ test('admins: once the main admin makes b an admin they edit a plan and delete o
  await no(b,ours({op:'delete',target:'item',list,record:later,kind:'groupTasks',expectedVersion:1}),'access');
 });
 
+test('a keeper\'s own contribution: anyone records their own on a live plan; only they change it; an admin may delete it',async()=>{
+ const plan=randomUUID(),own=randomUUID(),item=randomUUID();
+ await ok(a,ours({list:plan,record:plan,kind:'groupPlan',fields:valid('groupPlan','list')}));
+ // A list must name a live plan of this group.
+ const stray=randomUUID();await no(b,ours({list:stray,record:stray,kind:'groupPlanOwn',fields:{plan:randomUUID()}}),'invalid');
+ await ok(b,ours({list:own,record:own,kind:'groupPlanOwn',fields:{plan}}));
+ await no(b,ours({target:'item',list:own,record:randomUUID(),kind:'groupPlanOwn',fields:{amount:'0',date:'2026-11-20',notes:''}}),'invalid');
+ await ok(b,ours({target:'item',list:own,record:item,kind:'groupPlanOwn',fields:{amount:'3333.33',date:'2026-11-20',notes:''}}));
+ // Someone else, an admin too, doesn't change it; an admin may delete it.
+ await no(a,ours({target:'item',list:own,record:item,kind:'groupPlanOwn',expectedVersion:1,fields:{amount:'1',date:'2026-11-20',notes:''}}),'access');
+ await ok(b,ours({target:'item',list:own,record:item,kind:'groupPlanOwn',expectedVersion:1,fields:{amount:'3000',date:'2026-11-20',notes:'Cash'}}));
+ await ok(a,ours({op:'delete',target:'item',list:own,record:item,kind:'groupPlanOwn',expectedVersion:2}));
+});
+
+test('polls and questions: a vote is its voter\'s own, one choice means one vote, an edit that changes what a vote means starts a new round, and the server keeps the history',async()=>{
+ const poll=randomUUID(),o1=randomUUID(),o2=randomUUID(),va=randomUUID(),vb=randomUUID();
+ const pollFields=valid('groupPoll','list');
+ const at=async id=>(await db.query('SELECT fields,version,archived FROM p8_list WHERE id=$1',[id])).rows[0];
+ const changes=async id=>(await db.query("SELECT fields,created_by FROM p8_item WHERE list_id=$1 AND fields->>'type'='change' ORDER BY created_at",[id])).rows;
+ const option=(id,name,v=0)=>ours({target:'item',list:poll,record:id,kind:'groupPoll',expectedVersion:v,fields:{...valid('groupPoll','item'),name}});
+ const vote=(id,choice,round='1',v=0)=>ours({target:'item',list:poll,record:id,kind:'groupPoll',expectedVersion:v,fields:{...valid('groupPoll','item'),type:'vote',name:'',option:choice,round}});
+ await ok(b,ours({list:poll,record:poll,kind:'groupPoll',fields:pollFields}));
+ await ok(b,option(o1,'House'));await ok(b,option(o2,'Restaurant'));
+ await ok(a,vote(va,o1));
+ await no(a,vote(randomUUID(),o2),'invalid');
+ await no(a,vote(randomUUID(),o1,'2'),'invalid');
+ await no(a,vote(randomUUID(),randomUUID()),'invalid');
+ await no(b,vote(va,o2,'1',1),'access');
+ await ok(b,vote(vb,o2));
+ await no(a,ours({op:'delete',target:'item',list:poll,record:vb,kind:'groupPoll',expectedVersion:1}),'access');
+ await ok(a,vote(va,o2,'1',1));
+ await no(a,ours({target:'item',list:poll,record:randomUUID(),kind:'groupPoll',fields:{...valid('groupPoll','item'),type:'change',what:'options'}}),'access');
+ // Renaming an option once people voted is history, and they vote again.
+ await ok(b,option(o1,"Tita Rosa's house",1));
+ let l=await at(poll);
+ assert.equal(l.fields.round,'2');
+ let rows=await changes(poll);
+ assert.deepEqual(rows.map(r=>r.fields.what),['started','options']);
+ assert.deepEqual([rows[1].fields.before,rows[1].fields.after,rows[1].fields.option,rows[1].created_by],['House',"Tita Rosa's house",o1,b]);
+ await ok(a,vote(va,o1,'2',2));
+ // More than one choice: a new round, and a vote each per option.
+ await ok(b,ours({list:poll,record:poll,kind:'groupPoll',expectedVersion:l.version,fields:{...pollFields,round:'9',multi:'true'}}));
+ l=await at(poll);assert.equal(l.fields.round,'3','The round is the server\'s');
+ await ok(a,vote(randomUUID(),o1,'3'));await ok(a,vote(randomUUID(),o2,'3'));
+ await no(a,vote(randomUUID(),o2,'3'),'invalid');
+ // Wording keeps the votes.
+ await ok(b,ours({list:poll,record:poll,kind:'groupPoll',expectedVersion:l.version,fields:{...pollFields,round:'3',multi:'true',name:'Where is the party?'}}));
+ l=await at(poll);assert.equal(l.fields.round,'3');
+ await ok(a,ours({op:'archive',list:poll,record:poll,kind:'groupPoll',expectedVersion:l.version,archived:true}));
+ await no(b,vote(randomUUID(),o1,'3'),'changed');
+ assert.deepEqual((await changes(poll)).map(r=>r.fields.what),['started','options','choices','question','closed']);
+ // Only the starter or an admin changes the options.
+ const other=randomUUID();
+ await ok(a,ours({list:other,record:other,kind:'groupPoll',fields:pollFields}));
+ await no(b,ours({target:'item',list:other,record:randomUUID(),kind:'groupPoll',fields:valid('groupPoll','item')}),'access');
+ // Questions: anyone replies, only the author edits a reply, the answer is one of its replies.
+ const q=randomUUID(),r1=randomUUID();
+ await ok(a,ours({list:q,record:q,kind:'groupQuestion',fields:valid('groupQuestion','list')}));
+ await ok(b,ours({target:'item',list:q,record:r1,kind:'groupQuestion',fields:valid('groupQuestion','item')}));
+ await no(a,ours({target:'item',list:q,record:r1,kind:'groupQuestion',expectedVersion:1,fields:{...valid('groupQuestion','item'),text:'Edited by A'}}),'access');
+ await ok(b,ours({target:'item',list:q,record:r1,kind:'groupQuestion',expectedVersion:1,fields:{...valid('groupQuestion','item'),text:'It is in the garage.'}}));
+ await no(a,ours({list:q,record:q,kind:'groupQuestion',expectedVersion:1,fields:{...valid('groupQuestion','list'),answer:randomUUID()}}),'invalid');
+ await ok(a,ours({list:q,record:q,kind:'groupQuestion',expectedVersion:1,fields:{...valid('groupQuestion','list'),answer:r1}}));
+ await ok(a,ours({op:'archive',list:q,record:q,kind:'groupQuestion',expectedVersion:2,archived:true}));
+ rows=await changes(q);
+ assert.deepEqual(rows.map(r=>r.fields.what),['asked','reply','answer','answered']);
+ assert.deepEqual([rows[1].fields.before,rows[1].fields.after,rows[1].fields.about],["It's at Tita Rosa's.",'It is in the garage.',r1]);
+ await no(b,ours({target:'item',list:q,record:randomUUID(),kind:'groupQuestion',fields:valid('groupQuestion','item')}),'changed');
+});
+
 test('versions refuse a stale edit; the tick always applies, last arrival wins, and moves no version',async()=>{
  const list=randomUUID(),item=randomUUID();
  await ok(a,ours({list,record:list,kind:'grocery',fields:valid('grocery','list')}));

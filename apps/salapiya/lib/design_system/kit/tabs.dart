@@ -18,16 +18,22 @@ import 'dashboard.dart' show TouchArea;
 /// as a pill in one line, the open one filled `primary`. The row scrolls
 /// sideways, fades at an edge with more beyond it, and brings the open
 /// pill into view. Each pill keeps a 48 touch area.
+///
+/// [breaks] (since 0.8, Simpler groups) are the indexes of tabs that start a
+/// new group: a short divider stands before each, so a long row reads as a
+/// few groups of tabs.
 class AppTabs<T> extends StatelessWidget {
   const AppTabs({
     super.key,
     required this.tabs,
     required this.selected,
     required this.onSelected,
+    this.breaks = const {},
   });
   final List<(T, String)> tabs;
   final T selected;
   final ValueChanged<T> onSelected;
+  final Set<int> breaks;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +63,10 @@ class AppTabs<T> extends StatelessWidget {
       return _PillRow(
         children: [
           for (final (i, (value, label)) in tabs.indexed) ...[
-            if (i > 0) const SizedBox(width: Space.sm),
+            if (i > 0)
+              breaks.contains(i)
+                  ? _TabBreak(height: Space.xl, gap: Space.sm)
+                  : const SizedBox(width: Space.sm),
             semantics(
               key: ValueKey(value),
               label: label,
@@ -102,7 +111,15 @@ class AppTabs<T> extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             for (final (i, (value, label)) in tabs.indexed) ...[
-              if (i > 0) const SizedBox(width: Space.md),
+              if (i > 0)
+                breaks.contains(i)
+                    ? Padding(
+                        padding: EdgeInsets.only(
+                          bottom: (hitTarget(context) - Space.lg) / 2,
+                        ),
+                        child: _TabBreak(height: Space.lg, gap: Space.md),
+                      )
+                    : const SizedBox(width: Space.md),
               semantics(
                 key: ValueKey(value),
                 label: label,
@@ -138,6 +155,26 @@ class AppTabs<T> extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The short line between two groups of tabs, [gap] each side of it.
+class _TabBreak extends StatelessWidget {
+  const _TabBreak({required this.height, required this.gap});
+  final double height, gap;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return ExcludeSemantics(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: gap),
+        child: SizedBox(
+          width: Space.xxs / 2,
+          height: height,
+          child: ColoredBox(color: c.highContrast ? c.text : c.divider),
         ),
       ),
     );

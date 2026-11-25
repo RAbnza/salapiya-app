@@ -5,9 +5,12 @@ import '../design_system/theme.dart';
 import '../life/groceries_data.dart';
 import '../life/groceries_source.dart' show groceriesOf;
 import '../lists/list_model.dart';
-import '../local/finance_domain.dart' show LocalRuleException, phpDecimal;
+import '../local/finance_domain.dart'
+    show LocalRuleException, phpDecimal, sumMinor;
 import '../app/demo_routes.dart' show openDemoPage;
+import 'group_files.dart';
 import 'group_plan_data.dart';
+import 'group_plan_spend.dart';
 import 'group_templates.dart';
 import 'group_tools.dart';
 import 'shared_bill_form.dart';
@@ -15,6 +18,7 @@ import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_hub.dart';
 import 'shared_payment_form.dart';
+import 'group_page.dart';
 
 /// The forms behind a group's tools (0.8): an item on a list, a task, a
 /// note, a plan and its lines, a list itself, and the tools switch. Each is
@@ -323,6 +327,9 @@ class GroupToolFlows {
   final SharedGroup group;
   SharedSource get source => hub.source();
   GroupToolsSource get tools => hub.toolsFor(group);
+
+  /// Where this group's attachments live (R14).
+  AttachmentStore get files => hub.files;
   String? get me => group.participant(source.actor ?? '');
   ToolRights get rights => ToolRights(group, me, source.actor);
 
@@ -360,47 +367,23 @@ class GroupToolFlows {
 
   // Lists.
 
-  /// New list: a "things to get" list or a shopping list.
-  Future<void> newList(BuildContext context) => showToolForm(
-    context,
-    title: 'New list',
-    saveLabel: 'Add list',
-    values: {'kind': 'groupList', 'name': '', 'plan': '', 'notes': ''},
-    fields: [
-      const TextSpec(
-        'name',
-        'Name',
-        required: true,
-        hint: 'Example: appliances',
+  /// New list (Simpler groups, picked 25 November): what kind, said plainly
+  /// with examples, and presets that fill in the name and the kind. Things to
+  /// buy can be part of a plan ([plan] starts it there).
+  Future<void> newList(BuildContext context, {String plan = ''}) async {
+    final form = GlobalKey<_NewListFormState>();
+    await showAdaptiveModal<bool>(
+      context,
+      title: 'New list',
+      purpose: ModalPurpose.choice,
+      body: _NewListForm(key: form, flows: this, plan: plan),
+      primary: ModalAction(
+        'Add list',
+        value: true,
+        onPressed: () async => await form.currentState?.save() ?? false,
       ),
-      const PickSpec('kind', 'What kind', {
-        'groupList': 'Things to get · prices, who’s handling it',
-        'grocery': 'Shopping list · ticks and aisles',
-      }),
-      if (groupHas(group, GroupTool.plan) && tools.docs('groupPlan').isNotEmpty)
-        PickSpec(
-          'plan',
-          'Part of a plan',
-          plans(),
-          helper: 'Things to get on it count as still planned.',
-        ),
-      const MoreSpec([TextSpec('notes', 'Notes', lines: 3)]),
-    ],
-    onSave: (v) async {
-      if (v['kind'] == 'grocery') {
-        await tools.saveList(
-          'grocery',
-          groceryListFields(name: cleanName(v['name']!), notes: v['notes']!),
-        );
-      } else {
-        await tools.saveList('groupList', {
-          'name': cleanName(v['name']!),
-          'notes': v['notes']!,
-          'plan': v['plan']!,
-        });
-      }
-    },
-  );
+    );
+  }
 
   Future<void> editList(BuildContext context, ThingsList l) => showToolForm(
     context,
@@ -423,8 +406,14 @@ class GroupToolFlows {
     }, was: l.doc),
   );
 
-  /// An item on a "things to get" list: only a name is needed.
-  Future<void> thing(BuildContext context, ThingsList l, {ListItem? item}) {
+  /// An item on a "things to buy" list: only a name is needed. Add with
+  /// details opens with More details already open ([details]).
+  Future<void> thing(
+    BuildContext context,
+    ThingsList l, {
+    ListItem? item,
+    bool details = false,
+  }) {
     final f = item?.fields ?? const <String, String>{};
     final mayDelete = item != null && rights.owns(item.createdBy);
     return showToolForm(
@@ -439,7 +428,7 @@ class GroupToolFlows {
           required: true,
           hint: 'Example: refrigerator',
         ),
-        MoreSpec(open: item != null, [
+        MoreSpec(open: item != null || details, [
           const QuantitySpec(),
           const AmountSpec(
             'price',
@@ -455,7 +444,7 @@ class GroupToolFlows {
           }),
           const PickSpec('priority', 'Priority', {
             'high': 'High',
-            'normal': 'Normal',
+            'normal': 'Medium',
             'low': 'Low',
           }),
           const TextSpec('notes', 'Notes', lines: 3),
@@ -471,27 +460,148 @@ class GroupToolFlows {
     );
   }
 
-  /// Add as shared expense: the bill form with the item's name and estimate,
-  /// and its plan. Saving marks the item Bought with the bill's id.
-  Future<void> addAsExpense(BuildContext context, ThingsList l, ListItem i) {
-    final estimate = lineEstimate(i.fields);
+  /// Add as a shared expense (review 1): one expense for the ticked items,
+  /// as one receipt. Named from them, the estimates summed when every one
+  /// has a price, its plan filled in and shown, and Paid by a keeper of
+  /// that plan when it has one (me if I'm one). Saving marks every item
+  /// Bought with the bill's id.
+  Future<void> addAsExpense(
+    BuildContext context,
+    ThingsList l,
+    List<ListItem> items,
+  ) {
+    final estimates = [for (final i in items) lineEstimate(i.fields)];
+    final priced = estimates.every((e) => e != null);
+    final total = priced
+        ? estimates.fold<BigInt>(
+            BigInt.zero,
+            (a, e) => a + Estimate(e!).centavos,
+          )
+        : null;
+    final name = items.length == 1
+        ? items.single.title
+        : items.length <= 3
+        ? items.map((i) => i.title).join(', ')
+        : '${l.name} \u00b7 ${items.length} items';
+    final plan = l.plan.isEmpty
+        ? null
+        : [
+            for (final d in tools.docs('groupPlan'))
+              if (d.id == l.plan) GroupPlan(d, tools.items(d.id)),
+          ].firstOrNull;
+    // A plan's list is paid from the plan's money (review 4).
+    if (plan != null) {
+      return spendFromPlan(
+        context,
+        plan,
+        name: name,
+        total: total,
+        onSaved: (bill) async {
+          for (final i in items) {
+            await tools.bought(i, bill);
+          }
+        },
+      );
+    }
+    final keepers = [
+      for (final k in plan?.keepers ?? const <String>[])
+        if (group.active(k)) k,
+    ];
+    final payer = keepers.isEmpty
+        ? null
+        : keepers.contains(me)
+        ? me
+        : keepers.first;
     return openDemoPage<void>(
       context,
       SharedBillForm(
         hub: hub,
         group: group,
         prefill: {
-          'name': i.title,
-          if (estimate != null)
-            'total': phpDecimal(Estimate(estimate).centavos),
+          'name': name,
+          if (total != null) 'total': phpDecimal(total),
           if (l.plan.isNotEmpty) 'plan': l.plan,
+          'payer': ?payer,
         },
-        onSaved: (bill) => tools.bought(i, bill),
+        onSaved: (bill) async {
+          for (final i in items) {
+            await tools.bought(i, bill);
+          }
+        },
       ),
       'shared/editor',
       title: 'Add shared expense',
     );
   }
+
+  /// Spend from the plan (review 4): something bought with the money a
+  /// keeper holds; no split to work out.
+  Future<void> spendFromPlan(
+    BuildContext context,
+    GroupPlan plan, {
+    String name = '',
+    BigInt? total,
+    ValueChanged<String>? onSaved,
+  }) => openDemoPage<void>(
+    context,
+    PlanSpendForm(
+      hub: hub,
+      group: group,
+      plan: plan,
+      name: name,
+      total: total,
+      onSaved: onSaved,
+    ),
+    'shared/editor',
+    title: PlanSpendForm.title,
+  );
+
+  /// A keeper's own contribution to a plan (review 4, R16): an amount, a
+  /// date and a note, saved on the plan. It moves no balance. Only its
+  /// keeper changes it.
+  Future<void> ownContribution(
+    BuildContext context,
+    GroupPlan plan, {
+    ListItem? item,
+  }) => showToolForm(
+    context,
+    title: item == null ? 'Log my own contribution' : 'Edit my contribution',
+    saveLabel: item == null ? 'Log it' : 'Save',
+    values: {
+      'amount': item?.fields['amount'] ?? '',
+      'date': item?.fields['date'] ?? source.today,
+      'notes': item?.fields['notes'] ?? '',
+    },
+    fields: const [
+      AmountSpec(
+        'amount',
+        'Amount',
+        helper: 'What you put in yourself. It\u2019s already with you, so nothing is paid.',
+      ),
+      DateSpec('date', 'Date'),
+      TextSpec('notes', 'Note', hint: 'Example: from my salary'),
+    ],
+    onSave: (v) async {
+      final amount = priceCentavos(v['amount'] ?? '');
+      if (amount == null || amount <= BigInt.zero) {
+        throw const LocalRuleException('Enter the amount, like 3333.33.');
+      }
+      final list =
+          tools
+              .docs('groupPlanOwn')
+              .where((d) => d.fields['plan'] == plan.id)
+              .firstOrNull
+              ?.id ??
+          await tools.saveList('groupPlanOwn', {'plan': plan.id});
+      await tools.saveItem(list, {
+        'amount': v['amount']!,
+        'date': (v['date'] ?? '').isEmpty ? source.today : v['date']!,
+        'notes': cleanName(v['notes'] ?? ''),
+      }, was: item);
+    },
+    onDelete: item == null ? null : () => tools.deleteItem(item),
+    deleteLabel: 'Delete',
+  );
 
   /// List › its menu: edit, finish (archive), bring back, delete.
   Future<void> archive(BuildContext context, ListDoc d, bool archived) =>
@@ -574,11 +684,16 @@ class GroupToolFlows {
           required: true,
           hint: 'Example: call the plumber',
         ),
-        PickSpec('assignee', 'Who’s doing it', people('Anyone')),
+        PickSpec('assignee', 'Assigned to', people('Anyone')),
+        const PickSpec('priority', 'Priority', {
+          'high': 'High',
+          'normal': 'Medium',
+          'low': 'Low',
+        }),
         const DateSpec(
           'due',
           'Due date',
-          helper: 'It shows on the Calendar of whoever’s doing it.',
+          helper: 'It shows on the Calendar of whoever it’s assigned to.',
         ),
         const MoreSpec([TextSpec('notes', 'Notes', lines: 3)]),
       ],
@@ -624,14 +739,20 @@ class GroupToolFlows {
 
   // The plan.
 
-  /// A plan's name, target and planned shares: admins only.
-  Future<void> plan(BuildContext context, {GroupPlan? p}) async {
+  /// A plan's name, description, target and planned shares: admins only.
+  /// The target can wait (Simpler groups); with [figures], Edit plan offers
+  /// the plan's estimate so far as one.
+  Future<void> plan(
+    BuildContext context, {
+    GroupPlan? p,
+    PlanFigures? figures,
+  }) async {
     final form = GlobalKey<_PlanFormState>();
     await showAdaptiveModal<bool>(
       context,
       title: p == null ? 'New plan' : 'Edit plan',
       purpose: ModalPurpose.choice,
-      body: _PlanForm(key: form, flows: this, plan: p),
+      body: _PlanForm(key: form, flows: this, plan: p, figures: figures),
       primary: ModalAction(
         p == null ? 'Add plan' : 'Save plan',
         value: true,
@@ -650,18 +771,23 @@ class GroupToolFlows {
     );
   }
 
-  /// A line of the plan (Materials, Labor): admins only.
+  /// Planned spending: a line of the plan (Food, Venue): admins only.
   Future<void> line(BuildContext context, GroupPlan p, {ListItem? line}) =>
       showToolForm(
         context,
-        title: line == null ? 'Add a line' : 'Edit line',
+        title: line == null ? 'Add to planned spending' : 'Edit planned spending',
         values: {
           'name': line?.fields['name'] ?? '',
           'amount': line?.fields['amount'] ?? '',
           'position': line?.fields['position'] ?? '${p.lines.length}',
         },
         fields: const [
-          TextSpec('name', 'Line', required: true, hint: 'Example: materials'),
+          TextSpec(
+            'name',
+            'What it’s for',
+            required: true,
+            hint: 'Example: food',
+          ),
           AmountSpec('amount', 'Planned amount'),
         ],
         onSave: (v) => tools.saveItem(p.id, {
@@ -670,7 +796,7 @@ class GroupToolFlows {
           'position': v['position']!,
         }, was: line),
         onDelete: line == null ? null : () => tools.deleteItem(line),
-        deleteLabel: 'Delete line',
+        deleteLabel: 'Delete',
       );
 
   /// Log a contribution: a payment between members, tagged to the plan.
@@ -729,7 +855,7 @@ class GroupToolFlows {
         final templates = [
           for (final d in tools.docs('billTemplate')) BillTemplate(d),
         ];
-        return SectionPage(
+        return GroupPage(
           title: 'Repeating bills',
           caption:
               'Each due period shows as ready to add. Nothing adds itself.',
@@ -804,9 +930,15 @@ class GroupToolFlows {
 /// A plan's name, target and shares. Equal works the parts out to the
 /// centavo; Exact and Percentages ask for each person's.
 class _PlanForm extends StatefulWidget {
-  const _PlanForm({super.key, required this.flows, this.plan});
+  const _PlanForm({
+    super.key,
+    required this.flows,
+    this.plan,
+    this.figures,
+  });
   final GroupToolFlows flows;
   final GroupPlan? plan;
+  final PlanFigures? figures;
   @override
   State<_PlanForm> createState() => _PlanFormState();
 }
@@ -817,6 +949,9 @@ class _PlanFormState extends State<_PlanForm> {
   late final name = TextEditingController(text: widget.plan?.name ?? '');
   late final target = TextEditingController(
     text: widget.plan?.doc.fields['target'] ?? '',
+  );
+  late final notes = TextEditingController(
+    text: widget.plan?.doc.fields['notes'] ?? '',
   );
   late ShareMode mode = widget.plan?.mode ?? ShareMode.equal;
   late final active = [
@@ -834,13 +969,26 @@ class _PlanFormState extends State<_PlanForm> {
     for (final p in group.people.keys)
       p: TextEditingController(text: widget.plan?.stored[p] ?? ''),
   };
-  String? nameError, targetError, sharesError, overall;
+
+  /// Who keeps the plan's money (R13), and how it's split between them.
+  late final Set<String> keepers = {...?widget.plan?.keepers};
+  late ShareMode keeperMode = widget.plan?.keeperMode ?? ShareMode.equal;
+  late final keeperParts = {
+    for (final p in group.people.keys)
+      p: TextEditingController(
+        text: widget.plan?.keeperMode == ShareMode.equal
+            ? ''
+            : widget.plan?.keeperWeights[p] ?? '',
+      ),
+  };
+  String? nameError, targetError, sharesError, keepersError, overall;
 
   @override
   void dispose() {
     name.dispose();
     target.dispose();
-    for (final c in parts.values) {
+    notes.dispose();
+    for (final c in [...parts.values, ...keeperParts.values]) {
       c.dispose();
     }
     super.dispose();
@@ -852,11 +1000,56 @@ class _PlanFormState extends State<_PlanForm> {
       if (chosen.contains(p) && active.contains(p)) p,
   ];
 
+  /// The keepers, in the group's order.
+  List<String> get keeperIds => [
+    for (final p in group.people.keys)
+      if (keepers.contains(p) && active.contains(p)) p,
+  ];
+
+  /// What the keepers' split saves, or null with what's wrong in
+  /// [keepersError]. One keeper keeps it all.
+  String? keepersText() {
+    final ids = keeperIds;
+    if (ids.isEmpty) return '';
+    if (ids.length == 1 || keeperMode == ShareMode.equal) {
+      return writeShares({for (final k in ids) k: '1'});
+    }
+    if (keeperMode == ShareMode.percent) {
+      final typed = {for (final k in ids) k: keeperParts[k]!.text.trim()};
+      final all = [for (final v in typed.values) percentHundredths(v)];
+      if (all.any((v) => v == null || v <= BigInt.zero) ||
+          sumMinor(all.cast<BigInt>()) != BigInt.from(10000)) {
+        keepersError =
+            'The keepers’ percentages need to add up to exactly 100.';
+        return null;
+      }
+      return writeShares(typed);
+    }
+    final t = total;
+    if (t == null) {
+      keepersError =
+          'Exact amounts need a target. Choose Equal or Percentages.';
+      return null;
+    }
+    final amounts = {
+      for (final k in ids) k: typedAmount(keeperParts[k]!.text),
+    };
+    if (amounts.values.any((v) => v == null || v <= BigInt.zero) ||
+        sumMinor(amounts.values.cast<BigInt>()) != t) {
+      keepersError = 'The keepers’ amounts need to add up to the target.';
+      return null;
+    }
+    return writeShares({
+      for (final e in amounts.entries) e.key: pesoText(e.value!),
+    });
+  }
+
   /// Each person's share as it stands, or null until it adds up.
   Map<String, BigInt>? get shares {
     final t = total;
     if (t == null || people.isEmpty) return null;
     return switch (mode) {
+      ShareMode.later => const {},
       ShareMode.equal => equalPlanShares(t, people),
       ShareMode.percent => percentPlanShares(t, {
         for (final p in people) p: parts[p]!.text.trim(),
@@ -875,17 +1068,27 @@ class _PlanFormState extends State<_PlanForm> {
 
   Future<bool> save() async {
     final t = total;
+    final empty = target.text.trim().isEmpty;
     setState(() {
       nameError = name.text.trim().isEmpty ? 'Name the plan.' : null;
-      targetError = t == null || t <= BigInt.zero
-          ? 'Enter the target, like 500000.00.'
+      targetError = !empty && (t == null || t <= BigInt.zero)
+          ? 'Enter the target, like 500000.00, or leave it empty.'
           : null;
       sharesError = null;
+      keepersError = null;
       overall = null;
     });
     if (nameError != null || targetError != null) return false;
+    final kept = keepersText();
+    if (kept == null) {
+      setState(() {});
+      return false;
+    }
     final s = shares;
-    if (people.isNotEmpty && s == null) {
+    if (mode != ShareMode.later &&
+        t != null &&
+        people.isNotEmpty &&
+        s == null) {
       setState(
         () => sharesError = mode == ShareMode.percent
             ? 'The percentages need to add up to exactly 100.'
@@ -896,13 +1099,16 @@ class _PlanFormState extends State<_PlanForm> {
     try {
       await flows.tools.saveList('groupPlan', {
         'name': cleanName(name.text),
-        'target': phpDecimal(t!),
+        'target': t == null ? '' : phpDecimal(t),
         'shareMode': mode.name,
-        'shares': s == null
+        'shares': mode == ShareMode.later || t == null || s == null
             ? ''
             : sharesText(mode, s, {
                 for (final p in people) p: parts[p]!.text.trim(),
               }),
+        'notes': notes.text.trim(),
+        'keepers': kept,
+        'keeperMode': keeperIds.length < 2 ? 'equal' : keeperMode.name,
       }, was: widget.plan?.doc);
       return true;
     } on LocalRuleException catch (e) {
@@ -917,6 +1123,7 @@ class _PlanFormState extends State<_PlanForm> {
     final text = Theme.of(context).textTheme;
     final gap = SizedBox(height: CompactForm.fieldGap(context));
     final me = flows.me;
+    final amount = flows.source.amount;
     final s = shares;
     final t = total;
     final extra = s == null || t == null
@@ -924,7 +1131,6 @@ class _PlanFormState extends State<_PlanForm> {
         : extraCentavos(mode, t, s, {
             for (final p in people) p: parts[p]!.text.trim(),
           });
-    final amount = flows.source.amount;
     return CompactForm(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -943,15 +1149,38 @@ class _PlanFormState extends State<_PlanForm> {
             errorText: nameError,
           ),
           gap,
+          HelpTextField(
+            key: const ValueKey('plan-notes'),
+            label: 'Description',
+            controller: notes,
+            maxLines: 3,
+            helper: 'Optional. What it’s for, where and when.',
+          ),
+          gap,
           AmountField(
             key: const ValueKey('plan-target'),
             label: 'Target',
             controller: target,
-            required: true,
-            helper: 'What the group plans to spend. A plan, not money anyone holds.',
+            helper:
+                'Optional: leave it empty to plan first. What the group plans to spend, not money anyone holds.',
             errorText: targetError,
             onChanged: (_) => setState(() {}),
           ),
+          if (widget.figures != null &&
+              target.text.trim().isEmpty &&
+              widget.figures!.committed > BigInt.zero) ...[
+            const SizedBox(height: Space.xs),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton.secondary(
+                'Use the estimate: ${amount(widget.figures!.committed)}',
+                key: const ValueKey('plan-use-estimate'),
+                onPressed: () => setState(
+                  () => target.text = phpDecimal(widget.figures!.committed),
+                ),
+              ),
+            ),
+          ],
           gap,
           OptionPicker<ShareMode>(
             key: const ValueKey('plan-mode'),
@@ -965,7 +1194,9 @@ class _PlanFormState extends State<_PlanForm> {
             onChanged: (m) => setState(() => mode = m),
           ),
           gap,
-          for (final p in active) ...[
+          for (final p in mode == ShareMode.later
+              ? const <String>[]
+              : active) ...[
             PersonCheck(
               key: ValueKey('plan-person-$p'),
               name: personLabel(group, p, me),
@@ -1009,6 +1240,236 @@ class _PlanFormState extends State<_PlanForm> {
               ),
             ),
           ],
+          gap,
+          ..._keepers(context),
+        ],
+      ),
+    );
+  }
+
+  /// Who keeps the money (R13): optional; with two or more, how it's split.
+  List<Widget> _keepers(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final me = flows.me;
+    final ids = keeperIds;
+    return [
+      const FormGroupLabel('Who keeps the money?'),
+      Text(
+        'Optional. Contributions go to them, and the plan shows what each '
+        'one holds. Salapiya only keeps the record.',
+        style: text.bodySmall?.copyWith(color: c.secondary),
+      ),
+      const SizedBox(height: Space.xs),
+      for (final p in active)
+        PersonCheck(
+          key: ValueKey('plan-keeper-$p'),
+          name: personLabel(group, p, me),
+          value: keepers.contains(p),
+          onChanged: (yes) =>
+              setState(() => yes ? keepers.add(p) : keepers.remove(p)),
+        ),
+      if (ids.length > 1) ...[
+        SizedBox(height: CompactForm.fieldGap(context)),
+        OptionPicker<ShareMode>(
+          key: const ValueKey('plan-keeper-mode'),
+          label: 'How they split it',
+          style: PickerStyle.radio,
+          value: keeperMode,
+          options: [
+            for (final m in ShareMode.keeperModes)
+              PickerOption(
+                value: m,
+                label: m.label,
+                description: switch (m) {
+                  ShareMode.equal =>
+                    'Each contribution is split evenly between them.',
+                  ShareMode.exact => 'How much of the target each one keeps.',
+                  _ => 'Each one’s part of every contribution.',
+                },
+              ),
+          ],
+          onChanged: (m) => setState(() => keeperMode = m),
+        ),
+        if (keeperMode != ShareMode.equal)
+          for (final k in ids)
+            HelpTextField(
+              key: ValueKey('plan-keeper-part-$k'),
+              label: keeperMode == ShareMode.percent
+                  ? '${personLabel(group, k, me)} · percent'
+                  : '${personLabel(group, k, me)} keeps',
+              controller: keeperParts[k],
+              amount: keeperMode == ShareMode.exact,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+            ),
+      ],
+      if (keepersError != null) ...[
+        const SizedBox(height: Space.xs),
+        Text(
+          keepersError!,
+          style: text.bodySmall?.copyWith(color: c.tone(NoticeTone.error).$1),
+        ),
+      ],
+    ];
+  }
+}
+
+/// What a list preset fills in: its name and kind (Simpler groups).
+const _presets = [
+  ('Appliances', 'groupList'),
+  ('Furniture', 'groupList'),
+  ('Party supplies', 'groupList'),
+  ('Gift ideas', 'groupList'),
+  ('Groceries', 'grocery'),
+  ('Household supplies', 'grocery'),
+];
+
+/// New list: what kind, with what each is for and examples; a preset fills
+/// in a name and kind; things to buy can be part of a plan.
+class _NewListForm extends StatefulWidget {
+  const _NewListForm({super.key, required this.flows, this.plan = ''});
+  final GroupToolFlows flows;
+  final String plan;
+  @override
+  State<_NewListForm> createState() => _NewListFormState();
+}
+
+class _NewListFormState extends State<_NewListForm> {
+  GroupToolFlows get flows => widget.flows;
+  final name = TextEditingController(), notes = TextEditingController();
+  var kind = 'groupList';
+  late var plan = widget.plan;
+  String? nameError, overall;
+
+  @override
+  void dispose() {
+    name.dispose();
+    notes.dispose();
+    super.dispose();
+  }
+
+  Future<bool> save() async {
+    setState(() {
+      nameError = name.text.trim().isEmpty ? 'Name the list.' : null;
+      overall = null;
+    });
+    if (nameError != null) return false;
+    try {
+      if (kind == 'grocery') {
+        await flows.tools.saveList(
+          'grocery',
+          groceryListFields(name: cleanName(name.text), notes: notes.text.trim()),
+        );
+      } else {
+        await flows.tools.saveList('groupList', {
+          'name': cleanName(name.text),
+          'notes': notes.text.trim(),
+          'plan': plan,
+        });
+      }
+      return true;
+    } on LocalRuleException catch (e) {
+      setState(() => overall = e.message);
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final gap = SizedBox(height: CompactForm.fieldGap(context));
+    final plans = flows.plans();
+    final planOn = groupHas(flows.group, GroupTool.plan) && plans.length > 1;
+    return CompactForm(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (overall != null) ...[
+            InlineNotice(overall!, tone: NoticeTone.error, live: true),
+            gap,
+          ],
+          Text('Start from', style: text.labelLarge),
+          const SizedBox(height: Space.xs),
+          // One line on both platforms, sideways (review 1).
+          ScrollRow(
+            key: const ValueKey('list-presets'),
+            children: [
+              for (final (label, k) in _presets)
+                ChipButton(
+                  label,
+                  key: ValueKey('list-preset-$label'),
+                  icon: k == 'grocery'
+                      ? Icons.shopping_basket_outlined
+                      : Icons.checklist_outlined,
+                  onPressed: () => setState(() {
+                    name.text = label;
+                    kind = k;
+                  }),
+                ),
+            ],
+          ),
+          gap,
+          OptionPicker<String>(
+            key: const ValueKey('list-kind'),
+            label: 'What kind of list?',
+            style: PickerStyle.radio,
+            value: kind,
+            options: const [
+              PickerOption(
+                value: 'groupList',
+                label: 'Things to buy',
+                description:
+                    'Bigger purchases with prices, a link and who’s handling each. Example: appliances, furniture.',
+              ),
+              PickerOption(
+                value: 'grocery',
+                label: 'Shopping list',
+                description:
+                    'A tick-off list for a store run, sorted by aisle. Example: groceries, toiletries.',
+              ),
+            ],
+            onChanged: (v) => setState(() => kind = v),
+          ),
+          const SizedBox(height: Space.xs),
+          Text(
+            'For a to-do, use Tasks.',
+            style: text.bodySmall?.copyWith(color: c.secondary),
+          ),
+          gap,
+          HelpTextField(
+            key: const ValueKey('list-name'),
+            label: 'Name',
+            controller: name,
+            required: true,
+            hintText: 'Example: appliances',
+            errorText: nameError,
+          ),
+          if (planOn && kind == 'groupList') ...[
+            gap,
+            OptionPicker<String>(
+              key: const ValueKey('list-plan'),
+              label: 'Part of a plan',
+              style: PickerStyle.dropdown,
+              value: plans.containsKey(plan) ? plan : '',
+              helper: 'Things to buy on it count as still planned.',
+              options: [
+                for (final e in plans.entries)
+                  PickerOption(value: e.key, label: e.value),
+              ],
+              onChanged: (v) => setState(() => plan = v),
+            ),
+          ],
+          gap,
+          HelpTextField(
+            key: const ValueKey('list-notes'),
+            label: 'Notes',
+            controller: notes,
+            maxLines: 3,
+          ),
         ],
       ),
     );

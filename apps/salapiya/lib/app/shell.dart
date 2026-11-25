@@ -46,8 +46,10 @@ import '../life/meals_forms.dart' show openLogFood;
 import '../life/meals_tab.dart' show addDish;
 import '../local/finance_domain.dart' show civilToday;
 import '../profile/profile_data.dart' show settingsTabs;
+import '../shared/group_polls_tab.dart' show GroupPollFlows;
 import '../shared/group_tool_forms.dart' show GroupToolFlows;
-import '../shared/group_tools.dart' show GroupTool, groupTabs, groupTools;
+import '../shared/group_tools.dart'
+    show GroupTool, groupTabGroups, groupTabs, groupTools;
 import '../shared/shared_hub.dart';
 import '../shared/shared_cards.dart' show confirmedForIcon;
 import '../shared/shared_data.dart' show personLabel;
@@ -432,6 +434,29 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       }(),
       AppDestination.life: lifeShownTabs(lifeHubOf(session)),
     };
+  }
+
+  /// Groups' eyebrows in the sidebar tree (Simpler groups): Expenses over
+  /// Home and Payments, Tools over the tools that are on, Group over History,
+  /// My Records and Manage Group.
+  Map<AppDestination, Map<int, String>> get tabHeadings {
+    final s = sharedHub.source(), g = sharedHub.group(s);
+    if (g == null) return const {};
+    final groups = groupTabGroups(
+      g,
+      member: g.active(g.participant(s.actor ?? '')),
+    );
+    final out = <int, String>{};
+    var at = 0;
+    for (final (i, tabs) in groups.indexed) {
+      out[at] = i == 0
+          ? 'Expenses'
+          : i == groups.length - 1
+          ? 'Group'
+          : 'Tools';
+      at += tabs.length;
+    }
+    return {AppDestination.shared: out};
   }
 
   /// Payments between members waiting for your confirmation.
@@ -820,6 +845,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               ('Add to a list', 'Add to a list', Icons.playlist_add),
             if (tools.contains(GroupTool.tasks))
               ('Add a group task', 'Add a task', Icons.add_task),
+            // Polls & Questions (Simpler groups) while it's on.
+            if (tools.contains(GroupTool.polls)) ...[
+              ('Start a poll', 'Start a poll', Icons.how_to_vote_outlined),
+              ('Ask a question', 'Ask a question', Icons.help_outline),
+            ],
           ],
         ),
       ],
@@ -949,11 +979,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       SharedFlows(sharedHub).addBill(content);
     } else if (key == 'Report payment' && session.complete) {
       SharedFlows(sharedHub).startPayment(content);
-    } else if (key == 'Add to a list' || key == 'Add a group task') {
+    } else if (key == 'Add to a list' ||
+        key == 'Add a group task' ||
+        key == 'Start a poll' ||
+        key == 'Ask a question') {
       final g = sharedHub.group(sharedHub.source());
       if (g == null) return;
       final flows = GroupToolFlows(sharedHub, g);
-      if (key == 'Add a group task') {
+      if (key == 'Start a poll') {
+        flows.startPoll(content);
+      } else if (key == 'Ask a question') {
+        flows.askQuestion(content);
+      } else if (key == 'Add a group task') {
         flows.task(content);
       } else {
         final lists = [
@@ -1776,6 +1813,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                     ],
                                     profileLinks: profileLinks,
                                     tabs: sectionTabs,
+                                    tabHeadings: tabHeadings,
                                     badges: {AppDestination.shared: toConfirm},
                                     notices: notices,
                                     hideAmounts: session.hideAmounts,

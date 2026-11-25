@@ -144,6 +144,11 @@ class PrototypeSession extends ChangeNotifier {
   /// stops showing them. The newest 200.
   Set<String> sharedSeenOnBehalf = {};
 
+  /// Refused group changes dismissed on this device (Simpler groups): they
+  /// stay on record and never send again, but stop being listed and counted
+  /// as needing review here. The newest 500.
+  Set<String> sharedDismissed = {};
+
   /// Getting started on the Overview: `open` from the moment a profile is
   /// created in a build that has it, then `dismissed` or `done`. Null on a
   /// profile from before, which sees the card only while it has no account.

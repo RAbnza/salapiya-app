@@ -687,6 +687,11 @@ I approved the first ten on 3 November 2026 (R1 with the audit, R2–R10 with th
 | R8 | Sections | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7 | Shared Expenses is called Groups. Life gains Groceries and Meals. Reminders move to Settings. Five sections stay. |
 | R9 | Group tools | PRODUCT_AND_FEATURES §9.2, §9.5; DOMAIN_RULES Shared §3, §46 | Groups can have lists, tasks, notes, a plan and bill templates. Contributions are payments tagged to the plan. Former members lose access to the non-money tools and keep their money history. |
 | R10 | App lock | ARCHITECTURE §11 | Optional per-device PIN, hashed in OS secure storage, never synced or backed up. Fingerprint and Windows Hello are optional. A forgotten PIN is reset by fingerprint or Windows Hello, a fresh Google sign-in, or removing and restoring the profile. |
+| R16 | A keeper's own contribution, and spending from a plan (Simpler groups, review 4, 25 November) | DOMAIN_RULES Shared §3, Lists §4; PRODUCT_AND_FEATURES §9.2; DATABASE | A keeper logs their own contribution to a plan: an amount and a date, a record on the plan, not a payment; it moves no balance and counts in what they've received and in their planned share. Only its keeper changes it; an admin may delete it. Each keeper should end up holding their part of the target by the keepers' split. Buying something for the plan is one expense paid by a keeper and split by the planned shares (equally while they aren't decided), so what members gave and their part of what's spent net out. |
+| R15 | A task's priority (Simpler groups, review 3, 25 November) | DOMAIN_RULES Lists §4; DATABASE | A group task has a priority, High, Medium or Low (stored `high`, `normal`, `low`, as a list item's), Medium by default. A list item's `normal` now reads Medium too; only the words changed. |
+| R14 | Group attachments: pictures and PDFs (Simpler groups, review 2, 25 November) | PRODUCT_AND_FEATURES §12; DOMAIN_RULES Shared §3, Lists §4; DATABASE; ARCHITECTURE | Notes (up to 10), polls and questions (up to 4), replies (up to 4) and poll options (1 picture) can hold pictures and PDFs, 5 MB each. Pictures are drawn again on the device as a PNG of at most 1280 px, so only pixels are uploaded; a PDF is checked by its first bytes and never opened inside the app, only saved as a copy, and every PDF says "Not scanned". The bytes live in a private bucket only the group's members read; adding needs a connection, and what's been seen is kept on the device. This is my deliberate exception to §12's rule that files wait for a validated scanner before the shared cloud, for groups only. |
+| R13 | A plan's keepers, and shares not decided yet (Simpler groups, review 1, 25 November) | DOMAIN_RULES Shared §3, Lists §4; PRODUCT_AND_FEATURES §9.2; DATABASE | A plan can name who keeps its money: one or more people, split Equal, Exact amounts of the target, or Percentages. Log a contribution is then a payment to the keepers, one per keeper, split by that rule to the centavo; a keeper's own money isn't paid to themselves. The plan shows what each keeper holds: confirmed contributions they received, less what they paid on the plan's expenses. Planned shares can be Not decided yet. Nobody holds money in Salapiya; contributions stay payments between members, so balances work as before, and until it's spent a keeper reads as owing the people who gave it. |
+| R12 | Polls & Questions, and a plan's description (Simpler groups, 25 November) | DOMAIN_RULES Shared §3, Lists §4; PRODUCT_AND_FEATURES §9.2; DATABASE | A group can turn on Polls & Questions. A poll is a question with 2 to 10 options; each person's vote is their own, one per option, and one in all on a one-choice poll. Edits that change what a vote means (the options, one or more choices, show who voted) start a new round, and only this round's votes count. "Show who voted" off shows counts only; the votes are still records with their authors, so it isn't a secret ballot. A question takes replies, which only their author edits; its asker or an admin marks it answered. The server writes a row for every edit, and nobody can change those rows. A plan has a description, and its target can wait. None of it is money. |
 | R11 | Sections on each platform | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7, PRODUCT_AND_FEATURES §5 | Windows has Overview, Money, Debts, Groups, Life and History. Android has Money, Debts, Groups, Life and History, and opens on Money. History is a display-only list of what I did, read from existing records: no table, command or sync of its own. A tab shows when I chose it or when it holds something, as a saved preference; nothing with records is hidden. |
 
 ### Data and sync at a glance
@@ -746,6 +751,7 @@ Ideas that fit the goals in §1, from the audit, mostly where I asked for them: 
 | S10 | **Smaller Android updates.** Publish an arm64 APK next to the universal one, and have the updater pick the right one. | The universal APK is 88 MB; an arm64 one is a fraction of that on mobile data. | Approved; in 3.19 |
 | S11 | **Rename accounts and categories.** The same details change as 3.17, so an account or category can be renamed without touching its history. | Today neither can be renamed at all. | Approved; in 3.17 |
 | S12 | **"You can close this tab" on Windows.** The local redirect page from 3.15. | Removes the browser's "Open Salapiya?" prompt. I said to leave Windows sign-in if the tab can't close itself, so this stays a suggestion. | Not approved |
+| S13 | **How it's worked out, everywhere.** The ⓘ from Simpler groups' review 5 on every card in the app that works a figure out: Money, Debts, Cards, Planning, Reports, Life and the Overview. | I want every figure in the app to explain itself the way Groups' do, not only the group ones. | Approved 26 November 2026; milestone 14.5 |
 
 **S1, Log again.**
 - A ⋯ action on rows in Money › Activity and the Overview's Recent activity, for expenses, incomes, transfers and card purchases.
@@ -765,9 +771,15 @@ Ideas that fit the goals in §1, from the audit, mostly where I asked for them: 
 - **Android.** Static shortcuts in `shortcuts.xml`: Log expense, Groceries and Add task. `MainActivity` passes the action through a channel, and an app lock (3.18) unlocks first.
 - **Windows.** Jump list tasks that start Salapiya with `--action=log-expense` and so on. This needs the runner to hand the action to the window that's already open. If that turns out to be more than a small runner change, the Windows half is dropped and noted.
 
+**S13, how it's worked out everywhere.** What Groups has since 12.5's review 5, for the rest of the app:
+- **The pieces already exist** in the kit: `FormulaLine`, `showFormulas` and `OverviewCard(info:)` (`kit/formula.dart`). An ⓘ sits beside a card's title without making its header taller, and opens How it's worked out · ‹card›: each figure's name, its formula in words, the same with the card's own numbers and the result, and **Why?** with a plain sentence. **See every step** opens a breakdown page where one exists. Hidden amounts or incomplete records show the formulas with no numbers.
+- **One rule carries over:** each card builds its lines from the values it already shows, in one file per area like `shared/group_formulas.dart`, so nothing is worked out a second way and no rule changes.
+- **What it covers:** every card with a worked-out figure, such as Money's totals, net worth and budgets, a debt's balance, interest and payoff, a card's statement and available limit, Planning's forecast, Reports' totals and charts, Life's food totals and grocery estimates, and the Overview's summary. A KPI tile's ⓘ (`KpiTile.info`, a footnote today) gets the same popup where its figure is worked out.
+- **Order:** milestone 14.5 in §5, after the fuller Overview (13) and one-payment debts (14), so their new figures get it too.
+
 ## 5. Milestones
 
-Nineteen milestones, each one working session. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
+Nineteen milestones, each one working session, plus two that came from my reviews: 12.5 Simpler groups and 14.5 How it's worked out, everywhere. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
 - the shared pieces come first: where things live (sections, Settings, the + sheet, swiping) and the lists kind;
 - the risky server work comes early: lists, group admins and Google sign-in, before most features;
 - each feature comes after the pieces it stands on.
@@ -794,9 +806,10 @@ Four of the nineteen come from the frontend audit of 15 November 2026 (`docs-fro
 | 10 | Meals | Foods with nutrition, dishes, meal prep, adding to a grocery list, food log, Calendar (3.5, S7) | 9 | Done 24 November 2026 (approved after four review rounds; its three migrations applied to the hosted project 24 November) |
 | 11 | Phone-first sections | Money, Debts, Life and Groups first screens on a phone; two-line rows; folded Details and Charts (frontend audit) | 8 | Done 24 November 2026 (approved after five looks on the emulator) |
 | 12 | Groups as a shared space | Purpose and tools, Home, Lists, Tasks, Plan with contributions, Notes, bill templates (3.6, S3, S5) | 3, 4, 9, 11 | Done 25 November 2026 (approved for now, with Simpler groups to follow; its migration applied to the hosted project on 24 November) |
-| 12.5 | Simpler groups | A group's first screen as a plain summary, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown of why I owe or am owed, and fewer, clearer tabs; display only (my review of 12) | 12 | Not started |
+| 12.5 | Simpler groups | Every part of a group made simpler, starting with its first screen: a plain summary, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown of why I owe or am owed, fewer and clearer tabs, then each other tab, page and form; plus a plan description and a Polls & Questions tool (R12) (my review of 12) | 12 | Done 26 November 2026 (approved after six review rounds; R12 to R16's migrations applied to the hosted project 25 November) |
 | 13 | A fuller Overview on Windows | Summary's fourth row (Today, Groups, At home), the Life and Groups tabs (frontend audit) | 10, 12 | Not started |
 | 14 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts, one-step expense and income (3.13, S1, S2, S4, S9) | 2, 8, 9 | Not started |
+| 14.5 | How it's worked out, everywhere | The ⓘ "How it's worked out" on every card in the app that works a figure out: Money, Debts, Cards, Planning, Reports, Life and the Overview (S13, from my review of 12.5) | 12.5, 13, 14 | Not started |
 | 15 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
 | 16 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
 | 17 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
@@ -1436,6 +1449,7 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - **Who owes whom, and how everyone stands:** I may want to see the other members too, not only my own pairs.
 - **The full breakdown, when I ask for it:** "Why do I owe Nico ₱230.26?" or "How does my ₱1,969.74 add up?", step by step in plain words: this bill, your part, what you paid, this payment, so you owe this much now. Easy to follow; the detail is there without being the first thing on screen.
 - Then the rest (payments waiting, history, the tools), each in one clear place instead of four.
+- **Every other part too.** The first screen matters most, but I want every part of a group looked at the same way: choosing a group and its header, People, My Records, History, Manage Group, Lists, Tasks, Plan, Notes, the bill, payment, pair and person pages, the forms, and the notices.
 - **Gaps left from 12:** Windows has no way into Repeating bills (only a phone's Bills has the row), and a refused group change can't be dismissed from Needs review.
 
 **How I'll build it.** Planning asks me about each part in turn, as many questions as it takes to be clear on what I want, each with a recommendation and layouts for a phone and Windows. Then it's built all at once, in these parts:
@@ -1444,15 +1458,90 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 3. **Who owes whom and everyone's standing.**
 4. **The breakdown:** mine, a pair's and a person's, in steps.
 5. **The tabs:** fewer, with names a first-time user gets (Home, Bills, Payments and Balances overlap today), and where payments waiting for me, history and the tools go.
-6. **The words:** a pass over the group's labels for someone who's never used the app, with glossary rows.
+6. **Every other tab and page:** choosing a group and its header, People, My Records, History, Manage Group, Lists, Tasks, Plan, Notes, the bill, payment, pair and person pages, the forms and the notices.
+7. **The words:** a pass over the group's labels for someone who's never used the app, with glossary rows.
 
 **Ground rules.** Display only: no money rule, command, table, stream or server change; DOMAIN_RULES Shared stays as it is (a breakdown explains `positions()` and `due()`, it never works out a figure of its own). Every figure exact, Hide amounts respected, "Not available yet" for an unfinished download. DESIGN_SYSTEM's Section screen standard and tokens; the glossary's meanings (Salapiya tracks, never pays or lends). Class, field, table and route names stay. Windows and Android share components; layouts may differ.
 
-**Files** (expected). `lib/features/finance/presentation/shared_screen.dart`, `lib/shared/group_home_tab.dart`, `shared_bills_tab.dart`, `shared_payments_tab.dart`, `shared_balances_tab.dart`, `shared_cards.dart`, `shared_person_pages.dart`, `shared_pages.dart`, `shared_data.dart` and `shared_people_data.dart` (display derivations only), `group_tools.dart` (`groupTabs`), `lib/app/shell.dart` (the tab list).
+**Files** (expected). `lib/features/finance/presentation/shared_screen.dart` and most of `lib/shared/`: the header and chooser, every tab (`group_*_tab.dart`, `shared_*_tab.dart`), `shared_cards.dart`, `shared_pages.dart`, `shared_person_pages.dart`, `shared_record_page.dart`, the forms, and `shared_data.dart`, `shared_people_data.dart` and `group_tools.dart` for display derivations only; `lib/app/shell.dart` (the tab list); `lib/profile/connection_pages.dart` (dismissing a refused change).
 
 **Tests.** `shared_dashboard_test`, `shared_b_dashboard_test`, `shared_form_test`, `shared_b_people_test`, `group_tools_test`, `consistency_sweep_test`, and a test for any new breakdown that its steps add up to the figure it explains.
 
 **Manual checks.** A first-time look on a phone: the summary answers "what do I owe, what am I owed, what's my part" without scrolling; the master list shows who paid and each part; the breakdown adds up to the amount it explains; Windows; 200% text; Hide amounts; an unfinished first download; a group that only splits bills and one with tools.
+
+**As built.** All of it on 25 November 2026, from 13 rounds of questions that day (decision log below, and DESIGN_SYSTEM's Groups sections). I asked for two things beyond display only, so they're rule R12 and one migration.
+- **Tabs.** Home · Payments │ the tools │ History · My Records · Manage Group, with a short divider between the three groups and eyebrows (Expenses, Tools, Group) in Windows' sidebar tree. Bills and Balances aren't tabs any more: their content is on Home and the breakdown pages. People is part of Manage Group, which is last. Lists and Plan are one tab, Plans (Shopping when only Lists is on), and stay two tools. A tab name from before lands where its content went (`groupTabFor`), so links from the bell, the Overview and Money still open the right place.
+- **Home, for every group.** A summary (overall, what I owe, what I'm owed, my part of what the group spent, my pairs, How this adds up, what needs me), then Shared expenses, the master list (a column per person on Windows, with a totals row), Everyone (Who owes whom | Each person), the tools card (Repeating bills is a row there, so Windows has its way in) and Charts. A phone's header is one row, and the to-confirm pill moved into the summary.
+- **Breakdowns.** A pair is a three-line sum, then each step in words; a person's figure is the sum of their pairs, with paid and part folded; "How the group adds up" lists everyone, ends on ₱0.00, and holds Suggested payments and What these balances count. Every one only adds up `edges()`, `due()` and `positions()`; `shared_breakdown_test` holds each to the figure it explains.
+- **Pages.** An expense's page leads with who paid and each part, then What this left (its own edges, paid since, still left). A payment's page says what it changes in words. The answer modals ask the real question ("Did you get ₱500.00 from Tala?"). My Records and the record page lead with one answer; History's filters are Expenses, Payments, People & group and Plans, tasks & polls.
+- **Tools.** Plans opens on a choice of plans (a card each) and the lists outside a plan; a plan is its own page with Planned spending (was Lines), its lists and a table of everything in it. A target is optional. Lists have an add row like Groceries and clearer kinds with presets. Tasks has an add row and By who | By date, and says "Assigned to". Notes is a table that opens a dialog.
+- **Polls & Questions (R12).** New tab in the tools group: polls (one or several choices, Show who voted, an optional closing date, re-vote after a meaning change) and questions (replies, Answered). A poll that needs my vote is in Needs you; started, closed, asked and answered are History rows.
+- **Gaps from 12.** Repeating bills are on every group's Home and in the list's menu, on both platforms; a bill-only group shows its ready-to-add periods too. A refused group change gets Dismiss (and Dismiss all on Manage Group): it stays in `shared_intent`, never sends again, and this device stops listing and counting it (`sharedDismissed` in the profile's settings).
+- **Server** (`20261125005300_p8_group_polls.sql`): `groupPlan.notes` with an empty value for existing plans; kinds `groupPoll` and `groupQuestion`; `polls` in `tools()` and `tool_in_use`; a wrapper around `salapiya_p8.apply` that checks votes, options and replies and writes the change rows. No table, stream or policy change.
+- **Rule I kept on.** A tab's important actions are buttons, never text links (New list, Move a list here, Add a person, Confirm in a row).
+- **Not done:** a Checklist list kind (recorded for later), live updates of the Needs you sheet while it's open, and notices for polls (the Notifications milestone).
+- **Files:** new `lib/shared/group_polls_data.dart`, `group_polls_tab.dart`, `test/shared_breakdown_test.dart`, `test/group_polls_test.dart`, the migration; rewritten `group_home_tab.dart`, `group_lists_tab.dart` (Plans), `group_plan_tab.dart` (the plan's page), `group_tasks_tab.dart`, `group_notes_tab.dart`, `shared_bills_tab.dart` (the master list), `shared_balances_tab.dart` (Everyone), `shared_payments_tab.dart`; changed `shared_pages.dart`, `shared_person_pages.dart`, `shared_lifecycle_tab.dart`, `shared_people_tab.dart`, `shared_records_tab.dart`, `shared_record_page.dart`, `shared_header.dart`, `shared_chooser.dart`, `shared_cards.dart`, `shared_data.dart`, `shared_people_data.dart`, `shared_bill_form.dart`, `shared_payment_form.dart`, `group_tool_forms.dart`, `group_tools.dart`, `shared_hub.dart`, `shared_demo.dart`, `features/finance/presentation/shared_screen.dart`, `app/shell.dart`, `app/shell_navigation.dart`, `design_system/kit/tabs.dart`, `connected/connected_runtime.dart`, `local/local_runtime.dart`, `prototype/scenarios.dart`, `lists/list_kinds.dart`, `contracts/salapiya/p8_lists.json`. No class, field, table or route name changed; new route names `shared/plan` and `shared/group-sum`.
+
+**Review 1: Home, Payments, Plans** (25 November 2026, from my look at the Windows demo and a phone; two rounds of questions). The other tabs come next.
+- **Home (Windows).** Where you stand (8) beside Needs you (4), which shows four rows and then See all, opening the same sheet as a phone's Needs you line; with nothing needing me, Everyone takes that place, cut to four with "N more". Everyone otherwise moves under Shared expenses, beside the tools card. The summary no longer stretches to two stacked cards.
+- **Shared expenses' table.** Each person's part first, then Total at the end after a hairline rule. Every person column has one width, so the spacing is even. Widths are measured on every row, not just the filtered ones, so All, I'm in, I paid and Paid by no longer move the columns (`AppTable.measure`, `equalMoney`, `ruleBefore`).
+- **Payments.** Every answer in a row is a button: mine filled (Confirm, Confirm it myself), someone else's outlined (Confirm for Nico).
+- **Red words.** Disputed, Refused and Late or Overdue show as pills in the error tone, like Delete, wherever a row said them in gray. Cancelled and Reversed stay gray.
+- **Plans.** The whole plan card opens the plan. New plan is a card in the plans' grid; New list and Move a list here sit in Lists outside a plan's header. A segmented control goes under its card's title when the card is narrow, instead of floating over it. On a phone a card's own buttons run edge to edge.
+- **Keepers (R13).** Who keeps the money is optional on a plan, with one or more people split Equal, Exact or Percentages. Log a contribution pays the keepers (one payment each, editable parts that must add up); the plan's page has a Who keeps the money card; Home's pair with a keeper says "Includes ₱… you gave Nico for Lola's birthday"; the pair page's step says it was given for the plan; Add as shared expense from a plan's list has a keeper as Paid by.
+- **Not decided yet (R13).** A fourth choice for planned shares: the card lists what each person has recorded, with Decide shares for admins.
+- **A list's page.** The quick add row has Priority where Unit was (a unit is set with details); Add with details opens with More details open. To buy is a table with ticks (rows on a phone), and a priority shows as a pill (High in red). Ticked items, or all of them, become one shared expense: named from the items, the estimates summed when each has a price, its plan filled in and shown in the form, and every item marked Bought with the bill's id. The button under each row is gone.
+- **New list's presets** are one line on both platforms, scrolling sideways; on Windows with ‹ › at the ends and the mouse wheel (`ScrollRow`).
+- **Server** (`20261125005400_p8_plan_keepers.sql`): `groupPlan.keepers` and `keeperMode`, existing plans getting none; `shareMode` takes `later`. Nothing else changes. Applied to the hosted project on 25 November (the dry run listed only it; inspect-health clean).
+- **Demo.** Lola's birthday is kept by me and Nico, split evenly; a new plan, House repairs, has no target and shares not decided yet, kept by Nico. No money figure elsewhere changes.
+- **Checked on the Pixel 9 only:** adding ticked items as one expense; the demo doesn't keep saved expenses.
+
+**Review 2: fixes, Polls & Questions, Notes, attachments** (25 November 2026, from my second look; one round of questions).
+- **Fixes.** The add row's Priority is as wide as the price, so its menu never wraps. On a plan's page every card button runs the card's width, and Set a target sits in the Progress card. Windows' sidebar tree drops the Expenses, Tools and Group headings for a hairline. Tasks keep one width for a late pill on every row, so the first row lines up.
+- **Polls & Questions, like Discord.** Windows: an "Ask the group" card (type, then Poll or Question) over the threads, beside the open thread. A thread has its header and menu, the poll's options with a bar, the count, voters' initials and any picture, Vote as a full-width button, edits as small system lines, and for a question its replies as chat bubbles (mine on the right) with a reply box (Enter sends, Shift+Enter a new line, 📎 to attach). A phone: the card and threads; a thread opens as its own page. Polls have no replies in the data, so the reply box is a question's.
+- **Notes, like Notion.** Windows: a card of pages (search, New page, Pinned, the rest by last edit) beside the open page. The page's title and text are edited in place and saved a second after typing stops; '# ', '- ' and '[ ] ' read as a heading, a bullet and a to-do I can tick; links are bookmark cards with Copy; attachments a gallery. Someone else's newer edit isn't written over: a notice offers theirs or mine. A phone: the card, then a page full screen.
+- **Attachments (R14).** As in the rule above, through `group_files.dart` (`AttachmentStore`: the bucket when signed in, memory in the demo and tests).
+- **Server** (`20261125005500_p8_group_files.sql`): the `files` format, the `files` fields, server-written change rows with the key, and, only where Storage exists, the `group-files` bucket (private, 5 MB, PNG and PDF) with read and add for the group's members and delete for whoever added a file; erasure takes the account off its group files. Applied to the hosted project on 25 November (the dry run listed only it; the bucket, its three policies and the five `files` fields checked; inspect-health clean).
+- **Demo.** A note with blocks, a picture and a PDF; a poll option and a reply with pictures.
+- **Known limits.** A file removed by someone who didn't add it keeps its bytes until a clean-up; there's no per-group storage limit yet; on a phone a thread's reply box sits at the end of the page, not pinned.
+
+**Review 3: keepers, contributions, Tasks, Polls & Notes polish** (25 November 2026, my third look; one round of questions).
+- **Who keeps the money** is a table: Keeper, Share (from the split: Equal's percent each, the saved percent, or the exact amount and its percent of the target), Received, Spent on the plan and Has now (never below ₱0.00; "₱2,600.00 of their own" when they spent more than they got), with a Together row. The caption names them: "You and Nico · split equally (50% each)". Full width on Windows; rows on a phone.
+- **Log a contribution** asks **Who gets it?**: all the keepers by the plan's split, some of them (ticks, the split between them), or one of them. "Your part" reads right. Still one payment per keeper.
+- **Tasks**: Priority (High, Medium, Low; R15) in the add row, the form and its own column; a **Status** column (Overdue in red, Due today, Due soon) that the header reserves too, so every column lines up.
+- **Polls & Questions**: the reply box has no inner outline; its frame turns primary while typing. A poll's and an option's pictures are centred and larger. Ask the group keeps what I typed when I cancel. Each option has a red × once there are more than two.
+- **Notes**: no inner outline on the title or text; Links, Pictures and Files each under a heading with a hairline; **Insert picture here** while writing puts `[file:<uuid>.png]` on its own line, which reads as the picture right there (centred, up to 480 wide, full size on a tap) and isn't shown again below.
+- **Both tabs reach the window's bottom** on Windows (`FillDown`).
+- **Server** (`20261125005600_p8_task_priority.sql`): `groupTasks.priority`, existing tasks Medium. Applied to the hosted project on 25 November (the dry run listed only it; inspect-health clean).
+
+**Review 4: plan money, pictures in a note, last fixes** (25 November 2026, my fourth look; one round of questions).
+- **Who keeps the money** adds Should hold (each keeper's part of the target by the keepers' split: ₱10,000 equally is ₱5,000 each) and Still to come (Should hold less Received, never below ₱0.00) to Received, Spent on the plan and Has now, with Together adding up to the target. Received counts a keeper's own contributions too.
+- **Log my own contribution** (R16), for a keeper: an amount, a date and a note, on the plan (`groupPlanOwn`). It moves no balance; it counts in Received and in Planned shares' recorded. Mine are listed under the table to change or delete.
+- **Spend from the plan**: from Progress, or Add selected / Add all on a plan's list. What, Amount, Paid by (a keeper), Date; no split step. It's one `bill` paid by that keeper, split by the planned shares (in proportion, to the centavo) or equally while they aren't decided, tagged to the plan; items are marked Bought.
+- **Insert pictures here** picks several at once and puts each on its own line where the cursor was; picking no longer drops writing first.
+- **Modals**: the scrollbar runs along the popup's edge (the body's side padding is inside the scroll view).
+- **Reply pictures** are centred on a phone too.
+- **Server** (`20261125005700_p8_plan_own.sql`): kind `groupPlanOwn` (a list per plan, items `amount`, `date`, `notes`) and a wrapper on `salapiya_p8.apply` (only an item's creator changes it; its list names a live plan of the group; an amount above zero). Applied to the hosted project on 25 November (the dry run listed only it; inspect-health clean).
+
+**Review 5: how it's worked out, smaller buttons, the note toolbar** (25 November 2026, my fifth look; one round of questions).
+- **How it's worked out**: an ⓘ in the header of every Groups card with a worked-out figure (Home's Where you stand, Shared expenses, Everyone and Shared over time; an expense's split and What this left; a payment's effect; a pair, a person and How the group adds up; a plan card, Progress, Planned shares, Who keeps the money, Planned spending, Everything in this plan and a list's This list; a poll's results; Tasks' This week; My Records' comparison). It opens the formula in words, the same with the card's numbers and the result, and **Why?** under each; **See every step** opens the breakdown page where there is one. Hidden amounts or incomplete records show the formulas without numbers. Display only: each card's lines come from the values it shows, so no rule changed.
+- **Smaller buttons on a phone** across Groups (about 40 tall, touch targets still 48). Windows doesn't change.
+- **The plan table's switch swipes** (To buy & spent | Every item), as the other filters do.
+- **The note toolbar**: Heading, Bullet, To-do and Insert pictures here at the top of the text, pressed without ending writing; Insert works however many pictures the note already holds. A mark never goes in front of a picture's line, and a line keeps one mark. Leaving a note with unsaved text no longer touches the page after it's gone.
+- **Server**: none.
+
+**Review 6: alignment and the last visual fixes** (26 November 2026, my sixth look; no questions).
+- **A list's page on a phone:** the add row uses the compact form scale, as Tasks' does, so the field lines up with + and Add with details. Ticked rows in To buy are tick rows (`CheckRow`), as Tasks and Groceries have: the estimate on the title's line, level with the chevron, and High or Low priority in the line under it.
+- **"That's everything"** is two hairlines either side of the words, with no patch behind them, so a tinted card (My Records' comparison) shows none.
+- **The ⓘ** no longer makes a card's header taller: the button is drawn over a slot the icon's width beside the title, out of the layout. Its touch area stays 48 wide.
+- **Plans on a phone:** New plan comes first and is tinted, so it stands apart from the plans. Windows keeps it in the grid's next slot, tinted too.
+- **Every filter on a card swipes:** Shared expenses (All, I'm in, I paid) and a person's Where everyone stands (Confirmed, If confirmed) in Groups; and outside Groups, the Overview's Due and overdue (period) and Spending this month (chart), Money's Accounts (Active, Archived) and balance charts (period), Reports' Spending over time (chart), and Import's Check rows. On a chart, the chart's own drag still wins (`NoTabSwipe`), so the swipe works on the rest of the card. A form's switches (a what-if's direction, Profile's theme and text size, a backup's secret) and a page's period aren't filters over a card's content, so they don't.
+- **Recorded for later:** S13, the ⓘ across the whole app, as its own milestone.
+- **Second look the same day** (one question):
+  - **Amounts in two-line rows** sit in their own column, centred on the row beside the chevron, everywhere (Groups, Money, Debts, Life). The details wrap in their column and never run under the amount; a group's expense puts its date on one line and who paid and my part on the next. This replaces the 24 November pick of the amount on the title's line.
+  - **The ⓘ** stands `Space.sm` from its title, and no longer uses a layer follower, which made its tooltip throw on Windows (the red flash on hover).
+  - **Totals under rows** (What this left, a person's standing) are inset as the rows are, so their amounts line up.
+- **Server**: none.
 
 ### 13. A fuller Overview on Windows
 
@@ -1517,6 +1606,46 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 - Mine: apply the migration.
 
 **Risks.** The Windows jump list needs single-instance hand-off in the runner, which is why it's optional.
+
+### 14.5 How it's worked out, everywhere
+
+**Builds and why now.** S13: the ⓘ from Simpler groups' review 5 on every card in the app that works a figure out, not only the group ones. It comes after 13, so the Overview's new rows and tabs get it as they're built, and after 14, which changes debt schedules and logging. It comes before Updates, Profile picture, App lock and Notifications, which add no worked-out figures. The kit is done and tested in Groups, so this is mostly writing each card's lines and their Why?.
+
+**Stages.**
+- **Money:** Accounts (net worth and each account's share), Activity's figures (spent, earned, net for the period), the balance and spending charts, budgets (spent of the budget, what's left, the pace), and a record page's split where it has one.
+- **Debts:** each debt's balance (principal, interest, payments), what's due and when, payoff and the summary's totals; See every step opens a debt's schedule.
+- **Cards and Planning:** a card's statement balance, minimum due and available limit; Planning's forecast (what comes in, what goes out, what's left by the date) and its what-ifs.
+- **Reports:** each total and chart (spending over time, by category, against the earlier period).
+- **Life:** Groceries' trip estimate and price memory, Meals' calories and nutrients for a dish, a day and the week against my target, and any progress figure.
+- **Overview:** every summary tile and card (a `KpiTile`'s ⓘ becomes the same popup where its figure is worked out; a plain footnote stays a footnote).
+- A place to stop after each stage: every card that's done explains itself, and the rest look as before.
+
+**Rules.**
+- Each card builds its lines from the values it already shows, in one file per area (`finance/money_formulas.dart`, `finance/debt_formulas.dart`, `finance/planning_formulas.dart`, `life/life_formulas.dart`, `app/overview_formulas.dart`), the way `shared/group_formulas.dart` does. Nothing is worked out a second way and no rule changes.
+- Hidden amounts or incomplete records show the formulas with no numbers. See every step opens a breakdown page only where one already exists; this milestone adds no pages.
+- Why? is a short sentence in my voice, using the glossary: Salapiya tracks money activity, it never pays or lends.
+- A card with nothing worked out (a list, a single stored value) gets no ⓘ.
+
+**Files.**
+- The `*_formulas.dart` files above.
+- The cards that pass `info:`: `lib/finance/money_cards.dart`, `money_dashboard.dart`, `debt_cards.dart`, `debt_screen.dart`, `card_cards.dart`, `card_pages.dart`, `planning_cards.dart`, `forecast_page.dart`, `report_tab.dart`, `lib/life/life_cards.dart`, `groceries_tab.dart`, `meals_tab.dart`, `progress_tab.dart`, `lib/app/overview_cards.dart`.
+- The kit only if a card needs something `OverviewCard(info:)` and `KpiTile` don't have.
+
+**Local data.** None. **Server.** None.
+
+**Rules written.** DESIGN_SYSTEM §5 (How it's worked out, now app-wide) and each section's part of §2 where its cards gain an ⓘ; §7 if a new word is needed.
+
+**Tests.**
+- A formulas test per area, as `group_formulas_test.dart`: each card's lines end on the figure the card shows, and hidden and incomplete records carry no amounts.
+- The dashboards' tests for the ⓘ opening its popup: `money_dashboard_test`, `money_b_dashboard_test`, `debts_dashboard_test`, `overview_dashboard_test`, `life_dashboard_test`, `career_dashboard_test`, `progress_dashboard_test`, `report_data_test`, `consistency_sweep_test`.
+
+**Manual checks.**
+- An ⓘ on a card in each section: the numbers match the card, Why? opens, See every step goes to the page where there is one.
+- Hide amounts: formulas with no numbers. An unfinished first download: "not available yet".
+- Windows hover and click on an ⓘ: the tooltip, no error. A phone: the header no taller than without it.
+- Light, dark, high contrast; 200% text.
+
+**Risks.** Some figures are worked out deep in the rules (a debt's interest, the forecast). Their lines must come from the same results the card shows, never a second calculation, or the popup and the card could disagree.
 
 ### 15. Updates
 
@@ -1802,3 +1931,19 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-24 | Built Groups as a shared space, all four stages. What differs from §3.6 and §5: `groupList.plan` and `billTemplate.shares` added by the migration; a `template` tag on bills, one bill per period; a correction keeps a tag it leaves out; a group opens on Home until a tab is chosen; Repeats starts the day after; a group's shopping list has no usual items, price memory or Log this trip. Waiting for my review. |
 | 2026-11-24 | Applied `20261124005200_p8_group_tools.sql` to the hosted project after a dry run, once the emulator showed the tools switch refused without it. |
 | 2026-11-25 | Looked at Groups as a shared space on the emulator and the Windows demo: approved for now. A group's Home, Bills, Payments and Balances show too much at once for a first-time user, so a new milestone, Simpler groups (12.5), comes before A fuller Overview on Windows: a plain summary first, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown, fewer tabs. Display only, built one part at a time. |
+| 2026-11-25 | Simpler groups, plan approved after 13 rounds of questions, all the recommended picks except these, which were mine: People merged into Manage Group as the last tab (not a fifth People tab); a plan's lines called Planned spending; tab groups with dividers; Lists and Plan merged as Plans with a choice of plans first and a page per plan, its description and an optional target; a plan table with a switch; list kinds with presets as well; Tasks By who or By date; Notes as a table with a dialog; and a new Polls & Questions tool inside 12.5 (R12), with the starter choosing one or several choices and Show who voted, always editable with a history of every edit and a re-vote when an edit changes what a vote means. New rule: a tab's important actions are buttons, never text links. |
+| 2026-11-25 | Built Simpler groups (12.5) and R12's migration, applied to the hosted project the same day (the dry run listed only it; inspect-health clean). See its As built. |
+| 2026-11-25 | Simpler groups review 1 (Home, Payments, Plans), my picks: cap Needs you beside the summary; a keeper per plan, and more than one with Equal, Exact or Percentages (R13); shares Not decided yet; tick items and add them as one expense; New plan as a card and the list buttons in their card; red for Disputed, Refused and Late or Overdue; row answers filled when mine, outlined for someone else; presets on one line that scrolls sideways, easy to scroll on Windows. |
+| 2026-11-25 | Built review 1 and R13's migration, applied to the hosted project the same day. See 12.5's Review 1. |
+| 2026-11-25 | Simpler groups review 2, my picks: Polls & Questions in two panes like Discord; Notes as a sidebar of pages and the page like Notion, with simple blocks; pictures and PDFs on polls, options, questions, replies and notes now (R14), several to a note, which overrides §12's scanner rule for groups. |
+| 2026-11-25 | Built review 2 and R14's migration, applied to the hosted project the same day. See 12.5's Review 2. |
+| 2026-11-25 | Simpler groups review 3, my picks: the keepers as a small table; task priority High, Medium, Low (a list item's Normal reads Medium); a contribution to all keepers, some or one, as we agree; a Status column for tasks; pictures inside a note's text. |
+| 2026-11-25 | Built review 3 and R15's migration, applied to the hosted project the same day. See 12.5's Review 3. |
+| 2026-11-25 | Simpler groups review 4, my picks: the keepers table from Should hold to Has now; keepers log their own contribution (R16); a short Spend from the plan form paid from the keeper's money and split by the planned shares. |
+| 2026-11-25 | Built review 4 and R16's migration, applied to the hosted project the same day. See 12.5's Review 4. |
+| 2026-11-25 | Simpler groups review 5, my picks: an ⓘ in each worked-out card's header with the formula, the numbers, the result and Why?, See every step to the breakdown pages, and no numbers while hidden or incomplete; smaller buttons across Groups on a phone; the plan table's switch swipes; a note toolbar. |
+| 2026-11-25 | Built review 5; no migration. See 12.5's Review 5. |
+| 2026-11-26 | Simpler groups review 6: a list's page lined up on a phone, "That's everything" with no patch on a tinted card, the ⓘ out of the header's height, New plan first and tinted on a phone, and every filter on a card swipes, in Groups and outside it. Built the same day; no migration. |
+| 2026-11-26 | Approved S13 for later: the ⓘ "How it's worked out" across the whole app, as its own milestone once 12.5 is approved. |
+| 2026-11-26 | Two-line rows centre their amount beside the chevron everywhere, replacing the amount on the title's line (24 November). Built with review 6's second look. |
+| 2026-11-26 | Approved Simpler groups (12.5) after six review rounds, and committed it. Placed S13 as milestone 14.5, How it's worked out, everywhere: after the fuller Overview and one-payment debts, so their new figures get the ⓘ too, and before the milestones that add no worked-out figures. |

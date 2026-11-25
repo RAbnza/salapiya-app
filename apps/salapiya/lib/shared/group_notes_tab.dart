@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../app/demo_routes.dart' show openDemoPage;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../finance/debt_cards.dart' show civilDay;
 import '../lists/list_model.dart';
+import 'group_files.dart' show parseFiles;
+import 'group_note_page.dart';
 import 'group_tool_forms.dart';
+import 'group_tools.dart' show noteFields;
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_page.dart';
 
-/// Groups › Notes (0.8, S5): "Where did we put that number?" Quotes,
-/// contractor numbers, measurements and links. Pinned ones first, then the
-/// newest. A row opens the note; on Windows it opens beside the list.
+/// Groups › Notes (0.8; like Notion since review 2 of Simpler groups):
+/// "where did we put that number?" Windows: a card of pages (search, New
+/// page, Pinned, then the rest by last edit) beside the open page, edited in
+/// place. A phone: the same card, each page opening full screen.
 class GroupNotesTab extends StatefulWidget {
   const GroupNotesTab({
     super.key,
@@ -21,42 +27,62 @@ class GroupNotesTab extends StatefulWidget {
   final SharedSource source;
   final SharedGroup group;
   final GroupToolFlows flows;
+
+  /// The open page per group, kept for the session.
+  static final open = <String, String>{};
+
   @override
   State<GroupNotesTab> createState() => _GroupNotesTabState();
 }
 
-/// Pinned first, then the latest change first.
-List<ListItem> sortedNotes(Iterable<ListItem> notes) => [...notes]
-  ..sort((a, b) {
-    final pa = a.fields['pinned'] == 'true', pb = b.fields['pinned'] == 'true';
-    if (pa != pb) return pa ? -1 : 1;
-    return b.updatedAt.compareTo(a.updatedAt);
-  });
-
-/// The note's first line, for its row.
-String noteLine(ListItem n) {
-  final text = (n.fields['text'] ?? '').trim();
-  final first = text.split('\n').first;
-  final links = [
-    for (final l in (n.fields['links'] ?? '').split('\n'))
-      if (l.trim().isNotEmpty) l,
-  ].length;
-  return [
-    if (first.isNotEmpty) first,
-    if (links > 0) '$links ${links == 1 ? 'link' : 'links'}',
-  ].join(' · ');
-}
-
 class _GroupNotesTabState extends State<GroupNotesTab> {
-  String? open;
+  final search = TextEditingController();
+  String? fresh;
 
   @override
-  Widget build(BuildContext context) {
-    final flows = widget.flows, rights = flows.rights;
-    final notes = sortedNotes(flows.tools.notes);
-    final windows = isDesktop(context);
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  GroupToolFlows get flows => widget.flows;
+
+  Future<void> newPage(bool wide) async {
+    final id = await flows.tools.saveNote(noteFields({'title': 'Untitled'}));
+    if (!mounted) return;
+    if (wide) {
+      setState(() {
+        GroupNotesTab.open[widget.group.id] = id;
+        fresh = id;
+      });
+    } else {
+      await openNote(context, flows, widget.group, id, focusTitle: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: flows.tools,
+    builder: (context, _) => LayoutBuilder(
+      builder: (context, box) => _build(
+        context,
+        isDesktop(context) && !narrowAt(context, box.maxWidth, rowBase * 2),
+      ),
+    ),
+  );
+
+  Widget _build(BuildContext context, bool wide) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
+    final g = widget.group, rights = flows.rights;
+    final query = search.text.trim().toLowerCase();
+    final notes = [
+      for (final n in flows.tools.notes)
+        if (query.isEmpty ||
+            n.title.toLowerCase().contains(query) ||
+            (n.fields['text'] ?? '').toLowerCase().contains(query))
+          n,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final pinned = [
       for (final n in notes)
         if (n.fields['pinned'] == 'true') n,
@@ -65,50 +91,84 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
       for (final n in notes)
         if (n.fields['pinned'] != 'true') n,
     ];
-    Widget heading(String label) => Padding(
-      padding: const EdgeInsets.only(top: Space.sm, bottom: Space.xxs),
-      child: Semantics(
-        header: true,
-        label: label,
-        child: ExcludeSemantics(
-          child: Text(
-            label.toUpperCase(),
-            style: text.labelSmall?.copyWith(color: c.secondary),
-          ),
+    var selected = GroupNotesTab.open[g.id];
+    if (selected == null || flows.tools.item(selected) == null) {
+      selected = (pinned.isNotEmpty ? pinned : others).firstOrNull?.id;
+    }
+    String day(String at) =>
+        civilDayOf(at) == null ? '' : civilDay(civilDayOf(at)!);
+
+    Widget row(ListItem n) {
+      final on = wide && n.id == selected;
+      final files = parseFiles(n.fields['files'] ?? '').length;
+      return Container(
+        decoration: BoxDecoration(
+          color: on ? c.selection : null,
+          borderRadius: BorderRadius.circular(Radii.control),
         ),
+        child: AdaptiveRow(
+          key: ValueKey('note-row-${n.id}'),
+          leading: n.fields['pinned'] == 'true'
+              ? Icons.push_pin_outlined
+              : Icons.description_outlined,
+          title: n.title,
+          subtitle: detailLine([
+            'edited ${day(n.updatedAt)}',
+            if (files > 0) '$files ${files == 1 ? 'attachment' : 'attachments'}',
+          ]),
+          onTap: () => wide
+              ? setState(() => GroupNotesTab.open[g.id] = n.id)
+              : openNote(context, flows, g, n.id),
+        ),
+      );
+    }
+
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.only(top: Space.md, bottom: Space.xxs),
+      child: Text(
+        label.toUpperCase(),
+        style: text.labelSmall?.copyWith(color: c.secondary),
       ),
     );
-    Widget row(ListItem n) => AdaptiveRow(
-      key: ValueKey('note-${n.id}'),
-      leading: n.fields['pinned'] == 'true'
-          ? Icons.push_pin_outlined
-          : Icons.sticky_note_2_outlined,
-      title: n.title,
-      subtitle: noteLine(n).isEmpty ? null : noteLine(n),
-      onTap: () =>
-          windows ? setState(() => open = n.id) : showNote(context, flows, n),
-    );
-    final list = OverviewCard(
-      key: const ValueKey('notes-card'),
-      title: 'Notes',
-      caption: notes.isEmpty ? null : '${notes.length}',
-      trailing: rights.add && windows
-          ? CardLink(
-              'New note',
-              key: const ValueKey('notes-new'),
-              onPressed: () => flows.note(context),
-            )
-          : null,
-      child: notes.isEmpty
-          ? const EmptyState(
-              icon: Icons.sticky_note_2_outlined,
-              title: 'No notes yet',
-              message:
-                  'Quotes, numbers, measurements and links the group keeps.',
-            )
+
+    final pages = OverviewCard(
+      key: const ValueKey('notes-pages'),
+      title: 'Pages',
+      caption: notes.isEmpty
+          ? 'Nothing written yet'
+          : '${flows.tools.notes.length} ${flows.tools.notes.length == 1 ? 'page' : 'pages'}',
+      child: !flows.tools.ready
+          ? const LoadingSkeleton.lines(label: 'notes', lines: 3)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                HelpTextField(
+                  key: const ValueKey('notes-search'),
+                  label: 'Search notes',
+                  controller: search,
+                  hintText: 'Example: wifi',
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (rights.add) ...[
+                  const SizedBox(height: Space.sm),
+                  AppButton(
+                    'New page',
+                    key: const ValueKey('notes-new'),
+                    icon: Icons.add,
+                    expand: true,
+                    onPressed: () => newPage(wide),
+                  ),
+                ],
+                if (notes.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.md),
+                    child: Text(
+                      query.isEmpty
+                          ? 'Numbers, addresses, the wifi password: a page each.'
+                          : 'Nothing matches that.',
+                      style: text.bodyMedium?.copyWith(color: c.secondary),
+                    ),
+                  ),
                 if (pinned.isNotEmpty) ...[
                   heading('Pinned'),
                   ListGroup(
@@ -117,7 +177,7 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
                   ),
                 ],
                 if (others.isNotEmpty) ...[
-                  if (pinned.isNotEmpty) heading('Others'),
+                  heading(pinned.isEmpty ? 'Pages' : 'Others'),
                   ListGroup(
                     leading: true,
                     children: [for (final n in others) row(n)],
@@ -126,115 +186,59 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
               ],
             ),
     );
-    if (!windows) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (rights.add) ...[
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AppButton(
-                'New note',
-                key: const ValueKey('notes-new'),
-                icon: Icons.add,
-                expand: true,
-                onPressed: () => flows.note(context),
-              ),
+    if (!wide) return pages;
+    final page = selected == null
+        ? SurfaceCard(
+            child: EmptyState(
+              icon: Icons.description_outlined,
+              title: 'No page open',
+              message: rights.add
+                  ? 'New page starts one. It saves as you type.'
+                  : 'Pages the group writes show here.',
             ),
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          list,
+          )
+        : NotePage(
+            key: ValueKey('note-$selected'),
+            flows: flows,
+            id: selected,
+            focusTitle: fresh == selected,
+            onDeleted: () => setState(() => GroupNotesTab.open.remove(g.id)),
+          );
+    // Both cards reach the window's bottom (review 3).
+    return FillDown(
+      builder: (context, h) => DashboardGrid(
+        key: const ValueKey('group-notes-grid'),
+        cards: [
+          (ConstrainedBox(constraints: BoxConstraints(minHeight: h), child: pages), 4, 12),
+          (ConstrainedBox(constraints: BoxConstraints(minHeight: h), child: page), 8, 12),
         ],
-      );
-    }
-    final shown =
-        notes.where((n) => n.id == open).firstOrNull ?? notes.firstOrNull;
-    final side = OverviewCard(
-      key: const ValueKey('note-open'),
-      title: shown?.title ?? 'A note',
-      corner: shown == null || !rights.add
-          ? null
-          : AppIconButton(
-              key: const ValueKey('note-edit'),
-              icon: Icons.edit_outlined,
-              tooltip: 'Edit note',
-              onPressed: () => flows.note(context, n: shown),
-            ),
-      child: shown == null
-          ? Text(
-              'Choose a note to read it here.',
-              style: text.bodyMedium?.copyWith(color: c.secondary),
-            )
-          : NoteBody(note: shown),
-    );
-    return DashboardGrid(
-      key: const ValueKey('group-notes-grid'),
-      cards: [(list, 8, 12), (side, 4, 12)],
-      stacked: [list, side],
+        stacked: [pages, page],
+      ),
     );
   }
 }
 
-/// A note's text and its links, each copyable.
-class NoteBody extends StatelessWidget {
-  const NoteBody({super.key, required this.note});
-  final ListItem note;
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final links = [
-      for (final l in (note.fields['links'] ?? '').split('\n'))
-        if (l.trim().isNotEmpty) l.trim(),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if ((note.fields['text'] ?? '').isNotEmpty)
-          SelectableText(note.fields['text']!, style: text.bodyMedium),
-        if (links.isNotEmpty) ...[
-          const SizedBox(height: Space.sm),
-          ListGroup(
-            leading: true,
-            children: [
-              for (final l in links)
-                AdaptiveRow(
-                  leading: Icons.link,
-                  title: l,
-                  subtitle: 'Copy link',
-                  onTap: () async {
-                    await Clipboard.setData(ClipboardData(text: l));
-                    if (context.mounted) {
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(content: Text('Link copied.')),
-                      );
-                    }
-                  },
-                ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// A phone opens a note in a sheet, with Edit for anyone in the group.
-Future<void> showNote(BuildContext context, GroupToolFlows flows, ListItem n) =>
-    showAdaptiveModal<void>(
-      context,
-      title: n.title,
-      purpose: ModalPurpose.choice,
-      body: NoteBody(note: n),
-      primary: flows.rights.add
-          ? ModalAction(
-              'Edit note',
-              onPressed: () {
-                Future.microtask(() {
-                  if (context.mounted) flows.note(context, n: n);
-                });
-                return true;
-              },
-            )
-          : null,
-      secondary: const ModalAction.cancel(label: 'Close'),
-    );
+/// One note as a full page (a phone; and from elsewhere in the app).
+Future<void> openNote(
+  BuildContext context,
+  GroupToolFlows flows,
+  SharedGroup g,
+  String id, {
+  bool focusTitle = false,
+}) => openDemoPage<void>(
+  context,
+  Builder(
+    builder: (page) => GroupPage(
+      title: 'Note',
+      caption: g.name,
+      child: NotePage(
+        flows: flows,
+        id: id,
+        focusTitle: focusTitle,
+        onDeleted: () => Navigator.of(page).maybePop(),
+      ),
+    ),
+  ),
+  'shared/note',
+  title: 'Note',
+);

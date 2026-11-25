@@ -413,12 +413,12 @@ void paymentListTests() {
     );
     final rows = sharedPaymentRows(g, a, today);
     int count(PaymentFilter f) => rows.where(f.matches).length;
+    // Four filters since Simpler groups: waiting holds both sides, and
+    // disputed sits with cancelled and reversed.
     expect(count(PaymentFilter.all), 6);
-    expect(count(PaymentFilter.toConfirm), 1);
-    expect(count(PaymentFilter.waiting), 1);
+    expect(count(PaymentFilter.waiting), 2);
     expect(count(PaymentFilter.confirmed), 1);
-    expect(count(PaymentFilter.disputed), 1);
-    expect(count(PaymentFilter.closed), 2);
+    expect(count(PaymentFilter.closed), 3);
     expect(openPayments(rows).map((p) => p.id), ['in', 'out', 'no']);
     final (sum, n) = paymentTotal(rows.where((p) => p.id != 'back'));
     expect(sum, BigInt.from(1500));

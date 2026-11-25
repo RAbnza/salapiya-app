@@ -503,8 +503,8 @@ void main() {
         (HistoryFilter.all, 4),
         (HistoryFilter.bills, 1),
         (HistoryFilter.payments, 1),
-        (HistoryFilter.people, 1),
-        (HistoryFilter.group, 1),
+        // People and the group's own changes are one filter (Simpler groups).
+        (HistoryFilter.people, 2),
       ]) {
         expect(rows.where(f.matches).length, n, reason: f.name);
       }
@@ -512,7 +512,12 @@ void main() {
   });
 
   group('work by tab', () {
-    SharedSource source(String op, {String group = 'g'}) => SharedSource(
+    SharedSource source(
+      String op, {
+      String group = 'g',
+      Set<String> dismissed = const {},
+    }) => SharedSource(
+      dismissed: dismissed,
       today: today,
       groups: [crew()],
       loaded: true,
@@ -555,6 +560,26 @@ void main() {
           sharedTasks(source(op, group: 'other'), crew(), scope: scope),
           isEmpty,
         );
+      }
+    });
+
+    test('a refused change dismissed on this device isn’t listed any more '
+        '(Simpler groups)', () {
+      for (final op in const ['bill', 'report', 'invite', 'leave']) {
+        final all = [
+          for (final tab in SharedTaskScope.values)
+            ...sharedTasks(source(op), crew(), scope: tab),
+        ];
+        expect(all, hasLength(1));
+        final dismissed = [
+          for (final tab in SharedTaskScope.values)
+            ...sharedTasks(
+              source(op, dismissed: {'work'}),
+              crew(),
+              scope: tab,
+            ),
+        ];
+        expect(dismissed, isEmpty, reason: op);
       }
     });
   });
@@ -1039,7 +1064,14 @@ void main() {
         expect(find.byKey(const ValueKey('lifecycle-rename')), findsOneWidget);
         expect(find.byKey(const ValueKey('lifecycle-admins')), findsOneWidget);
         expect(find.text('Main admin'), findsWidgets);
-        expect(find.text('Admin'), findsOneWidget);
+        // People are on Manage Group too now, so the role shows twice.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('lifecycle-admins')),
+            matching: find.text('Admin'),
+          ),
+          findsOneWidget,
+        );
         expect(find.textContaining('owner'), findsNothing);
         final admins = find.byKey(const ValueKey('lifecycle-admins'));
         final remove = find.descendant(

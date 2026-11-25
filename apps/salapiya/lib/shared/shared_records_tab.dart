@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay, civilMonth;
-import 'shared_bills_tab.dart' show StandingWords;
 import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_header.dart' show standingLine;
@@ -34,73 +33,6 @@ class SharedRecordsTab extends StatelessWidget {
         : const <PrivateRow>[];
     final counts = privateCounts(rows);
     final mine = myGroupBalance(source.current, g.id);
-    const labels = [
-      'Needs a look',
-      'In my Money',
-      'Not in my Money',
-      'My records say',
-    ];
-    Widget figure(String? text, {MoneyKind kind = MoneyKind.neutral}) =>
-        MoneyAmount(
-          text,
-          kind: kind,
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-        );
-    final needs = KpiTile(
-      key: const ValueKey('records-needs'),
-      labels: labels,
-      accent: true,
-      icon: Icons.flag_outlined,
-      label: 'Needs a look',
-      value: figure(
-        !loaded
-            ? null
-            : counts.needs == 0
-            ? 'All clear'
-            : '${counts.needs}',
-      ),
-      caption: loaded ? 'Only you can see this' : null,
-    );
-    final added = KpiTile(
-      key: const ValueKey('records-added'),
-      labels: labels,
-      icon: Icons.check_circle_outline,
-      label: 'In my Money',
-      value: figure(loaded ? '${counts.added}' : null),
-      caption: loaded ? 'Bills, payments and refunds' : null,
-    );
-    final missing = KpiTile(
-      key: const ValueKey('records-not-added'),
-      labels: labels,
-      icon: Icons.add_circle_outline,
-      label: 'Not in my Money',
-      value: figure(loaded ? '${counts.notAdded}' : null),
-      caption: loaded ? 'Adding them is up to you' : null,
-    );
-    final says = KpiTile(
-      key: const ValueKey('records-says'),
-      labels: labels,
-      icon: Icons.account_balance_wallet_outlined,
-      label: 'My records say',
-      value: figure(
-        !loaded
-            ? null
-            : mine == BigInt.zero
-            ? 'All square'
-            : amount(mine.abs()),
-        kind: !loaded || mine == BigInt.zero
-            ? MoneyKind.neutral
-            : mine > BigInt.zero
-            ? MoneyKind.owedToYou
-            : MoneyKind.owed,
-      ),
-      change: loaded && mine != BigInt.zero
-          ? StandingWords(
-              mine > BigInt.zero ? StandingKind.owedToYou : StandingKind.youOwe,
-            )
-          : null,
-    );
     final look = _NeedsCard(
       rows: [
         for (final r in rows)
@@ -109,7 +41,13 @@ class SharedRecordsTab extends StatelessWidget {
       available: loaded,
       onOpen: onOpen,
     );
-    final compare = _CompareCard(source: source, group: g, me: me, mine: mine);
+    final compare = _CompareCard(
+      source: source,
+      group: g,
+      me: me,
+      mine: mine,
+      needs: counts.needs,
+    );
     final list = SharedRecordsCard(
       key: ValueKey('records-${g.id}'),
       rows: rows,
@@ -126,29 +64,17 @@ class SharedRecordsTab extends StatelessWidget {
         : _EarlierChecks(group: g, reviews: earlier);
     return DashboardGrid(
       key: const ValueKey('shared-records-grid'),
+      // One answer first, "does my Money agree with this group?", then what
+      // needs a look, then every record (Simpler groups).
       cards: android
           ? null
           : [
-              (needs, 3, 6),
-              (added, 3, 6),
-              (missing, 3, 6),
-              (says, 3, 6),
-              (look, 7, 12),
-              (compare, 5, 12),
+              (compare, 8, 12),
+              (look, 4, 12),
               (list, 12, 12),
               ?(checks == null ? null : (checks, 12, 12)),
             ],
-      // On phones Needs a look and My records say take the full width.
-      stacked: [
-        KeyedSubtree(child: needs),
-        added,
-        missing,
-        KeyedSubtree(child: says),
-        look,
-        compare,
-        list,
-        ?checks,
-      ],
+      stacked: [compare, look, list, ?checks],
     );
   }
 }
@@ -238,11 +164,15 @@ class _CompareCard extends StatelessWidget {
     required this.group,
     required this.me,
     required this.mine,
+    required this.needs,
   });
   final SharedSource source;
   final SharedGroup group;
   final String? me;
   final BigInt mine;
+
+  /// How many records need a look: the card's answer (Simpler groups).
+  final int needs;
 
   @override
   Widget build(BuildContext context) {
@@ -252,8 +182,40 @@ class _CompareCard extends StatelessWidget {
     final standing = sharedStanding(group, me);
     return OverviewCard(
       key: const ValueKey('records-compare'),
-      title: 'This group and me',
+      title: !source.complete
+          ? 'This group and me'
+          : needs == 0
+          ? 'Your Money agrees with this group'
+          : '$needs ${needs == 1 ? 'thing needs' : 'things need'} a look',
       caption: 'Only you can see this',
+      accent: true,
+      // Two figures, no difference worked out (review 5).
+      info: () => showFormulas(
+        context,
+        title: 'This group and me',
+        hidden: source.hidden,
+        unavailable: !source.complete,
+        lines: [
+          FormulaLine(
+            name: 'The group says',
+            formula: 'Owed to you − you owe, across your pairs in this group',
+            worked: 'from the group’s shared records',
+            result: standing.kind == StandingKind.unknown
+                ? MoneyAmount.unknown
+                : standingLine(standing, amount),
+            why: 'This is the same figure as Where you stand on Home.',
+          ),
+          FormulaLine(
+            name: 'My records say',
+            formula: 'The sum of what your Money keeps as owed to you or by you for this group',
+            worked: 'your own records tagged with this group',
+            result: mine == BigInt.zero
+                ? 'All square'
+                : '${mine > BigInt.zero ? 'You’re owed' : 'You owe'} ${amount(mine.abs())}',
+            why: 'Your Money only counts what you’ve added there. The two can differ while something isn’t in your Money yet, so no difference is worked out.',
+          ),
+        ],
+      ),
       child: !source.complete
           ? const NotAvailable('This shows once your records are complete.')
           : Column(

@@ -176,23 +176,92 @@ const listKinds = <String, ListKind>{
       'due': 'day',
       'notes': 'long',
       'position': 'position',
+      // Review 3 of Simpler groups (R15): High, Medium, Low.
+      'priority': 'enum:high|normal|low',
     },
   ),
   'groupNotes': ListKind(
     scopes: {'group'},
     list: {'name': 'name'},
-    item: {'title': 'name', 'text': 'long', 'links': 'urls', 'pinned': 'flag'},
+    // `files` came with review 2 of Simpler groups (R14): attachments.
+    item: {
+      'title': 'name',
+      'text': 'long',
+      'links': 'urls',
+      'pinned': 'flag',
+      'files': 'files',
+    },
   ),
   'groupPlan': ListKind(
     scopes: {'group'},
     adminOnly: true,
+    // `notes` came with Simpler groups: the plan's description.
     list: {
       'name': 'name',
       'target': 'peso',
-      'shareMode': 'enum:equal|exact|percent',
+      'shareMode': 'enum:equal|exact|percent|later',
       'shares': 'shares',
+      'notes': 'long',
+      // Who keeps the plan's money and how it's split between them (R13).
+      'keepers': 'shares',
+      'keeperMode': 'enum:equal|exact|percent',
     },
     item: {'name': 'name', 'amount': 'peso', 'position': 'position'},
+  ),
+  // A keeper's own contribution to a plan (review 4, R16): not a payment,
+  // a record on the plan. A list per plan; each item is its creator's own.
+  'groupPlanOwn': ListKind(
+    scopes: {'group'},
+    list: {'plan': 'ref'},
+    item: {'amount': 'peso', 'date': 'date', 'notes': 'label'},
+  ),
+  // Polls & Questions (Simpler groups, R12). A poll's items are its options,
+  // each person's votes and the change rows the server writes; `round` is the
+  // server's, and only votes in the current round count. Closed is archived.
+  'groupPoll': ListKind(
+    scopes: {'group'},
+    list: {
+      'name': 'name',
+      'details': 'long',
+      'multi': 'flag',
+      'shown': 'flag',
+      'closes': 'day',
+      'round': 'count',
+      'files': 'files',
+    },
+    item: {
+      'type': 'enum:option|vote|change',
+      'name': 'label',
+      'option': 'ref',
+      'round': 'position',
+      'what':
+          'enum:|started|question|details|options|choices|shown|closes|closed|reopened',
+      'before': 'long',
+      'after': 'long',
+      'position': 'position',
+      'files': 'files',
+    },
+  ),
+  // A question's items are replies and change rows; `answer` names the reply
+  // that answered it. Answered is archived.
+  'groupQuestion': ListKind(
+    scopes: {'group'},
+    list: {
+      'name': 'name',
+      'details': 'long',
+      'answer': 'ref',
+      'files': 'files',
+    },
+    item: {
+      'type': 'enum:reply|change',
+      'text': 'long',
+      'about': 'ref',
+      'what':
+          'enum:|asked|question|details|answer|answered|reopened|reply|deleted',
+      'before': 'long',
+      'after': 'long',
+      'files': 'files',
+    },
   ),
   'billTemplate': ListKind(
     scopes: {'group'},
@@ -292,6 +361,8 @@ bool listValueOk(String format, String x) {
       return x == 'true' || x == 'false';
     case 'dayOfPeriod':
       return x.isEmpty || _dayOfPeriod.hasMatch(x);
+    case 'files':
+      return filesValueOk(x);
     case 'urls' || 'tags' || 'days' || 'meals' || 'shares':
       if (x.isEmpty) return true;
       final parts = x.split(format == 'urls' ? '\n' : ',');
@@ -354,3 +425,24 @@ bool listFieldsOk(String kind, String target, Map<String, Object?>? fields) {
 }
 
 bool listId(String value) => _uuid.hasMatch(value);
+
+/// Attachments (R14): up to 10 lines of `<uuid>.<png|pdf>|<bytes>|<name>`,
+/// each at most 5 MB, the name 1 to 120 characters with no `|` or control
+/// character. The server checks the same.
+bool filesValueOk(String x) {
+  if (x.isEmpty) return true;
+  if (_chars(x) > 2000) return false;
+  final parts = x.split('\n');
+  if (parts.length > 10) return false;
+  for (final part in parts) {
+    final m = _file.firstMatch(part);
+    if (m == null) return false;
+    if (int.parse(m.group(1)!) > 5242880) return false;
+    if (_chars(m.group(2)!) > 120) return false;
+  }
+  return true;
+}
+
+final _file = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|pdf)\|([1-9][0-9]{0,6})\|([^|\x00-\x1f\x7f]+)$',
+);
