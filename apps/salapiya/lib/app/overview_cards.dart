@@ -399,6 +399,15 @@ class _DuesCardState extends State<DuesCard> {
     final upcoming = day == null || list
         ? dues.upcoming
         : dues.upcoming.where((i) => i.date == day).toList();
+    void pickPeriod(DuePeriod p) {
+      widget.onPeriod?.call(p);
+      setState(() {
+        _period = p;
+        day = null;
+        all = false;
+      });
+    }
+
     final periodLabel = period == DuePeriod.week ? 'week' : 'month';
     return OverviewCard(
       title: 'Due and overdue',
@@ -451,61 +460,66 @@ class _DuesCardState extends State<DuesCard> {
               controller.isOpen ? controller.close() : controller.open(),
         ),
       ),
-      child: !widget.available
-          ? const NotAvailable(
-              'Dues show once your first download is complete.',
-            )
-          : dues.isEmpty
-          ? EmptyState(
-              icon: Icons.event_available_outlined,
-              title: 'Nothing due this $periodLabel',
-              message: 'Debts, card statements and recurring bills you track show here when they are due.',
-            )
-          : list
-          ? DuesList(dues: dues, amount: widget.amount, onOpen: widget.onOpen)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DueFigures(dues: dues, amount: widget.amount),
-                const SizedBox(height: Space.md),
-                DueCalendar(
-                  dues: dues,
-                  selected: day,
-                  onSelected: (d) => setState(() {
-                    day = day == d ? null : d;
-                    all = false;
-                  }),
-                ),
-                const SizedBox(height: Space.sm),
-                if (day != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: CardLink(
-                      'Show the whole $periodLabel',
-                      icon: Icons.close,
-                      onPressed: () => setState(() => day = null),
-                    ),
+      child: SwipeChoices<DuePeriod>(
+        choices: DuePeriod.values,
+        selected: period,
+        onSelected: pickPeriod,
+        child: !widget.available
+            ? const NotAvailable(
+                'Dues show once your first download is complete.',
+              )
+            : dues.isEmpty
+            ? EmptyState(
+                icon: Icons.event_available_outlined,
+                title: 'Nothing due this $periodLabel',
+                message: 'Debts, card statements and recurring bills you track show here when they are due.',
+              )
+            : list
+            ? DuesList(dues: dues, amount: widget.amount, onOpen: widget.onOpen)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DueFigures(dues: dues, amount: widget.amount),
+                  const SizedBox(height: Space.md),
+                  DueCalendar(
+                    dues: dues,
+                    selected: day,
+                    onSelected: (d) => setState(() {
+                      day = day == d ? null : d;
+                      all = false;
+                    }),
                   ),
-                if (overdue.isNotEmpty)
-                  group('Overdue', overdue, overdue: true),
-                if (overdue.isNotEmpty && upcoming.isNotEmpty)
                   const SizedBox(height: Space.sm),
-                if (upcoming.isNotEmpty)
-                  group(
-                    day == null ? 'Due this $periodLabel' : civilLabel(day!),
-                    upcoming,
-                  ),
-                if (overdue.isEmpty && upcoming.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(Space.md),
-                    child: Text(
-                      'Nothing due on ${civilLabel(day!)}.',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: CraftTheme.of(context).secondary),
+                  if (day != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: CardLink(
+                        'Show the whole $periodLabel',
+                        icon: Icons.close,
+                        onPressed: () => setState(() => day = null),
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                  if (overdue.isNotEmpty)
+                    group('Overdue', overdue, overdue: true),
+                  if (overdue.isNotEmpty && upcoming.isNotEmpty)
+                    const SizedBox(height: Space.sm),
+                  if (upcoming.isNotEmpty)
+                    group(
+                      day == null ? 'Due this $periodLabel' : civilLabel(day!),
+                      upcoming,
+                    ),
+                  if (overdue.isEmpty && upcoming.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(Space.md),
+                      child: Text(
+                        'Nothing due on ${civilLabel(day!)}.',
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: CraftTheme.of(context).secondary),
+                      ),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -1113,93 +1127,99 @@ class _SpendingCardState extends State<SpendingCard> {
               selected: view,
               onSelected: (v) => setState(() => view = v),
             ),
-      child: !widget.available
-          ? const NotAvailable('Charts show once your records are complete.')
-          : widget.hidden
-          ? const AmountsHidden()
-          : empty
-          ? const EmptyState(
-              icon: Icons.bar_chart,
-              title: 'No spending this month',
-              message: 'Spending shows here as you log expenses.',
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: Space.md,
-                  runSpacing: Space.xs,
-                  children: [
-                    MoneyAmount(
-                      amount(total),
-                      size: MoneySize.tile,
-                      textAlign: TextAlign.start,
-                    ),
-                    if (comparison != null)
-                      ChangeLine(
-                        basisPoints: changeBasisPoints(
-                          comparison.currentTotal,
-                          comparison.previousTotal,
-                        ),
-                        versus:
-                            'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
-                        meaning: ChangeMeaning.riseIsBad,
+      child: SwipeChoices<SpendingView>(
+        choices: comparison == null ? [view] : SpendingView.values,
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: !widget.available
+            ? const NotAvailable('Charts show once your records are complete.')
+            : widget.hidden
+            ? const AmountsHidden()
+            : empty
+            ? const EmptyState(
+                icon: Icons.bar_chart,
+                title: 'No spending this month',
+                message: 'Spending shows here as you log expenses.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: Space.md,
+                    runSpacing: Space.xs,
+                    children: [
+                      MoneyAmount(
+                        amount(total),
+                        size: MoneySize.tile,
+                        textAlign: TextAlign.start,
                       ),
-                  ],
-                ),
-                const SizedBox(height: Space.lg),
-                chart(),
-                const SizedBox(height: Space.sm),
-                if (view == SpendingView.running)
-                  ChartLegend(
-                    entries: [
-                      (label: 'This month', color: current, dashed: false),
-                      (label: 'Last month', color: previous, dashed: true),
+                      if (comparison != null)
+                        ChangeLine(
+                          basisPoints: changeBasisPoints(
+                            comparison.currentTotal,
+                            comparison.previousTotal,
+                          ),
+                          versus:
+                              'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
+                          meaning: ChangeMeaning.riseIsBad,
+                        ),
                     ],
                   ),
-                const SizedBox(height: Space.md),
-                StatStrip(
-                  key: const ValueKey('spending-stats'),
-                  stats: [
-                    if (peak != null)
-                      (
-                        label: 'Highest day',
-                        value: amount(peak.$2),
-                        detail: peak.$2 == BigInt.zero
-                            ? null
-                            : civilLabel(peak.$1),
-                      ),
-                    (
-                      label: 'Days with spending',
-                      value:
-                          '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
-                      detail: null,
+                  const SizedBox(height: Space.lg),
+                  chart(),
+                  const SizedBox(height: Space.sm),
+                  if (view == SpendingView.running)
+                    ChartLegend(
+                      entries: [
+                        (label: 'This month', color: current, dashed: false),
+                        (label: 'Last month', color: previous, dashed: true),
+                      ],
                     ),
-                    if (widget.top case final top?)
+                  const SizedBox(height: Space.md),
+                  StatStrip(
+                    key: const ValueKey('spending-stats'),
+                    stats: [
+                      if (peak != null)
+                        (
+                          label: 'Highest day',
+                          value: amount(peak.$2),
+                          detail: peak.$2 == BigInt.zero
+                              ? null
+                              : civilLabel(peak.$1),
+                        ),
                       (
-                        label: 'Top category',
-                        value: top.$1,
-                        detail: amount(top.$2),
+                        label: 'Days with spending',
+                        value:
+                            '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
+                        detail: null,
                       ),
-                    if (comparison != null)
-                      (
-                        label: 'Last month by now',
-                        value: amount(comparison.previousTotal),
-                        detail: 'By ${civilLabel(comparison.previousEnd)}',
-                      ),
-                  ],
-                ),
-                // Room between the figures above and the disclosure.
-                const SizedBox(height: Space.lg),
-                ChartValues(
-                  rows: [
-                    for (final d in daily)
-                      if (d.$2 != BigInt.zero) (civilLabel(d.$1), amount(d.$2)),
-                  ],
-                ),
-              ],
-            ),
+                      if (widget.top case final top?)
+                        (
+                          label: 'Top category',
+                          value: top.$1,
+                          detail: amount(top.$2),
+                        ),
+                      if (comparison != null)
+                        (
+                          label: 'Last month by now',
+                          value: amount(comparison.previousTotal),
+                          detail: 'By ${civilLabel(comparison.previousEnd)}',
+                        ),
+                    ],
+                  ),
+                  // Room between the figures above and the disclosure.
+                  const SizedBox(height: Space.lg),
+                  ChartValues(
+                    rows: [
+                      for (final d in daily)
+                        if (d.$2 != BigInt.zero)
+                          (civilLabel(d.$1), amount(d.$2)),
+                    ],
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

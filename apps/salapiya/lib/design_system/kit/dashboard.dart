@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/rendering.dart';
 
 import '../theme.dart';
@@ -8,6 +9,7 @@ import 'buttons.dart';
 import 'charts.dart';
 import 'fields.dart' show InfoControl;
 import 'focus_ring.dart';
+import 'formula.dart';
 import 'money.dart';
 import 'rows.dart';
 import 'states.dart';
@@ -840,29 +842,38 @@ class ListEnd extends StatelessWidget {
     final c = CraftTheme.of(context);
     final style = Theme.of(context).textTheme.bodySmall;
     final open = onPressed;
-    // The hairline runs the card's width, with the words set on it.
+    // The hairline runs the card's width, broken by the words. It's two
+    // hairlines, not one under a painted patch, so a tinted card shows no
+    // patch behind the words (review 6).
+    Widget line() => Expanded(child: Divider(height: 1, color: c.divider));
     return Padding(
       padding: const EdgeInsets.only(top: Space.md),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Positioned.fill(
-            child: Center(child: Divider(height: 1, color: c.divider)),
-          ),
-          ColoredBox(
-            color: c.surface,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-              child: open == null
-                  ? Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: style?.copyWith(color: c.secondary),
-                    )
-                  : CardLink(label, onPressed: open),
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            line(),
+            // Long words wrap, leaving a little hairline either side.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: (box.maxWidth - Space.lg * 2).clamp(
+                  0,
+                  double.infinity,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+                child: open == null
+                    ? Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: style?.copyWith(color: c.secondary),
+                      )
+                    : CardLink(label, onPressed: open),
+              ),
             ),
-          ),
-        ],
+            line(),
+          ],
+        ),
       ),
     );
   }
@@ -1047,10 +1058,12 @@ class AdaptiveRow extends StatelessWidget {
   final Widget? trailing;
 
   /// A phone's two-line row (§5 List rows): the amount ([trailing], a
-  /// `MoneyAmount`) at the end of the title's line, so amounts line up, and
-  /// the status in words ([status]) starting the second line. [pill] isn't
-  /// shown. The amount drops under the text only when the title would be
-  /// left too narrow beside it (large text).
+  /// `MoneyAmount`) in its own column at the row's end, centred on the row
+  /// beside the chevron (since 26 November; it sat on the title's line), so
+  /// amounts line up and the text wraps in its own column, never under the
+  /// amount. The status in words ([status]) starts the second line. [pill]
+  /// isn't shown. The amount drops under the text only when the title would
+  /// be left too narrow beside it (large text).
   final bool amountUp;
 
   /// See `ListRow.status`.
@@ -1120,8 +1133,7 @@ class AdaptiveRow extends StatelessWidget {
       status: status,
       statusColor: statusColor,
       leading: leading,
-      titleEnd: beside ? amount : null,
-      trailing: beside ? null : amount,
+      trailing: amount,
       stackTrailing: !beside,
       onTap: onTap,
     );
@@ -1263,10 +1275,19 @@ class OverviewCard extends StatelessWidget {
     this.middle = false,
     this.fill = false,
     this.rowsFirst = false,
+    this.onTap,
+    this.info,
   });
+
+  /// "How it's worked out" (review 5): an ⓘ beside the title.
+  final VoidCallback? info;
   final String title;
   final String? caption;
   final Widget? trailing, corner;
+
+  /// Makes the whole card one target (a plan's card opens the plan), with
+  /// hover, pressed and focus states, and button semantics.
+  final VoidCallback? onTap;
 
   /// Level with the title. On Android its touch target lies over the card's
   /// padding, so the target doesn't push the content down.
@@ -1298,16 +1319,77 @@ class OverviewCard extends StatelessWidget {
     final toggle = this.toggle;
     final floating = toggle != null && !isDesktop(context);
     final corner = floating ? this.corner : this.corner ?? toggle;
-    final heading = Column(
+    Widget titles({double slot = 0}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: Text(title, style: text.titleSmall)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Semantics(
+                header: true,
+                child: Text(title, style: text.titleSmall),
+              ),
+            ),
+            // Room for the info button's icon, at no height (review 6).
+            if (slot > 0) SizedBox(width: slot),
+          ],
+        ),
         if (caption != null) ...[
           const SizedBox(height: Space.xxs),
           Text(caption!, style: text.bodySmall?.copyWith(color: c.secondary)),
         ],
       ],
     );
+    // The info button keeps its full touch area without making the title's
+    // line taller (review 6): the row keeps room for its icon only, and the
+    // button sits over that room in a Stack, placed from the title's
+    // measured size. No layer tricks, so its tooltip and focus work.
+    final heading = info == null
+        ? titles()
+        : LayoutBuilder(
+            builder: (context, box) {
+              final target = hitTarget(context);
+              final icon =
+                  Theme.of(context).iconButtonTheme.style?.iconSize
+                      ?.resolve(const {}) ??
+                  Space.lg + Space.sm;
+              const gap = Space.sm;
+              final slot = gap + icon;
+              final painter =
+                  TextPainter(
+                    text: TextSpan(text: title, style: text.titleSmall),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                  )..layout(
+                    maxWidth: (box.maxWidth - slot).clamp(0, double.infinity),
+                  );
+              final width = painter.width, height = painter.height;
+              painter.dispose();
+              final rtl = Directionality.of(context) == TextDirection.rtl;
+              final centre = width + gap + icon / 2;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  titles(slot: slot),
+                  Positioned(
+                    left: rtl ? null : centre - target / 2,
+                    right: rtl ? centre - target / 2 : null,
+                    top: height / 2 - target / 2,
+                    child: SizedBox.square(
+                      dimension: target,
+                      child: Center(
+                        child: FormulaButton(
+                          key: ValueKey('formula-info-$title'),
+                          onPressed: info!,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
     return LayoutBuilder(
       builder: (context, box) {
         final stack =
@@ -1365,6 +1447,7 @@ class OverviewCard extends StatelessWidget {
             : 0.0;
         final card = SurfaceCard(
           accent: accent,
+          onTap: onTap,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minimum),
             // Header at the top, content centered in the rest: spaceBetween
@@ -1599,5 +1682,171 @@ class FactRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// One line of chips or small buttons that scrolls sideways when it doesn't
+/// fit (review 1 of Simpler groups: New list's presets). Its edges fade
+/// where there's more. Windows has no swipe, so there a ‹ and › appear at
+/// the ends while there's more that way, and the mouse wheel scrolls it
+/// sideways.
+class ScrollRow extends StatefulWidget {
+  const ScrollRow({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  State<ScrollRow> createState() => _ScrollRowState();
+}
+
+class _ScrollRowState extends State<ScrollRow> {
+  final controller = ScrollController();
+  bool before = false, after = false;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  bool update(ScrollMetrics m) {
+    final b = m.extentBefore > 0, a = m.extentAfter > 0;
+    if (b != before || a != after) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          before = b;
+          after = a;
+        });
+      });
+    }
+    return false;
+  }
+
+  /// Most of a view's width that way, so the next chips come into view.
+  void page(int direction) {
+    if (!controller.hasClients) return;
+    final p = controller.position;
+    final to = (p.pixels + direction * p.viewportDimension * .8).clamp(
+      p.minScrollExtent,
+      p.maxScrollExtent,
+    );
+    controller.animateTo(
+      to,
+      duration: Motion.of(context, Motion.medium),
+      curve: Motion.enter,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final desktop = isDesktop(context);
+    final row = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => update(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => update(n.metrics),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) {
+            final fade = rect.width <= 0
+                ? 0.0
+                : math.min(Space.xl / rect.width, .25);
+            return LinearGradient(
+              colors: [
+                before ? Colors.transparent : c.text,
+                c.text,
+                c.text,
+                after ? Colors.transparent : c.text,
+              ],
+              stops: [0, fade, 1 - fade, 1],
+            ).createShader(rect);
+          },
+          child: Listener(
+            // A mouse wheel moves the row sideways (Windows).
+            onPointerSignal: (e) {
+              if (e is! PointerScrollEvent || !controller.hasClients) return;
+              final p = controller.position;
+              final delta = e.scrollDelta.dx != 0
+                  ? e.scrollDelta.dx
+                  : e.scrollDelta.dy;
+              if (p.maxScrollExtent <= 0) return;
+              GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+                controller.jumpTo(
+                  (p.pixels + delta).clamp(
+                    p.minScrollExtent,
+                    p.maxScrollExtent,
+                  ),
+                );
+              });
+            },
+            child: SingleChildScrollView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (i, child) in widget.children.indexed) ...[
+                    if (i > 0) const SizedBox(width: Space.sm),
+                    child,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!desktop) return row;
+    return Row(
+      children: [
+        if (before)
+          AppIconButton(
+            key: const ValueKey('scroll-row-back'),
+            icon: Icons.chevron_left,
+            tooltip: 'Show earlier',
+            onPressed: () => page(-1),
+          ),
+        Expanded(child: row),
+        if (after)
+          AppIconButton(
+            key: const ValueKey('scroll-row-next'),
+            icon: Icons.chevron_right,
+            tooltip: 'Show more',
+            onPressed: () => page(1),
+          ),
+      ],
+    );
+  }
+}
+
+/// Gives its child a minimum height that reaches the window's bottom, less
+/// [bottom], from wherever it sits (review 3 of Simpler groups: Notes and
+/// Polls & Questions reach the bottom). Content taller than that scrolls as
+/// before. It measures after each layout.
+class FillDown extends StatefulWidget {
+  const FillDown({super.key, required this.builder, this.bottom = Space.xl});
+  final Widget Function(BuildContext context, double minHeight) builder;
+  final double bottom;
+  @override
+  State<FillDown> createState() => _FillDownState();
+}
+
+class _FillDownState extends State<FillDown> {
+  double minHeight = 0;
+
+  void measure() {
+    if (!mounted) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final next = math.max(
+      0.0,
+      MediaQuery.sizeOf(context).height - top - widget.bottom,
+    );
+    if ((next - minHeight).abs() > 1) setState(() => minHeight = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => measure());
+    return widget.builder(context, minHeight);
   }
 }

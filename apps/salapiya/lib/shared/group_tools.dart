@@ -21,10 +21,23 @@ import 'shared_people_data.dart' show HistoryKind, HistoryRow;
 
 /// A tool a group can turn on, in tab order. The stored names are the enum's.
 enum GroupTool {
-  lists('Lists', Icons.checklist_outlined, 'Things to get and shopping'),
-  tasks('Tasks', Icons.task_alt_outlined, 'Who’s doing what, by when'),
-  plan('Plan', Icons.flag_outlined, 'A target and each person’s share'),
-  notes('Notes', Icons.sticky_note_2_outlined, 'Quotes, numbers and links');
+  lists(
+    'Lists',
+    Icons.checklist_outlined,
+    'Things to buy and shopping lists, under Plans',
+  ),
+  tasks('Tasks', Icons.task_alt_outlined, 'Who’s assigned what, by when'),
+  plan(
+    'Plan',
+    Icons.flag_outlined,
+    'Plans with a target, planned spending and shares',
+  ),
+  notes('Notes', Icons.sticky_note_2_outlined, 'Quotes, numbers and links'),
+  polls(
+    'Polls & Questions',
+    Icons.how_to_vote_outlined,
+    'Ask the group something, or let everyone vote',
+  );
 
   const GroupTool(this.label, this.icon, this.line);
   final String label;
@@ -37,17 +50,22 @@ enum GroupTool {
 /// "What's this group for?": it only decides which tools start on.
 enum GroupPurpose {
   bills('Splitting bills', 'Bills, payments and balances', []),
-  household('A household', 'Adds Lists, Tasks and Notes', [
-    GroupTool.lists,
-    GroupTool.tasks,
-    GroupTool.notes,
-  ]),
-  project('A project or trip', 'Adds Lists, Tasks, Plan and Notes', [
-    GroupTool.lists,
-    GroupTool.tasks,
-    GroupTool.plan,
-    GroupTool.notes,
-  ]);
+  household(
+    'A household',
+    'Adds shopping lists, Tasks, Polls & Questions and Notes',
+    [GroupTool.lists, GroupTool.tasks, GroupTool.notes, GroupTool.polls],
+  ),
+  project(
+    'A project or trip',
+    'Adds Plans, Tasks, Polls & Questions and Notes',
+    [
+      GroupTool.lists,
+      GroupTool.tasks,
+      GroupTool.plan,
+      GroupTool.notes,
+      GroupTool.polls,
+    ],
+  );
 
   const GroupPurpose(this.label, this.line, this.tools);
   final String label, line;
@@ -66,34 +84,62 @@ List<GroupTool> groupTools(SharedGroup? g) {
 
 bool groupHas(SharedGroup? g, GroupTool tool) => groupTools(g).contains(tool);
 
-/// A bill-splitting group's tabs: today's seven.
-const billTabs = [
-  'Bills',
-  'Payments',
-  'Balances',
-  'People',
-  'My Records',
-  'History',
-  'Manage Group',
+/// A bill-splitting group's tabs (Simpler groups): the expenses, then the
+/// group's own. Bills and Balances are on Home now, People in Manage Group.
+const billTabs = ['Home', 'Payments', 'History', 'My Records', 'Manage Group'];
+
+/// The tab Lists and Plan share: Plans while Plan is on, Shopping when only
+/// Lists is, because then it holds only things to buy and shopping lists.
+String plansTab(List<GroupTool> tools) =>
+    tools.contains(GroupTool.plan) ? 'Plans' : 'Shopping';
+
+/// A group's tabs in their three groups (Simpler groups): the expenses, the
+/// tools that are on, and the group's own. Someone who left keeps no tools:
+/// the tools' lists went with the membership.
+List<List<String>> groupTabGroups(SharedGroup? g, {bool member = true}) {
+  final tools = member ? groupTools(g) : const <GroupTool>[];
+  return [
+    const ['Home', 'Payments'],
+    if (tools.isNotEmpty)
+      [
+        if (tools.contains(GroupTool.lists) || tools.contains(GroupTool.plan))
+          plansTab(tools),
+        if (tools.contains(GroupTool.tasks)) 'Tasks',
+        if (tools.contains(GroupTool.polls)) GroupTool.polls.label,
+        if (tools.contains(GroupTool.notes)) 'Notes',
+      ],
+    const ['History', 'My Records', 'Manage Group'],
+  ];
+}
+
+/// A group's tabs, in order.
+List<String> groupTabs(SharedGroup? g, {bool member = true}) => [
+  for (final group in groupTabGroups(g, member: member)) ...group,
 ];
 
-/// A group's tabs, in order: Home and each tool only while a tool is on, so
-/// a group that only splits bills keeps its seven. Someone who left keeps
-/// only the money tabs: the tools' lists went with the membership.
-List<String> groupTabs(SharedGroup? g, {bool member = true}) {
-  final tools = groupTools(g);
-  if (tools.isEmpty || !member) return billTabs;
-  return [
-    'Home',
-    'Bills',
-    'Payments',
-    'Balances',
-    for (final t in tools) t.label,
-    'People',
-    'My Records',
-    'History',
-    'Manage Group',
-  ];
+/// Where each group of tabs starts, for the dividers between them.
+Set<int> groupTabBreaks(SharedGroup? g, {bool member = true}) {
+  final out = <int>{};
+  var at = 0;
+  for (final group in groupTabGroups(g, member: member)) {
+    if (at > 0) out.add(at);
+    at += group.length;
+  }
+  return out;
+}
+
+/// Where a tab from before Simpler groups lands now, so a saved choice, the
+/// bell, the Overview and links from Money still open the right place.
+String groupTabFor(String tab, List<String> tabs) {
+  final now = switch (tab) {
+    'Bills' || 'Balances' => 'Home',
+    'People' => 'Manage Group',
+    'Lists' || 'Plan' || 'Plans' || 'Shopping' =>
+      tabs.contains('Plans') ? 'Plans' : 'Shopping',
+    'Polls' || 'Questions' => GroupTool.polls.label,
+    _ => tab,
+  };
+  return tabs.contains(now) ? now : tabs.first;
 }
 
 /// Who may turn tools on and off: the main admin and admins, in a group that
@@ -111,6 +157,10 @@ bool toolInUse(GroupToolsSource tools, GroupTool tool) => switch (tool) {
   GroupTool.tasks => tools.tasks.any((t) => !t.done),
   GroupTool.plan => tools.docs('groupPlan').isNotEmpty,
   GroupTool.notes => tools.notes.isNotEmpty,
+  GroupTool.polls => [
+    ...tools.docs('groupPoll'),
+    ...tools.docs('groupQuestion'),
+  ].isNotEmpty,
 };
 
 // What a group's lists hold, read from the lists kind.
@@ -144,6 +194,7 @@ class GroupTask {
   String get assignee => item.fields['assignee'] ?? '';
   String get due => item.fields['due'] ?? '';
   String get notes => item.fields['notes'] ?? '';
+  String get priority => item.fields['priority'] ?? 'normal';
   bool get done => item.done;
 }
 
@@ -236,10 +287,12 @@ String thingStatus(String status) => switch (status) {
   _ => 'To buy',
 };
 
+/// A list item's or task's priority, in words: `normal` reads Medium
+/// (review 3 of Simpler groups).
 String priorityLabel(String p) => switch (p) {
   'high' => 'High',
   'low' => 'Low',
-  _ => 'Normal',
+  _ => 'Medium',
 };
 
 /// Every field a `groupList` item holds, from what a form gives.
@@ -263,6 +316,7 @@ Map<String, String> taskFields(Map<String, String> from) => {
   'due': from['due'] ?? '',
   'notes': from['notes'] ?? '',
   'position': from['position'] ?? '',
+  'priority': from['priority'] ?? 'normal',
 };
 
 Map<String, String> noteFields(Map<String, String> from) => {
@@ -270,6 +324,7 @@ Map<String, String> noteFields(Map<String, String> from) => {
   'text': from['text'] ?? '',
   'links': from['links'] ?? '',
   'pinned': from['pinned'] == 'true' ? 'true' : 'false',
+  'files': from['files'] ?? '',
 };
 
 // The source.
@@ -332,6 +387,10 @@ abstract class GroupToolsSource extends ChangeNotifier {
     for (final d in docs('grocery', archived: true))
       GroceryList(d, items(d.id)),
   ];
+
+  /// Polls and questions, closed ones too (Simpler groups).
+  List<ListDoc> get polls => docs('groupPoll', archived: true);
+  List<ListDoc> get questions => docs('groupQuestion', archived: true);
 
   // What a subclass gives.
 
@@ -684,6 +743,61 @@ class MemoryGroupTools extends GroupToolsSource {
     );
   }
 
+  /// What the server writes around a poll or question (Simpler groups): a
+  /// change row, and a new round when an edit changes what a vote means.
+  void _changeRow(ListDoc l, String what, {String about = '', String before = '', String after = ''}) {
+    seedItem(l.id, {
+      if (l.kind == 'groupPoll') ...{
+        'type': 'change',
+        'name': '',
+        'option': about,
+        'round': '',
+        'what': what,
+        'before': before,
+        'after': after,
+        'position': '',
+        'files': '',
+      } else ...{
+        'type': 'change',
+        'text': '',
+        'about': about,
+        'what': what,
+        'before': before,
+        'after': after,
+        'files': '',
+      },
+    });
+  }
+
+  bool _votesNow(ListDoc l) => _lines.values.any(
+    (i) =>
+        i.listId == l.id &&
+        !i.deleted &&
+        i.fields['type'] == 'vote' &&
+        i.fields['round'] == l.fields['round'],
+  );
+
+  void _nextRound(String id) {
+    final l = _rows[id]!;
+    final n = (int.tryParse(l.fields['round'] ?? '') ?? 1) + 1;
+    _rows[id] = ListDoc(
+      id: l.id,
+      scope: l.scope,
+      groupId: l.groupId,
+      kind: l.kind,
+      version: l.version,
+      changeNo: l.changeNo + 1,
+      fields: Map.unmodifiable({...l.fields, 'round': '$n'}),
+      archived: l.archived,
+      deleted: l.deleted,
+      createdBy: l.createdBy,
+      createdAt: l.createdAt,
+      updatedBy: l.updatedBy,
+      updatedAt: l.updatedAt,
+      sync: l.sync,
+    );
+  }
+
   @override
   Future<List<ListDoc>> readDocs() async => [
     for (final d in _rows.values)
@@ -704,16 +818,56 @@ class MemoryGroupTools extends GroupToolsSource {
     String? id,
     int version = 0,
   }) async {
+    final polls = kind == 'groupPoll' || kind == 'groupQuestion';
     if (version == 0) {
-      final made = seedList(kind, fields);
-      if (id == null) return made;
-      _rows[id] = _with(_rows.remove(made)!, fields: fields);
-      return id;
+      var made = seedList(kind, {
+        ...fields,
+        if (kind == 'groupPoll') 'round': '1',
+      });
+      if (id != null) {
+        final removed = _rows.remove(made)!;
+        _rows[id] = _with(removed);
+        made = id;
+      }
+      if (polls) {
+        _changeRow(_rows[made]!, kind == 'groupPoll' ? 'started' : 'asked');
+      }
+      return made;
     }
     final d = _rows[id];
     if (d == null || d.deleted) _gone();
     if (d.version != version) _moved();
-    _rows[d.id] = _with(d, fields: fields);
+    var next = fields;
+    if (kind == 'groupPoll') {
+      var round = int.tryParse(d.fields['round'] ?? '') ?? 1;
+      if (_votesNow(d) &&
+          (d.fields['multi'] != fields['multi'] ||
+              d.fields['shown'] != fields['shown'])) {
+        round++;
+      }
+      next = {...fields, 'round': '$round'};
+    }
+    _rows[d.id] = _with(d, fields: next);
+    if (polls) {
+      for (final (key, what) in const [
+        ('name', 'question'),
+        ('details', 'details'),
+        ('multi', 'choices'),
+        ('shown', 'shown'),
+        ('closes', 'closes'),
+        ('answer', 'answer'),
+      ]) {
+        if (next.containsKey(key) && d.fields[key] != next[key]) {
+          _changeRow(
+            _rows[d.id]!,
+            what,
+            about: key == 'answer' ? next[key]! : '',
+            before: d.fields[key] ?? '',
+            after: next[key]!,
+          );
+        }
+      }
+    }
     return d.id;
   }
 
@@ -723,6 +877,17 @@ class MemoryGroupTools extends GroupToolsSource {
     if (d == null || d.deleted) _gone();
     if (d.version != version) _moved();
     _rows[id] = _with(d, archived: archived);
+    if ((d.kind == 'groupPoll' || d.kind == 'groupQuestion') &&
+        d.archived != archived) {
+      _changeRow(
+        _rows[id]!,
+        !archived
+            ? 'reopened'
+            : d.kind == 'groupPoll'
+            ? 'closed'
+            : 'answered',
+      );
+    }
   }
 
   @override
@@ -748,12 +913,56 @@ class MemoryGroupTools extends GroupToolsSource {
   }) async {
     final list = _rows[listId];
     if (list == null || list.deleted) _gone();
-    if (version == 0) return seedItem(listId, fields);
-    final i = _lines[id];
-    if (i == null || i.deleted) _gone();
-    if (i.version != version) _moved();
-    _lines[i.id] = _itemWith(i, fields: fields);
-    return i.id;
+    if (list.archived) _moved();
+    final was = id == null ? null : _lines[id];
+    final made = version == 0
+        ? seedItem(listId, fields)
+        : () {
+            final i = was;
+            if (i == null || i.deleted) _gone();
+            if (i.version != version) _moved();
+            _lines[i.id] = _itemWith(i, fields: fields);
+            return i.id;
+          }();
+    _afterItem(list, made, was, fields);
+    return made;
+  }
+
+  /// An option changed once people voted, or a reply was edited: history,
+  /// and the round moves if anyone voted in it (the server does the same).
+  void _afterItem(
+    ListDoc list,
+    String id,
+    ListItem? was,
+    Map<String, String>? fields,
+  ) {
+    final type = fields?['type'] ?? was?.fields['type'];
+    if (list.kind == 'groupPoll' && type == 'option') {
+      final anyVote = _lines.values.any(
+        (x) => x.listId == list.id && !x.deleted && x.fields['type'] == 'vote',
+      );
+      final before = was == null || was.deleted ? '' : was.fields['name'] ?? '';
+      final after = fields?['name'] ?? '';
+      if (anyVote && before != after) {
+        _changeRow(list, 'options', about: id, before: before, after: after);
+        if (_votesNow(_rows[list.id]!)) _nextRound(list.id);
+      }
+    } else if (list.kind == 'groupQuestion' &&
+        type == 'reply' &&
+        was != null &&
+        !was.deleted) {
+      if (fields == null) {
+        _changeRow(list, 'deleted', about: id, before: was.fields['text'] ?? '');
+      } else if (was.fields['text'] != fields['text']) {
+        _changeRow(
+          list,
+          'reply',
+          about: id,
+          before: was.fields['text'] ?? '',
+          after: fields['text'] ?? '',
+        );
+      }
+    }
   }
 
   @override
@@ -762,6 +971,8 @@ class MemoryGroupTools extends GroupToolsSource {
     if (i == null || i.deleted) return;
     if (i.version != version) _moved();
     _lines[id] = _itemWith(i, deleted: true);
+    final list = _rows[i.listId];
+    if (list != null) _afterItem(list, id, i, null);
   }
 
   @override
@@ -903,6 +1114,29 @@ List<HistoryRow> toolHistoryRows(
         date: civilDayOf(d.createdAt),
         at: d.createdAt,
       ),
+    // Polls & Questions: started, closed, asked and answered, from the rows
+    // the server writes for each.
+    for (final d in [...tools.polls, ...tools.questions])
+      for (final c in tools.items(d.id))
+        if (c.fields['type'] == 'change' &&
+            const {
+              'started',
+              'closed',
+              'asked',
+              'answered',
+            }.contains(c.fields['what']))
+          HistoryRow(
+            id: 'poll:${c.id}',
+            kind: HistoryKind.tools,
+            title: switch (c.fields['what']) {
+              'started' => '${who(c.createdBy)} started a poll: ${d.title}',
+              'closed' => '${who(c.createdBy)} closed the poll ${d.title}',
+              'asked' => '${who(c.createdBy)} asked: ${d.title}',
+              _ => '${who(c.createdBy)} marked answered: ${d.title}',
+            },
+            date: civilDayOf(c.createdAt),
+            at: c.createdAt,
+          ),
   ];
 }
 

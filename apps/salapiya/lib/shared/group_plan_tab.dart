@@ -3,335 +3,985 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
-import '../life/groceries_data.dart' show priceCentavos;
+import '../life/groceries_data.dart' show Estimate, lineEstimate, priceCentavos;
+import '../lists/list_model.dart';
+import '../local/finance_domain.dart' show sumMinor;
 import 'group_home_tab.dart' show PlanProgressCard;
+import 'group_lists_tab.dart' show estimateText, openThingsList;
 import 'group_plan_data.dart';
 import 'group_tool_forms.dart';
+import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'shared_hub.dart';
+import 'shared_pages.dart' show SharedFlows;
+import 'group_page.dart';
+import 'group_formulas.dart';
 
-/// Groups › Plan (0.8): "How far along is the plan, and has everyone put in
-/// their share?" A plan is planned shares and the group's own tagged
-/// records; it never holds money. Admins add and change it; everyone reads.
-class GroupPlanTab extends StatefulWidget {
-  const GroupPlanTab({
+/// One plan, on its own page (Simpler groups, picked 25 November): "how far
+/// along is it, what's it made of, and has everyone put in their share?" A
+/// plan is planned shares and the group's own tagged records; it never holds
+/// money. Admins add and change it; everyone reads.
+///
+/// Windows: Progress (8, the accent) beside Planned shares (4); its lists (6)
+/// beside Planned spending (6); Everything in this plan (12). A phone:
+/// Progress, Planned shares, its lists, the table, Planned spending.
+class GroupPlanPage extends StatelessWidget {
+  const GroupPlanPage({
+    super.key,
+    required this.hub,
+    required this.group,
+    required this.id,
+  });
+  final SharedHub hub;
+  final SharedGroup group;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: hub,
+    builder: (context, _) {
+      final s = hub.source();
+      final g = s.group(group.id) ?? group;
+      final flows = GroupToolFlows(hub, g);
+      final tools = flows.tools, rights = flows.rights;
+      final doc = tools.doc(id);
+      if (doc == null) {
+        return const GroupPage(
+          title: 'Plan',
+          child: EmptyState(
+            title: 'This plan is gone',
+            message: 'It was deleted, here or on another device.',
+          ),
+        );
+      }
+      final plan = GroupPlan(doc, tools.items(doc.id));
+      final me = g.participant(s.actor ?? '');
+      final amount = s.amount;
+      final c = CraftTheme.of(context);
+      final text = Theme.of(context).textTheme;
+      final whole = s.complete && g.complete;
+      // Keepers' own contributions (review 4, R16) count as received and
+      // recorded.
+      final ownLists = tools.docs('groupPlanOwn');
+      final own = ownContributions(g, plan, ownLists, tools.items);
+      final f = whole ? planFigures(g, plan, tools.things, own: own) : null;
+      final shares = plan.shares;
+      final description = doc.fields['notes'] ?? '';
+      final edit = rights.admin && !plan.archived;
+
+      final progress = PlanProgressCard(
+        key: const ValueKey('plan-progress'),
+        plan: plan,
+        figures: f,
+        amount: amount,
+        hidden: s.hidden,
+        accent: true,
+        title: 'Progress',
+        info: () => showFormulas(
+          context,
+          title: 'Progress',
+          hidden: s.hidden,
+          unavailable: f == null,
+          lines: f == null
+              ? progressFormulas(
+                  amount,
+                  spent: BigInt.zero,
+                  bills: const [],
+                  still: BigInt.zero,
+                  unpriced: 0,
+                  recorded: BigInt.zero,
+                  target: plan.target,
+                )
+              : progressFormulas(
+                  amount,
+                  spent: f.spent,
+                  bills: spentAmounts(g, f),
+                  still: f.still.centavos,
+                  unpriced: f.still.unpriced,
+                  recorded: f.recordedTotal,
+                  target: plan.target,
+                ),
+        ),
+        // Buying something with the plan's money (review 4), and Set a
+        // target while there's none.
+        action: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (rights.add && !plan.archived)
+              AppButton(
+                'Spend from the plan',
+                key: const ValueKey('plan-spend'),
+                icon: Icons.shopping_bag_outlined,
+                expand: true,
+                onPressed: () => flows.spendFromPlan(context, plan),
+              ),
+            if (plan.target == null && edit) ...[
+              const SizedBox(height: Space.sm),
+              AppButton.secondary(
+                'Set a target',
+                key: const ValueKey('plan-set-target'),
+                icon: Icons.flag_outlined,
+                expand: true,
+                onPressed: () => flows.plan(context, p: plan, figures: f),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      // Keepers (R13): contributions go to them. A lone keeper doesn't pay
+      // themselves.
+      final keepers = [
+        for (final k in plan.keepers)
+          if (g.active(k)) k,
+      ];
+      final canContribute =
+          rights.add &&
+          !plan.archived &&
+          s.connected &&
+          (keepers.isEmpty || keepers.any((k) => k != me));
+      String name(String p) => keepers.contains(p)
+          ? '${personLabel(g, p, me)} \u00b7 keeps the money'
+          : personLabel(g, p, me);
+      final contribute = canContribute
+          ? [
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppButton(
+                  'Log a contribution',
+                  key: const ValueKey('plan-contribution'),
+                  variant: AppButtonVariant.secondary,
+                  expand: true,
+                  onPressed: () => flows.contribution(context, plan),
+                ),
+              ),
+            ]
+          : const <Widget>[];
+      // Not decided yet: what each person has put in, nothing to measure it
+      // against.
+      final undecided = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Shares aren\u2019t decided yet. What each person puts in is still recorded.',
+            style: text.bodyMedium?.copyWith(color: c.secondary),
+          ),
+          const SizedBox(height: Space.sm),
+          for (final p in g.people.keys)
+            if (g.active(p)) ...[
+              _ShareRow(
+                key: ValueKey('plan-share-$p'),
+                name: name(p),
+                planned: null,
+                recorded: f?.recorded[p],
+                waiting: f?.waiting[p],
+                amount: amount,
+                hidden: s.hidden,
+              ),
+              const SizedBox(height: Space.sm),
+            ],
+          if (edit)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton(
+                'Decide shares',
+                key: const ValueKey('plan-decide-shares'),
+                expand: true,
+                onPressed: () => flows.plan(context, p: plan, figures: f),
+              ),
+            ),
+          ...contribute,
+        ],
+      );
+
+      // Each person's planned share against what's recorded.
+      final people = OverviewCard(
+        key: const ValueKey('plan-shares'),
+        title: 'Planned shares',
+        info: () => showFormulas(
+          context,
+          title: 'Planned shares',
+          hidden: s.hidden,
+          unavailable: f == null,
+          lines: sharesFormulas(
+            amount,
+            target: plan.undecided ? null : plan.target,
+            mode: plan.mode.name,
+            people: [
+              for (final e in (shares ?? const <String, BigInt>{}).entries)
+                (
+                  personLabel(g, e.key, me),
+                  e.value,
+                  f?.recorded[e.key] ?? BigInt.zero,
+                ),
+            ],
+          ),
+        ),
+        caption: plan.undecided
+            ? 'Not decided yet'
+            : plan.target == null
+            ? null
+            : plan.mode.label,
+        child: plan.undecided
+            ? undecided
+            : plan.target == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Planned shares come once the plan has a target.',
+                    style: text.bodyMedium?.copyWith(color: c.secondary),
+                  ),
+                  ...contribute,
+                ],
+              )
+            : shares == null
+            ? Text(
+                plan.mode == ShareMode.percent
+                    ? 'The percentages don’t add up to 100. An admin can fix them in Edit plan.'
+                    : 'The shares don’t add up to the target. An admin can fix them in Edit plan.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              )
+            : shares.isEmpty
+            ? Text(
+                'Nobody has a planned share yet.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final e in shares.entries) ...[
+                    _ShareRow(
+                      key: ValueKey('plan-share-${e.key}'),
+                      name: name(e.key),
+                      planned: e.value,
+                      recorded: f?.recorded[e.key],
+                      waiting: f?.waiting[e.key],
+                      amount: amount,
+                      hidden: s.hidden,
+                    ),
+                    const SizedBox(height: Space.sm),
+                  ],
+                  if (plan.extra.isNotEmpty)
+                    Text(
+                      'The extra ${plan.extra.length == 1 ? 'centavo goes' : 'centavos go'} to ${plan.extra.map((p) => personLabel(g, p, me)).join(' and ')}.',
+                      style: text.bodySmall?.copyWith(color: c.secondary),
+                    ),
+                  ...contribute,
+                ],
+              ),
+      );
+
+      // Who keeps the money (R13; review 4): what each keeper should end up
+      // holding, what they've received (their own too), what's still to
+      // come, what they've spent on the plan and what they have now.
+      final holds = whole ? keeperHolds(g, plan, own: own) : null;
+      final should = keeperShould(plan);
+      // Each keeper's share of the money, from the plan's split.
+      String share(String k) {
+        final w = plan.keeperWeights[k] ?? '';
+        if (keepers.length == 1) return 'All of it';
+        switch (plan.keeperMode) {
+          case ShareMode.percent:
+            return '$w%';
+          case ShareMode.exact:
+            final v = priceCentavos(w);
+            final t = plan.target;
+            if (v == null || t == null || t == BigInt.zero) return '—';
+            return percentOf(v, t);
+          default:
+            return percentOf(BigInt.one, BigInt.from(keepers.length));
+        }
+      }
+
+      final keeperNames = [for (final k in keepers) personLabel(g, k, me)];
+      String? money(BigInt? v) => s.hidden || v == null ? null : amount(v);
+      BigInt still(String k) {
+        final want = should?[k];
+        if (want == null) return BigInt.zero;
+        final left = want - holds![k]!.received;
+        return left > BigInt.zero ? left : BigInt.zero;
+      }
+
+      final together = holds == null
+          ? null
+          : (
+              should: should == null ? null : sumMinor(should.values),
+              received: sumMinor([for (final k in keepers) holds[k]!.received]),
+              still: sumMinor([for (final k in keepers) still(k)]),
+              paid: sumMinor([for (final k in keepers) holds[k]!.paid]),
+              has: sumMinor([
+                for (final k in keepers)
+                  if (holds[k]!.holds > BigInt.zero) holds[k]!.holds,
+              ]),
+            );
+      // My own contributions on this plan, to change or delete.
+      final mine = [
+        for (final l in ownLists)
+          if (l.fields['plan'] == plan.id)
+            for (final i in tools.items(l.id))
+              if (!i.deleted && rights.mine(i.createdBy)) i,
+      ];
+      final amKeeper = me != null && keepers.contains(me);
+      final keepersCard = OverviewCard(
+        key: const ValueKey('plan-keepers'),
+        title: 'Who keeps the money',
+        info: keepers.isEmpty
+            ? null
+            : () => showFormulas(
+                context,
+                title: 'Who keeps the money',
+                hidden: s.hidden,
+                unavailable: holds == null,
+                lines: keeperFormulas(
+                  amount,
+                  target: plan.target,
+                  split: plan.keeperMode == ShareMode.equal
+                      ? 'equally'
+                      : plan.keeperMode.label.toLowerCase(),
+                  keepers: [
+                    for (final k in keepers)
+                      (
+                        personLabel(g, k, me),
+                        share(k),
+                        should?[k],
+                        holds?[k]?.received ?? BigInt.zero,
+                        holds?[k]?.paid ?? BigInt.zero,
+                      ),
+                  ],
+                ),
+              ),
+        caption: keepers.isEmpty
+            ? null
+            : keepers.length == 1
+            ? '${keeperNames.single} keeps it all'
+            : '${joinNames(keeperNames)} · split ${plan.keeperMode == ShareMode.equal
+                  ? 'equally (${percentOf(BigInt.one, BigInt.from(keepers.length))} each)'
+                  : plan.keeperMode == ShareMode.exact
+                  ? 'by exact amounts'
+                  : 'by percentages'}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (keepers.isEmpty)
+              Text(
+                'Nobody yet. Contributions go to whoever each person chooses. Choose a keeper in Edit plan.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              )
+            else if (holds == null)
+              const NotAvailable('This shows once your records are complete.')
+            else
+              AppTable(
+                key: const ValueKey('plan-keepers-table'),
+                columns: const [
+                  (label: 'Keeper', flex: 3, width: null),
+                  (label: 'Share', flex: 1, width: null),
+                ],
+                moneyColumns: const [
+                  'Should hold',
+                  'Received',
+                  'Still to come',
+                  'Spent on the plan',
+                  'Has now',
+                ],
+                ruleBefore: 4,
+                rows: [
+                  for (final k in keepers)
+                    () {
+                      final h = holds[k]!;
+                      final who = personLabel(g, k, me);
+                      final ownMoney = h.holds < BigInt.zero
+                          ? -h.holds
+                          : BigInt.zero;
+                      final has = h.holds < BigInt.zero ? BigInt.zero : h.holds;
+                      final notes = [
+                        if ((own[k] ?? BigInt.zero) > BigInt.zero && !s.hidden)
+                          '${amount(own[k]!)} of it their own',
+                        if (ownMoney > BigInt.zero && !s.hidden)
+                          'spent ${amount(ownMoney)} more than received',
+                        if (h.waiting > BigInt.zero && !s.hidden)
+                          '${amount(h.waiting)} waiting to be confirmed',
+                      ];
+                      return AppTableRow(
+                        id: 'keeper-$k',
+                        money: [
+                          should == null ? '—' : money(should[k]),
+                          money(h.received),
+                          should == null ? '—' : money(still(k)),
+                          money(h.paid),
+                          money(has),
+                        ],
+                        spoken: [
+                          '$who, keeper, share ${share(k)}',
+                          if (should != null)
+                            'should hold ${money(should[k]) ?? 'hidden'}',
+                          'received ${money(h.received) ?? 'hidden'}',
+                          if (should != null)
+                            'still to come ${money(still(k)) ?? 'hidden'}',
+                          'spent ${money(h.paid) ?? 'hidden'} on the plan',
+                          'has ${money(has) ?? 'hidden'} now',
+                          ...notes,
+                        ].join(', '),
+                        cells: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(who, style: text.titleSmall),
+                              for (final n in notes)
+                                Text(
+                                  n,
+                                  style: text.bodySmall?.copyWith(
+                                    color: c.secondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Text(share(k), style: text.bodyMedium),
+                        ],
+                        narrow: AdaptiveRow(
+                          key: ValueKey('plan-keeper-$k'),
+                          title: '$who · ${share(k)}',
+                          subtitle: s.hidden
+                              ? null
+                              : detailLine([
+                                  if (should != null)
+                                    'Should hold ${amount(should[k]!)}',
+                                  'received ${amount(h.received)}',
+                                  if (should != null)
+                                    '${amount(still(k))} still to come',
+                                  'spent ${amount(h.paid)}',
+                                  ...notes,
+                                ]),
+                          trailing: MoneyAmount(money(has)),
+                        ),
+                      );
+                    }(),
+                  if (keepers.length > 1 && together != null)
+                    AppTableRow(
+                      id: 'keepers-together',
+                      money: [
+                        together.should == null ? '—' : money(together.should),
+                        money(together.received),
+                        together.should == null ? '—' : money(together.still),
+                        money(together.paid),
+                        money(together.has),
+                      ],
+                      spoken:
+                          'Together: received ${money(together.received) ?? 'hidden'}, spent ${money(together.paid) ?? 'hidden'}, have ${money(together.has) ?? 'hidden'} now',
+                      cells: [
+                        Text('Together', style: text.titleSmall),
+                        const SizedBox.shrink(),
+                      ],
+                      narrow: AdaptiveRow(
+                        key: const ValueKey('plan-keepers-together'),
+                        title: 'Together',
+                        subtitle: s.hidden
+                            ? null
+                            : detailLine([
+                                if (together.should != null)
+                                  'should hold ${amount(together.should!)}',
+                                'received ${amount(together.received)}',
+                                'spent ${amount(together.paid)}',
+                              ]),
+                        trailing: MoneyAmount(money(together.has)),
+                      ),
+                    ),
+                ],
+              ),
+            if (keepers.isNotEmpty && holds != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.xs),
+                child: Text(
+                  should == null
+                      ? 'Set a target to see what each keeper should hold. Has now is what they received less what they spent on the plan.'
+                      : 'Should hold is each keeper’s part of the target. Received counts what members gave them and their own. Has now is what they received less what they spent on the plan.',
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                ),
+              ),
+            if (mine.isNotEmpty) ...[
+              const SizedBox(height: Space.sm),
+              ListGroup(
+                children: [
+                  for (final i in mine)
+                    AdaptiveRow(
+                      key: ValueKey('plan-own-${i.id}'),
+                      title: 'Your own contribution',
+                      subtitle: detailLine([
+                        civilDay(i.fields['date'] ?? ''),
+                        if ((i.fields['notes'] ?? '').isNotEmpty)
+                          i.fields['notes']!,
+                      ]),
+                      trailing: MoneyAmount(
+                        money(priceCentavos(i.fields['amount'] ?? '')),
+                      ),
+                      onTap: plan.archived
+                          ? null
+                          : () => flows.ownContribution(context, plan, item: i),
+                    ),
+                ],
+              ),
+            ],
+            if (amKeeper && !plan.archived && rights.add) ...[
+              const SizedBox(height: Space.sm),
+              AppButton.secondary(
+                'Log my own contribution',
+                key: const ValueKey('plan-own-add'),
+                icon: Icons.savings_outlined,
+                expand: true,
+                onPressed: () => flows.ownContribution(context, plan),
+              ),
+            ],
+            if (keepers.isEmpty && edit) ...[
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppButton.secondary(
+                  'Choose who keeps it',
+                  key: const ValueKey('plan-choose-keepers'),
+                  expand: true,
+                  onPressed: () => flows.plan(context, p: plan, figures: f),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      // Its lists: things to buy that count toward it.
+      final lists = [
+        for (final l in tools.things)
+          if (l.plan == plan.id) l,
+      ];
+      final listsCard = OverviewCard(
+        key: const ValueKey('plan-lists'),
+        title: 'Its lists',
+        caption: lists.isEmpty
+            ? null
+            : '${lists.length} ${lists.length == 1 ? 'list' : 'lists'}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lists.isEmpty)
+              Text(
+                'No lists yet. Things to buy on a list in this plan count as still planned.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              )
+            else
+              ListGroup(
+                leading: true,
+                children: [
+                  for (final l in lists)
+                    AdaptiveRow(
+                      key: ValueKey('plan-list-${l.id}'),
+                      leading: Icons.checklist_outlined,
+                      title: l.name,
+                      subtitle: detailLine([
+                        if (l.archived) 'Finished',
+                        '${l.bought.length} of ${l.counted} bought',
+                        if (l.still.any) '${estimateText(s, l.still)} to buy',
+                      ]),
+                      onTap: () => openThingsList(context, hub, g, l),
+                    ),
+                ],
+              ),
+            if (rights.add && !plan.archived) ...[
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppButton.secondary(
+                  'New list in this plan',
+                  key: const ValueKey('plan-new-list'),
+                  icon: Icons.add,
+                  expand: true,
+                  onPressed: () => flows.newList(context, plan: plan.id),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      final spending = OverviewCard(
+        key: const ValueKey('plan-lines'),
+        title: 'Planned spending',
+        info: () => showFormulas(
+          context,
+          title: 'Planned spending',
+          hidden: s.hidden,
+          lines: [
+            linesFormula(amount, [
+              for (final l in plan.lines)
+                priceCentavos(l.fields['amount'] ?? '') ?? BigInt.zero,
+            ], plan.target),
+          ],
+        ),
+        caption: plan.lines.isEmpty || s.hidden
+            ? null
+            : '${amount(plan.linesTotal)} of ${plan.target == null ? 'no target yet' : amount(plan.target!)}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (plan.lines.isEmpty)
+              Text(
+                'Nothing yet. A plan can be split into what it’s for, like food and venue.',
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              )
+            else
+              ListGroup(
+                children: [
+                  for (final l in plan.lines)
+                    AdaptiveRow(
+                      key: ValueKey('plan-line-${l.id}'),
+                      title: l.title,
+                      trailing: MoneyAmount(
+                        s.hidden
+                            ? null
+                            : amount(
+                                priceCentavos(l.fields['amount'] ?? '') ??
+                                    BigInt.zero,
+                              ),
+                      ),
+                      onTap: edit
+                          ? () => flows.line(context, plan, line: l)
+                          : null,
+                    ),
+                ],
+              ),
+            if (edit) ...[
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppButton.secondary(
+                  'Add to planned spending',
+                  key: const ValueKey('plan-line-add'),
+                  icon: Icons.add,
+                  expand: true,
+                  onPressed: () => flows.line(context, plan),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      final table = PlanTable(
+        key: const ValueKey('plan-table'),
+        source: s,
+        group: g,
+        plan: plan,
+        lists: lists,
+        figures: f,
+        onBill: (bill) => SharedFlows(hub).openBill(context, g, bill),
+      );
+
+      final notice = plan.archived
+          ? const InlineNotice(
+              'This plan is finished. Its figures stay; nothing new can be tagged to it.',
+            )
+          : null;
+      return GroupPage(
+        title: plan.name,
+        caption: plan.archived ? 'Finished plan · ${g.name}' : g.name,
+        actions: [
+          if (rights.admin)
+            AppButton.secondary(
+              'Edit plan',
+              key: const ValueKey('plan-edit'),
+              icon: Icons.edit_outlined,
+              onPressed: () => flows.plan(context, p: plan, figures: f),
+            ),
+        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (description.isNotEmpty) ...[
+              Text(
+                description,
+                key: const ValueKey('plan-description'),
+                style: text.bodyLarge,
+              ),
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+            if (notice != null) ...[
+              notice,
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+
+            DashboardGrid(
+              key: const ValueKey('group-plan-grid'),
+              cards: isDesktop(context)
+                  ? [
+                      (progress, 8, 12),
+                      (people, 4, 12),
+                      (keepersCard, 12, 12),
+                      (listsCard, 6, 12),
+                      (spending, 6, 12),
+                      (table, 12, 12),
+                    ]
+                  : null,
+              stacked: [
+                progress,
+                people,
+                keepersCard,
+                listsCard,
+                table,
+                spending,
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+enum PlanTableView {
+  split('To buy & spent'),
+  all('Every item');
+
+  const PlanTableView(this.label);
+  final String label;
+}
+
+/// Everything in a plan, as one table (Simpler groups): what's still to buy
+/// on its lists, at their estimates, and the expenses tagged to it. The two
+/// totals are the plan's own figures (`planFigures`): Still planned and
+/// Spent on the plan. Bought and Not doing items are listed with no amount,
+/// because only tagged expenses count as spent.
+class PlanTable extends StatefulWidget {
+  const PlanTable({
     super.key,
     required this.source,
     required this.group,
-    required this.flows,
+    required this.plan,
+    required this.lists,
+    required this.figures,
     required this.onBill,
   });
   final SharedSource source;
   final SharedGroup group;
-  final GroupToolFlows flows;
-
-  /// A bill tagged to the plan.
+  final GroupPlan plan;
+  final List<ThingsList> lists;
+  final PlanFigures? figures;
   final ValueChanged<String> onBill;
   @override
-  State<GroupPlanTab> createState() => _GroupPlanTabState();
+  State<PlanTable> createState() => _PlanTableState();
 }
 
-class _GroupPlanTabState extends State<GroupPlanTab> {
-  /// The plan on show; the first open one until another is picked.
-  String? shown;
+class _PlanTableState extends State<PlanTable> {
+  var view = PlanTableView.split;
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.source, g = widget.group, flows = widget.flows;
-    final tools = flows.tools, rights = flows.rights;
-    final me = g.participant(s.actor ?? '');
-    final amount = s.amount;
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final all = [
-      for (final d in tools.docs('groupPlan', archived: true))
-        GroupPlan(d, tools.items(d.id)),
-    ];
+    final s = widget.source, g = widget.group, f = widget.figures;
+    final me = g.participant(s.actor ?? '');
     final open = [
-      for (final p in all)
-        if (!p.archived) p,
+      for (final l in widget.lists)
+        if (!l.archived) l,
     ];
-    final plan =
-        all.where((p) => p.id == shown).firstOrNull ??
-        open.firstOrNull ??
-        all.firstOrNull;
-    if (plan == null) {
-      return SurfaceCard(
-        key: const ValueKey('plan-empty'),
-        child: EmptyState(
-          icon: Icons.flag_outlined,
-          title: 'No plan yet',
-          message: rights.admin
-              ? 'A target and each person’s planned share. Bills and payments tagged to it show how far along it is.'
-              : 'An admin can start one. It shows here once there is.',
-          action: rights.admin
-              ? AppButton(
-                  'New plan',
-                  key: const ValueKey('plan-new'),
-                  icon: Icons.add,
-                  onPressed: () => flows.plan(context),
-                )
-              : null,
-        ),
-      );
+    final items = <(ThingsList, ListItem)>[
+      for (final l in widget.lists)
+        for (final i in l.items) (l, i),
+    ];
+    String est(ListItem i) {
+      final e = lineEstimate(i.fields);
+      return e == null ? 'no price' : estimateText(s, Estimate(e));
     }
-    final whole = s.complete && g.complete;
-    final f = whole ? planFigures(g, plan, tools.things) : null;
-    final shares = plan.shares;
 
-    // The plan's name, with a ⌄ to switch when there's more than one, and
-    // its menu for admins.
-    final header = Row(
-      children: [
-        Expanded(
-          child: all.length < 2
-              ? Text(plan.name, style: text.titleMedium)
-              : MenuAnchor(
-                  useRootOverlay: true,
-                  menuChildren: [
-                    for (final p in all)
-                      MenuItemButton(
-                        key: ValueKey('plan-pick-${p.id}'),
-                        trailingIcon: p.id == plan.id
-                            ? const Icon(Icons.check)
-                            : null,
-                        onPressed: () => setState(() => shown = p.id),
-                        child: Text(
-                          p.archived ? '${p.name} · finished' : p.name,
-                        ),
-                      ),
-                    if (rights.admin)
-                      MenuItemButton(
-                        key: const ValueKey('plan-new-menu'),
-                        leadingIcon: const Icon(Icons.add),
-                        onPressed: () => flows.plan(context),
-                        child: const Text('New plan'),
-                      ),
-                  ],
-                  builder: (context, controller, _) => Pressable(
-                    key: const ValueKey('plan-switch'),
-                    onTap: () => controller.isOpen
-                        ? controller.close()
-                        : controller.open(),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(plan.name, style: text.titleMedium),
-                        ),
-                        const SizedBox(width: Space.xs),
-                        Icon(Icons.expand_more, color: c.primary),
-                      ],
-                    ),
-                  ),
-                ),
-        ),
-        if (rights.admin)
-          CardMenu(
-            key: const ValueKey('plan-menu'),
-            tooltip: 'More for ${plan.name}',
-            items: [
-              MenuItemButton(
-                key: const ValueKey('plan-edit'),
-                onPressed: () => flows.plan(context, p: plan),
-                child: const Text('Edit plan'),
-              ),
-              MenuItemButton(
-                key: const ValueKey('plan-add-line'),
-                onPressed: () => flows.line(context, plan),
-                child: const Text('Add a line'),
-              ),
-              if (all.length < 2)
-                MenuItemButton(
-                  key: const ValueKey('plan-new-2'),
-                  onPressed: () => flows.plan(context),
-                  child: const Text('New plan'),
-                ),
-            ],
+    String handler(ListItem i) {
+      final h = i.fields['handler'] ?? '';
+      return h.isEmpty ? 'Nobody yet' : personLabel(g, h, me);
+    }
+
+    BigInt billTotal(String id) =>
+        sharedMinor(g.revision(id)['total']) -
+        sumMinor(
+          (g.bills[id]['refunds'] as List).map((x) => sharedMinor(x['total'])),
+        );
+
+    Widget heading(String label) =>
+        Text(label, style: text.labelMedium?.copyWith(color: c.text));
+    AppTableRow itemRow((ThingsList, ListItem) x, {bool status = false}) {
+      final (l, i) = x;
+      final st = thingStatus(i.fields['status'] ?? 'toBuy');
+      final counted = (i.fields['status'] ?? 'toBuy') == 'toBuy' && !l.archived;
+      return AppTableRow(
+        id: i.id,
+        money: [counted ? est(i) : null],
+        spoken: '${i.title}, ${l.name}, ${handler(i)}, $st',
+        cells: [
+          Text(i.title, style: text.titleSmall),
+          Text(
+            status ? '${l.name} · $st' : l.name,
+            style: text.bodySmall?.copyWith(color: c.secondary),
           ),
-      ],
-    );
-
-    final progress = PlanProgressCard(
-      key: const ValueKey('plan-progress'),
-      plan: plan,
-      figures: f,
-      amount: amount,
-      hidden: s.hidden,
-      accent: true,
-    );
-
-    // Each person's planned share against what's recorded.
-    final people = OverviewCard(
-      key: const ValueKey('plan-shares'),
-      title: 'Planned shares',
-      caption: plan.mode.label,
-      child: shares == null
-          ? Text(
-              plan.mode == ShareMode.percent
-                  ? 'The percentages don’t add up to 100. An admin can fix them in Edit plan.'
-                  : 'The shares don’t add up to the target. An admin can fix them in Edit plan.',
-              style: text.bodyMedium?.copyWith(color: c.secondary),
-            )
-          : shares.isEmpty
-          ? Text(
-              'Nobody has a planned share yet.',
-              style: text.bodyMedium?.copyWith(color: c.secondary),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final e in shares.entries) ...[
-                  _ShareRow(
-                    key: ValueKey('plan-share-${e.key}'),
-                    name: personLabel(g, e.key, me),
-                    planned: e.value,
-                    recorded: f?.recorded[e.key],
-                    waiting: f?.waiting[e.key],
-                    amount: amount,
-                    hidden: s.hidden,
-                  ),
-                  const SizedBox(height: Space.sm),
-                ],
-                if (plan.extra.isNotEmpty)
-                  Text(
-                    'The extra ${plan.extra.length == 1 ? 'centavo goes' : 'centavos go'} to ${plan.extra.map((p) => personLabel(g, p, me)).join(' and ')}.',
-                    style: text.bodySmall?.copyWith(color: c.secondary),
-                  ),
-                if (rights.add && !plan.archived && s.connected) ...[
-                  const SizedBox(height: Space.sm),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: AppButton(
-                      'Log a contribution',
-                      key: const ValueKey('plan-contribution'),
-                      variant: AppButtonVariant.secondary,
-                      expand: !isDesktop(context),
-                      onPressed: () => flows.contribution(context, plan),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-    );
-
-    final lines = OverviewCard(
-      key: const ValueKey('plan-lines'),
-      title: 'Lines',
-      caption: plan.lines.isEmpty || s.hidden
-          ? null
-          : '${amount(plan.linesTotal)} of ${plan.target == null ? 'the target' : amount(plan.target!)}',
-      trailing: rights.admin && !plan.archived
-          ? CardLink(
-              'Add a line',
-              key: const ValueKey('plan-line-add'),
-              onPressed: () => flows.line(context, plan),
-            )
-          : null,
-      child: plan.lines.isEmpty
-          ? Text(
-              'No lines. A plan can be split into lines like materials and labor.',
-              style: text.bodyMedium?.copyWith(color: c.secondary),
-            )
-          : ListGroup(
-              children: [
-                for (final l in plan.lines)
-                  AdaptiveRow(
-                    key: ValueKey('plan-line-${l.id}'),
-                    title: l.title,
-                    trailing: MoneyAmount(
-                      s.hidden
-                          ? null
-                          : amount(
-                              priceCentavos(l.fields['amount'] ?? '') ??
-                                  BigInt.zero,
-                            ),
-                    ),
-                    onTap: rights.admin
-                        ? () => flows.line(context, plan, line: l)
-                        : null,
-                  ),
-              ],
-            ),
-    );
-
-    final spentBills = f?.spentBills ?? const <String>[];
-    final spent = FoldCard(
-      key: const ValueKey('plan-spent-fold'),
-      icon: Icons.receipt_long_outlined,
-      title: 'Spent on the plan',
-      summary: f == null
-          ? 'Not available yet'
-          : '${spentBills.length} ${spentBills.length == 1 ? 'bill' : 'bills'}',
-      children: [
-        OverviewCard(
-          key: const ValueKey('plan-spent-bills'),
-          title: 'Bills tagged to ${plan.name}',
-          child: spentBills.isEmpty
-              ? Text(
-                  'No bills yet. Choose this plan under More details on Add shared expense.',
-                  style: text.bodyMedium?.copyWith(color: c.secondary),
-                )
-              : ListGroup(
-                  children: [
-                    for (final id in spentBills)
-                      AdaptiveRow(
-                        key: ValueKey('plan-bill-$id'),
-                        title: g.revision(id)['name'] as String,
-                        subtitle: civilDay(g.revision(id)['date'] as String),
-                        trailing: MoneyAmount(
-                          s.hidden
-                              ? null
-                              : amount(sharedMinor(g.revision(id)['total'])),
-                        ),
-                        onTap: () => widget.onBill(id),
-                      ),
-                  ],
-                ),
-        ),
-      ],
-    );
-
-    final gap = SizedBox(height: Space.cardGapOf(context));
-    final notice = plan.archived
-        ? const InlineNotice(
-            'This plan is finished. Its figures stay; nothing new can be tagged to it.',
-          )
-        : null;
-    if (!isDesktop(context)) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          gap,
-          if (notice != null) ...[notice, gap],
-          progress,
-          gap,
-          people,
-          gap,
-          lines,
-          gap,
-          spent,
+          Text(handler(i), style: text.bodyMedium),
         ],
+        narrow: AdaptiveRow(
+          key: ValueKey('plan-item-${i.id}'),
+          title: i.title,
+          amountUp: true,
+          status: status || !counted ? st : null,
+          subtitle: detailLine([l.name, handler(i)]),
+          trailing: counted ? MoneyAmount(est(i)) : null,
+        ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        gap,
-        if (notice != null) ...[notice, gap],
-        DashboardGrid(
-          key: const ValueKey('group-plan-grid'),
-          cards: [
-            (progress, 8, 12),
-            (people, 4, 12),
-            (lines, 6, 12),
-            (spent, 6, 12),
-          ],
-          stacked: [progress, people, lines, spent],
+
+    AppTableRow billRow(String id) {
+      final r = g.revision(id);
+      return AppTableRow(
+        id: id,
+        money: [s.amount(billTotal(id))],
+        spoken: '${r['name']}, ${civilDay(r['date'] as String)}',
+        onTap: () => widget.onBill(id),
+        cells: [
+          Text(r['name'] as String, style: text.titleSmall),
+          Text(
+            civilDay(r['date'] as String),
+            style: text.bodySmall?.copyWith(color: c.secondary),
+          ),
+          Text(paidBy(g, object(r['paid']), me), style: text.bodyMedium),
+        ],
+        narrow: AdaptiveRow(
+          key: ValueKey('plan-bill-$id'),
+          title: r['name'] as String,
+          amountUp: true,
+          subtitle: detailLine([
+            civilDay(r['date'] as String),
+            paidBy(g, object(r['paid']), me),
+          ]),
+          trailing: MoneyAmount(s.amount(billTotal(id))),
+          onTap: () => widget.onBill(id),
         ),
+      );
+    }
+
+    AppTableRow total(String id, String label, String value) => AppTableRow(
+      id: id,
+      money: [value],
+      spoken: '$label $value',
+      cells: [
+        Text(label, style: text.titleSmall),
+        const SizedBox.shrink(),
+        const SizedBox.shrink(),
       ],
+      narrow: AdaptiveRow(
+        key: ValueKey(id),
+        title: label,
+        amountUp: true,
+        trailing: MoneyAmount(value),
+      ),
+    );
+
+    final toBuy = [
+      for (final x in items)
+        if ((x.$2.fields['status'] ?? 'toBuy') == 'toBuy' &&
+            open.contains(x.$1))
+          x,
+    ];
+    final others = [
+      for (final x in items)
+        if (!toBuy.contains(x)) x,
+    ];
+    final bills = f?.spentBills ?? const <String>[];
+    final rows = <AppTableRow>[
+      if (view == PlanTableView.split) ...[
+        AppTableRow.header('h-buy', heading('Still to buy')),
+        for (final x in toBuy) itemRow(x),
+        if (f != null)
+          total(
+            'plan-table-still',
+            'Still planned',
+            [
+              estimateText(s, f.still),
+              if (f.still.unpriced > 0) '· ${f.still.unpriced} with no price',
+            ].join(' '),
+          ),
+        AppTableRow.header('h-spent', heading('Spent')),
+        for (final id in bills) billRow(id),
+        if (f != null)
+          total('plan-table-spent', 'Spent on the plan', s.amount(f.spent)),
+        if (others.isNotEmpty) ...[
+          AppTableRow.header('h-other', heading('Bought · not doing')),
+          for (final x in others) itemRow(x, status: true),
+        ],
+      ] else ...[
+        for (final x in items) itemRow(x, status: true),
+        for (final id in bills) billRow(id),
+      ],
+    ];
+    return OverviewCard(
+      title: 'Everything in this plan',
+      info: () => showFormulas(
+        context,
+        title: 'Everything in this plan',
+        hidden: s.hidden,
+        unavailable: f == null,
+        lines: f == null
+            ? const []
+            : progressFormulas(
+                s.amount,
+                spent: f.spent,
+                bills: spentAmounts(g, f),
+                still: f.still.centavos,
+                unpriced: f.still.unpriced,
+                recorded: f.recordedTotal,
+                target: null,
+              ).take(2).toList(),
+      ),
+      caption: view == PlanTableView.split
+          ? 'What’s still to buy, and what’s been spent'
+          : 'Every item on its lists, and its expenses',
+      // Under the title unless there's room beside it (review 1).
+      stackBelow: rowBase * 2,
+      trailing: MiniSegmented<PlanTableView>(
+        key: const ValueKey('plan-table-view'),
+        label: 'Show',
+        options: [for (final v in PlanTableView.values) (v, v.label)],
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+      ),
+      // A swipe on the rows changes the view, as other filters do (review 5).
+      child: SwipeChoices<PlanTableView>(
+        choices: PlanTableView.values,
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: f == null
+            ? const NotAvailable('This shows once your records are complete.')
+            : s.hidden
+            ? const EmptyState(
+                icon: Icons.visibility_off_outlined,
+                title: 'Amounts hidden',
+                message: 'Show amounts to see the plan’s figures.',
+              )
+            : items.isEmpty && bills.isEmpty
+            ? const EmptyState(
+                icon: Icons.flag_outlined,
+                title: 'Nothing in it yet',
+                message: 'Add a list to this plan, or choose it under More details when you add a shared expense.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppTable(
+                    columns: const [
+                      (label: 'What', flex: 3, width: null),
+                      (label: 'From', flex: 2, width: null),
+                      (label: 'Who', flex: 2, width: null),
+                    ],
+                    moneyColumns: const ['Amount'],
+                    rows: rows,
+                  ),
+                  const ListEnd(),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -348,7 +998,9 @@ class _ShareRow extends StatelessWidget {
     required this.hidden,
   });
   final String name;
-  final BigInt planned;
+
+  /// Null while shares aren't decided: no bar, what's recorded only.
+  final BigInt? planned;
   final BigInt? recorded, waiting;
   final String Function(BigInt) amount;
   final bool hidden;
@@ -357,8 +1009,11 @@ class _ShareRow extends StatelessWidget {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final got = recorded ?? BigInt.zero;
+    final planned = this.planned;
     final words = hidden
         ? 'Amounts hidden'
+        : planned == null
+        ? '${amount(got)} recorded'
         : '${amount(got)} recorded of ${amount(planned)}';
     return Semantics(
       label:
@@ -373,12 +1028,14 @@ class _ShareRow extends StatelessWidget {
               Text(words, style: text.bodySmall),
             ],
           ),
-          const SizedBox(height: Space.xxs),
-          SlimBar(
-            fraction: planned == BigInt.zero || hidden
-                ? 0
-                : (got * BigInt.from(1000) ~/ planned).toInt() / 1000,
-          ),
+          if (planned != null) ...[
+            const SizedBox(height: Space.xxs),
+            SlimBar(
+              fraction: planned == BigInt.zero || hidden
+                  ? 0
+                  : (got * BigInt.from(1000) ~/ planned).toInt() / 1000,
+            ),
+          ],
           if (waiting != null && !hidden)
             Text(
               '${amount(waiting!)} waiting to be confirmed',
@@ -388,4 +1045,21 @@ class _ShareRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Ana", "Ana and Ben", "Ana, Ben and Cy".
+String joinNames(List<String> names) => names.length <= 1
+    ? names.join()
+    : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+
+/// [part] of [whole] as a percentage to two decimals at most: "50%",
+/// "33.33%". Only to be read; nothing is worked out from it.
+String percentOf(BigInt part, BigInt whole) {
+  if (whole == BigInt.zero) return '—';
+  final hundredths = part * BigInt.from(10000) ~/ whole;
+  final whole0 = hundredths ~/ BigInt.from(100);
+  final rest = (hundredths % BigInt.from(100)).toInt();
+  return rest == 0
+      ? '$whole0%'
+      : '$whole0.${rest.toString().padLeft(2, '0').replaceFirst(RegExp(r'0$'), '')}%';
 }

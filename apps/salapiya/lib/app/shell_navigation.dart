@@ -373,6 +373,7 @@ class ShellSidebar extends StatefulWidget {
     this.status,
     required this.profileLinks,
     required this.tabs,
+    this.tabHeadings = const {},
     required this.badges,
     required this.notices,
     required this.hideAmounts,
@@ -395,6 +396,10 @@ class ShellSidebar extends StatefulWidget {
 
   /// Each section's tabs, in the order the section shows them.
   final Map<AppDestination, List<String>> tabs;
+
+  /// Eyebrows over groups of a section's tabs, by the index of the tab each
+  /// stands over (Groups' Expenses, Tools and Group, since Simpler groups).
+  final Map<AppDestination, Map<int, String>> tabHeadings;
 
   /// Counts that need the user in a section, e.g. payments to confirm.
   final Map<AppDestination, int> badges;
@@ -580,7 +585,10 @@ class _ShellSidebarState extends State<ShellSidebar> {
         ),
       ),
       if (showTabs) ...[
-        for (final (i, tab) in tabs.indexed)
+        for (final (i, tab) in tabs.indexed) ...[
+          // A hairline between groups of tabs; no headings (review 2).
+          if (i > 0 && widget.tabHeadings[destination]?[i] != null)
+            const _TabBreak(),
           _TabRow(
             key: ValueKey('nav-${destination.name}-$tab'),
             label: tab,
@@ -588,6 +596,7 @@ class _ShellSidebarState extends State<ShellSidebar> {
             selected: navigation.tab == tab,
             onPressed: () => navigation.select(destination, tab: tab),
           ),
+        ],
         const SizedBox(height: Space.xs),
       ],
       // Overview is the dashboard; the sections below are where work happens.
@@ -819,6 +828,22 @@ class _NavRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where a new group of tabs starts in the tree: a short hairline, as the
+/// tab row's divider (review 2 of Simpler groups dropped the headings).
+class _TabBreak extends StatelessWidget {
+  const _TabBreak();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(
+      start: Space.xxxl,
+      end: Space.lg,
+      top: Space.xs,
+      bottom: Space.xs,
+    ),
+    child: Divider(height: 1, color: CraftTheme.of(context).divider),
+  );
 }
 
 /// A section's tab under it, joined to the section icon by a tree line.

@@ -422,7 +422,7 @@ async function list(user,p,group=t){
  const x=(await asUser(user,tx=>tx.query('SELECT public.p8_apply($1,$2) AS r',[randomUUID(),payload]))).rows[0].r;
  assert.equal(x.outcome,'accepted',x.reason);return x;
 }
-const planFields={name:'Renovation',target:'500000',shareMode:'equal',shares:''};
+const planFields={name:'Renovation',target:'500000',shareMode:'equal',shares:'',notes:'',keepers:'',keeperMode:'equal'};
 const rentFields={title:'Rent',amount:'18000',payer:pt,split:'equal',repeat:'monthly',day:'5',category:'',notes:'',start:'2026-11-01',shares:''};
 const cost=(paid,shares)=>({name:'Tiles',date:'2026-11-20',total:String(Object.values(paid).reduce((x,y)=>x+Number(y),0)),paid,shares,method:'exact'});
 let plan,rent;
@@ -453,13 +453,22 @@ test('tools: chosen when the group is made, switched by admins only, and never o
  // A tool with an open task, an open list or an unfinished plan stays on.
  const tasks=randomUUID(),task=randomUUID();
  await list(tv,{list:tasks,record:tasks,kind:'groupTasks',fields:{name:'Tasks'}});
- await list(tv,{target:'item',list:tasks,record:task,kind:'groupTasks',fields:{title:'Measure the kitchen',assignee:pv,due:'',notes:'',position:''}});
+ await list(tv,{target:'item',list:tasks,record:task,kind:'groupTasks',fields:{title:'Measure the kitchen',assignee:pv,due:'',notes:'',position:'',priority:'normal'}});
  await refused('Tool in use',tu,'tools',{tools:['lists','plan','notes']});
  await list(tv,{op:'tick',target:'item',list:tasks,record:task,kind:'groupTasks',done:true});
  await sure(tu,'tools',{tools:['lists','plan','notes']});
  await sure(tu,'tools',{tools:['lists','tasks','plan','notes']});
  plan=randomUUID();await list(tu,{list:plan,record:plan,kind:'groupPlan',fields:planFields});
  await refused('Tool in use',tu,'tools',{tools:['lists','tasks','notes']});
+ // Polls & Questions (Simpler groups): the fifth tool, kept last, and on while a poll or question is open.
+ await refused('Unsupported tools',tu,'tools',{tools:['lists','tasks','plan','notes','polls','polls']});
+ await sure(tu,'tools',{tools:['polls','lists','tasks','plan','notes']});
+ assert.deepEqual((await space()).tools,['lists','tasks','plan','notes','polls']);
+ const ask=randomUUID();
+ await list(tv,{list:ask,record:ask,kind:'groupQuestion',fields:{name:'Who has the ladder?',details:'',answer:'',files:''}});
+ await refused('Tool in use',tu,'tools',{tools:['lists','tasks','plan','notes']});
+ await list(tv,{op:'archive',list:ask,record:ask,kind:'groupQuestion',expectedVersion:1,archived:true});
+ await sure(tu,'tools',{tools:['lists','tasks','plan','notes']});
  await sure(tu,'archive',{archived:true,reason:'Pause'});
  await refused('Group is archived',tu,'tools',{tools:['lists']});
  await sure(tu,'archive',{archived:false,reason:'Resume'});

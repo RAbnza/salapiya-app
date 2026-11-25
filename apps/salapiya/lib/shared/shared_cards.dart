@@ -6,6 +6,7 @@ import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay, civilMonth;
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_formulas.dart';
 
 /// The Shared Expenses cards (§2 Shared Expenses A).
 
@@ -133,6 +134,18 @@ String paymentStatusLabel(SharedPaymentRow p) => switch (p.status) {
 const confirmedForIcon = Icons.assignment_turned_in_outlined;
 
 /// A payment's state as a pill: an icon and words, never color alone.
+/// Disputed is red, like Delete (review 1): it's said with a pill wherever
+/// a row would have said it in gray.
+Widget? disputedPill(SharedPaymentRow p) =>
+    p.status == PaymentStatus.disputed ? paymentPill(p) : null;
+
+/// A refused change, in the error tone with its icon.
+const refusedPill = StatusPill(
+  'Refused',
+  icon: Icons.error_outline,
+  tone: PillTone.error,
+);
+
 Widget paymentPill(SharedPaymentRow p) => StatusPill(
   paymentStatusLabel(p),
   icon: switch (p.status) {
@@ -349,6 +362,7 @@ class SharedTasksCard extends StatelessWidget {
                 leading: icon(t.kind),
                 title: t.title,
                 subtitle: t.detail,
+                pill: t.kind == SharedTaskKind.refused ? refusedPill : null,
                 onTap: () => onOpen(t),
               ),
           ],
@@ -379,7 +393,15 @@ class SharedOverTimeCard extends StatelessWidget {
     return OverviewCard(
       key: const ValueKey('shared-over-time'),
       title: 'Shared over time',
-      caption: 'Each month’s bills, refunds subtracted',
+      // Each month's figure (review 5).
+      info: () => showFormulas(
+        context,
+        title: 'Shared over time',
+        hidden: hidden,
+        unavailable: !available,
+        lines: [for (final (m, v) in months) monthFormula(amount, m, v)],
+      ),
+      caption: 'What the group spent each month, refunds subtracted',
       centered: true,
       child: !available
           ? const NotAvailable('This shows once your records are complete.')
@@ -388,8 +410,8 @@ class SharedOverTimeCard extends StatelessWidget {
           : !any
           ? const EmptyState(
               icon: Icons.bar_chart,
-              title: 'No bills in the last six months',
-              message: 'Bills you share show here by month.',
+              title: 'Nothing shared in the last six months',
+              message: 'Expenses you share show here by month.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -449,7 +471,7 @@ class WhoPaidCard extends StatelessWidget {
   Widget build(BuildContext context) => OverviewCard(
     key: const ValueKey('shared-who-paid'),
     title: 'Who paid, whose part',
-    caption: 'Across every bill, refunds applied',
+    caption: 'Across every expense, refunds applied',
     child: !available
         ? const NotAvailable('This shows once your records are complete.')
         : people.isEmpty
@@ -492,10 +514,19 @@ class SharedWaitingCard extends StatelessWidget {
     this.forYou = const [],
     this.onConfirmFor,
     this.onConfirmMyself,
+    this.title,
+    this.caption,
+    this.accent = false,
+    this.emptyMessage,
   });
   final SharedGroup group;
   final String? me;
   final List<SharedPaymentRow> rows;
+
+  /// Payments' two cards (Simpler groups): Waiting for you (the accent) and
+  /// Waiting for others.
+  final String? title, caption, emptyMessage;
+  final bool accent;
   final String Function(BigInt) amount;
   final bool available;
   final ValueChanged<SharedPaymentRow> onOpen;
@@ -534,13 +565,15 @@ class SharedWaitingCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 MoneyAmount(amount(p.amount)),
-                if (onConfirmMyself != null)
-                  CardLink(
+                // Mine to give, so a filled button like Confirm (review 1).
+                if (onConfirmMyself != null) ...[
+                  const SizedBox(height: Space.xs),
+                  AppButton(
                     'Confirm it myself',
                     key: ValueKey('confirm-myself-${p.id}'),
-                    chevron: false,
                     onPressed: () => onConfirmMyself!(p),
                   ),
+                ],
               ],
             ),
             onTap: () => onOpen(p),
@@ -548,18 +581,25 @@ class SharedWaitingCard extends StatelessWidget {
       ],
     );
     return OverviewCard(
-      key: const ValueKey('shared-waiting'),
-      title: onlyForYou ? 'Confirmed for you' : 'Waiting to be confirmed',
-      caption: onlyForYou
-          ? 'Someone confirmed these for you. Check they’re right'
-          : 'These don’t count until they’re confirmed',
+      key: key ?? const ValueKey('shared-waiting'),
+      accent: accent,
+      title:
+          title ??
+          (onlyForYou ? 'Confirmed for you' : 'Waiting to be confirmed'),
+      caption:
+          caption ??
+          (onlyForYou
+              ? 'Someone confirmed these for you. Check they’re right'
+              : 'These don’t count until they’re confirmed'),
       child: !available
           ? const NotAvailable('Payments show once your records are complete.')
           : rows.isEmpty && forYou.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.check_circle_outline,
               title: 'Nothing waiting',
-              message: 'Payments waiting for someone to confirm show here.',
+              message:
+                  emptyMessage ??
+                  'Payments waiting for someone to confirm show here.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -577,9 +617,11 @@ class SharedWaitingCard extends StatelessWidget {
                           return AdaptiveRow(
                             key: ValueKey('waiting-${p.id}'),
                             title: p.who,
+                            pill: disputedPill(p),
                             subtitle: detailLine(
                               [
-                                paymentStatusLabel(p),
+                                if (disputedPill(p) == null)
+                                  paymentStatusLabel(p),
                                 if (p.waitingDays != null)
                                   waitedFor(p.waitingDays!),
                                 appliedLine(group, p),
@@ -590,21 +632,22 @@ class SharedWaitingCard extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 MoneyAmount(amount(p.amount)),
-                                if (onConfirm != null && choices.confirm)
-                                  CardLink(
+                                if (onConfirm != null && choices.confirm) ...[
+                                  const SizedBox(height: Space.xs),
+                                  AppButton(
                                     'Confirm',
                                     key: ValueKey('confirm-${p.id}'),
-                                    chevron: false,
                                     onPressed: () => onConfirm!(p),
-                                  )
-                                else if (onConfirmFor != null &&
-                                    choices.confirmFor)
-                                  CardLink(
+                                  ),
+                                ] else if (onConfirmFor != null &&
+                                    choices.confirmFor) ...[
+                                  const SizedBox(height: Space.xs),
+                                  AppButton.secondary(
                                     'Confirm for ${p.to}',
                                     key: ValueKey('confirm-for-${p.id}'),
-                                    chevron: false,
                                     onPressed: () => onConfirmFor!(p),
                                   ),
+                                ],
                               ],
                             ),
                             onTap: () => onOpen(p),
@@ -910,10 +953,12 @@ Widget paymentTable(
         narrow: AdaptiveRow(
           key: ValueKey('payment-${p.id}'),
           title: p.who,
+          pill: disputedPill(p),
           subtitle: detailLine(
             [
               civilDay(p.date),
-              p.confirmedBy ?? paymentStatusLabel(p),
+              if (disputedPill(p) == null)
+                p.confirmedBy ?? paymentStatusLabel(p),
               applied,
             ].where((d) => d.isNotEmpty),
           ),

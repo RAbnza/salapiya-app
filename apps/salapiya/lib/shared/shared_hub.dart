@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../local/finance_domain.dart' show civilToday;
 import '../local/local_runtime.dart';
 import '../prototype/scenarios.dart';
+import 'group_files.dart';
 import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_demo.dart';
@@ -47,6 +48,19 @@ class SharedHub extends ChangeNotifier {
   VoidCallback? openConnection;
 
   final _tools = <String, GroupToolsSource>{};
+
+  /// Group attachments (R14): the private bucket once connected, kept per
+  /// profile on this device; the demo's are in memory.
+  late final AttachmentStore files = () {
+    final s = session;
+    if (s is LocalSession && repo != null) {
+      return SupabaseAttachments(
+        client: () => s.runtime.connected.flow?.client,
+        profile: () => s.profile.profileId,
+      );
+    }
+    return demoAttachments();
+  }();
   final _groceries = <String, GroupGroceries>{};
 
   /// A group's lists, tasks, notes, plans and repeating bills (0.8), read
@@ -85,6 +99,23 @@ class SharedHub extends ChangeNotifier {
     session.sharedDefaultGroup = id;
     final local = session;
     if (local is LocalSession) local.runtime.settings.change(() {});
+    notifyListeners();
+  }
+
+  /// Dismisses refused group changes on this device (Simpler groups). They
+  /// stay on record and never send again; they stop being listed here and
+  /// counted toward Needs review. Saved with the profile's settings, as the
+  /// default group is; the newest 500 are kept.
+  void dismiss(Iterable<String> ids) {
+    final set = session.sharedDismissed..addAll(ids);
+    while (set.length > 500) {
+      set.remove(set.first);
+    }
+    final local = session;
+    if (local is LocalSession) {
+      local.runtime.settings.change(() {});
+      unawaited(local.runtime.connected.refresh());
+    }
     notifyListeners();
   }
 
@@ -130,6 +161,7 @@ class SharedHub extends ChangeNotifier {
       profileName: session.profile.name,
       actor: repo.actor,
       intents: repo.intents,
+      dismissed: session.sharedDismissed,
       drafts: repo.drafts,
       reviews: repo.reviews,
       current: local.localFinance.snapshot.current,

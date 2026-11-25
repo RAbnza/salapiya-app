@@ -258,3 +258,39 @@ class DeleteMenuItem extends StatelessWidget {
     );
   }
 }
+
+/// Buttons a step smaller on a phone (review 5 of Simpler groups): about
+/// 40 tall with tighter sides, the touch target still 48. Groups wraps its
+/// body in it on Android; Windows' buttons are already compact.
+class CompactButtons extends StatelessWidget {
+  const CompactButtons({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, Space.xxxl - Space.sm)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: Space.md),
+      ),
+      textStyle: WidgetStatePropertyAll(theme.textTheme.labelLarge),
+      iconSize: const WidgetStatePropertyAll(Space.lg),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.compact,
+    );
+    return Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: style.merge(theme.filledButtonTheme.style),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: style.merge(theme.outlinedButtonTheme.style),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: style.merge(theme.textButtonTheme.style),
+        ),
+      ),
+      child: child,
+    );
+  }
+}

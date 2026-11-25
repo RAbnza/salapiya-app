@@ -44,7 +44,7 @@ Future<void> p3OpenGroup(WidgetTester tester, String name) async {
 
 /// Opens a bill's page from the Bills tab.
 Future<void> p3OpenBill(WidgetTester tester, String name) async {
-  await localTap(tester, find.byKey(const ValueKey('Bills')));
+  await localTap(tester, find.byKey(const ValueKey('Home')));
   await localWait(tester, () => find.text(name).evaluate().isNotEmpty);
   await localTap(tester, find.text(name).first);
 }

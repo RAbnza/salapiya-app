@@ -2,336 +2,504 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
-import '../finance/debt_cards.dart' show civilMonth;
-import '../finance/debt_cards.dart' show civilDay;
+import '../finance/debt_cards.dart' show civilDay, civilMonth;
+import '../local/finance_domain.dart' show sumMinor;
 import 'group_templates.dart' show ReadyBill;
-import 'shared_balances_tab.dart' show WhoOwesCard;
-import 'shared_cards.dart';
+import 'shared_cards.dart' show monthHeading;
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_formulas.dart';
 
-/// "What's been shared, what's my part, and does anything need me?"
-class SharedBillsTab extends StatelessWidget {
-  const SharedBillsTab({
+/// Shared expenses, the master list (Simpler groups): every expense the group
+/// shared, newest first, with who paid and each person's part. It's the list
+/// every balance in the group comes from, so it's on Home, under the summary.
+///
+/// Windows: a table with a column per person (their part after refunds; you
+/// first) and a totals row that matches the group's own figures. When the
+/// people don't fit, it shows your part only. A phone: two-line rows, the
+/// total up and your part in words.
+enum ExpenseFilter {
+  all('All'),
+  mine('I’m in'),
+  iPaid('I paid');
+
+  const ExpenseFilter(this.label);
+  final String label;
+}
+
+class SharedExpensesCard extends StatefulWidget {
+  const SharedExpensesCard({
     super.key,
     required this.source,
     required this.group,
-    required this.onOpenBill,
-    required this.onTask,
-    required this.onAdd,
-    required this.onPeople,
-    required this.onPayments,
-    required this.onPair,
-    required this.onLog,
-    required this.onBalances,
-    required this.onWhoOwes,
+    required this.onOpen,
+    required this.empty,
     this.onPage,
-    this.home = false,
+    this.onRepeating,
     this.ready = const [],
     this.onReady,
-    this.repeating = 0,
-    this.onRepeating,
+    this.pageSize = 25,
   });
   final SharedSource source;
   final SharedGroup group;
-  final ValueChanged<SharedBillRow> onOpenBill;
-  final ValueChanged<SharedTask> onTask;
+  final ValueChanged<SharedBillRow> onOpen;
 
-  /// Null when this group can't take new bills.
-  final VoidCallback? onAdd;
-  final VoidCallback onPeople, onPayments;
+  /// What shows when there's nothing yet.
+  final Widget empty;
 
-  /// Opens the shareable list.
-  final VoidCallback? onPage;
+  /// The shareable list, and the Repeating bills page.
+  final VoidCallback? onPage, onRepeating;
 
-  /// Who owes whom on a phone (F22): a pair's page, Log payment (null when
-  /// the group can't take one), Balances, and its shareable page.
-  final void Function(String a, String b) onPair;
-  final void Function(String sender, String recipient)? onLog;
-  final VoidCallback onBalances, onWhoOwes;
-
-  /// The group has a Home (0.8), which leads with where I stand and who owes
-  /// whom, so a phone's Bills leads with my part instead.
-  final bool home;
-
-  /// Repeating bills' periods ready to add, and how to add one.
+  /// Repeating bills' periods ready to add: never added by themselves.
   final List<ReadyBill> ready;
   final ValueChanged<ReadyBill>? onReady;
+  final int pageSize;
 
-  /// How many repeating bills there are, and their page.
-  final int repeating;
-  final VoidCallback? onRepeating;
+  @override
+  State<SharedExpensesCard> createState() => _SharedExpensesCardState();
+}
+
+class _SharedExpensesCardState extends State<SharedExpensesCard> {
+  var filter = ExpenseFilter.all;
+  String? payer;
+  late int shown = widget.pageSize;
 
   @override
   Widget build(BuildContext context) {
-    final android = !isDesktop(context);
-    final g = group, today = source.today, amount = source.amount;
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final source = widget.source, g = widget.group, amount = source.amount;
     final me = g.participant(source.actor ?? '');
     final loaded = source.complete;
-    // Totals need the whole group; a group the user left is a partial copy.
-    final whole = loaded && g.complete;
-    final rows = loaded
+    final all = loaded
         ? sharedBillRows(g, me, intents: source.intents)
         : const <SharedBillRow>[];
-    final month = monthOf(today);
-    final tasks = loaded
-        ? sharedTasks(source, g, scope: SharedTaskScope.bills)
-        : const <SharedTask>[];
-    final toConfirm = !loaded
-        ? 0
-        : g.settlements.values
-              .where((s) => s['state'] == 'pending' && s['recipient'] == me)
-              .length;
-    const labels = [
-      'Where you stand',
-      'Your part this month',
-      'Group spending',
-      'Needs you',
+    final rows = [
+      for (final r in all)
+        if (switch (filter) {
+              ExpenseFilter.all => true,
+              ExpenseFilter.mine =>
+                me != null &&
+                    (r.parts.containsKey(me) || r.payers.contains(me)),
+              ExpenseFilter.iPaid => me != null && r.payers.contains(me),
+            } &&
+            (payer == null || r.payers.contains(payer)))
+          r,
     ];
-    Widget figure(String? text, {MoneyKind kind = MoneyKind.neutral}) =>
-        MoneyAmount(
-          text,
-          kind: kind,
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-        );
-    // A phone keeps the one accent tile, with your part this month as its
-    // last line (picked 24 November).
-    final where = standingTile(
-      source,
-      g,
-      labels,
-      line: android && whole && !source.hidden
-          ? 'Your part this month ${amount(monthPart(rows, month))} of '
-                '${amount(monthTotal(rows, month))}'
-          : null,
-    );
-    final part = KpiTile(
-      key: const ValueKey('shared-part'),
-      labels: labels,
-      icon: Icons.pie_chart_outline,
-      label: 'Your part this month',
-      value: figure(whole ? amount(monthPart(rows, month)) : null),
-      caption: whole
-          ? 'Of ${amount(monthTotal(rows, month))} shared in ${civilMonth(today)}'
-          : null,
-    );
-    final spending = KpiTile(
-      key: const ValueKey('shared-spending'),
-      labels: labels,
-      icon: Icons.receipt_long_outlined,
-      label: 'Group spending',
-      value: figure(whole ? amount(g.spending) : null),
-      caption: whole
-          ? '${g.bills.length} ${g.bills.length == 1 ? 'bill' : 'bills'} · refunds subtracted'
-          : null,
-    );
-    final needs = tasks.length + toConfirm;
-    final needing = KpiTile(
-      key: const ValueKey('shared-needs'),
-      labels: labels,
-      icon: Icons.notifications_none,
-      label: 'Needs you',
-      onTap: toConfirm > 0 ? onPayments : null,
-      value: figure(
-        !loaded
-            ? null
-            : needs == 0
-            ? 'All clear'
-            : '$needs',
+    final visible = rows.take(shown).toList();
+
+    // A column per person who has a part anywhere: you first, then by name.
+    final people = <String>[
+      ?me,
+      ...[
+        for (final p in {for (final r in all) ...r.parts.keys})
+          if (p != me) p,
+      ]..sort(
+        (a, b) => personLabel(
+          g,
+          a,
+          me,
+        ).toLowerCase().compareTo(personLabel(g, b, me).toLowerCase()),
       ),
-      caption: !loaded || needs == 0
-          ? null
-          : [
-              if (toConfirm > 0) '$toConfirm to confirm',
-              if (tasks.isNotEmpty) '${tasks.length} on this tab',
-            ].join(' · '),
-    );
-    final empty = !loaded
-        ? const NotAvailable('Bills show once your records are complete.')
-        : g.people.length == 1
-        ? EmptyState(
-            icon: Icons.group_add_outlined,
-            title: 'Just you so far',
-            message: 'Add someone to this group to start sharing bills.',
-            action: AppButton(
-              'Add someone',
-              key: const ValueKey('shared-add-someone'),
-              icon: Icons.person_add_alt_outlined,
-              onPressed: onPeople,
-            ),
-          )
-        : EmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: 'No bills yet',
-            message: 'Add a bill and everyone’s part is worked out exactly.',
-            action: onAdd == null
-                ? null
-                : AppButton(
-                    'Add shared expense',
-                    key: const ValueKey('shared-add-first'),
-                    icon: Icons.add,
-                    onPressed: onAdd!,
-                  ),
+    ];
+    if (me != null && !all.any((r) => r.parts.containsKey(me))) {
+      people.remove(me);
+    }
+    String name(String p) => personLabel(g, p, me);
+    String? money(BigInt? v) => !loaded || v == null ? null : amount(v);
+
+    // What paid anything, for Paid by's menu.
+    final payers = {for (final r in all) ...r.payers}.toList()
+      ..sort(
+        (a, b) => a == me ? -1 : (b == me ? 1 : name(a).compareTo(name(b))),
+      );
+
+    final readyRows = widget.ready.isEmpty
+        ? null
+        : ListGroup(
+            leading: true,
+            children: [
+              for (final r in widget.ready)
+                AdaptiveRow(
+                  key: ValueKey('bills-ready-${r.template.id}-${r.due}'),
+                  leading: Icons.event_repeat_outlined,
+                  title: '${r.template.periodTitle(r.due)} is ready to add',
+                  subtitle: 'Due ${civilDay(r.due)} · nothing adds itself',
+                  onTap: widget.onReady == null
+                      ? null
+                      : () => widget.onReady!(r),
+                ),
+            ],
           );
-    final bills = SharedBillsCard(
-      key: ValueKey('bills-${g.id}'),
-      rows: rows,
-      amount: amount,
-      available: loaded,
-      onOpen: onOpenBill,
-      onPage: onPage,
-      empty: empty,
+
+    void pick(ExpenseFilter f) => setState(() {
+      filter = f;
+      shown = widget.pageSize;
+    });
+
+    final controls = Wrap(
+      spacing: Space.sm,
+      runSpacing: Space.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        MiniSegmented<ExpenseFilter>(
+          key: const ValueKey('expenses-filter'),
+          label: 'Which expenses',
+          options: [for (final f in ExpenseFilter.values) (f, f.label)],
+          selected: filter,
+          onSelected: pick,
+        ),
+        if (payers.length > 1)
+          MenuAnchor(
+            builder: (context, menu, _) => ChipButton(
+              payer == null ? 'Paid by' : 'Paid by ${name(payer!)}',
+              key: const ValueKey('expenses-paid-by'),
+              icon: Icons.expand_more,
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            ),
+            menuChildren: [
+              MenuItemButton(
+                onPressed: () => setState(() => payer = null),
+                child: const Text('Anyone'),
+              ),
+              for (final p in payers)
+                MenuItemButton(
+                  key: ValueKey('expenses-paid-by-$p'),
+                  onPressed: () => setState(() => payer = p),
+                  child: Text(name(p)),
+                ),
+            ],
+          ),
+      ],
     );
-    final attention = tasks.isEmpty
-        ? null
-        : SharedTasksCard(tasks: tasks, onOpen: onTask);
-    // Repeating bills ready to add (0.8): never added by themselves.
-    final readyCard = ready.isEmpty
-        ? null
-        : OverviewCard(
-            key: const ValueKey('bills-ready'),
-            title: 'Ready to add',
-            caption: 'Repeating bills. Nothing adds itself.',
-            child: ListGroup(
-              leading: true,
-              children: [
-                for (final r in ready)
-                  AdaptiveRow(
-                    key: ValueKey('bills-ready-${r.template.id}-${r.due}'),
-                    leading: Icons.event_repeat_outlined,
-                    title: r.template.periodTitle(r.due),
-                    subtitle: 'Due ${civilDay(r.due)}',
-                    onTap: onReady == null ? null : () => onReady!(r),
+
+    // Every row's amounts measure the columns, not only the rows a filter
+    // shows, so nothing moves when the filter changes (review 1).
+    Widget table(double width) {
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      // The totals row's sums too: it shows only under All, and nothing
+      // may move when it goes.
+      final counted = [
+        for (final r in all)
+          if (!r.waiting) r,
+      ];
+      final totalCol = [
+        'Total',
+        for (final r in all) money(r.total),
+        money(sumMinor(counted.map((r) => r.total))),
+      ];
+      final personCols = [
+        for (final p in people)
+          [
+            name(p),
+            for (final r in all) money(r.parts[p]) ?? '—',
+            money(
+              sumMinor([for (final r in counted) r.parts[p] ?? BigInt.zero]),
+            ),
+          ],
+      ];
+      final personWidth = personCols.fold<double>(
+        0,
+        (n, col) => n > moneyColumnWidth(context, col)
+            ? n
+            : moneyColumnWidth(context, col),
+      );
+      final need =
+          dateColumn +
+          Space.xxxl * 7 * scale +
+          moneyColumnWidth(context, totalCol) +
+          (personWidth + Space.md) * people.length +
+          Space.md * 2 +
+          1;
+      final wide = width >= need && people.length > 1;
+      // Each person's part, then Total at the end after a rule.
+      final columns = wide
+          ? [for (final p in people) name(p), 'Total']
+          : const ['Your part', 'Total'];
+      // Totals need the whole group: a group I left is a partial copy.
+      final grand =
+          filter == ExpenseFilter.all && payer == null && loaded && g.complete;
+      final settled = [
+        for (final r in all)
+          if (!r.waiting) r,
+      ];
+      return AppTable(
+        key: const ValueKey('shared-bills-table'),
+        columns: const [
+          (label: 'Date', flex: 0, width: dateColumn),
+          (label: 'What', flex: 3, width: null),
+          (label: 'Paid by', flex: 2, width: null),
+        ],
+        moneyColumns: columns,
+        equalMoney: true,
+        ruleBefore: columns.length - 1,
+        measure: wide
+            ? [for (final col in personCols) col.skip(1).toList(), totalCol]
+            : [
+                [
+                  for (final r in all) r.part == null ? '—' : money(r.part),
+                  if (me != null)
+                    money(
+                      sumMinor([
+                        for (final r in counted) r.parts[me] ?? BigInt.zero,
+                      ]),
+                    ),
+                ],
+                totalCol,
+              ],
+        rows: [
+          for (final (i, r) in visible.indexed) ...[
+            if (i == 0 || monthOf(visible[i - 1].date) != monthOf(r.date))
+              AppTableRow.header(
+                'month-${monthOf(r.date)}',
+                Text(
+                  monthHeading(r.date),
+                  style: text.labelMedium?.copyWith(color: c.text),
+                ),
+              ),
+            AppTableRow(
+              id: r.id,
+              money: wide
+                  ? [
+                      for (final p in people) money(r.parts[p]) ?? '—',
+                      money(r.total),
+                    ]
+                  : [r.part == null ? '—' : money(r.part), money(r.total)],
+              spoken: [
+                r.name,
+                civilDay(r.date),
+                r.paidBy,
+                if (r.waiting) 'Waiting to sync',
+                'Total ${money(r.total) ?? MoneyAmount.unknown}',
+                for (final p in people)
+                  if (r.parts[p] != null)
+                    '${name(p)} ${money(r.parts[p]) ?? MoneyAmount.unknown}',
+              ].join(', '),
+              onTap: () => widget.onOpen(r),
+              cells: [
+                Text(
+                  '${civilMonth(r.date)} ${DateTime.parse(r.date).day}',
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(r.name, style: text.titleSmall),
+                    if (_status(r) case final s?)
+                      Text(
+                        s,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                  ],
+                ),
+                Text(
+                  _paidBy(g, r, me),
+                  style: text.bodyMedium?.copyWith(color: c.secondary),
+                ),
+              ],
+              narrow: _row(r, me, money),
+            ),
+          ],
+          if (grand && settled.isNotEmpty && rows.length <= shown)
+            AppTableRow(
+              id: 'totals',
+              money: wide
+                  ? [
+                      for (final p in people)
+                        money(
+                          sumMinor([
+                            for (final r in settled) r.parts[p] ?? BigInt.zero,
+                          ]),
+                        ),
+                      money(sumMinor(settled.map((r) => r.total))),
+                    ]
+                  : [
+                      me == null
+                          ? '—'
+                          : money(
+                              sumMinor([
+                                for (final r in settled)
+                                  r.parts[me] ?? BigInt.zero,
+                              ]),
+                            ),
+                      money(sumMinor(settled.map((r) => r.total))),
+                    ],
+              spoken:
+                  'Totals: ${money(sumMinor(settled.map((r) => r.total))) ?? MoneyAmount.unknown}',
+              cells: [
+                const SizedBox.shrink(),
+                Text('Totals', style: text.titleSmall),
+                Text(
+                  all.any((r) => r.waiting) ? 'Waiting ones left out' : '',
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                ),
+              ],
+              narrow: AdaptiveRow(
+                key: const ValueKey('bill-totals'),
+                title: 'Totals',
+                subtitle: me == null
+                    ? null
+                    : 'Your part ${money(sumMinor([for (final r in settled) r.parts[me] ?? BigInt.zero]))}',
+                trailing: MoneyAmount(
+                  money(sumMinor(settled.map((r) => r.total))),
+                ),
+                amountUp: true,
+              ),
+            ),
+        ],
+      );
+    }
+
+    // How the totals are worked out (review 5).
+    void explain() {
+      final counted = [
+        for (final r in all)
+          if (!r.waiting) r,
+      ];
+      showFormulas(
+        context,
+        title: 'Shared expenses',
+        hidden: source.hidden,
+        unavailable: !loaded || !g.complete,
+        lines: totalsFormulas(
+          amount,
+          totals: [for (final r in counted) r.total],
+          people: [
+            for (final p in people)
+              (
+                name(p),
+                sumMinor([for (final r in counted) r.parts[p] ?? BigInt.zero]),
+              ),
+          ],
+          waiting: all.length - counted.length,
+        ),
+      );
+    }
+
+    return OverviewCard(
+      key: const ValueKey('shared-bills'),
+      title: 'Shared expenses',
+      info: explain,
+      caption: 'What the group bought, newest first',
+      corner: widget.onPage == null && widget.onRepeating == null
+          ? null
+          : CardMenu(
+              key: const ValueKey('shared-bills-menu'),
+              tooltip: 'More',
+              items: [
+                if (widget.onPage != null && all.isNotEmpty)
+                  MenuItemButton(
+                    key: const ValueKey('shared-bills-page'),
+                    leadingIcon: const Icon(Icons.open_in_new),
+                    onPressed: widget.onPage,
+                    child: const Text('Open as a page'),
+                  ),
+                if (widget.onRepeating != null)
+                  MenuItemButton(
+                    key: const ValueKey('shared-bills-repeating'),
+                    leadingIcon: const Icon(Icons.event_repeat_outlined),
+                    onPressed: widget.onRepeating,
+                    child: const Text('Repeating bills'),
                   ),
               ],
             ),
-          );
-    final repeatingCard = onRepeating == null || repeating == 0
-        ? null
-        : PlacesCard(
-            key: const ValueKey('bills-repeating'),
-            places: [
-              (
-                key: const ValueKey('bills-repeating-row'),
-                icon: Icons.event_repeat_outlined,
-                title: 'Repeating bills',
-                line:
-                    '$repeating ${repeating == 1 ? 'bill repeats' : 'bills repeat'}',
-                onTap: onRepeating!,
-              ),
-            ],
-          );
-    // With Home, a phone's accent is my part this month, with the group's
-    // spending as its line (picked 24 November, Groups as a shared space).
-    final partAccent = KpiTile(
-      key: const ValueKey('shared-part'),
-      labels: labels,
-      accent: true,
-      icon: Icons.pie_chart_outline,
-      label: 'Your part this month',
-      value: figure(whole ? amount(monthPart(rows, month)) : null),
-      caption: whole
-          ? 'Of ${amount(monthTotal(rows, month))} shared in ${civilMonth(today)}\n'
-                'Group spending ${amount(g.spending)} · refunds subtracted'
-          : null,
-    );
-    final chart = SharedOverTimeCard(
-      months: sharedByMonth(rows, today),
-      amount: amount,
-      available: whole,
-      hidden: source.hidden,
-    );
-    final who = WhoPaidCard(
-      people: whole ? peopleTotals(g, me) : const [],
-      amount: amount,
-      available: whole,
-    );
-    // With something to attend to, Who paid fills the column under it, so a
-    // long Bills list has no empty space beside it (§2 lessons).
-    final side = attention == null
-        ? null
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              attention,
-              SizedBox(height: Space.cardGapOf(context)),
-              who,
-            ],
-          );
-    return DashboardGrid(
-      key: const ValueKey('shared-bills-grid'),
-      cards: android
-          ? null
-          : [
-              (where, 3, 6),
-              (part, 3, 6),
-              (spending, 3, 6),
-              (needing, 3, 6),
-              ?(readyCard == null ? null : (readyCard, 12, 12)),
-              (bills, side == null ? 12 : 8, 12),
-              ?(side == null ? null : (side, 4, 12)),
-              (chart, side == null ? 7 : 12, 12),
-              ?(side == null ? (who, 5, 12) : null),
-            ],
-      // A phone's order, from its question (picked 24 November): where I
-      // stand, what needs me, who owes whom, the bills, then the charts
-      // folded. A narrow Windows window keeps its column.
-      stacked: !android
-          ? [
-              KeyedSubtree(child: where),
-              part,
-              spending,
-              ?attention,
-              ?readyCard,
-              bills,
-              who,
-              chart,
-            ]
-          : home
-          ? [
-              KeyedSubtree(child: partAccent),
-              ?attention,
-              ?readyCard,
-              bills,
-              ?repeatingCard,
-              FoldCard(
-                key: const ValueKey('bills-charts'),
-                icon: Icons.show_chart,
-                title: 'Charts',
-                summary: 'Shared over time · Who paid, whose part',
-                children: [chart, who],
-              ),
-            ]
-          : [
-              KeyedSubtree(child: where),
-              ?attention,
-              WhoOwesCard(
-                key: const ValueKey('bills-who-owes'),
-                source: source,
-                group: g,
-                me: me,
-                onPair: onPair,
-                onLog: onLog,
-                onPeople: onPeople,
-                onPage: onWhoOwes,
-                limit: 3,
-                onAll: onBalances,
-              ),
-              bills,
-              FoldCard(
-                key: const ValueKey('bills-charts'),
-                icon: Icons.show_chart,
-                title: 'Charts',
-                summary: 'Shared over time · Who paid, whose part',
-                children: [chart, who],
-              ),
-            ],
+      child: !loaded
+          ? const NotAvailable('Expenses show once your records are complete.')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (readyRows != null) ...[
+                  readyRows,
+                  const SizedBox(height: Space.sm),
+                ],
+                if (all.isEmpty)
+                  widget.empty
+                else ...[
+                  controls,
+                  const SizedBox(height: Space.sm),
+                  // A swipe on the rows changes the filter, as the other
+                  // filters do (review 6).
+                  SwipeChoices<ExpenseFilter>(
+                    choices: ExpenseFilter.values,
+                    selected: filter,
+                    onSelected: pick,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (rows.isEmpty)
+                          const EmptyState(
+                            icon: Icons.filter_alt_off_outlined,
+                            title: 'None here',
+                            message: 'No expenses match this. Choose All to see every one.',
+                          )
+                        else
+                          LayoutBuilder(
+                            builder: (context, box) => table(box.maxWidth),
+                          ),
+                        if (rows.length > shown)
+                          ShowMore(
+                            left: rows.length - shown,
+                            onPressed: () =>
+                                setState(() => shown += widget.pageSize),
+                          )
+                        else
+                          const ListEnd(key: ValueKey('shared-bills-end')),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
+
+  Widget _row(SharedBillRow r, String? me, String? Function(BigInt?) money) =>
+      AdaptiveRow(
+        key: ValueKey('bill-${r.id}'),
+        title: r.name,
+        amountUp: true,
+        trailing: MoneyAmount(money(r.total)),
+        status: _status(r),
+        // Two lines on purpose: the date, then who paid and my part
+        // (review 6), so each line breaks in the same place.
+        subtitle: [
+          civilDay(r.date),
+          detailLine([
+            r.paidBy,
+            r.part == null || r.part == BigInt.zero
+                ? 'you’re not in it'
+                : 'your part ${money(r.part) ?? MoneyAmount.unknown}',
+          ]),
+        ].join('\n'),
+        onTap: () => widget.onOpen(r),
+      );
 }
 
-/// Where the user stands, the accent tile on Bills and Balances.
+/// What a row says beyond its name: waiting, corrected or refunded.
+String? _status(SharedBillRow r) {
+  final words = [
+    if (r.waiting) 'Waiting to sync',
+    if (r.corrected) 'Corrected',
+    if (r.refunds > 0) 'Refunded',
+  ];
+  return words.isEmpty ? null : words.join(' · ');
+}
+
+/// Who paid, as names: "Nico", "You and Nico", "3 people".
+String _paidBy(SharedGroup g, SharedBillRow r, String? me) {
+  final p = r.payers.toList()
+    ..sort((a, b) => a == me ? -1 : (b == me ? 1 : a.compareTo(b)));
+  return switch (p) {
+    [] => 'Nobody',
+    [final one] => personLabel(g, one, me),
+    [final a, final b] =>
+      '${personLabel(g, a, me)} and ${personLabel(g, b, me)}',
+    _ => '${p.length} people',
+  };
+}
+
+/// Where the user stands, the accent tile some pages still use.
 KpiTile standingTile(
   SharedSource source,
   SharedGroup g,

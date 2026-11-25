@@ -262,62 +262,69 @@ class _AccountsCardState extends State<AccountsCard> {
               ],
             )
           : null,
-      child: !widget.available
-          ? const NotAvailable('Balances show once your records are complete.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppTable(
-                  key: const ValueKey('accounts-table'),
-                  columns: [
-                    (label: 'Account', flex: 3, width: null),
-                    if (!hidden) (label: 'Share', flex: 2, width: null),
-                  ],
-                  moneyColumns: [if (!hidden) 'This month', 'Balance'],
-                  rows: [for (final a in rows) row(a)],
-                ),
-                Divider(height: 1, color: c.divider),
-                if (!showing) ...[
-                  if (held != BigInt.zero)
-                    line(
-                      'Archived accounts',
-                      amount(held),
-                      caption: 'Counted in Available money',
-                      key: const ValueKey('accounts-archived-line'),
-                    ),
-                  line(
-                    'Available money',
-                    amount(widget.total),
-                    key: const ValueKey('accounts-total'),
+      child: SwipeChoices<bool>(
+        choices: widget.archived.isEmpty ? [showing] : const [false, true],
+        selected: showing,
+        onSelected: (v) => setState(() => archived = v),
+        child: !widget.available
+            ? const NotAvailable(
+                'Balances show once your records are complete.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppTable(
+                    key: const ValueKey('accounts-table'),
+                    columns: [
+                      (label: 'Account', flex: 3, width: null),
+                      if (!hidden) (label: 'Share', flex: 2, width: null),
+                    ],
+                    moneyColumns: [if (!hidden) 'This month', 'Balance'],
+                    rows: [for (final a in rows) row(a)],
                   ),
-                  // A phone has Card debt as its own card under this one: it
-                  // isn't where my money is (24 November).
-                  if (widget.cards case (final debt, final credit)?
-                      when isDesktop(context)) ...[
-                    Semantics(
-                      button: true,
-                      child: Pressable(
-                        key: const ValueKey('accounts-card-debt'),
-                        onTap: widget.onCards,
-                        child: line(
-                          'Card debt',
-                          amount(debt),
-                          caption: credit > BigInt.zero
-                              ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
-                              : 'Not counted in Available money',
-                          icon: Icons.credit_card_outlined,
-                          opens: widget.onCards != null,
+                  Divider(height: 1, color: c.divider),
+                  if (!showing) ...[
+                    if (held != BigInt.zero)
+                      line(
+                        'Archived accounts',
+                        amount(held),
+                        caption: 'Counted in Available money',
+                        key: const ValueKey('accounts-archived-line'),
+                      ),
+                    line(
+                      'Available money',
+                      amount(widget.total),
+                      key: const ValueKey('accounts-total'),
+                    ),
+                    // A phone has Card debt as its own card under this one: it
+                    // isn't where my money is (24 November).
+                    if (widget.cards case (final debt, final credit)?
+                        when isDesktop(context)) ...[
+                      Semantics(
+                        button: true,
+                        child: Pressable(
+                          key: const ValueKey('accounts-card-debt'),
+                          onTap: widget.onCards,
+                          child: line(
+                            'Card debt',
+                            amount(debt),
+                            caption: credit > BigInt.zero
+                                ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
+                                : 'Not counted in Available money',
+                            icon: Icons.credit_card_outlined,
+                            opens: widget.onCards != null,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
+                  ],
+                  if (widget.after.isNotEmpty) ...[
+                    Divider(height: 1, color: c.divider),
+                    ListGroup(leading: true, children: widget.after),
                   ],
                 ],
-                if (widget.after.isNotEmpty) ...[
-                  Divider(height: 1, color: c.divider),
-                  ListGroup(leading: true, children: widget.after),
-                ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }
@@ -441,72 +448,85 @@ class _BalanceCardState extends State<BalanceCard> {
               onSelected: (v) => setState(() => view = v),
             )
           : null,
-      child: !widget.available
-          ? const NotAvailable('Charts show once your records are complete.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.lead != null) ...[
-                  widget.lead!,
-                  const SizedBox(height: Space.md),
-                ],
-                if (widget.hidden)
-                  const AmountsHidden()
-                else if (widget.empty)
-                  const EmptyState(
-                    icon: Icons.show_chart,
-                    title: 'Nothing to chart yet',
-                    message: 'Shows after your first activity.',
-                  )
-                else ...[
-                  OverviewLineChart(
-                    lines: [
-                      (
-                        values: values,
-                        color: c.chartSeries.first,
-                        dashed: false,
-                        fill: true,
-                      ),
-                    ],
-                    label: (i) => i % (daily ? 7 : 3) == 0 && i < points.length
-                        ? label(points[i].$1)
-                        : null,
-                    tooltip: (_, i) =>
-                        '${label(points[i].$1)}\n${amount(points[i].$2)}',
-                    semanticsLabel:
-                        '${widget.title}, ${view.label}. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}, lowest ${amount(low)}.',
-                  ),
-                  const SizedBox(height: Space.md),
-                  StatStrip(
-                    stats: widget.stats.isNotEmpty
-                        ? widget.stats
-                        : [
-                            (
-                              label: 'Highest',
-                              value: amount(high),
-                              detail: null,
-                            ),
-                            (label: 'Lowest', value: amount(low), detail: null),
-                            (
-                              label: 'Change',
-                              value: signedAmount(
-                                change,
-                                amount,
-                                hidden: false,
+      child: SwipeChoices<BalanceView>(
+        choices: widget.available && !widget.hidden && !widget.empty
+            ? BalanceView.values
+            : [view],
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: !widget.available
+            ? const NotAvailable('Charts show once your records are complete.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.lead != null) ...[
+                    widget.lead!,
+                    const SizedBox(height: Space.md),
+                  ],
+                  if (widget.hidden)
+                    const AmountsHidden()
+                  else if (widget.empty)
+                    const EmptyState(
+                      icon: Icons.show_chart,
+                      title: 'Nothing to chart yet',
+                      message: 'Shows after your first activity.',
+                    )
+                  else ...[
+                    OverviewLineChart(
+                      lines: [
+                        (
+                          values: values,
+                          color: c.chartSeries.first,
+                          dashed: false,
+                          fill: true,
+                        ),
+                      ],
+                      label: (i) =>
+                          i % (daily ? 7 : 3) == 0 && i < points.length
+                          ? label(points[i].$1)
+                          : null,
+                      tooltip: (_, i) =>
+                          '${label(points[i].$1)}\n${amount(points[i].$2)}',
+                      semanticsLabel:
+                          '${widget.title}, ${view.label}. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}, lowest ${amount(low)}.',
+                    ),
+                    const SizedBox(height: Space.md),
+                    StatStrip(
+                      stats: widget.stats.isNotEmpty
+                          ? widget.stats
+                          : [
+                              (
+                                label: 'Highest',
+                                value: amount(high),
+                                detail: null,
                               ),
-                              detail: view.label,
-                            ),
-                          ],
-                  ),
-                  const SizedBox(height: Space.lg),
-                  ChartValues(
-                    rows: [
-                      for (final p in points) (civilLabel(p.$1), amount(p.$2)),
-                    ],
-                  ),
+                              (
+                                label: 'Lowest',
+                                value: amount(low),
+                                detail: null,
+                              ),
+                              (
+                                label: 'Change',
+                                value: signedAmount(
+                                  change,
+                                  amount,
+                                  hidden: false,
+                                ),
+                                detail: view.label,
+                              ),
+                            ],
+                    ),
+                    const SizedBox(height: Space.lg),
+                    ChartValues(
+                      rows: [
+                        for (final p in points)
+                          (civilLabel(p.$1), amount(p.$2)),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }

@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/demo_routes.dart' show openDemoPage;
+import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/features/finance/presentation/shared_screen.dart';
 import 'package:salapiya/lists/list_model.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/group_lists_tab.dart';
+import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
+import 'package:salapiya/shared/group_polls_data.dart';
 import 'package:salapiya/shared/group_templates.dart';
 import 'package:salapiya/shared/group_tools.dart';
 import 'package:salapiya/shared/shared_data.dart';
 import 'package:salapiya/shared/shared_domain.dart';
 import 'package:salapiya/shared/shared_hub.dart';
+import 'package:salapiya/shared/shared_payment_form.dart';
 
 // Groups as a shared space (0.8): tabs per tools, what each role may do,
 // tasks and repeating bills, and Add as shared expense linking an item.
@@ -122,28 +126,65 @@ class FakeHub extends SharedHub {
 
 void main() {
   group('tabs', () {
-    test('a group that only splits bills keeps its seven tabs', () {
-      expect(groupTabs(house(tools: const [])), billTabs);
-      expect(groupTabs(null), billTabs);
-      expect(sharedTabs, billTabs);
-    });
-
-    test('tools add Home and a tab each, in order, whatever order they’re stored in', () {
-      expect(groupTabs(house(tools: const ['plan', 'lists'])), [
+    test('a group that only splits bills has five tabs in two groups', () {
+      expect(groupTabs(house(tools: const [])), [
         'Home',
-        'Bills',
         'Payments',
-        'Balances',
-        'Lists',
-        'Plan',
-        'People',
-        'My Records',
         'History',
+        'My Records',
         'Manage Group',
       ]);
-      expect(groupTabs(house()).length, 12);
-      // Someone who left keeps only the money tabs.
+      expect(groupTabs(null), billTabs);
+      expect(sharedTabs, billTabs);
+      expect(groupTabBreaks(house(tools: const [])), {2});
+    });
+
+    test('tools are one group of tabs between the expenses and the group\'s '
+        'own; Lists and Plan share Plans', () {
+      expect(groupTabs(house(tools: const ['plan', 'lists'])), [
+        'Home',
+        'Payments',
+        'Plans',
+        'History',
+        'My Records',
+        'Manage Group',
+      ]);
+      expect(groupTabs(house(tools: const ['lists'])), contains('Shopping'));
+      expect(
+        groupTabs(
+          house(
+            tools: const [
+              ...['lists', 'tasks', 'plan', 'notes'],
+              'polls',
+            ],
+          ),
+        ),
+        [
+          'Home',
+          'Payments',
+          'Plans',
+          'Tasks',
+          'Polls & Questions',
+          'Notes',
+          'History',
+          'My Records',
+          'Manage Group',
+        ],
+      );
+      expect(groupTabBreaks(house()), {2, 5});
+      // Someone who left keeps no tools.
       expect(groupTabs(house(), member: false), billTabs);
+    });
+
+    test('a tab from before lands where its content went', () {
+      final tabs = groupTabs(house());
+      expect(groupTabFor('Bills', tabs), 'Home');
+      expect(groupTabFor('Balances', tabs), 'Home');
+      expect(groupTabFor('People', tabs), 'Manage Group');
+      expect(groupTabFor('Lists', tabs), 'Plans');
+      expect(groupTabFor('Plan', tabs), 'Plans');
+      expect(groupTabFor('Tasks', tabs), 'Tasks');
+      expect(groupTabFor('Notes', groupTabs(house(tools: const []))), 'Home');
     });
 
     test('what each purpose starts with', () {
@@ -152,6 +193,7 @@ void main() {
         GroupTool.lists,
         GroupTool.tasks,
         GroupTool.notes,
+        GroupTool.polls,
       ]);
       expect(GroupPurpose.project.tools, GroupTool.values);
     });
@@ -195,6 +237,12 @@ void main() {
         'target': '500000',
         'shareMode': 'equal',
         'shares': '',
+        'notes': '',
+      });
+      await tools.saveList('groupQuestion', {
+        'name': 'Who has the ladder?',
+        'details': '',
+        'answer': '',
       });
       for (final t in GroupTool.values) {
         expect(toolInUse(tools, t), isTrue, reason: t.name);
@@ -208,38 +256,41 @@ void main() {
   });
 
   group('tasks', () {
-    test('mine first by date, then each person, then anyone; done kept apart', () async {
-      final tools = MemoryGroupTools('g1', actor: 'me');
-      for (final (title, who, due) in const [
-        ('Undated mine', a, ''),
-        ('Later mine', a, '2026-11-30'),
-        ('Late mine', a, '2026-11-20'),
-        ('Ben’s', b, '2026-11-25'),
-        ('Lola’s', c, ''),
-        ('Anyone’s', '', '2026-11-26'),
-      ]) {
-        await tools.saveTask({'title': title, 'assignee': who, 'due': due});
-      }
-      await tools.tick(
-        tools.tasks.firstWhere((t) => t.title == 'Lola’s').item,
-        true,
-      );
-      final groups = taskGroups(tools.tasks, a);
-      expect([for (final t in groups.mine) t.title], [
-        'Late mine',
-        'Later mine',
-        'Undated mine',
-      ]);
-      expect([for (final (p, ts) in groups.others) '$p:${ts.length}'], [
-        '$b:1',
-      ]);
-      expect([for (final t in groups.anyone) t.title], ['Anyone’s']);
-      expect([for (final t in groups.done) t.title], ['Lola’s']);
-      expect(taskStatus(groups.mine.first, today), 'Overdue 4 days');
-      expect(taskStatus(groups.anyone.first, today), 'Due');
-      // One task list per group, made with the first task.
-      expect(tools.docs('groupTasks'), hasLength(1));
-    });
+    test(
+      'mine first by date, then each person, then anyone; done kept apart',
+      () async {
+        final tools = MemoryGroupTools('g1', actor: 'me');
+        for (final (title, who, due) in const [
+          ('Undated mine', a, ''),
+          ('Later mine', a, '2026-11-30'),
+          ('Late mine', a, '2026-11-20'),
+          ('Ben’s', b, '2026-11-25'),
+          ('Lola’s', c, ''),
+          ('Anyone’s', '', '2026-11-26'),
+        ]) {
+          await tools.saveTask({'title': title, 'assignee': who, 'due': due});
+        }
+        await tools.tick(
+          tools.tasks.firstWhere((t) => t.title == 'Lola’s').item,
+          true,
+        );
+        final groups = taskGroups(tools.tasks, a);
+        expect(
+          [for (final t in groups.mine) t.title],
+          ['Late mine', 'Later mine', 'Undated mine'],
+        );
+        expect(
+          [for (final (p, ts) in groups.others) '$p:${ts.length}'],
+          ['$b:1'],
+        );
+        expect([for (final t in groups.anyone) t.title], ['Anyone’s']);
+        expect([for (final t in groups.done) t.title], ['Lola’s']);
+        expect(taskStatus(groups.mine.first, today), 'Overdue 4 days');
+        expect(taskStatus(groups.anyone.first, today), 'Due');
+        // One task list per group, made with the first task.
+        expect(tools.docs('groupTasks'), hasLength(1));
+      },
+    );
   });
 
   group('repeating bills', () {
@@ -309,7 +360,12 @@ void main() {
           },
         },
       );
-      expect([for (final r in readyToAdd([d], g, today)) r.due], ['2026-10-05']);
+      expect(
+        [
+          for (final r in readyToAdd([d], g, today)) r.due,
+        ],
+        ['2026-10-05'],
+      );
       expect(
         readyToAdd([d], g, today, waiting: [t.tag('2026-10-05')]),
         isEmpty,
@@ -351,108 +407,1003 @@ void main() {
       return (hub, tools);
     }
 
-    testWidgets('a group with tools opens on Home; on a phone where I stand leads, who owes whom, then the tools', (
-      tester,
-    ) async {
-      await pumpScreen(tester);
+    testWidgets('a group opens on Home; on a phone the summary leads, then the '
+        'expenses, everyone, the tools and the charts', (tester) async {
+      await pumpScreen(
+        tester,
+        group: house(
+          tools: const [
+            ...['lists', 'tasks', 'plan', 'notes'],
+            'polls',
+          ],
+        ),
+      );
       expect(find.byKey(const ValueKey('group-home-grid')), findsOneWidget);
       double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
       expect(top('shared-standing'), lessThan(700));
-      expect(top('home-who-owes'), greaterThan(top('shared-standing')));
+      expect(top('shared-bills'), greaterThan(top('shared-standing')));
+      expect(top('home-who-owes'), greaterThan(top('shared-bills')));
       expect(top('home-tools'), greaterThan(top('home-who-owes')));
-      expect(top('home-recent'), greaterThan(top('home-tools')));
+      expect(top('bills-charts'), greaterThan(top('home-tools')));
+      expect(find.byKey(const ValueKey('home-recent')), findsNothing);
       // Each tool is a row into its tab; every tool is on, so no Add a tool.
-      for (final t in GroupTool.values) {
-        expect(find.byKey(ValueKey('home-tool-${t.name}')), findsOneWidget);
+      for (final key in ['plans', 'tasks', 'polls', 'notes']) {
+        expect(find.byKey(ValueKey('home-tool-$key')), findsOneWidget);
       }
       expect(find.byKey(const ValueKey('home-add-tool')), findsNothing);
     });
 
-    testWidgets('an admin reaches a tool that’s off from Home; a member doesn’t', (
+    testWidgets('a group that only splits bills opens on Home too', (
       tester,
     ) async {
-      await pumpScreen(tester, group: house(tools: const ['lists']));
-      expect(find.byKey(const ValueKey('home-add-tool')), findsOneWidget);
-      expect(find.text('Tasks, Plan, Notes are off'), findsOneWidget);
-      await pumpScreen(tester, group: house(tools: const ['lists'], owner: b));
-      expect(find.byKey(const ValueKey('home-add-tool')), findsNothing);
+      await pumpScreen(tester, group: house(tools: const []));
+      expect(find.byKey(const ValueKey('group-home-grid')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-tools')), findsNothing);
+      expect(find.byKey(const ValueKey('shared-tabs')), findsOneWidget);
+      expect(find.text('Balances'), findsNothing);
     });
 
-    testWidgets('Manage Group’s Tools card: admins switch, In use locks, members read', (
-      tester,
-    ) async {
-      final (hub, tools) = await pumpScreen(tester, tab: 'Manage Group');
-      await tools.saveTask({'title': 'Call the plumber'});
-      await tester.pumpAndSettle();
-      final tasks = find.byKey(const ValueKey('tool-switch-tasks'));
-      final notes = find.byKey(const ValueKey('tool-switch-notes'));
-      await tester.ensureVisible(notes);
-      expect(find.textContaining('In use'), findsOneWidget);
-      expect(tester.widget<Switch>(find.descendant(of: tasks, matching: find.byType(Switch))).onChanged, isNull);
-      await tester.tap(find.descendant(of: notes, matching: find.byType(Switch)));
-      await tester.pumpAndSettle();
-      final sent = hub.writer.sent.single;
-      expect(sent.$2, 'tools');
-      expect(sent.$3['tools'], ['lists', 'tasks', 'plan']);
-      expect(sent.$4, 3, reason: 'It names the group version it started from');
-      await pumpScreen(tester, tab: 'Manage Group', group: house(owner: b));
-      await tester.ensureVisible(find.byKey(const ValueKey('manage-tools')));
-      expect(find.text('Only admins change tools.'), findsOneWidget);
-      expect(
-        tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('tool-switch-notes')), matching: find.byType(Switch))).onChanged,
-        isNull,
+    testWidgets(
+      'an admin reaches a tool that’s off from Home; a member doesn’t',
+      (tester) async {
+        await pumpScreen(tester, group: house(tools: const ['lists']));
+        expect(find.byKey(const ValueKey('home-add-tool')), findsOneWidget);
+        expect(
+          find.text('Tasks, Plan, Notes, Polls & Questions are off'),
+          findsOneWidget,
+        );
+        await pumpScreen(
+          tester,
+          group: house(tools: const ['lists'], owner: b),
+        );
+        expect(find.byKey(const ValueKey('home-add-tool')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Manage Group’s Tools card: admins switch, In use locks, members read',
+      (tester) async {
+        final (hub, tools) = await pumpScreen(tester, tab: 'Manage Group');
+        await tools.saveTask({'title': 'Call the plumber'});
+        await tester.pumpAndSettle();
+        final tasks = find.byKey(const ValueKey('tool-switch-tasks'));
+        final notes = find.byKey(const ValueKey('tool-switch-notes'));
+        await tester.ensureVisible(notes);
+        expect(find.textContaining('In use'), findsOneWidget);
+        expect(
+          tester
+              .widget<Switch>(
+                find.descendant(of: tasks, matching: find.byType(Switch)),
+              )
+              .onChanged,
+          isNull,
+        );
+        await tester.tap(
+          find.descendant(of: notes, matching: find.byType(Switch)),
+        );
+        await tester.pumpAndSettle();
+        final sent = hub.writer.sent.single;
+        expect(sent.$2, 'tools');
+        expect(sent.$3['tools'], ['lists', 'tasks', 'plan']);
+        expect(
+          sent.$4,
+          3,
+          reason: 'It names the group version it started from',
+        );
+        await pumpScreen(
+          tester,
+          tab: 'Manage Group',
+          group: house(owner: b),
+        );
+        await tester.ensureVisible(find.byKey(const ValueKey('manage-tools')));
+        expect(find.text('Only admins change tools.'), findsOneWidget);
+        expect(
+          tester
+              .widget<Switch>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('tool-switch-notes')),
+                  matching: find.byType(Switch),
+                ),
+              )
+              .onChanged,
+          isNull,
+        );
+      },
+    );
+
+    const all = ['lists', 'tasks', 'plan', 'notes', 'polls'];
+
+    testWidgets('Plans: buttons, a card per plan and the lists outside a '
+        'plan; a plan opens its page', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Plans',
+        platform: TargetPlatform.windows,
+        width: 1200,
       );
-    });
-
-    testWidgets('Add as shared expense fills the bill, tags its plan, and marks the item Bought with the bill', (
-      tester,
-    ) async {
-      final (hub, tools) = await pumpScreen(tester, tab: 'Bills');
       final plan = await tools.saveList('groupPlan', {
         'name': 'Renovation',
-        'target': '500000',
+        'target': '',
         'shareMode': 'equal',
         'shares': '',
+        'notes': 'Kitchen first.',
       });
-      final list = await tools.saveList('groupList', {
+      await tools.saveList('groupList', {
         'name': 'Appliances',
         'notes': '',
         'plan': plan,
       });
-      final fridge = await tools.saveItem(
+      await tools.saveList('groupList', {
+        'name': 'Odds and ends',
+        'notes': '',
+        'plan': '',
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plans-new')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lists-new')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lists-move')), findsOneWidget);
+      expect(find.byKey(ValueKey('plans-card-$plan')), findsOneWidget);
+      expect(find.text('Lists outside a plan'), findsOneWidget);
+      expect(find.text('Odds and ends'), findsOneWidget);
+      expect(find.text('Appliances'), findsNothing, reason: 'It’s in its plan');
+      expect(find.textContaining('No target yet'), findsOneWidget);
+      await tester.tap(find.textContaining('No target yet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kitchen first.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-set-target')), findsOneWidget);
+      expect(find.text('Everything in this plan'), findsOneWidget);
+      expect(find.text('Appliances'), findsOneWidget);
+      expect(find.text('Planned spending'), findsOneWidget);
+    });
+
+    testWidgets('Tasks: an add row first, then by who or by date', (
+      tester,
+    ) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Tasks',
+        platform: TargetPlatform.windows,
+        width: 1200,
+      );
+      await tools.saveTask({
+        'title': 'Fix the gate',
+        'assignee': b,
+        'due': '2026-11-20',
+      });
+      await tools.saveTask({'title': 'Buy bulbs'});
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-quick')), findsOneWidget);
+      expect(find.text('Assigned to'), findsWidgets);
+      expect(find.text('BEN'), findsOneWidget);
+      await tester.tap(find.text('By date'));
+      await tester.pump();
+      expect(find.text('LATE'), findsOneWidget);
+      expect(find.text('NO DUE DATE'), findsOneWidget);
+    });
+
+    testWidgets('Notes: pages beside the open page, edited in place and '
+        'saved after a pause; blocks render and a to-do ticks', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Notes',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final id = await tools.saveNote({
+        'title': 'Plumber',
+        'text': '# Mang Ben\n- weekends\n[ ] Ask about the gate',
+        'links': 'https://example.com/a',
+        'pinned': 'true',
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('notes-pages')), findsOneWidget);
+      expect(find.byKey(const ValueKey('notes-new')), findsOneWidget);
+      // The first page opens beside the list, as a page, not a dialog.
+      expect(find.byKey(ValueKey('note-page-$id')), findsOneWidget);
+      expect(find.text('Mang Ben'), findsOneWidget);
+      expect(find.text('weekends'), findsOneWidget);
+      expect(find.text('example.com'), findsOneWidget);
+      // Ticking the to-do edits the text.
+      await tester.tap(find.byType(Checkbox).last);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(
+        tools.item(id)!.fields['text'],
+        contains('[x] Ask about the gate'),
+      );
+      // Typing in the text saves a moment after typing stops.
+      await tester.tap(find.byKey(const ValueKey('note-read')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('note-body')),
+        'Free on weekends.',
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tools.item(id)!.fields['text'], isNot('Free on weekends.'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(tools.item(id)!.fields['text'], 'Free on weekends.');
+    });
+
+    testWidgets('Notes: New page makes an Untitled page and opens it', (
+      tester,
+    ) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Notes',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      await tester.tap(find.byKey(const ValueKey('notes-new')));
+      await tester.pumpAndSettle();
+      final made = tools.notes.single;
+      expect(made.title, 'Untitled');
+      expect(find.byKey(ValueKey('note-page-${made.id}')), findsOneWidget);
+    });
+
+    testWidgets('Polls & Questions: Ask the group, the threads beside the '
+        'open one, and voting there', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        group: house(tools: all),
+        tab: 'Polls & Questions',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final poll = await tools.saveList(
+        'groupPoll',
+        pollFields({'name': 'Pizza or pasta?'}),
+      );
+      final pizza = await tools.saveItem(poll, optionFields('Pizza', 0));
+      await tools.saveItem(poll, optionFields('Pasta', 1));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('polls-composer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('polls-start')), findsOneWidget);
+      expect(find.byKey(const ValueKey('polls-ask')), findsOneWidget);
+      // The row says it needs my vote, and the thread is open beside it.
+      expect(find.text('Vote'), findsWidgets);
+      expect(find.byKey(ValueKey('thread-$poll')), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('poll-option-$pizza')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('poll-vote')));
+      await tester.pumpAndSettle();
+      final p = GroupPoll(tools.doc(poll)!, tools.items(poll));
+      expect(p.mine('me').single.fields['option'], pizza);
+      expect(find.text('Change my vote'), findsOneWidget);
+      // Ask the group fills the poll form with what was typed.
+      await tester.enterText(
+        find.byKey(const ValueKey('polls-ask-field')),
+        'Beach or mountains?',
+      );
+      await tester.tap(find.byKey(const ValueKey('polls-start')));
+      await tester.pumpAndSettle();
+      expect(find.text('Start a poll'), findsWidgets);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('poll-question')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'Beach or mountains?',
+      );
+    });
+
+    testWidgets('a question’s replies are chat bubbles, mine on the '
+        'right, and the reply box sends', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        group: house(tools: all),
+        tab: 'Polls & Questions',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final q = await tools.saveList(
+        'groupQuestion',
+        questionFields({'name': 'Who has the ladder?'}),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('question-reply')),
+        'I do.',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('question-send')));
+      await tester.pumpAndSettle();
+      final reply = GroupQuestion(tools.doc(q)!, tools.items(q)).replies.single;
+      expect(reply.fields['text'], 'I do.');
+      final bubble = find.byKey(ValueKey('reply-${reply.id}'));
+      expect(bubble, findsOneWidget);
+      final thread = tester.getRect(find.byKey(ValueKey('thread-card-$q')));
+      final mine = tester.getRect(find.text('I do.'));
+      // Mine sits in the thread's right half.
+      expect(mine.center.dx, greaterThan(thread.center.dx));
+    });
+
+    testWidgets(
+      'Add as shared expense fills the bill, tags its plan, and marks the item Bought with the bill',
+      (tester) async {
+        final (hub, tools) = await pumpScreen(tester, tab: 'Bills');
+        final plan = await tools.saveList('groupPlan', {
+          'name': 'Renovation',
+          'target': '500000',
+          'shareMode': 'equal',
+          'shares': '',
+        });
+        final list = await tools.saveList('groupList', {
+          'name': 'Appliances',
+          'notes': '',
+          'plan': plan,
+        });
+        final fridge = await tools.saveItem(
+          list,
+          thingFields({'name': 'Fridge', 'price': '45999', 'handler': b}),
+        );
+        final context = tester.element(find.byType(SharedScreen));
+        openDemoPage<void>(
+          context,
+          ThingsListPage(hub: hub, group: hub.g, id: list),
+          'shared/list',
+          title: 'Appliances',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(RegExp(r'Ben\sis\shandling\sit')),
+          findsOneWidget,
+        );
+        // No button under each row any more: tick it, then add the ticked
+        // ones as one expense (review 1).
+        expect(find.byKey(ValueKey('thing-bill-$fridge')), findsNothing);
+        await tester.tap(find.byKey(ValueKey('thing-pick-$fridge')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('things-add-picked')));
+        await tester.pumpAndSettle();
+        // A plan's list is paid from the plan's money (review 4): no split.
+        expect(find.text('Spend from the plan'), findsWidgets);
+        final submit = find.byKey(const ValueKey('shared-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(find.text('Part of a plan'), findsOneWidget);
+        expect(find.text('Renovation'), findsOneWidget);
+        expect(find.byKey(const ValueKey('plan-spend-parts')), findsOneWidget);
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        final (_, op, values, _, id) = hub.writer.sent.single;
+        expect(op, 'bill');
+        expect(values['name'], 'Fridge');
+        expect(values['total'], '4599900');
+        expect(values['plan'], plan);
+        expect(values.containsKey('template'), isFalse);
+        final item = tools.item(fridge)!;
+        expect(item.fields['status'], 'bought');
+        expect(item.fields['bill'], id);
+      },
+    );
+
+    // Review 1 of Simpler groups: Plans, a plan's page and a list's page.
+    Map<String, String> planFields(
+      String name, {
+      String target = '10000',
+      String mode = 'equal',
+      String keepers = '',
+    }) => {
+      'name': name,
+      'target': target,
+      'shareMode': mode,
+      'shares': '',
+      'notes': 'For the party.',
+      'keepers': keepers,
+      'keeperMode': 'equal',
+    };
+
+    testWidgets('Plans: the whole card opens the plan, New plan is a card, '
+        'and the list buttons sit in their card', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+        tab: 'Plans',
+      );
+      final plan = await tools.saveList('groupPlan', planFields('Lola'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plans-new')), findsOneWidget);
+      final lists = find.byKey(const ValueKey('lists-table'));
+      for (final key in ['lists-new', 'lists-move']) {
+        expect(
+          find.descendant(of: lists, matching: find.byKey(ValueKey(key))),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+      // The caption is part of the card, not the old tap area.
+      await tester.tap(find.text('For the party.'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GroupPlanPage), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-keepers')), findsOneWidget);
+      expect(tools.doc(plan), isNotNull);
+    });
+
+    testWidgets(
+      'a plan’s page: who keeps the money, and shares not decided yet',
+      (tester) async {
+        final (hub, tools) = await pumpScreen(
+          tester,
+          platform: TargetPlatform.windows,
+          width: 1440,
+        );
+        final plan = await tools.saveList(
+          'groupPlan',
+          planFields('House', target: '', mode: 'later', keepers: '$b=1'),
+        );
+        final context = tester.element(find.byType(SharedScreen));
+        openDemoPage<void>(
+          context,
+          GroupPlanPage(hub: hub, group: hub.g, id: plan),
+          'shared/plan',
+          title: 'House',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Not decided yet'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey('plan-decide-shares')),
+          findsOneWidget,
+        );
+        final keepers = find.byKey(const ValueKey('plan-keepers'));
+        expect(
+          find.descendant(of: keepers, matching: find.textContaining('Ben')),
+          findsWidgets,
+        );
+        // Ben keeps the money, so I can give him a contribution.
+        expect(find.byKey(const ValueKey('plan-contribution')), findsOneWidget);
+        expect(find.textContaining('keeps the money'), findsWidgets);
+      },
+    );
+
+    testWidgets('a list’s page: Priority in the add row, a pill for High, '
+        'and ticked items become one expense', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final list = await tools.saveList('groupList', {
+        'name': 'Party',
+        'notes': '',
+        'plan': '',
+      });
+      final cake = await tools.saveItem(
         list,
-        thingFields({'name': 'Fridge', 'price': '45999', 'handler': b}),
+        thingFields({'name': 'Cake', 'price': '1200', 'priority': 'high'}),
+      );
+      final lechon = await tools.saveItem(
+        list,
+        thingFields({'name': 'Lechon', 'price': '3500'}),
       );
       final context = tester.element(find.byType(SharedScreen));
       openDemoPage<void>(
         context,
         ThingsListPage(hub: hub, group: hub.g, id: list),
         'shared/list',
-        title: 'Appliances',
+        title: 'Party',
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ben is handling it'), findsOneWidget);
-      await tester.tap(find.byKey(ValueKey('thing-bill-$fridge')));
+      expect(find.byKey(const ValueKey('thing-add-priority')), findsOneWidget);
+      expect(find.byKey(const ValueKey('thing-add-unit')), findsNothing);
+      expect(find.text('High priority'), findsOneWidget);
+      expect(find.byKey(const ValueKey('things-table-To buy')), findsOneWidget);
+      expect(find.byKey(const ValueKey('things-add-picked')), findsNothing);
+      await tester.tap(find.byKey(ValueKey('thing-pick-$cake')));
+      await tester.tap(find.byKey(ValueKey('thing-pick-$lechon')));
       await tester.pumpAndSettle();
-      expect(find.text('Add shared expense'), findsWidgets);
+      expect(find.text('Add 2 as a shared expense'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('things-add-picked')));
+      await tester.pumpAndSettle();
       final submit = find.byKey(const ValueKey('shared-submit'));
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
-      expect(find.text('Part of a plan'), findsOneWidget);
-      expect(find.text('Renovation'), findsOneWidget);
       await tester.ensureVisible(submit);
       await tester.tap(submit);
       await tester.pumpAndSettle();
       final (_, op, values, _, id) = hub.writer.sent.single;
       expect(op, 'bill');
-      expect(values['name'], 'Fridge');
-      expect(values['total'], '4599900');
+      expect(values['name'], 'Cake, Lechon');
+      expect(values['total'], '470000');
+      for (final i in [cake, lechon]) {
+        expect(tools.item(i)!.fields['status'], 'bought');
+        expect(tools.item(i)!.fields['bill'], id);
+      }
+    });
+
+    testWidgets('Log a contribution pays the keepers: one payment each, '
+        'split to the centavo, tagged to the plan', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final plan = await tools.saveList(
+        'groupPlan',
+        planFields('Lola', keepers: '$b=1,$c=1'),
+      );
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        SharedPaymentForm(hub: hub, group: hub.g, plan: plan),
+        'shared/editor',
+        title: SharedPaymentForm.title,
+      );
+      await tester.pumpAndSettle();
+      // Nobody to choose: the money goes to the keepers.
+      expect(find.text('Goes to Ben and Lola'), findsOneWidget);
+      expect(find.byKey(const ValueKey('native-recipient')), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('native-amount')),
+        '100.01',
+      );
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const ValueKey('shared-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final sent = hub.writer.sent;
+      expect(sent, hasLength(2));
+      expect(
+        {for (final x in sent) x.$3['recipient']: x.$3['amount']},
+        {b: '5001', c: '5000'},
+      );
+      for (final (_, op, values, _, id) in sent) {
+        expect(op, 'report');
+        expect(values['plan'], plan);
+        expect(values['sender'], a);
+        expect(id, isNotNull);
+      }
+      // One id per payment, so a repeat asks about the same two.
+      expect(sent[0].$5, isNot(sent[1].$5));
+    });
+
+    // Review 3 of Simpler groups.
+    testWidgets('who keeps the money is a table: each keeper, their share, '
+        'what they received, spent and have now', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final plan = await tools.saveList(
+        'groupPlan',
+        planFields('Lola', keepers: '$a=1,$b=1'),
+      );
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: plan),
+        'shared/plan',
+        title: 'Lola',
+      );
+      await tester.pumpAndSettle();
+      final table = find.byKey(const ValueKey('plan-keepers-table'));
+      expect(table, findsOneWidget);
+      for (final label in const [
+        'Keeper',
+        'Share',
+        'Received',
+        'Spent on the plan',
+        'Has now',
+        'Together',
+      ]) {
+        expect(
+          find.descendant(of: table, matching: find.text(label)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      expect(
+        find.descendant(of: table, matching: find.text('50%')),
+        findsNWidgets(2),
+      );
+      expect(find.textContaining('split equally (50% each)'), findsOneWidget);
+    });
+
+    testWidgets('a contribution can go to one keeper only', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final plan = await tools.saveList(
+        'groupPlan',
+        planFields('Lola', keepers: '$b=1,$c=1'),
+      );
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        SharedPaymentForm(hub: hub, group: hub.g, plan: plan),
+        'shared/editor',
+        title: SharedPaymentForm.title,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Who gets it?'), findsOneWidget);
+      await tester.tap(find.text('One of them'));
+      await tester.pumpAndSettle();
+      expect(find.text('Goes to Ben'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('native-amount')),
+        '500',
+      );
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const ValueKey('shared-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final sent = hub.writer.sent.single;
+      expect(sent.$3['recipient'], b);
+      expect(sent.$3['amount'], '50000');
+      expect(sent.$3['plan'], plan);
+    });
+
+    testWidgets(
+      'Tasks: Priority and Status columns, lined up with the header',
+      (tester) async {
+        final (_, tools) = await pumpScreen(
+          tester,
+          tab: 'Tasks',
+          platform: TargetPlatform.windows,
+          width: 1440,
+        );
+        await tools.saveTask({
+          'title': 'Call the plumber',
+          'assignee': a,
+          'due': '2026-11-20',
+          'priority': 'high',
+        });
+        await tools.saveTask({'title': 'Order the cake', 'assignee': b});
+        await tester.pumpAndSettle();
+        expect(find.text('Priority'), findsWidgets);
+        expect(find.text('Status'), findsOneWidget);
+        expect(find.text('High'), findsOneWidget);
+        expect(find.text('Medium'), findsWidgets);
+        double left(Finder f) => tester.getTopLeft(f).dx;
+        final header = left(find.text('Assigned to').last);
+        expect(left(find.text('You').first), closeTo(header, 1));
+        expect(left(find.text('Ben').first), closeTo(header, 1));
+      },
+    );
+
+    testWidgets('Ask the group keeps what was typed when the form is '
+        'cancelled, and a poll option can be removed', (tester) async {
+      await pumpScreen(
+        tester,
+        group: house(tools: all),
+        tab: 'Polls & Questions',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('polls-ask-field')),
+        'Beach or mountains?',
+      );
+      await tester.tap(find.byKey(const ValueKey('polls-start')));
+      await tester.pumpAndSettle();
+      // A third option, then take it off again.
+      await tester.tap(find.byKey(const ValueKey('poll-add-option')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('poll-option-field-2')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('poll-option-remove-2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('poll-option-field-2')), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('polls-ask-field')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'Beach or mountains?',
+      );
+    });
+
+    testWidgets('a note shows a picture inside its text, and links, '
+        'pictures and files under their own headings', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Notes',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      const gate = '40000000-0000-4000-8000-000000000001.png';
+      const quote = '40000000-0000-4000-8000-000000000003.pdf';
+      final id = await tools.saveNote({
+        'title': 'Gate',
+        'text': 'It sticks:\n[file:$gate]\nThat’s all.',
+        'links': 'https://example.com/a',
+        'files':
+            '$gate|48000|Gate.png\n40000000-0000-4000-8000-000000000002.png|10|Other.png\n$quote|612|Quote.pdf',
+      });
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('note-page-$id')), findsOneWidget);
+      expect(find.byKey(const ValueKey('note-inline-$gate')), findsOneWidget);
+      expect(find.text('LINKS'), findsOneWidget);
+      expect(find.text('PICTURES'), findsOneWidget);
+      expect(find.text('FILES'), findsOneWidget);
+      // The picture in the text isn't shown again below it.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-files')),
+          matching: find.byKey(
+            const ValueKey('file-40000000-0000-4000-8000-000000000001'),
+          ),
+        ),
+        findsNothing,
+      );
+    });
+
+    // Review 4: plan money.
+    testWidgets('a keeper logs their own contribution, and the table shows '
+        'what each should hold and what’s still to come', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final plan = await tools.saveList(
+        'groupPlan',
+        planFields('Lola', keepers: '$a=1,$b=1'),
+      );
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: plan),
+        'shared/plan',
+        title: 'Lola',
+      );
+      await tester.pumpAndSettle();
+      final table = find.byKey(const ValueKey('plan-keepers-table'));
+      for (final label in const ['Should hold', 'Still to come']) {
+        expect(
+          find.descendant(of: table, matching: find.text(label)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      // ₱10,000 split equally between two keepers: ₱5,000 each.
+      expect(
+        find.descendant(of: table, matching: find.text('₱5000.00')),
+        findsNWidgets(4),
+      );
+      await tester.tap(find.byKey(const ValueKey('plan-own-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('tool-amount')),
+          matching: find.byType(TextField),
+        ),
+        '2000',
+      );
+      await tester.tap(find.text('Log it'));
+      await tester.pumpAndSettle();
+      final own = tools.docs('groupPlanOwn').single;
+      expect(own.fields['plan'], plan);
+      expect(tools.items(own.id).single.fields['amount'], '2000.00');
+      // Still to come for me: ₱5,000 less my own ₱2,000.
+      expect(
+        find.descendant(of: table, matching: find.text('₱3000.00')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Spend from the plan: one expense paid by the keeper, split '
+        'by the planned shares, no split step', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final plan = await tools.saveList('groupPlan', {
+        ...planFields('Lola', keepers: '$b=1'),
+        'shares': '$a=3000.00,$b=2000.00,$c=5000.00',
+        'shareMode': 'exact',
+      });
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: plan),
+        'shared/plan',
+        title: 'Lola',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('plan-spend')));
+      await tester.pumpAndSettle();
+      expect(find.text('Split between'), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('native-name')), 'Cake');
+      await tester.enterText(
+        find.byKey(const ValueKey('native-total')),
+        '1000',
+      );
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const ValueKey('shared-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final (_, op, values, _, _) = hub.writer.sent.single;
+      expect(op, 'bill');
       expect(values['plan'], plan);
-      expect(values.containsKey('template'), isFalse);
-      final item = tools.item(fridge)!;
-      expect(item.fields['status'], 'bought');
-      expect(item.fields['bill'], id);
+      expect(values['method'], 'exact');
+      // Ben keeps the money, so Ben paid it all.
+      expect((values['paid'] as Map)[b], '100000');
+      expect(values['shares'], {a: '30000', b: '20000', c: '50000'});
+    });
+
+    // Review 5: how it's worked out, the plan table's swipe, the note
+    // toolbar and phone buttons.
+    testWidgets(
+      'an ⓘ opens how it’s worked out, with Why? and See every step',
+      (tester) async {
+        await pumpScreen(tester);
+        final info = find.byKey(const ValueKey('formula-info-Where you stand'));
+        await tester.ensureVisible(info);
+        await tester.tap(info);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('How it’s worked out · Where you stand'),
+          findsOneWidget,
+        );
+        expect(find.text('Owed to you − You owe'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('formula-why-Overall')));
+        await tester.pumpAndSettle();
+        expect(find.text('Hide why'), findsOneWidget);
+        final all = find.byKey(const ValueKey('formula-see-all'));
+        await tester.ensureVisible(all);
+        await tester.tap(all);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('How it’s worked out · Where you stand'),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('a plan’s Progress explains itself, and a swipe on its table '
+        'changes the view', (tester) async {
+      final (hub, tools) = await pumpScreen(tester);
+      final plan = await tools.saveList('groupPlan', planFields('Lola'));
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: plan),
+        'shared/plan',
+        title: 'Lola',
+      );
+      await tester.pumpAndSettle();
+      final info = find.byKey(const ValueKey('formula-info-Progress'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · Progress'), findsOneWidget);
+      expect(
+        find.text('Confirmed contributions + keepers’ own'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      const split = 'What’s still to buy, and what’s been spent';
+      const every = 'Every item on its lists, and its expenses';
+      final empty = find.text('Nothing in it yet');
+      await tester.ensureVisible(empty);
+      await tester.pumpAndSettle();
+      expect(find.text(split), findsOneWidget);
+      await tester.fling(empty, const Offset(-Space.xxxl * 2, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text(every), findsOneWidget);
+      await tester.fling(
+        find.text('Nothing in it yet'),
+        const Offset(Space.xxxl * 2, 0),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(split), findsOneWidget);
+    });
+
+    testWidgets('the note toolbar keeps writing going when pressed, with a '
+        'picture already in the note', (tester) async {
+      final (_, tools) = await pumpScreen(
+        tester,
+        tab: 'Notes',
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      const gate = '40000000-0000-4000-8000-000000000001.png';
+      await tools.saveNote({
+        'title': 'Gate',
+        'text': 'It sticks:\n[file:$gate]',
+        'files': '$gate|48000|Gate.png',
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-read')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-body')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('note-tool-heading')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-tool-bullet')));
+      await tester.pumpAndSettle();
+      // Still writing: the toolbar is part of the text's tap region.
+      final body = tester.widget<TextField>(
+        find.byKey(const ValueKey('note-body')),
+      );
+      // The picture's line stays whole, and the bullet took the heading's
+      // place: one mark per line.
+      final lines = body.controller!.text.split('\n');
+      expect(lines, contains('[file:$gate]'));
+      expect(lines.where((l) => l.startsWith('- ')), hasLength(1));
+      expect(lines.where((l) => l.startsWith('# ')), isEmpty);
+      final insert = tester.widget<AppIconButton>(
+        find.byKey(const ValueKey('note-insert-file')),
+      );
+      expect(insert.onPressed, isNotNull);
+    });
+
+    testWidgets('a phone’s group buttons are at most 40 tall', (tester) async {
+      Iterable<double> heights() => [
+        for (final m
+            in find
+                .descendant(
+                  of: find.byType(SharedScreen),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is ButtonStyleButton,
+                  ),
+                )
+                .evaluate())
+          tester
+              .getSize(
+                find
+                    .descendant(
+                      of: find.byWidget(m.widget),
+                      matching: find.byType(Material),
+                    )
+                    .first,
+              )
+              .height,
+      ];
+      await pumpScreen(tester, tab: 'Plans');
+      final phone = heights();
+      expect(phone, isNotEmpty);
+      for (final h in phone) {
+        expect(h, lessThanOrEqualTo(Space.xxxl - Space.sm));
+      }
+    });
+
+    // Review 6.
+    testWidgets('a phone puts New plan first, tinted', (tester) async {
+      final (_, tools) = await pumpScreen(tester, tab: 'Plans');
+      final plan = await tools.saveList('groupPlan', planFields('Lola'));
+      await tester.pumpAndSettle();
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(top('plans-new'), lessThan(top('plans-card-$plan')));
+      expect(
+        tester
+            .widget<OverviewCard>(find.byKey(const ValueKey('plans-new')))
+            .accent,
+        isTrue,
+      );
     });
   });
 }

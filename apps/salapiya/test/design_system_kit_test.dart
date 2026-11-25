@@ -1428,4 +1428,127 @@ void main() {
       });
     }
   });
+
+  // Review 6 of Simpler groups.
+  testWidgets('ListEnd paints no patch behind its words, so a tinted card '
+      'shows none', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        const SurfaceCard(accent: true, child: ListEnd()),
+        platform: TargetPlatform.android,
+      ),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ListEnd),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(ListEnd), matching: find.byType(Divider)),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('an info button beside a card title leaves the header as tall '
+      'as without it, and still takes a tap', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      harness(
+        Column(
+          children: [
+            const OverviewCard(
+              key: ValueKey('plain'),
+              title: 'Progress',
+              caption: 'A caption',
+              child: SizedBox(height: Space.md),
+            ),
+            OverviewCard(
+              key: const ValueKey('with-info'),
+              title: 'Progress',
+              caption: 'A caption',
+              info: () => opened++,
+              child: const SizedBox(height: Space.md),
+            ),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('with-info'))).height,
+      tester.getSize(find.byKey(const ValueKey('plain'))).height,
+    );
+    await tester.tap(find.byKey(const ValueKey('formula-info-Progress')));
+    expect(opened, 1);
+  });
+
+  testWidgets('hovering and clicking a card title info button on Windows '
+      'throws nothing', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      harness(
+        OverviewCard(
+          title: 'Progress',
+          caption: 'A caption',
+          info: () => opened++,
+          child: const SizedBox(height: Space.md),
+        ),
+      ),
+    );
+    final button = find.byKey(const ValueKey('formula-info-Progress'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(button));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    await tester.tap(button, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(opened, 1);
+  });
+
+  testWidgets('a two-line row centres its amount on the row, beside the '
+      'chevron, and its text wraps in its own column', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        AdaptiveRow(
+          key: const ValueKey('row'),
+          title: 'Car repair',
+          subtitle: '23 Nov 2026\nNico paid, your part 2,000.00',
+          amountUp: true,
+          trailing: const MoneyAmount('6,000.00'),
+          onTap: () {},
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final row = tester.getRect(find.byKey(const ValueKey('row')));
+    final amount = tester.getRect(find.byType(MoneyAmount));
+    final chevron = tester.getRect(find.byIcon(Icons.chevron_right));
+    expect((amount.center.dy - row.center.dy).abs(), lessThan(1));
+    expect((amount.center.dy - chevron.center.dy).abs(), lessThan(1));
+    final words = tester.getRect(find.text('Car repair'));
+    expect(words.right, lessThanOrEqualTo(amount.left));
+  });
+
+  testWidgets('the info button keeps a gap from its title', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        OverviewCard(
+          title: 'Progress',
+          info: () {},
+          child: const SizedBox(height: Space.md),
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final title = tester.getRect(find.text('Progress'));
+    final icon = tester.getRect(find.byIcon(Icons.info_outline));
+    expect(icon.left - title.right, greaterThanOrEqualTo(Space.sm));
+    expect((icon.center.dy - title.center.dy).abs(), lessThan(1));
+  });
 }

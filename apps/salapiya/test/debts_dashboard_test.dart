@@ -380,7 +380,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      // A two-line row: the amount on the name's line, the status in words.
+      // A two-line row: the amount centred on the row in its own column
+      // (since 26 November), the status in words.
       final row = find.byKey(
         ValueKey(
           'row-debt-${overviewDebtProgress(demoSample(civilToday()), civilToday()).first.debt.actionId}',
@@ -392,8 +393,12 @@ void main() {
         matching: find.byType(MoneyAmount),
       );
       expect(
-        (tester.getTopLeft(amount).dy - tester.getTopLeft(name).dy).abs(),
-        lessThan(Space.sm),
+        (tester.getCenter(amount).dy - tester.getCenter(row).dy).abs(),
+        lessThan(1),
+      );
+      expect(
+        tester.getTopRight(name).dx,
+        lessThanOrEqualTo(tester.getTopLeft(amount).dx),
       );
       expect(
         find.descendant(of: row, matching: find.byType(StatusPill)),

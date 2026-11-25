@@ -5,6 +5,7 @@ import '../design_system/theme.dart';
 import 'shared_bills_tab.dart' show StandingWords;
 import 'shared_data.dart';
 import 'shared_header.dart';
+import 'shared_people_data.dart' show pairTotals;
 
 /// "Which group do you want to open?" The first thing Shared Expenses shows
 /// with two or more active groups, unless the user has a default. Each group
@@ -226,6 +227,24 @@ class _GroupCard extends StatelessWidget {
             const SizedBox(height: Space.xs),
             StandingWords(standing.kind),
           ],
+          // The summary's own lines (Simpler groups): what I owe and what
+          // I'm owed in this group, which add up to the figure above.
+          if (source.complete && g.complete)
+            () {
+              final t = pairTotals(
+                pairsWithMe(g, g.participant(source.actor ?? '')),
+              );
+              return t.owe == BigInt.zero && t.owed == BigInt.zero
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: Space.xs),
+                      child: Text(
+                        'You owe ${source.amount(t.owe)} · owed ${source.amount(t.owed)}',
+                        key: ValueKey('group-lines-${g.id}'),
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                    );
+            }(),
           if (row.toConfirm > 0 || isDefault) ...[
             const SizedBox(height: Space.sm),
             Wrap(

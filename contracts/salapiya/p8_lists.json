@@ -32,15 +32,27 @@
     },
     "groupTasks": {
       "list": {"name": "Tasks"},
-      "item": {"title": "Call the electrician", "assignee": "", "due": "2026-11-20", "notes": "", "position": "0"}
+      "item": {"title": "Call the electrician", "assignee": "", "due": "2026-11-20", "notes": "", "position": "0", "priority": "high"}
     },
     "groupNotes": {
       "list": {"name": "Notes"},
-      "item": {"title": "Contractor", "text": "Mang Jun, 0917 000 0000", "links": "https://example.com/a\nhttps://example.com/b", "pinned": "true"}
+      "item": {"title": "Contractor", "text": "Mang Jun, 0917 000 0000", "links": "https://example.com/a\nhttps://example.com/b", "pinned": "true", "files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|20480|gate.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f31.pdf|102400|Quote.pdf"}
     },
     "groupPlan": {
-      "list": {"name": "Renovation", "target": "500000", "shareMode": "equal", "shares": ""},
+      "list": {"name": "Renovation", "target": "500000", "shareMode": "equal", "shares": "", "notes": "", "keepers": "", "keeperMode": "equal"},
       "item": {"name": "Materials", "amount": "200000", "position": "0"}
+    },
+    "groupPlanOwn": {
+      "list": {"plan": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f40"},
+      "item": {"amount": "3333.33", "date": "2026-11-20", "notes": ""}
+    },
+    "groupPoll": {
+      "list": {"name": "Where do we hold the party?", "details": "", "multi": "false", "shown": "true", "closes": "2026-11-30", "round": "1", "files": ""},
+      "item": {"type": "option", "name": "Tita Rosa's house", "option": "", "round": "", "what": "", "before": "", "after": "", "position": "0", "files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|20480|house.png"}
+    },
+    "groupQuestion": {
+      "list": {"name": "Who has the ladder?", "details": "", "answer": "", "files": ""},
+      "item": {"type": "reply", "text": "It's at Tita Rosa's.", "about": "", "what": "", "before": "", "after": "", "files": ""}
     },
     "billTemplate": {
       "list": {"title": "Rent", "amount": "18000", "payer": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23", "split": "equal", "repeat": "monthly", "day": "5", "category": "Bills", "notes": "", "start": "2026-11-01", "shares": ""}
@@ -110,9 +122,28 @@
     {"kind": "groupNotes", "target": "item", "set": {"text": {"repeat": "t", "times": 5000}}, "ok": true},
     {"kind": "groupNotes", "target": "item", "set": {"links": "https://e.com/1\nhttps://e.com/2\nhttps://e.com/3\nhttps://e.com/4\nhttps://e.com/5\nhttps://e.com/6\nhttps://e.com/7\nhttps://e.com/8\nhttps://e.com/9\nhttps://e.com/10\nhttps://e.com/11"}, "ok": false},
     {"kind": "groupNotes", "target": "item", "set": {"pinned": "yes"}, "ok": false},
+    {"kind": "groupTasks", "target": "item", "set": {"priority": "low"}, "ok": true},
+    {"kind": "groupPlanOwn", "target": "item", "set": {"amount": "abc"}, "ok": false},
+    {"kind": "groupPlanOwn", "target": "item", "set": {"date": ""}, "ok": false},
+    {"kind": "groupPlanOwn", "target": "list", "set": {"plan": "x"}, "ok": false},
+    {"kind": "groupTasks", "target": "item", "set": {"priority": "medium"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": ""}, "ok": true},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|5242880|big.png"}, "ok": true},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|5242881|big.png"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.exe|10|run.exe"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|10|a|b.png"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|0|a.png"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|10|"}, "ok": false},
+    {"kind": "groupNotes", "target": "item", "set": {"files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f00.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f01.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f02.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f03.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f04.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f05.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f06.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f07.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f08.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f09.png|10|a.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f10.png|10|a.png"}, "ok": false},
     {"kind": "groupPlan", "target": "list", "set": {"shares": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=1000.50,6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23=2000"}, "ok": true},
     {"kind": "groupPlan", "target": "list", "set": {"shares": "abc=1"}, "ok": false},
     {"kind": "groupPlan", "target": "list", "set": {"shareMode": "pool"}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"shareMode": "later", "shares": ""}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"keepers": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=1,6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23=1", "keeperMode": "equal"}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"keepers": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=60,6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23=40", "keeperMode": "percent"}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"keepers": "kuya=1"}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"keeperMode": "later"}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"keeperMode": ""}, "ok": false},
     {"kind": "billTemplate", "target": "list", "set": {"repeat": "weekly", "day": "7"}, "ok": true},
     {"kind": "billTemplate", "target": "list", "set": {"repeat": "weekly", "day": "8"}, "ok": false},
     {"kind": "billTemplate", "target": "list", "set": {"day": "32"}, "ok": false},
@@ -124,6 +155,22 @@
     {"kind": "billTemplate", "target": "list", "set": {"shares": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=9000,6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23=9000"}, "ok": true},
     {"kind": "billTemplate", "target": "list", "set": {"shares": "Rent=9000"}, "ok": false},
     {"kind": "billTemplate", "target": "list", "set": {"shares": null}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"target": ""}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"notes": {"repeat": "d", "times": 5000}}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"notes": {"repeat": "d", "times": 5001}}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"notes": null}, "ok": false},
+    {"kind": "groupPoll", "target": "list", "set": {"multi": "yes"}, "ok": false},
+    {"kind": "groupPoll", "target": "list", "set": {"closes": ""}, "ok": true},
+    {"kind": "groupPoll", "target": "list", "set": {"round": "0"}, "ok": false},
+    {"kind": "groupPoll", "target": "list", "set": {"shown": null}, "ok": false},
+    {"kind": "groupPoll", "target": "item", "set": {"type": "vote", "name": "", "option": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f25", "round": "1"}, "ok": true},
+    {"kind": "groupPoll", "target": "item", "set": {"type": "ballot"}, "ok": false},
+    {"kind": "groupPoll", "target": "item", "set": {"type": "change", "what": "options", "before": "Restaurant", "after": "Beach"}, "ok": true},
+    {"kind": "groupPoll", "target": "item", "set": {"what": "answered"}, "ok": false},
+    {"kind": "groupQuestion", "target": "list", "set": {"answer": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f26"}, "ok": true},
+    {"kind": "groupQuestion", "target": "list", "set": {"answer": "first reply"}, "ok": false},
+    {"kind": "groupQuestion", "target": "item", "set": {"type": "change", "what": "reply", "about": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f27"}, "ok": true},
+    {"kind": "groupQuestion", "target": "item", "set": {"what": "closed"}, "ok": false},
     {"kind": "unknown", "target": "list", "set": {}, "ok": false}
   ]
 }

@@ -1,10 +1,14 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import '../app/overview_data.dart' show addCivilDays;
 import '../app/overview_demo.dart' show demoSample;
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import '../prototype/scenarios.dart';
+import 'group_files.dart';
+import 'group_polls_data.dart';
 import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -44,8 +48,36 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
       'target': '10000',
       'shareMode': 'equal',
       'shares': '$_amihan=3333.34,$_nico=3333.33,$_tala=3333.33',
+      'notes': 'Dinner and a small party at Tita Rosa’s for Lola’s 80th.',
+      // You and Nico keep the money, split evenly (R13).
+      'keepers': '$_amihan=1,$_nico=1',
+      'keeperMode': 'equal',
     },
     id: demoPlanId,
+    by: user(_nico),
+  );
+  // My own contribution as one of its keepers (review 4, R16): already with
+  // me, so it's a record on the plan, not a payment.
+  final ownList = m.seedList('groupPlanOwn', {
+    'plan': demoPlanId,
+  }, by: user(_amihan));
+  m.seedItem(ownList, {
+    'amount': '2000',
+    'date': day(-6),
+    'notes': 'From my November salary',
+  }, by: user(_amihan));
+  // A plan still being worked out: no target, shares not decided (R13).
+  m.seedList(
+    'groupPlan',
+    {
+      'name': 'House repairs',
+      'target': '',
+      'shareMode': 'later',
+      'shares': '',
+      'notes': 'The roof and the gate, before the rains.',
+      'keepers': '$_nico=1',
+      'keeperMode': 'equal',
+    },
     by: user(_nico),
   );
   for (final (i, (name, amount)) in const [
@@ -131,15 +163,20 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     );
   }
   final tasks = m.seedList('groupTasks', const {'name': 'Tasks'});
-  for (final (title, who, due, done) in [
-    ('Call the plumber', _amihan, day(-1), false),
-    ('Order the cake', _tala, day(2), false),
-    ('Pick up Lola', '', day(5), false),
-    ('Book the venue', _nico, day(-2), true),
+  for (final (title, who, due, done, priority) in [
+    ('Call the plumber', _amihan, day(-1), false, 'high'),
+    ('Order the cake', _tala, day(2), false, 'normal'),
+    ('Pick up Lola', '', day(5), false, 'low'),
+    ('Book the venue', _nico, day(-2), true, 'normal'),
   ]) {
     m.seedItem(
       tasks,
-      taskFields({'title': title, 'assignee': who, 'due': due}),
+      taskFields({
+        'title': title,
+        'assignee': who,
+        'due': due,
+        'priority': priority,
+      }),
       by: user(_nico),
       done: done,
     );
@@ -149,9 +186,11 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     notes,
     noteFields({
       'title': 'Plumber',
-      'text': 'Mang Ben, 0917 555 0134. Free on weekends.',
+      'text':
+          '# Mang Ben\n0917 555 0134. Free on weekends.\n- Fixed the sink in March\n\n# The gate\nIt sticks at the bottom hinge:\n[file:${_gate.object}]\n[ ] Ask about the gate\n[x] Get a quote',
       'links': 'https://example.com/mang-ben',
       'pinned': 'true',
+      'files': writeFiles([_gate, _quote]),
     }),
     by: user(_nico),
   );
@@ -162,6 +201,64 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
       'text': 'Tita Rosa, Tito Jun, the Santos family, Lola’s church friends.',
     }),
     by: user(_tala),
+  );
+  // Polls & Questions (Simpler groups): a poll Amihan hasn't voted on, so it
+  // shows in Needs you, and a question Tala answered. Their change rows are
+  // seeded as the server writes them.
+  final poll = m.seedList('groupPoll', {
+    'name': 'Where do we hold Lola’s party?',
+    'details': 'Saturday the 12th, lunch.',
+    'multi': 'false',
+    'shown': 'true',
+    'closes': day(5),
+    'round': '1',
+    'files': '',
+  }, by: user(_nico));
+  m.seedItem(poll, {
+    'type': 'change',
+    'name': '',
+    'option': '',
+    'round': '',
+    'what': 'started',
+    'before': '',
+    'after': '',
+    'position': '',
+    'files': '',
+  }, by: user(_nico));
+  final rosa = m.seedItem(
+    poll,
+    optionFields('Tita Rosa’s house', 0, files: _venue.line),
+    by: user(_nico),
+  );
+  m.seedItem(
+    poll,
+    optionFields('A restaurant', 1),
+    by: user(_nico),
+  );
+  m.seedItem(poll, voteFields(rosa, '1'), by: user(_nico));
+  m.seedItem(poll, voteFields(rosa, '1'), by: user(_tala));
+  final ladder = m.seedList('groupQuestion', {
+    'name': 'Who has the ladder?',
+    'details': '',
+    'answer': '',
+    'files': '',
+  }, by: user(_tala));
+  m.seedItem(ladder, {
+    'type': 'change',
+    'text': '',
+    'about': '',
+    'what': 'asked',
+    'before': '',
+    'after': '',
+    'files': '',
+  }, by: user(_tala));
+  m.seedItem(
+    ladder,
+    replyFields(
+      'It’s at Tita Rosa’s, behind the gate.',
+      files: _gate.line,
+    ),
+    by: user(_nico),
   );
   m.seedList('billTemplate', {
     'title': 'Home internet',
@@ -179,6 +276,71 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
 }
 
 const demoNewGroupId = '20000000-0000-4000-8000-000000000005';
+
+// The demo's attachments (R14): two pictures drawn on first read and a
+// small PDF, kept in memory like the rest of the sample.
+const _gate = GroupFile(
+  id: '40000000-0000-4000-8000-000000000001',
+  ext: 'png',
+  bytes: 48000,
+  name: 'Gate.png',
+);
+const _venue = GroupFile(
+  id: '40000000-0000-4000-8000-000000000002',
+  ext: 'png',
+  bytes: 52000,
+  name: 'Tita Rosa’s garden.png',
+);
+const _quote = GroupFile(
+  id: '40000000-0000-4000-8000-000000000003',
+  ext: 'pdf',
+  bytes: 612,
+  name: 'Quote from Mang Ben.pdf',
+);
+
+/// The demo's store, with its sample files.
+MemoryAttachments demoAttachments() => MemoryAttachments(
+  seeded: {
+    _gate.object: () => _drawn(0xFF6B8F71, 0xFF2F4A35),
+    _venue.object: () => _drawn(0xFFE0A458, 0xFF8C5A2B),
+    _quote.object: () async => Uint8List.fromList(utf8.encode(_samplePdf)),
+  },
+);
+
+/// A plain sample picture: a band of two colours and a circle.
+Future<Uint8List> _drawn(int top, int bottom) async {
+  const w = 480.0, h = 320.0;
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  final paint = ui.Paint()
+    ..shader = ui.Gradient.linear(
+      const ui.Offset(0, 0),
+      const ui.Offset(0, h),
+      [ui.Color(top), ui.Color(bottom)],
+    );
+  canvas.drawRect(const ui.Rect.fromLTWH(0, 0, w, h), paint);
+  canvas.drawCircle(
+    const ui.Offset(w * 0.7, h * 0.35),
+    h * 0.18,
+    ui.Paint()..color = ui.Color(top).withValues(alpha: 0.6),
+  );
+  final image = await recorder.endRecording().toImage(w.toInt(), h.toInt());
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return data!.buffer.asUint8List();
+}
+
+const _samplePdf = '''%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
+4 0 obj << /Length 58 >> stream
+BT /F1 18 Tf 24 72 Td (Quote: gate repair, P4,500) Tj ET
+endstream endobj
+5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+trailer << /Root 1 0 R >>
+%%EOF
+''';
 
 class _Group {
   _Group(
@@ -642,7 +804,7 @@ List<SharedGroup> demoSharedGroups(String today, {bool empty = false}) {
   home.log('invite', -30, home.nextId);
   // A shared space (0.8): every tool on, and Lola's party as a plan with two
   // of its bills and Tala's ₱400 tagged to it. Tags change no balance.
-  home.data['tools'] = ['lists', 'tasks', 'plan', 'notes'];
+  home.data['tools'] = ['lists', 'tasks', 'plan', 'notes', 'polls'];
   for (final b in (home.data['bills'] as Map).values) {
     final last = (b['revisions'] as List).last as Map;
     if (const ['Dinner for Lola', 'Party supplies'].contains(last['name'])) {

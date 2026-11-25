@@ -118,7 +118,7 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
           ? EmptyState(
               icon: Icons.history,
               title: g.complete ? 'Nothing here yet' : 'No history here',
-              message: g.complete ? 'What happens in this group shows here.' : 'You’ve left this group. Your earlier bills and payments are on Bills and Payments.',
+              message: g.complete ? 'What happens in this group shows here.' : 'You’ve left this group. Your earlier expenses and payments are on Home and Payments.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -306,7 +306,7 @@ class _SharedHistoryPageState extends State<SharedHistoryPage> {
         as: source.today,
         empty: rows.isEmpty,
         stats: [
-          (label: 'Bills', value: '${count(HistoryKind.bill)}', detail: null),
+          (label: 'Expenses', value: '${count(HistoryKind.bill)}', detail: null),
           (
             label: 'Payments',
             value: '${count(HistoryKind.payment)}',

@@ -120,40 +120,11 @@ class SharedHeader extends StatelessWidget {
       onAbout: onAbout,
     );
     if (android) {
-      final pill = toConfirm == 0
-          ? null
-          : Semantics(
-              container: true,
-              onTap: onToConfirm,
-              button: true,
-              label: '$toConfirm to confirm. Open Payments',
-              excludeSemantics: true,
-              child: Pressable(
-                key: const ValueKey('shared-to-confirm'),
-                onTap: onToConfirm,
-                child: StatusPill(
-                  '$toConfirm to confirm',
-                  icon: Icons.how_to_reg_outlined,
-                  tone: PillTone.warning,
-                ),
-              ),
-            );
-      // Centred like the profile sheet's top (picked 24 November): the
-      // group's picture, its name with ⌄ (a tap changes group), then its
-      // people and bills, and anything to confirm.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          switcher,
-          Text(
-            groupFacts(g),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: CraftTheme.of(context).secondary),
-          ),
-          if (pill != null) ...[const SizedBox(height: Space.xs), pill],
-        ],
-      );
+      // One compact row (Simpler groups, picked 25 November), so the
+      // summary fits above the fold: the group's initial, its name with ⌄
+      // (one target that changes group), and its people. What's to confirm
+      // is the summary's Needs you line now, so the pill isn't here.
+      return Align(alignment: AlignmentDirectional.centerStart, child: switcher);
     }
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
@@ -438,26 +409,30 @@ class _GroupSwitcher extends StatelessWidget {
             horizontal: Space.sm,
             vertical: Space.xs,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GroupInitial(group.name, size: Space.xxxl),
-              const SizedBox(height: Space.xs),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      group.name,
-                      textAlign: TextAlign.center,
-                      style: text.titleMedium,
-                    ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: Space.target),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GroupInitial(group.name, size: Space.xxl),
+                const SizedBox(width: Space.sm),
+                // At 200% text the people wrap under the name; nothing is cut.
+                Flexible(
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(group.name, style: text.titleMedium),
+                      Text(
+                        '  ·  ${group.people.length} ${group.people.length == 1 ? 'person' : 'people'}',
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: Space.xs),
-                  Icon(Icons.expand_more, size: Space.lg, color: c.primary),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(width: Space.xs),
+                Icon(Icons.expand_more, size: Space.lg, color: c.primary),
+              ],
+            ),
           ),
         ),
       );
