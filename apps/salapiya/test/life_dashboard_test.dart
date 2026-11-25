@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/overview_dashboard.dart';
+import 'package:salapiya/app/overview_home.dart' show todayRows;
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
@@ -1024,10 +1025,7 @@ void main() {
       // Overdue lists Life's own things; money dues are one row to Debts
       // (the demo has an overdue debt).
       expect(overdue, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('life-overdue-money')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('life-overdue-money')), findsOneWidget);
       if (overdue.evaluate().isNotEmpty) {
         expect(
           find.descendant(of: overdue, matching: find.byType(MoneyAmount)),
@@ -1064,7 +1062,10 @@ void main() {
       expect(side.dy, month.dy);
     });
 
-    testWidgets('Next up closes with a link to the Calendar', (tester) async {
+    // Next up in Life became Summary's Today card (milestone 13).
+    testWidgets('Today lists what Life has today, without money dues', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await app(
@@ -1077,18 +1078,28 @@ void main() {
         platform: windows,
         width: 1440,
       );
-      final card = find.byKey(const ValueKey('overview-life'));
+      final card = find.byKey(const ValueKey('overview-today'));
+      expect(card, findsOneWidget);
+      final rows = todayRows(
+        lifeSource(tester.element(find.byType(OverviewDashboard)), session),
+      );
+      expect(rows.where((r) => r.money), isEmpty);
+      // The same sample as the Calendar, in plain words.
+      for (final r in rows.take(4)) {
+        expect(
+          find.descendant(of: card, matching: find.text(r.title)),
+          findsWidgets,
+          reason: r.title,
+        );
+      }
       expect(
         find.descendant(
           of: card,
-          matching: find.textContaining('more on the Calendar'),
+          matching: find.text(
+            'Reminders of your records. Salapiya doesn’t pay anything.',
+          ),
         ),
-        findsOneWidget,
-      );
-      // The same sample as the Calendar, in plain words.
-      expect(
-        find.descendant(of: card, matching: find.text('Call the insurer')),
-        findsOneWidget,
+        findsNothing,
       );
     });
 

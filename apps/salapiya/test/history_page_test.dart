@@ -254,6 +254,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      // One chevron: the row's own (two once, 26 November).
+      expect(
+        find.descendant(
+          of: key('money-needs-you'),
+          matching: find.byIcon(Icons.chevron_right),
+        ),
+        findsOneWidget,
+      );
       await tapKey(tester, 'money-needs-you');
       expect(find.text('Notifications'), findsWidgets);
       expect(find.text('1 payment to confirm'), findsOneWidget);

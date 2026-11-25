@@ -1237,6 +1237,13 @@ class GroupTaskDues extends ChangeNotifier {
         ),
   ];
 
+  /// Stops watching before the profile's database closes. A load already
+  /// running keeps what it had if the close cuts it off.
+  Future<void> close() async {
+    _disposed = true;
+    await _watch.cancel();
+  }
+
   @override
   void dispose() {
     _disposed = true;

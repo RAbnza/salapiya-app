@@ -191,6 +191,13 @@ class MealsSource extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stops reading before the profile's database closes, letting a load
+  /// that's already running finish (as Groceries' [GroceriesSource.close]).
+  Future<void> close() async {
+    _disposed = true;
+    await (_loading ?? Future<void>.value()).catchError((Object _) {});
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -1039,7 +1046,9 @@ Future<void> seedMealsSample(MealsSource m, [String? today]) async {
       'name': 'This week’s prep',
       'start': monday,
       'end': shiftDay(monday, 4),
-      'cookDays': shiftDay(monday, -1),
+      // Sunday for the first half of the week, Wednesday for the rest, so a
+      // cook day falls inside the week on the Overview too (milestone 13).
+      'cookDays': '${shiftDay(monday, -1)},${shiftDay(monday, 2)}',
       'notes': '',
     },
     dishes: [

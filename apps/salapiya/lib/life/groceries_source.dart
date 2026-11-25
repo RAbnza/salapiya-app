@@ -199,6 +199,14 @@ abstract class GroceriesSource extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stops reading before the profile's database closes: no load starts
+  /// after this, and one already running finishes first, so its read isn't
+  /// cut off by the close.
+  Future<void> close() async {
+    _disposed = true;
+    await (_loading ?? Future<void>.value()).catchError((Object _) {});
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -543,6 +551,12 @@ class LocalGroceries extends GroceriesSource {
 
   @override
   bool get demo => false;
+
+  @override
+  Future<void> close() async {
+    await _watch.cancel();
+    await super.close();
+  }
 
   @override
   void dispose() {

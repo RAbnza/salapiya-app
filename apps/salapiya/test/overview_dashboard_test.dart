@@ -15,6 +15,18 @@ import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/life/groceries_source.dart' show MemoryGroceries;
+import 'package:salapiya/life/life_data.dart' show taskRows;
+import 'package:salapiya/life/life_demo.dart' show demoLife;
+import 'package:salapiya/life/meals_source.dart'
+    show MealsSource, seedMealsSample;
+import 'package:salapiya/shared/group_plan_data.dart' show GroupPlan;
+import 'package:salapiya/shared/group_tools.dart' show taskGroups;
+import 'package:salapiya/shared/shared_data.dart'
+    show PaymentStatus, sharedPaymentRows, sharedStanding;
+import 'package:salapiya/shared/shared_demo.dart';
+import 'package:salapiya/shared/shared_header.dart' show standingLine;
+import 'package:salapiya/shared/shared_hub.dart';
 
 /// Wednesday. Its ISO week runs Mon 26 Oct – Sun 1 Nov 2026.
 const today = '2026-10-28';
@@ -352,6 +364,228 @@ void main() {
       await tester.pump();
       expect(find.text('Nothing due this month'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    // Review of milestone 13: This month steps through the next twelve.
+    test('months ahead: dates, words and the year end', () {
+      expect(addMonths('2026-11-26', 1), '2026-12-01');
+      expect(addMonths('2026-12-31', 1), '2027-01-01');
+      expect(addMonths('2026-01-31', 12), '2027-01-01');
+      expect(addMonths('2028-02-29', 0), '2028-02-01');
+      expect(monthWords('2026-12-01', '2026-11-26'), 'December');
+      expect(monthWords('2027-01-01', '2026-11-26'), 'January 2027');
+      expect(shortMonthWords('2026-12-01'), 'Dec 2026');
+      expect(shortMonthWords('2027-05-01'), 'May 2027');
+      final dues = OverviewDues.ahead(
+        [due('2026-10-26'), due('2026-11-03'), due('2026-11-30')],
+        today,
+        '2026-11-01',
+        expected: [due('2026-11-15', kind: 'Recurring expectation')],
+      );
+      expect(dues.dueLabel, 'Due in November');
+      // Overdue stays on top whatever month is shown.
+      expect(dues.overdue.map((i) => i.date), ['2026-10-26']);
+      expect(dues.upcoming.map((i) => i.date), ['2026-11-03', '2026-11-30']);
+      // Expected is listed by date but never counted.
+      expect(dues.upcomingTotal, BigInt.from(300000));
+      expect(dues.coming.map((i) => i.date), [
+        '2026-11-03',
+        '2026-11-15',
+        '2026-11-30',
+      ]);
+      expect(dues.coming[1].expected, isTrue);
+    });
+
+    test('a month ahead of the demo sample', () {
+      final s = demoOverviewSnapshot(today);
+      final now = OverviewDues.from(
+        overviewDueSources(s, today),
+        today,
+        DuePeriod.month,
+      );
+      for (var n = 1; n <= duesMonthsAhead; n++) {
+        final m = addMonths(today, n);
+        final dues = dueMonth(s, today, m);
+        expect(dues.start, m);
+        expect(dues.overdue.length, now.overdue.length, reason: m);
+        for (final i in dues.coming) {
+          expect(i.date.compareTo(dues.start) >= 0, isTrue, reason: m);
+          expect(i.date.compareTo(dues.end) <= 0, isTrue, reason: m);
+        }
+        // A date already added is never Expected as well.
+        final added = {for (final i in dues.upcoming) i.source.id};
+        expect(
+          dues.expected.where((i) => added.contains(i.source.id)),
+          isEmpty,
+        );
+        // Debts only: no card, bill or Expected rows.
+        final debts = dueMonth(s, today, m, debtsOnly: true);
+        expect(debts.expected, isEmpty);
+        expect(debts.coming.every((i) => i.source.kind == 'Debt due'), isTrue);
+      }
+    });
+
+    testWidgets('This month steps ahead with its arrows and comes back', (
+      tester,
+    ) async {
+      final s = demoOverviewSnapshot(today);
+      final sources = overviewDueSources(s, today);
+      await pump(
+        tester,
+        DuesCard(
+          week: OverviewDues.from(sources, today, DuePeriod.week),
+          month: OverviewDues.from(sources, today, DuePeriod.month),
+          amount: amount,
+          onOpen: (_) {},
+          monthAhead: (m) => dueMonth(s, today, m),
+        ),
+      );
+      // No arrows on This week.
+      expect(find.byKey(const ValueKey('dues-month')), findsNothing);
+      await tester.tap(find.text('This month'));
+      await tester.pump();
+      Text month() =>
+          tester.widget<Text>(find.byKey(const ValueKey('dues-month')));
+      expect(month().data, 'October 2026');
+      expect(find.byKey(const ValueKey('dues-month-now')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('dues-month-next')));
+      await tester.pump();
+      expect(month().data, 'November 2026');
+      expect(find.text('Due in November'), findsWidgets);
+      // Today sits on the month's own row, never under it.
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('dues-month-now'))).dy,
+        moreOrLessEquals(
+          tester.getCenter(find.byKey(const ValueKey('dues-month'))).dy,
+          epsilon: 1,
+        ),
+      );
+      for (var i = 1; i < duesMonthsAhead; i++) {
+        await tester.tap(find.byKey(const ValueKey('dues-month-next')));
+        await tester.pump();
+      }
+      expect(month().data, 'October 2027');
+      // Twelve ahead is as far as it goes.
+      final next = tester.widget<AppIconButton>(
+        find.byKey(const ValueKey('dues-month-next')),
+      );
+      expect(next.onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('dues-month-now')));
+      await tester.pump();
+      expect(month().data, 'October 2026');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a swipe on the calendar changes the month; elsewhere, '
+        'the period', (tester) async {
+      final s = demoOverviewSnapshot(today);
+      final sources = overviewDueSources(s, today);
+      // `pump` builds the Android theme, where swipes are on.
+      await pump(
+        tester,
+        DuesCard(
+          week: OverviewDues.from(sources, today, DuePeriod.week),
+          month: OverviewDues.from(sources, today, DuePeriod.month),
+          amount: amount,
+          onOpen: (_) {},
+          monthAhead: (m) => dueMonth(s, today, m),
+        ),
+      );
+      await tester.tap(find.text('This month'));
+      await tester.pumpAndSettle();
+      Text month() =>
+          tester.widget<Text>(find.byKey(const ValueKey('dues-month')));
+      final calendar = find.byType(DueCalendar);
+      // Leftward: the next month; again; then rightward: back one.
+      await tester.fling(calendar, const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(month().data, 'November 2026');
+      await tester.fling(calendar, const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(month().data, 'December 2026');
+      await tester.fling(calendar, const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(month().data, 'November 2026');
+      // This month is as far back as it goes.
+      await tester.fling(calendar, const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+      await tester.fling(calendar, const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(month().data, 'October 2026');
+      expect(find.byKey(const ValueKey('dues-month')), findsOneWidget);
+      // Outside the calendar a rightward swipe still goes to This week,
+      // which has no months.
+      await tester.fling(find.byType(DueFigures), const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('dues-month')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Today ends the month row; the month stays on one line', (
+      tester,
+    ) async {
+      final s = demoOverviewSnapshot(today);
+      final sources = overviewDueSources(s, today);
+      for (final (platform, width) in [
+        (TargetPlatform.windows, 520.0),
+        (TargetPlatform.windows, 1440.0),
+        (TargetPlatform.android, 360.0),
+        (TargetPlatform.android, 412.0),
+      ]) {
+        tester.view.physicalSize = Size(width, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            themeAnimationDuration: Duration.zero,
+            theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(Space.lg),
+                child: DuesCard(
+                  key: UniqueKey(),
+                  week: OverviewDues.from(sources, today, DuePeriod.week),
+                  month: OverviewDues.from(sources, today, DuePeriod.month),
+                  amount: amount,
+                  onOpen: (_) {},
+                  monthAhead: (m) => dueMonth(s, today, m),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('This month'));
+        await tester.pumpAndSettle();
+        // December: a long month name.
+        for (var i = 0; i < 2; i++) {
+          await tester.tap(find.byKey(const ValueKey('dues-month-next')));
+          await tester.pumpAndSettle();
+        }
+        final month = find.byKey(const ValueKey('dues-month'));
+        // The full name, or "Dec 2026" where it doesn't fit.
+        expect(
+          tester.widget<Text>(month).data,
+          anyOf('December 2026', 'Dec 2026'),
+        );
+        expect(tester.widget<Text>(month).semanticsLabel, 'December 2026');
+        // One line: no taller than the style's own line.
+        final style = tester.widget<Text>(month).style!;
+        expect(
+          tester.getSize(month).height,
+          lessThan(style.fontSize! * 2),
+          reason: '$platform',
+        );
+        // Today ends where the card's content ends.
+        expect(
+          tester.getRect(find.byKey(const ValueKey('dues-month-now'))).right,
+          moreOrLessEquals(
+            tester.getRect(find.byType(DueFigures)).right,
+            epsilon: 1,
+          ),
+          reason: '$platform',
+        );
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets('overdue rows sit on top; a day filters the list', (
@@ -754,6 +988,58 @@ void main() {
       }
       expect(demoOverviewSnapshot(today, empty: true).accounts, isEmpty);
     });
+
+    // Milestone 13: every new card has something to show, on any day.
+    test('fills Today, Groups, At home and the Life tab on any day', () async {
+      for (final day in days) {
+        // Today: a task due today in Life.
+        final tasks = taskRows(demoLife(day).records, day);
+        expect(tasks.any((t) => t.open && t.due == day), isTrue, reason: day);
+        // Groups: a payment to confirm, a task of mine, a plan with a
+        // target, an open list and a dated shopping trip.
+        final g = demoSharedGroups(day)
+            .firstWhere((g) => g.id == demoHouseholdId);
+        final me = g.participant(demoActor);
+        expect(
+          sharedPaymentRows(
+            g,
+            me,
+            day,
+          ).any((p) => p.status == PaymentStatus.toConfirm),
+          isTrue,
+          reason: day,
+        );
+        final tools = demoGroupTools(demoHouseholdId, day);
+        await tools.load();
+        expect(taskGroups(tools.tasks, me).mine, isNotEmpty, reason: day);
+        expect(
+          [
+            for (final d in tools.docs('groupPlan'))
+              GroupPlan(d, tools.items(d.id)),
+          ].any((p) => p.target != null),
+          isTrue,
+          reason: day,
+        );
+        expect(tools.things.any((l) => !l.archived), isTrue, reason: day);
+        // At home: a dated trip with prices, and today's food against the
+        // target; Meals this week: a cook day inside the week.
+        final groceries = MemoryGroceries.sample(day);
+        await groceries.load();
+        final trip = groceries.next;
+        expect(trip, isNotNull, reason: day);
+        expect(trip!.estimate.any, isTrue, reason: day);
+        final meals = MealsSource(groceries);
+        await seedMealsSample(meals, day);
+        await meals.load();
+        expect(meals.dayTotal(day), isNotNull, reason: day);
+        expect(meals.targetOn(day)['calories'], isNotNull, reason: day);
+        final (monday, sunday) = duePeriodRange(day, DuePeriod.week);
+        expect(meals.cookDaysBetween(monday, sunday), isNotEmpty, reason: day);
+        meals.dispose();
+        groceries.dispose();
+        tools.dispose();
+      }
+    });
   });
 
   group('dashboard', () {
@@ -796,7 +1082,14 @@ void main() {
     }
 
     Future<void> everyTab(WidgetTester tester, String label) async {
-      for (final tab in OverviewTab.values) {
+      // Accounts & Activity last, so the checks after it see its cards.
+      for (final tab in [
+        for (final t in OverviewTab.values)
+          if (t != OverviewTab.accounts) t,
+        OverviewTab.accounts,
+      ]) {
+        // Life and Groups show only for what's chosen (milestone 13).
+        if (find.byKey(ValueKey(tab)).evaluate().isEmpty) continue;
         await tester.ensureVisible(find.byKey(ValueKey(tab)));
         await tester.pump();
         await tester.tap(find.byKey(ValueKey(tab)));
@@ -1253,5 +1546,228 @@ void main() {
         expect(past.last.limit, BigInt.from(150000));
       },
     );
+  });
+
+  // A fuller Overview on Windows (milestone 13): Summary's fourth row, the
+  // Life and Groups tabs.
+  group('fuller Overview', () {
+    Future<void> render(
+      WidgetTester tester,
+      PrototypeSession session,
+      SharedHub hub, {
+      double width = 1440,
+      double text = 1,
+      Brightness brightness = Brightness.light,
+      bool highContrast = false,
+    }) async {
+      tester.view.physicalSize = Size(width, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: SalapiyaTheme.build(
+            brightness,
+            highContrast: highContrast,
+            platform: TargetPlatform.windows,
+          ),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 3200),
+              textScaler: TextScaler.linear(text),
+            ),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(Space.lg),
+                child: OverviewDashboard(
+                  key: UniqueKey(),
+                  session: session,
+                  open: (_) {},
+                  groups: hub,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // The demo's lists and meals load in memory after the first frame.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    (PrototypeSession, SharedHub) demo(Set<String> show) {
+      final session = PrototypeSession()..show = show;
+      final hub = SharedHub(session);
+      addTearDown(session.dispose);
+      addTearDown(hub.dispose);
+      return (session, hub);
+    }
+
+    const everything = {'groups', 'debts', 'groceries', 'meals'};
+    Finder key(String k) => find.byKey(ValueKey(k));
+    Rect box(WidgetTester tester, String k) => tester.getRect(key(k));
+
+    Future<void> openTab(WidgetTester tester, OverviewTab tab) async {
+      await tester.ensureVisible(find.byKey(ValueKey(tab)));
+      await tester.pump();
+      await tester.tap(find.byKey(ValueKey(tab)));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('the fourth row shares one height, wide and medium', (
+      tester,
+    ) async {
+      final (session, hub) = demo(everything);
+      // Wide: three equal cards on one row.
+      await render(tester, session, hub);
+      final today = box(tester, 'overview-today');
+      final groups = box(tester, 'overview-groups');
+      final home = box(tester, 'overview-home');
+      expect(groups.height, today.height);
+      expect(home.height, today.height);
+      expect(groups.top, today.top);
+      expect(home.top, today.top);
+      expect(groups.width, moreOrLessEquals(today.width, epsilon: 1));
+      // Groups has a "to check" line only when there's something to check.
+      expect(
+        key('overview-groups-check'),
+        hub.overview().toCheck > 0 ? findsOneWidget : findsNothing,
+      );
+      // Medium (a 1200 window with the sidebar open): two side by side,
+      // then At home across the row.
+      await render(tester, session, hub, width: 1000);
+      final t = box(tester, 'overview-today');
+      final g = box(tester, 'overview-groups');
+      expect(g.top, t.top);
+      expect(g.height, t.height);
+      expect(box(tester, 'overview-home').top, greaterThan(t.bottom));
+      // Narrow: nothing overflows.
+      await render(tester, session, hub, width: 720);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('At home goes with Groceries and Meals; the row closes up', (
+      tester,
+    ) async {
+      final (session, hub) = demo(const {'groups', 'debts'});
+      await render(tester, session, hub);
+      expect(key('overview-home'), findsNothing);
+      final today = box(tester, 'overview-today');
+      final groups = box(tester, 'overview-groups');
+      expect(groups.width, moreOrLessEquals(today.width, epsilon: 1));
+      expect(groups.height, today.height);
+      // Only Groceries: At home is back, with the trip and no food line.
+      session.show = const {'groups', 'debts', 'groceries'};
+      await render(tester, session, hub);
+      expect(key('overview-home-trip'), findsOneWidget);
+      expect(key('overview-home-food'), findsNothing);
+    });
+
+    testWidgets('the Groups tab shows each group on its own', (tester) async {
+      final (session, hub) = demo(everything);
+      await render(tester, session, hub);
+      await openTab(tester, OverviewTab.groups);
+      final glance = hub.overview();
+      expect(glance.groups, isNotEmpty);
+      for (final g in glance.groups) {
+        // The same words and figure as the group's own page.
+        final line = standingLine(
+          sharedStanding(g.group, g.me),
+          session.amount,
+        );
+        expect(
+          find.descendant(
+            of: key('overview-group-${g.group.id}'),
+            matching: find.textContaining(detailLine([line])),
+          ),
+          findsOneWidget,
+          reason: g.group.name,
+        );
+      }
+      // Nothing adds the groups' standings together.
+      final standings = [
+        for (final g in glance.groups)
+          if (g.row.standing.amount > BigInt.zero) g.row.standing.amount,
+      ];
+      if (standings.length > 1) {
+        final sum = standings.fold(BigInt.zero, (a, b) => a + b);
+        expect(find.textContaining(session.amount(sum)), findsNothing);
+      }
+      expect(key('overview-groups-needs'), findsOneWidget);
+      expect(key('overview-groups-plans'), findsOneWidget);
+      expect(key('overview-groups-things'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Life tab shows the Calendar tiles and the week', (
+      tester,
+    ) async {
+      final (session, hub) = demo(everything);
+      await render(tester, session, hub);
+      await openTab(tester, OverviewTab.life);
+      expect(find.byType(KpiTile), findsNWidgets(4));
+      expect(key('overview-life-week'), findsOneWidget);
+      expect(key('overview-life-groceries'), findsOneWidget);
+      expect(key('overview-life-meals'), findsOneWidget);
+      // Seven day chips, Monday to Sunday; the list opens on today.
+      final day = civilToday();
+      final monday = duePeriodRange(day, DuePeriod.week).$1;
+      for (var i = 0; i < 7; i++) {
+        expect(key('overview-week-${addCivilDays(monday, i)}'), findsOneWidget);
+      }
+      Text heading() => tester.widget<Text>(key('overview-week-heading'));
+      expect(heading().data, startsWith('Today'));
+      // Another day's chip lists that day instead.
+      final other = day == monday ? addCivilDays(monday, 1) : monday;
+      await tester.tap(key('overview-week-$other'));
+      await tester.pump();
+      expect(heading().data, isNot(startsWith('Today')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('hidden amounts, an unfinished download, large text and '
+        'every theme', (tester) async {
+      final (session, hub) = demo(everything);
+      final tabs = [OverviewTab.summary, OverviewTab.life, OverviewTab.groups];
+      for (final (text, brightness, contrast) in [
+        (1.0, Brightness.dark, false),
+        (1.0, Brightness.light, true),
+        (1.0, Brightness.dark, true),
+        (2.0, Brightness.light, false),
+      ]) {
+        await render(
+          tester,
+          session,
+          hub,
+          text: text,
+          brightness: brightness,
+          highContrast: contrast,
+        );
+        for (final t in tabs) {
+          await openTab(tester, t);
+          expect(tester.takeException(), isNull, reason: '$t $text');
+        }
+      }
+      session.togglePrivacy();
+      await render(tester, session, hub);
+      await openTab(tester, OverviewTab.groups);
+      expect(find.textContaining('₱'), findsNothing);
+      session.togglePrivacy();
+      session.select(OverviewScenario.incomplete);
+      await render(tester, session, hub);
+      expect(
+        find.descendant(
+          of: key('overview-groups'),
+          matching: find.text(MoneyAmount.unknown),
+        ),
+        findsOneWidget,
+      );
+      await openTab(tester, OverviewTab.groups);
+      expect(find.text(MoneyAmount.unknown), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
