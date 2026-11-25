@@ -179,7 +179,7 @@ class AccountsTab extends StatelessWidget {
               subtitle: needsYou,
               leading: Icons.error_outline,
               leadingColor: CraftTheme.of(context).tone(NoticeTone.warning).$1,
-              trailing: const Icon(Icons.chevron_right),
+              // The row draws its own chevron; a second one doubled it.
               onTap: onNeedsYou,
             ),
           );

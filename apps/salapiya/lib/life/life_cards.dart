@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app/overview_cards.dart'
-    show OverviewRow, civilLabel, dueKind, duePill;
+import '../app/overview_cards.dart' show civilLabel, dueKind, duePill;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart' show DebtDueStatus;
@@ -131,15 +130,6 @@ Widget lifeRowTile(
     onTap: () => onOpen(r),
   );
 }
-
-/// One row of the Overview's Next up in Life.
-OverviewRow nextUpRow(BuildContext context, LifeRow r, VoidCallback onTap) => (
-  icon: lifeIcon(r),
-  title: r.title,
-  subtitle: detailLine(lifeDetails(context, r)),
-  amount: null,
-  onTap: onTap,
-);
 
 /// Says once, on a list with money rows, what they are.
 class LifeMoneyNote extends StatelessWidget {

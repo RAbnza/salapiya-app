@@ -1609,6 +1609,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       onNew: runNewLabelled,
       history: history,
       onHistory: () => select(AppDestination.history),
+      groups: sharedHub,
     ),
     AppDestination.money => MoneyScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),

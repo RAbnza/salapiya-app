@@ -16,6 +16,7 @@ import 'shared_cards.dart'
     show SharedOverTimeCard, SharedTasksCard, refusedPill;
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'shared_hub.dart';
 import 'shared_pages.dart' show SharedFlows, cantAdd, unopenedForMe;
 import 'shared_people_data.dart';
 
@@ -56,16 +57,7 @@ class GroupHomeTab extends StatelessWidget {
     final src = tools.tools;
     final canAdd = cantAdd(source, g) == null;
     final templates = src.docs('billTemplate');
-    final waitingTags = [
-      for (final i in source.intents)
-        if (i['group_id'] == g.id && i['payload'] is String)
-          ?RegExp(r'"template":"([^"]+)"')
-              .firstMatch(i['payload'] as String)
-              ?.group(1),
-    ];
-    final ready = loaded && g.active(me) && !g.archived
-        ? readyToAdd(templates, g, today, waiting: waitingTags)
-        : const <ReadyBill>[];
+    final ready = readyBills();
     final needs = homeNeeds(context, ready);
     final rows = loaded
         ? sharedBillRows(g, me, intents: source.intents)
@@ -304,6 +296,27 @@ class GroupHomeTab extends StatelessWidget {
     );
   }
 
+  /// Repeating bills whose period is ready to add, leaving out any already
+  /// on their way to the group.
+  List<ReadyBill> readyBills() {
+    final g = group;
+    final me = g.participant(source.actor ?? '');
+    if (!source.complete || !g.active(me) || g.archived) return const [];
+    final waitingTags = [
+      for (final i in source.intents)
+        if (i['group_id'] == g.id && i['payload'] is String)
+          ?RegExp(
+            r'"template":"([^"]+)"',
+          ).firstMatch(i['payload'] as String)?.group(1),
+    ];
+    return readyToAdd(
+      tools.tools.docs('billTemplate'),
+      g,
+      source.today,
+      waiting: waitingTags,
+    );
+  }
+
   /// Everything that needs me in this group, most pressing first: payments
   /// to confirm and ones confirmed for me, my tasks due within a week or
   /// late, repeating bills ready to add, polls to vote on, and changes to
@@ -413,6 +426,23 @@ class GroupHomeTab extends StatelessWidget {
           ),
     ];
   }
+}
+
+/// What needs me in [group], exactly as its Home lists it. The Windows
+/// Overview's Needs you reads this too (milestone 13), so the two agree.
+List<HomeNeed> groupNeeds(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup group,
+) {
+  final home = GroupHomeTab(
+    source: hub.source(),
+    group: group,
+    flows: SharedFlows(hub),
+    tools: GroupToolFlows(hub, group),
+    onSelect: (_) {},
+  );
+  return home.homeNeeds(context, home.readyBills());
 }
 
 /// One thing that needs me on Home.

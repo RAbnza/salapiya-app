@@ -208,6 +208,7 @@ class LocalRuntime extends ChangeNotifier {
   Future<void> close() async {
     await flushPreferences();
     await (session?.life as DurableLifeController?)?.close();
+    await session?.closeSources();
     await connected.close();
     await profiles.close();
   }
@@ -222,6 +223,7 @@ class LocalRuntime extends ChangeNotifier {
     await (session!.life as DurableLifeController).device
         ?.removeOwnedNotifications();
     await (session!.life as DurableLifeController).close();
+    await session!.closeSources();
     await profiles.removeLocal(expectedOwner);
     final previous = session;
     session = null;
@@ -340,6 +342,15 @@ class LocalSession extends PrototypeSession {
   bool get lifeOnlyReview =>
       runtime.connected.reviewCount == 0 &&
       runtime.connected.lifeReviewCount > 0;
+
+  /// Stops Groceries, Meals and group tasks reading before the database
+  /// closes, so a read they started isn't cut off (and lost) by the close.
+  Future<void> closeSources() async {
+    await _meals?.close();
+    await _groceries?.close();
+    await _groupTasks?.close();
+  }
+
   @override
   void dispose() {
     runtime.connected.removeListener(notifyListeners);

@@ -7,16 +7,10 @@ import '../local/finance_domain.dart';
 import '../local/local_store.dart' show defaultLocalCategories;
 import '../finance/money_data.dart' show moneyActivity;
 import '../finance/money_demo.dart';
-import '../life/life_cards.dart' show nextUpRow;
-import '../life/life_controller.dart' show lifeAgendaItems, sortedAgenda;
-import '../life/life_data.dart' show LifeRow;
-import '../life/life_demo.dart' show demoLife;
-import '../life/life_hub.dart' show lifeHubOf;
 import '../shared/shared_demo.dart'
-    show demoLinkedBill, demoPrivateBill, demoPrivatePayment, demoToConfirmLine;
+    show demoLinkedBill, demoPrivateBill, demoPrivatePayment;
 import '../prototype/fixtures.dart' show DemoMoney, demoAccounts;
 import '../prototype/scenarios.dart';
-import 'overview_cards.dart';
 import 'overview_dashboard.dart';
 import 'overview_data.dart';
 
@@ -1037,20 +1031,6 @@ OverviewSource demoOverviewSource(
         r,
   ]..sort((a, b) => b.date.compareTo(a.date));
 
-  // The Calendar's own sample, so the two agree.
-  final records = demoLife(today, empty: empty).records;
-  final agenda = sortedAgenda([
-    for (final item in lifeAgendaItems(records, today, addCivilDays(today, 30)))
-      if (lifeHubOf(session).calendarShown(item.kind)) item,
-  ]);
-  final life = <OverviewRow>[
-    for (final item in agenda.take(3))
-      nextUpRow(
-        context,
-        LifeRow.record(item, records, today, 'Asia/Manila'),
-        () => open(PreviewSource.agenda),
-      ),
-  ];
   return OverviewSource(
     today: today,
     accepted: s,
@@ -1070,19 +1050,6 @@ OverviewSource demoOverviewSource(
     openRecord: (id, _) =>
         demoMoneySource(context, session).actions.openRecord(id),
     openItem: (id) => demoMoneySource(context, session).actions.openItem(id),
-    shared: empty
-        ? const []
-        : [
-            (
-              icon: Icons.people_outline,
-              title: '1 payment to confirm',
-              subtitle: demoToConfirmLine(today, session.amount),
-              amount: null,
-              onTap: () => open(PreviewSource.settlement),
-            ),
-          ],
-    life: life,
-    lifeMore: agenda.length > 3 ? agenda.length - 3 : 0,
     // Every row Money's Activity holds through today, so both say the same.
     activityCount: moneyActivity(
       s,

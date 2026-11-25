@@ -8,21 +8,23 @@ import '../features/finance/presentation/financial_editor.dart';
 import '../finance/money_data.dart';
 import '../finance/money_details.dart' show localMoneySource, openMoneyRecord;
 import '../finance/planning_cards.dart';
-import '../features/life/application/life_controller.dart' show AgendaItem;
-import '../features/life/presentation/life_screen.dart';
-import '../life/life_cards.dart' show nextUpRow;
-import '../life/life_controller.dart';
-import '../life/life_data.dart' show LifeRow;
-import '../life/life_hub.dart' show lifeHubOf;
+import '../features/finance/presentation/money_screen.dart' show groupsShown;
+import '../life/life_hub.dart' show lifeHubOf, lifeSource;
 import '../local/finance_domain.dart';
 import '../local/local_runtime.dart';
 import '../prototype/scenarios.dart';
+import '../shared/group_lists_tab.dart' show openPlanPage;
+import '../shared/group_tools.dart' show groupTasksShown;
+import '../shared/shared_hub.dart';
 import 'getting_started.dart';
 import 'history_page.dart' show HistoryFeed, HistoryRecentCard;
 import 'overview_cards.dart';
 import 'overview_controls.dart';
 import 'overview_data.dart';
 import 'overview_demo.dart';
+import 'overview_groups.dart';
+import 'overview_home.dart';
+import 'overview_life.dart';
 
 const _weekdays = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
@@ -58,8 +60,6 @@ class OverviewSource {
     required this.available,
     required this.amount,
     required this.categoryName,
-    required this.shared,
-    required this.life,
     required this.recent,
     required this.openRecord,
     required this.openItem,
@@ -68,7 +68,6 @@ class OverviewSource {
     this.pendingCount = 0,
     this.projected,
     this.needsReview = false,
-    this.lifeMore = 0,
     this.activityCount = 0,
     this.syncLabel = '',
     this.onReview,
@@ -81,9 +80,6 @@ class OverviewSource {
   final LocalSnapshot accepted, current;
   final bool complete, hidden, pending, needsReview;
 
-  /// How many more of Life's next items there are than [life] shows.
-  final int lifeMore;
-
   /// How many rows Activity holds through today, so a list of [recent]
   /// can say how many more there are.
   final int activityCount;
@@ -95,7 +91,6 @@ class OverviewSource {
 
   /// Card debt and available credit, when the profile has a card.
   final (BigInt, BigInt)? cards;
-  final List<OverviewRow> shared, life;
 
   /// The newest activity, newest first (up to 10).
   final List<ActivityRow> recent;
@@ -112,27 +107,12 @@ class OverviewSource {
 OverviewSource localOverviewSource(
   BuildContext context,
   LocalSession session,
-  ValueChanged<PreviewSource> open,
 ) {
   final c = session.localFinance;
   final today = civilToday();
   final hasCards = c.snapshot.current.any(
     (r) => financeType(r) == 'creditCard',
   );
-  final connected = session.runtime.connected;
-  final life = session.life;
-  final agenda = life is DurableLifeController
-      ? [
-          for (final item in life.agendaWindow(
-            session.finance,
-            today,
-            addCivilDays(today, 30),
-            financial: false,
-            timezone: life.displayTimezone,
-          ))
-            if (life.calendarVisible(item.kind)) item,
-        ]
-      : const <AgendaItem>[];
   // Activity's rows through today, newest first, as Money lists them.
   final logged = moneyActivity(
     c.snapshot,
@@ -161,62 +141,6 @@ OverviewSource localOverviewSource(
     openRecord: openRecord,
     openItem: (id) =>
         localMoneySource(context, c, session).actions.openItem(id),
-    shared: [
-      for (final (count, one, many, source) in [
-        (
-          connected.needMyConfirmation,
-          'payment to confirm',
-          'payments to confirm',
-          PreviewSource.settlement,
-        ),
-        (
-          connected.waitingForOthers,
-          'payment waiting for others',
-          'payments waiting for others',
-          PreviewSource.settlement,
-        ),
-        (
-          connected.sharedPendingCount,
-          'change waiting for the group',
-          'changes waiting for the group',
-          PreviewSource.group,
-        ),
-        (
-          connected.sharedReviewCount,
-          'change was rejected or restored',
-          'changes were rejected or restored',
-          PreviewSource.group,
-        ),
-        (
-          connected.changedPrivateSources,
-          'linked record changed',
-          'linked records changed',
-          PreviewSource.privateReview,
-        ),
-      ])
-        if (count > 0)
-          (
-            icon: Icons.people_outline,
-            title: '$count ${count == 1 ? one : many}',
-            subtitle: null,
-            amount: null,
-            onTap: () => open(source),
-          ),
-    ],
-    life: [
-      for (final item in agenda.take(3))
-        nextUpRow(
-          context,
-          LifeRow.record(
-            item,
-            (life as DurableLifeController).records,
-            today,
-            life.displayTimezone,
-          ),
-          () => openLifeSource(context, session, item),
-        ),
-    ],
-    lifeMore: agenda.length > 3 ? agenda.length - 3 : 0,
     activityCount: logged.length,
     recent: [
       for (final r in logged.take(10))
@@ -237,7 +161,12 @@ enum OverviewTab {
   summary('Summary'),
   spending('Spending'),
   debts('Debts & Dues'),
-  accounts('Accounts & Activity');
+  accounts('Accounts & Activity'),
+
+  /// Windows only, since 0.8 (milestone 13): each shows when I chose
+  /// something it holds, or it holds records.
+  life('Life'),
+  groups('Groups');
 
   const OverviewTab(this.label);
   final String label;
@@ -254,6 +183,7 @@ class OverviewDashboard extends StatefulWidget {
     this.onNew,
     this.history,
     this.onHistory,
+    this.groups,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -265,6 +195,11 @@ class OverviewDashboard extends StatefulWidget {
   /// ([onHistory]). Without it (outside the shell), Recent lists money.
   final HistoryFeed? history;
   final VoidCallback? onHistory;
+
+  /// The shell's groups, for Summary's Groups card and the Groups tab. It's
+  /// already open in the shell; the Overview only reads it
+  /// (`SharedHub.overview()`). Without it, neither shows.
+  final SharedHub? groups;
 
   /// Opens one of the shell's create actions by its label, for Getting
   /// started and the empty cards' buttons. Outside the shell they fall back
@@ -310,7 +245,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
   Widget build(BuildContext context) {
     final session = widget.session;
     final source = session is LocalSession
-        ? localOverviewSource(context, session, open)
+        ? localOverviewSource(context, session)
         : demoOverviewSource(context, session, open);
     final android = !isDesktop(context);
     final accepted = source.accepted, current = source.current;
@@ -556,45 +491,63 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       hidden: hidden,
     );
 
-    final sharedCard = source.shared.isEmpty
+    // Summary's fourth row (milestone 13): Today, Groups and At home, each
+    // only for what I chose in What to show.
+    final lifeNow = lifeSource(context, session);
+    final groceriesOn = lifeChosen(session, 'Groceries');
+    final mealsOn = lifeChosen(session, 'Meals');
+    final todayOn =
+        lifeChosen(session, 'Calendar') ||
+        lifeChosen(session, 'Tasks') ||
+        mealsOn ||
+        groupTasksShown(session);
+    final groupsHub = widget.groups;
+    final glance = groupsHub == null || !groupsShown(session)
         ? null
-        : RowsCard(
-            key: const ValueKey('overview-shared'),
-            title: 'Groups',
-            caption: 'What needs you in your groups',
-            rows: source.shared,
-            action: CardLink(
-              'Open',
-              onPressed: () => open(PreviewSource.group),
-            ),
-            empty: const SizedBox.shrink(),
-          );
+        : groupsHub.overview();
+    void lifeTab(String tab) {
+      final go = lifeHubOf(session).openTab;
+      go == null ? open(PreviewSource.agenda) : go(tab);
+    }
 
-    final lifeCard = RowsCard(
-      key: const ValueKey('overview-life'),
-      title: 'Next up in Life',
-      caption: 'What’s coming up in the next 30 days',
-      rows: source.life,
-      action: CardLink(
-        'Open Life',
-        onPressed: () => open(PreviewSource.agenda),
-      ),
-      footer: source.lifeMore > 0
-          ? ListEnd(
-              label: '${source.lifeMore} more on the Calendar',
-              onPressed: () => open(PreviewSource.agenda),
-            )
-          : const ListEnd(),
-      empty: EmptyState(
-        icon: Icons.event_outlined,
-        title: 'Nothing planned',
-        message: 'Tasks and events for the next 30 days show here.',
-        action: AppButton.secondary(
-          'Open Life',
-          onPressed: () => open(PreviewSource.agenda),
+    final todayCard = !todayOn
+        ? null
+        : TodayCard(
+            key: const ValueKey('overview-today'),
+            source: lifeNow,
+            onCalendar: () => open(PreviewSource.agenda),
+          );
+    final groupsCard = glance == null || glance.groups.isEmpty
+        ? null
+        : GroupsSummaryCard(
+            key: const ValueKey('overview-groups'),
+            glance: glance,
+            onConfirm: () => open(PreviewSource.settlement),
+            onPlan: (g, p) => openPlanPage(context, groupsHub!, g.group, p),
+            onAll: () => setState(() => tab = OverviewTab.groups),
+          );
+    final homeCard = !groceriesOn && !mealsOn
+        ? null
+        : AtHomeCard(
+            key: const ValueKey('overview-home'),
+            session: session,
+            today: today,
+            groceries: groceriesOn,
+            meals: mealsOn,
+            onGroceries: () => lifeTab('Groceries'),
+            onMeals: () => lifeTab('Meals'),
+          );
+    // Three share the row; two take half each; one takes it all. A medium
+    // window puts two side by side and the third under them.
+    final home = [?todayCard, ?groupsCard, ?homeCard];
+    final homeRow = <GridCard>[
+      for (final (i, card) in home.indexed)
+        (
+          card,
+          12 ~/ home.length,
+          home.length == 1 || (home.length == 3 && i == 2) ? 12 : 6,
         ),
-      ),
-    );
+    ];
 
     ActivityCard activity(Key key, int count) => ActivityCard(
       key: key,
@@ -702,6 +655,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       onOpen: (due) => _openDue(source, due),
       available: complete,
       shown: tab == OverviewTab.summary ? 4 : 6,
+      // This month steps up to twelve months ahead (review of 13).
+      monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
     );
     final progress = DebtProgressCard(
       key: const ValueKey('overview-debts'),
@@ -833,10 +788,35 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     // No account yet: no ₱0.00 tiles and no column of empty cards.
     final bare = complete && !hasAccount;
 
+    // The Life and Groups tabs (milestone 13), each only when it has
+    // something I chose.
+    final lifeView = OverviewLife(context, session, lifeNow);
+    final groupsView = glance == null
+        ? null
+        : OverviewGroups(
+            context,
+            groupsHub!,
+            glance,
+            onGroup: (id) {
+              groupsHub.choose(id);
+              open(PreviewSource.group);
+            },
+          );
+    final shownTabs = [
+      for (final t in OverviewTab.values)
+        if (switch (t) {
+          OverviewTab.life => lifeView.any,
+          OverviewTab.groups => groupsView != null,
+          _ => true,
+        })
+          t,
+    ];
+    final showing = shownTabs.contains(tab) ? tab : OverviewTab.summary;
+
     // Each card with its span on the 12-column grid when wide and when
     // medium, in reading order. Phones and narrow windows stack [stacked]
     // in priority order instead (§2).
-    final (List<GridCard> wide, List<Widget> stacked) = switch (tab) {
+    final (List<GridCard> wide, List<Widget> stacked) = switch (showing) {
       OverviewTab.summary when bare => (
         startCard == null
             ? [(noAccounts, 12, 12)]
@@ -851,8 +831,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           (dues, 4, 12),
           (recent, insightsCard == null ? 12 : 8, 12),
           ?(insightsCard == null ? null : (insightsCard, 4, 12)),
-          (lifeCard, sharedCard == null ? 12 : 6, sharedCard == null ? 12 : 6),
-          ?(sharedCard == null ? null : (sharedCard, 6, 6)),
+          ...homeRow,
         ],
         [
           ?startCard,
@@ -861,8 +840,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           dues,
           spendingCard,
           recent,
-          lifeCard,
-          ?sharedCard,
+          ...home,
         ],
       ),
       OverviewTab.spending => (
@@ -873,6 +851,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         [(dues, 6, 12), (owedCard, 6, 12), (progress, 12, 12)],
         [dues, progress, owedCard],
       ),
+      OverviewTab.life => lifeView.cards(),
+      OverviewTab.groups => groupsView!.cards(),
       OverviewTab.accounts => (
         [
           if (accountCards.isEmpty)
@@ -897,14 +877,14 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         PinnedTabs(
           tabs: AppTabs<OverviewTab>(
             key: const ValueKey('overview-tabs'),
-            tabs: [for (final t in OverviewTab.values) (t, t.label)],
-            selected: tab,
+            tabs: [for (final t in shownTabs) (t, t.label)],
+            selected: showing,
             onSelected: (t) => setState(() => tab = t),
           ),
           gap: Space.cardGapOf(context) + Space.xs,
           child: SwipeTabs<OverviewTab>(
-            tabs: OverviewTab.values,
-            selected: tab,
+            tabs: shownTabs,
+            selected: showing,
             onSelected: (t) => setState(() => tab = t),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -914,7 +894,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
                   SizedBox(height: Space.cardGapOf(context)),
                 ],
                 DashboardGrid(
-                  key: ValueKey(('overview-grid', tab)),
+                  key: ValueKey(('overview-grid', showing)),
                   cards: android ? null : wide,
                   stacked: stacked,
                 ),

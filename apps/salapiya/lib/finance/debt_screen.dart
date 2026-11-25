@@ -178,6 +178,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
   DuesView view = DuesView.calendar;
   bool debtsOnly = false;
 
+  /// Months ahead of this one that Due and overdue shows (0 for this month).
+  int ahead = 0;
+
   void select(DebtsTab next) {
     ShellNavigation.reportTab(context, next.label);
     setState(() => tab = next);
@@ -237,10 +240,16 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       DuePeriod.week,
     );
 
+    OverviewDues monthOf(String m) =>
+        dueMonth(s, today, m, debtsOnly: debtsOnly);
     void openList() => openDemoPage<void>(
       context,
       DuesListPage(
-        dues: period == DuePeriod.week ? week : month,
+        dues: period == DuePeriod.week
+            ? week
+            : ahead == 0 || !complete
+            ? month
+            : monthOf(addMonths(today, ahead)),
         amount: amount,
         onOpen: (due) => openDue(source, debts, due),
       ),
@@ -673,6 +682,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             : 'Debts, card statements and recurring bills',
         period: period,
         onPeriod: (p) => setState(() => period = p),
+        monthAhead: complete ? monthOf : null,
+        ahead: ahead,
+        onAhead: (a) => setState(() => ahead = a),
         view: view,
         onView: (v) => setState(() => view = v),
         onOpen: (due) => openDue(source, debts, due),

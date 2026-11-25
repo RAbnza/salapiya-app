@@ -364,6 +364,21 @@ List<RecurringOccurrence> recurringDatesFor(
   return [...saved, ...ahead]..sort((a, b) => a.due.compareTo(b.due));
 }
 
+/// Recurring dates between two days that aren't added yet and still have
+/// something left: Coming up's and Due and overdue's Expected rows. They're
+/// worked out from the item, never saved, and never counted as due.
+List<RecurringOccurrence> expectedOccurrences(
+  LocalSnapshot s,
+  String from,
+  String through,
+) => [
+  for (final o in recurringOccurrences(s, from, through, previews: true))
+    if (!o.persisted &&
+        _openStates.contains(o.state) &&
+        o.remaining > BigInt.zero)
+      o,
+];
+
 /// One thing coming up. [expected] marks a recurring date not added yet.
 class UpcomingRow {
   UpcomingRow({
@@ -408,21 +423,18 @@ List<UpcomingRow> upcomingRows(LocalSnapshot s, String today, {int days = 30}) {
         expected: false,
         today: today,
       ),
-    for (final o in recurringOccurrences(s, today, end, previews: true))
-      if (!o.persisted &&
-          _openStates.contains(o.state) &&
-          o.remaining > BigInt.zero)
-        UpcomingRow(
-          id: 'preview:${o.id}',
-          title: o.rule.title,
-          date: o.due,
-          amount: o.remaining,
-          kind: recurringKindLabel(o.rule.values['recurringKind']),
-          source: o.rule.id,
-          income: o.rule.values['recurringKind'] == 'income',
-          expected: true,
-          today: today,
-        ),
+    for (final o in expectedOccurrences(s, today, end))
+      UpcomingRow(
+        id: 'preview:${o.id}',
+        title: o.rule.title,
+        date: o.due,
+        amount: o.remaining,
+        kind: recurringKindLabel(o.rule.values['recurringKind']),
+        source: o.rule.id,
+        income: o.rule.values['recurringKind'] == 'income',
+        expected: true,
+        today: today,
+      ),
   ];
   return rows..sort((a, b) {
     final byDate = a.date.compareTo(b.date);

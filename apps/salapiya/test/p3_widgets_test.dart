@@ -207,7 +207,13 @@ void main() {
             expect(tester.takeException(), isNull);
             // Explicit rejected-receipt UI fixture, not a hosted authority test.
             final refused = newLocalId();
-            await tester.runAsync(() async {
+            // The app runs on the fake clock, so its own database work (the
+            // sync's reconcile, the group's reload) only moves while the clock
+            // is pumped. Awaited inside runAsync alone, these writes could
+            // wait on that work for ever. Keep pumping while they run, as the
+            // reads above do.
+            var seeded = false;
+            final seeding = (() async {
               await f.store.saveSharedIntent(
                 refused,
                 actor,
@@ -241,7 +247,15 @@ void main() {
                 'group': group,
                 'bill': refused,
               });
-            });
+            })().whenComplete(() => seeded = true);
+            for (var i = 0; i < 300 && !seeded; i++) {
+              await tester.pump(const Duration(milliseconds: 20));
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)),
+              );
+            }
+            expect(seeded, isTrue);
+            await seeding;
             // A refused bill needs me: on Home's Needs you (a phone's is the
             // summary's last line, which opens it).
             await localTap(tester, find.byKey(const ValueKey('Home')));

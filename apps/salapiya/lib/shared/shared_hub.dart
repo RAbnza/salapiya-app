@@ -6,6 +6,7 @@ import '../local/finance_domain.dart' show civilToday;
 import '../local/local_runtime.dart';
 import '../prototype/scenarios.dart';
 import 'group_files.dart';
+import 'group_glance.dart';
 import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_demo.dart';
@@ -133,6 +134,23 @@ class SharedHub extends ChangeNotifier {
     if (fallback.isNotEmpty) return fallback.first.group;
     if (current.length == 1) return current.single.group;
     return s.groups.length == 1 ? s.groups.single : null;
+  }
+
+  /// My current groups for the Windows Overview (milestone 13). Read only:
+  /// it reads the groups this hub already holds and each group's tools,
+  /// which only read. It never opens the repository again, writes or
+  /// reconciles, so the Overview and a group's own page show the same
+  /// figures.
+  GroupsGlance overview() {
+    final s = source();
+    return GroupsGlance(s, [
+      for (final r in sharedGroupRows(s))
+        if (r.current)
+          GroupGlance(
+            r,
+            groupTools(r.group).isEmpty ? null : toolsFor(r.group),
+          ),
+    ]);
   }
 
   /// Shows the group with a payment waiting for the user. The count people

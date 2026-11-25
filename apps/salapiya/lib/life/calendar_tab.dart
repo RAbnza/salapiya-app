@@ -95,8 +95,9 @@ class LifeCalendarTab extends StatelessWidget {
   List<Widget> tiles(
     BuildContext context,
     LifeCalendar all,
-    ValueChanged<LifeListScope> openList,
-  ) {
+    ValueChanged<LifeListScope> openList, {
+    VoidCallback? onToday,
+  }) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final today = source.today;
@@ -133,7 +134,8 @@ class LifeCalendarTab extends StatelessWidget {
                     if (next != null) 'next ${next.title}',
                   ].join(' · '),
               ].join('\n'),
-        onTap: () => hub.select(today),
+        // The Overview's Life tab opens the Calendar on today.
+        onTap: onToday ?? () => hub.select(today),
       ),
       KpiTile(
         key: const ValueKey('life-week'),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart' show QuickAction;
 import '../prototype/scenarios.dart';
+import '../shared/shared_hub.dart';
 import 'history_page.dart' show HistoryFeed;
 import 'overview_dashboard.dart';
 
@@ -16,6 +17,7 @@ class Overview extends StatelessWidget {
     this.onNew,
     this.history,
     this.onHistory,
+    this.groups,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -30,6 +32,9 @@ class Overview extends StatelessWidget {
   final HistoryFeed? history;
   final VoidCallback? onHistory;
 
+  /// The shell's groups, read only by the Overview.
+  final SharedHub? groups;
+
   @override
   Widget build(BuildContext context) => OverviewDashboard(
     session: session,
@@ -38,5 +43,6 @@ class Overview extends StatelessWidget {
     onNew: onNew,
     history: history,
     onHistory: onHistory,
+    groups: groups,
   );
 }

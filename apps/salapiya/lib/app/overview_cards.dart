@@ -37,6 +37,21 @@ Widget duePill(DebtDueStatus status) => switch (status) {
   _ => ('Recurring bill', Icons.autorenew),
 };
 
+/// "December 2026".
+String lifeMonthWords(String date) {
+  const names = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+    'August', 'September', 'October', 'November', 'December',
+  ];
+  final d = DateTime.parse(date);
+  return '${names[d.month - 1]} ${d.year}';
+}
+
+/// "Dec 2026", where the full name doesn't fit.
+String shortMonthWords(String date) =>
+    lifeMonthWords(date)
+        .replaceFirstMapped(RegExp(r'^(\w{3})\w*'), (m) => m[1]!);
+
 /// A small muted label over a compact amount.
 class _Figure extends StatelessWidget {
   const _Figure(this.label, this.value, {this.overdue = false});
@@ -88,6 +103,13 @@ enum DuesView {
   final String label;
 }
 
+/// A recurring date not added yet (since 0.8): listed, never counted.
+const expectedPill = StatusPill('Expected', icon: Icons.schedule_outlined);
+
+/// The pill for a row: Expected, or its due status.
+Widget duePillFor(DueItem item) =>
+    item.expected ? expectedPill : duePill(item.status);
+
 /// One unpaid due item as a list row.
 Widget dueRow(
   DueItem item,
@@ -102,10 +124,11 @@ Widget dueRow(
     subtitle: detailLine([
       kind,
       civilLabel(item.date),
+      if (item.expected) 'not added yet',
       if (item.days < 0) '${_plural(-item.days, 'day')} overdue',
     ]),
     trailing: MoneyAmount(amount(item.amount)),
-    pill: duePill(item.status),
+    pill: duePillFor(item),
     onTap: () => onOpen(item.source),
   );
 }
@@ -127,7 +150,7 @@ class DuesList extends StatelessWidget {
   /// A card's statement usually includes its installments.
   bool get _overlap {
     final kinds = {
-      for (final i in [...dues.overdue, ...dues.upcoming]) i.source.kind,
+      for (final i in [...dues.overdue, ...dues.coming]) i.source.kind,
     };
     return kinds.contains('Card statement due') &&
         kinds.contains('Card installment due');
@@ -138,7 +161,7 @@ class DuesList extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(
-        '${dues.period.label} · ${overviewSpan(dues.start, dues.end)} · as of ${civilLabel(dues.today)}',
+        '${dues.month == null ? dues.period.label : monthWords(dues.month!, dues.today)} · ${overviewSpan(dues.start, dues.end)} · as of ${civilLabel(dues.today)}',
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: CraftTheme.of(context).secondary),
       ),
@@ -161,7 +184,7 @@ class DuesList extends StatelessWidget {
   Widget _table(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final items = [...dues.overdue, ...dues.upcoming];
+    final items = [...dues.overdue, ...dues.coming];
     final head = text.labelMedium?.copyWith(color: c.secondary);
     final amountWidth = moneyColumnWidth(context, [
       'Amount',
@@ -228,7 +251,7 @@ class DuesList extends StatelessWidget {
                   dueKind(i.source.kind).$1,
                   civilLabel(i.date),
                   if (i.days < 0) '${_plural(-i.days, 'day')} overdue',
-                  i.status.label,
+                  i.expected ? 'Expected, not added yet' : i.status.label,
                   amount(i.amount),
                 ].join(', '),
                 excludeSemantics: true,
@@ -263,7 +286,7 @@ class DuesList extends StatelessWidget {
                       ),
                       Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: duePill(i.status),
+                        child: duePillFor(i),
                       ),
                       MoneyAmount(amount(i.amount)),
                     ]),
@@ -291,16 +314,34 @@ class DueFigures extends StatelessWidget {
   final bool list;
   @override
   Widget build(BuildContext context) {
-    final periodLabel = dues.period == DuePeriod.week ? 'week' : 'month';
-    return Wrap(
+    final figures = Wrap(
       spacing: Space.xl,
       runSpacing: Space.md,
       children: [
-        _Figure('Due this $periodLabel', amount(dues.upcomingTotal)),
+        _Figure(dues.dueLabel, amount(dues.upcomingTotal)),
         if (dues.overdue.isNotEmpty)
           _Figure('Overdue', amount(dues.overdueTotal), overdue: true),
         if (list && dues.overdue.isNotEmpty)
           _Figure('Total due', amount(dues.overdueTotal + dues.upcomingTotal)),
+      ],
+    );
+    if (dues.expected.isEmpty) return figures;
+    // Expected dates stay out of the total; the line says what they add.
+    final n = dues.expected.length;
+    final shown = amount(dues.expectedTotal);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        figures,
+        const SizedBox(height: Space.xs),
+        Text(
+          shown.startsWith('\u20b1')
+              ? 'Plus $shown expected from ${_plural(n, 'recurring bill')} not added yet'
+              : 'Plus ${_plural(n, 'recurring bill')} expected, not added yet',
+          key: const ValueKey('dues-expected'),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: CraftTheme.of(context).secondary),
+        ),
       ],
     );
   }
@@ -323,8 +364,20 @@ class DuesCard extends StatefulWidget {
     this.view,
     this.onView,
     this.menu = const [],
+    this.monthAhead,
+    this.ahead,
+    this.onAhead,
   });
   final OverviewDues week, month;
+
+  /// Due and overdue for a month ahead, from its first day (since 0.8, A
+  /// fuller Overview's review). With it, This month steps up to
+  /// [duesMonthsAhead] months forward with ‹ ›.
+  final OverviewDues Function(String month)? monthAhead;
+
+  /// Set these to keep how many months ahead outside the card, as [period].
+  final int? ahead;
+  final ValueChanged<int>? onAhead;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
   final bool available;
@@ -349,8 +402,20 @@ class DuesCard extends StatefulWidget {
 class _DuesCardState extends State<DuesCard> {
   DuePeriod _period = DuePeriod.week;
   DuesView _view = DuesView.calendar;
+  int _ahead = 0;
   DuePeriod get period => widget.period ?? _period;
   DuesView get view => widget.view ?? _view;
+  int get ahead => period == DuePeriod.month ? widget.ahead ?? _ahead : 0;
+
+  void moveMonth(int to) {
+    widget.onAhead?.call(to);
+    setState(() {
+      _ahead = to;
+      day = null;
+      all = false;
+    });
+  }
+
   String? day;
   bool all = false;
 
@@ -391,24 +456,138 @@ class _DuesCardState extends State<DuesCard> {
 
   @override
   Widget build(BuildContext context) {
-    final dues = period == DuePeriod.week ? widget.week : widget.month;
+    final monthOf = widget.monthAhead;
+    final dues = period == DuePeriod.week
+        ? widget.week
+        : ahead == 0 || monthOf == null
+        ? widget.month
+        : monthOf(addMonths(widget.month.today, ahead));
     final list = view == DuesView.list;
     final overdue = day == null || list
         ? dues.overdue
         : dues.overdue.where((i) => i.date == day).toList();
     final upcoming = day == null || list
-        ? dues.upcoming
-        : dues.upcoming.where((i) => i.date == day).toList();
+        ? dues.coming
+        : dues.coming.where((i) => i.date == day).toList();
     void pickPeriod(DuePeriod p) {
       widget.onPeriod?.call(p);
+      widget.onAhead?.call(0);
       setState(() {
         _period = p;
+        _ahead = 0;
         day = null;
         all = false;
       });
     }
 
     final periodLabel = period == DuePeriod.week ? 'week' : 'month';
+    final whole = dues.month == null
+        ? 'this $periodLabel'
+        : monthWords(dues.month!, dues.today);
+    // On This month: ‹ month › to step through the next twelve.
+    final months = period == DuePeriod.month && monthOf != null
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: Space.sm),
+            // One row: ‹ month ›, and Today at its end once I've moved
+            // (picked 26 November; a text link wrapped on a phone). It
+            // measures itself: the month's full name with a labelled Today
+            // when they fit, then "Dec 2026", then Today as an icon, so the
+            // month stays on one line on a narrow phone too.
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final text = Theme.of(context).textTheme;
+                double width(String words, TextStyle? style) {
+                  final painter = TextPainter(
+                    text: TextSpan(text: words, style: style),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                    maxLines: 1,
+                  )..layout();
+                  final w = painter.width;
+                  painter.dispose();
+                  return w;
+                }
+
+                final full = lifeMonthWords(dues.start);
+                final short = shortMonthWords(dues.start);
+                final target = hitTarget(context);
+                final room = box.maxWidth - target * 2;
+                // ChipButton: its padding, icon, gap and label.
+                final chip = ahead == 0
+                    ? 0.0
+                    : Space.md * 2 +
+                          Space.lg +
+                          Space.xs +
+                          Space.xxs +
+                          width('Today', text.labelMedium) +
+                          Space.xs;
+                final icon = ahead == 0 ? 0.0 : target;
+                bool fits(String words, double end) =>
+                    width(words, text.labelLarge) + end <= room;
+                final (words, labelled) = fits(full, chip)
+                    ? (full, true)
+                    : fits(short, chip)
+                    ? (short, true)
+                    : fits(full, icon)
+                    ? (full, false)
+                    : (short, false);
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          AppIconButton(
+                            key: const ValueKey('dues-month-back'),
+                            icon: Icons.chevron_left,
+                            tooltip: 'Previous month',
+                            onPressed: ahead == 0
+                                ? null
+                                : () => moveMonth(ahead - 1),
+                          ),
+                          // Wraps only at text sizes nothing else fits.
+                          Flexible(
+                            child: Text(
+                              words,
+                              key: const ValueKey('dues-month'),
+                              semanticsLabel: full,
+                              style: text.labelLarge,
+                            ),
+                          ),
+                          AppIconButton(
+                            key: const ValueKey('dues-month-next'),
+                            icon: Icons.chevron_right,
+                            tooltip: 'Next month',
+                            onPressed: ahead >= duesMonthsAhead
+                                ? null
+                                : () => moveMonth(ahead + 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (ahead > 0)
+                      labelled
+                          ? Tooltip(
+                              message: 'Go to the current month',
+                              child: ChipButton(
+                                'Today',
+                                key: const ValueKey('dues-month-now'),
+                                icon: Icons.today_outlined,
+                                spoken: 'Go to the current month',
+                                onPressed: () => moveMonth(0),
+                              ),
+                            )
+                          : AppIconButton(
+                              key: const ValueKey('dues-month-now'),
+                              icon: Icons.today_outlined,
+                              tooltip: 'Go to the current month',
+                              onPressed: () => moveMonth(0),
+                            ),
+                  ],
+                );
+              },
+            ),
+          )
+        : null;
     return OverviewCard(
       title: 'Due and overdue',
       caption: widget.caption,
@@ -418,14 +597,7 @@ class _DuesCardState extends State<DuesCard> {
         label: 'Period',
         options: [for (final p in DuePeriod.values) (p, p.label)],
         selected: period,
-        onSelected: (p) {
-          widget.onPeriod?.call(p);
-          setState(() {
-            _period = p;
-            day = null;
-            all = false;
-          });
-        },
+        onSelected: pickPeriod,
       ),
       // How the card lays out its items, from a menu in the corner.
       corner: MenuAnchor(
@@ -469,32 +641,69 @@ class _DuesCardState extends State<DuesCard> {
                 'Dues show once your first download is complete.',
               )
             : dues.isEmpty
-            ? EmptyState(
-                icon: Icons.event_available_outlined,
-                title: 'Nothing due this $periodLabel',
-                message: 'Debts, card statements and recurring bills you track show here when they are due.',
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?months,
+                  EmptyState(
+                    icon: Icons.event_available_outlined,
+                    title:
+                        'Nothing due ${dues.month == null ? whole : 'in $whole'}',
+                    message: 'Debts, card statements and recurring bills you track show here when they are due.',
+                  ),
+                ],
               )
             : list
-            ? DuesList(dues: dues, amount: widget.amount, onOpen: widget.onOpen)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?months,
+                  DuesList(
+                    dues: dues,
+                    amount: widget.amount,
+                    onOpen: widget.onOpen,
+                  ),
+                ],
+              )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  ?months,
                   DueFigures(dues: dues, amount: widget.amount),
                   const SizedBox(height: Space.md),
-                  DueCalendar(
-                    dues: dues,
-                    selected: day,
-                    onSelected: (d) => setState(() {
-                      day = day == d ? null : d;
-                      all = false;
-                    }),
-                  ),
+                  // A swipe on the month's calendar changes the month; one
+                  // anywhere else on the card still changes week and month.
+                  // This sits deeper, so it wins only on the calendar.
+                  if (months != null)
+                    SwipeChoices<int>(
+                      key: const ValueKey('dues-month-swipe'),
+                      choices: [for (var i = 0; i <= duesMonthsAhead; i++) i],
+                      selected: ahead,
+                      onSelected: moveMonth,
+                      child: DueCalendar(
+                        dues: dues,
+                        selected: day,
+                        onSelected: (d) => setState(() {
+                          day = day == d ? null : d;
+                          all = false;
+                        }),
+                      ),
+                    )
+                  else
+                    DueCalendar(
+                      dues: dues,
+                      selected: day,
+                      onSelected: (d) => setState(() {
+                        day = day == d ? null : d;
+                        all = false;
+                      }),
+                    ),
                   const SizedBox(height: Space.sm),
                   if (day != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: CardLink(
-                        'Show the whole $periodLabel',
+                        'Show the whole ${dues.month == null ? periodLabel : 'month'}',
                         icon: Icons.close,
                         onPressed: () => setState(() => day = null),
                       ),
@@ -505,7 +714,7 @@ class _DuesCardState extends State<DuesCard> {
                     const SizedBox(height: Space.sm),
                   if (upcoming.isNotEmpty)
                     group(
-                      day == null ? 'Due this $periodLabel' : civilLabel(day!),
+                      day == null ? dues.dueLabel : civilLabel(day!),
                       upcoming,
                     ),
                   if (overdue.isEmpty && upcoming.isEmpty)
@@ -1359,62 +1568,6 @@ String overviewSpan(String from, String to) {
   return a.month == b.month && a.year == b.year
       ? '${a.day}–${b.day} ${months[b.month - 1]}'
       : '${a.day} ${months[a.month - 1]} – ${b.day} ${months[b.month - 1]}';
-}
-
-/// One row of a plain list card: the leading icon, title, optional subtitle,
-/// an optional trailing amount, and where it goes.
-typedef OverviewRow = ({
-  IconData icon,
-  String title,
-  String? subtitle,
-  String? amount,
-  VoidCallback onTap,
-});
-
-/// O7, O9, O10: a titled card of rows with an optional small action and an
-/// empty state.
-class RowsCard extends StatelessWidget {
-  const RowsCard({
-    super.key,
-    required this.title,
-    required this.rows,
-    required this.empty,
-    this.caption,
-    this.action,
-    this.footer,
-  });
-  final String title;
-  final String? caption;
-  final List<OverviewRow> rows;
-  final Widget empty;
-  final Widget? action, footer;
-  @override
-  Widget build(BuildContext context) => OverviewCard(
-    title: title,
-    caption: caption,
-    trailing: rows.isEmpty ? null : action,
-    child: rows.isEmpty
-        ? empty
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListGroup(
-                leading: true,
-                children: [
-                  for (final r in rows)
-                    AdaptiveRow(
-                      leading: r.icon,
-                      title: r.title,
-                      subtitle: r.subtitle,
-                      trailing: r.amount == null ? null : MoneyAmount(r.amount),
-                      onTap: r.onTap,
-                    ),
-                ],
-              ),
-              ?footer,
-            ],
-          ),
-  );
 }
 
 /// One activity row: what, when, its category and its amount.
