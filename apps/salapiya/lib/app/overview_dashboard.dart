@@ -26,6 +26,8 @@ import 'overview_formulas.dart' show tileFormulas;
 import 'overview_groups.dart';
 import 'overview_home.dart';
 import 'overview_life.dart';
+import 'update_controller.dart';
+import 'update_views.dart';
 
 const _weekdays = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
@@ -349,6 +351,10 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           live: true,
         ),
       if (source.needsReview) SyncReviewNotice(onReview: source.onReview),
+      // A newer version, after the sync notices, until Not now (0.8, 3.19).
+      if (UpdateScope.maybeOf(context) case final updates?
+          when updates.noticeShown)
+        UpdateNotice(updates: updates),
     ];
 
     // KPI tiles: value, change and sparkline (hidden with amounts).

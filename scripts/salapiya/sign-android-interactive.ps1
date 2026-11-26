@@ -86,40 +86,54 @@ try {
     $identity = Get-Content -LiteralPath $identityFile -Raw | ConvertFrom-Json
     if ($identity.alias -ne $alias -or $identity.certificateSha256 -ne $expected) { throw 'Signing identity changed. Preserve the original key and investigate before updating.' }
   }
-  Push-Location $app
-  try {
-    Write-Host 'Do not run another Flutter build/test in this checkout until signing finishes.'
-    $lockBefore = (Get-FileHash -LiteralPath (Join-Path $app 'pubspec.lock') -Algorithm SHA256).Hash
-    $previousErrorAction = $ErrorActionPreference
+  $defines = Join-Path $app 'build/p2-public-defines.json'
+  if ((Get-Content -LiteralPath $defines -Raw) -match 'SALAPIYA_UPDATE_FEED|SALAPIYA_VERSION_OVERRIDE') { throw 'The defines file names an updater test feed or version. A release never does.' }
+  # Two APKs at the same versionCode (0.8, S10): every ABI, then arm64 only,
+  # which the updater picks on an arm64 phone. Not --split-per-abi: it gives
+  # each ABI its own versionCode, which would break updating between the two.
+  foreach ($variant in @(
+      @{ name = 'android'; extra = @() },
+      @{ name = 'android-arm64'; extra = @('--target-platform', 'android-arm64') })) {
+    Push-Location $app
     try {
-      $ErrorActionPreference = 'Continue'
-      # Flutter 3.47 regenerates release-only plugin registrants during its pub
-      # phase. --no-pub can retain integration_test after a development run.
-      & flutter.bat build apk --release --dart-define-from-file=build/p2-public-defines.json 2>&1 |
-        ForEach-Object { $_.ToString() } |
-        Tee-Object -FilePath (Join-Path $out 'android-build.log')
-      $buildExit = $LASTEXITCODE
-    } finally { $ErrorActionPreference = $previousErrorAction }
-    if ($buildExit -ne 0) { throw 'Android release compilation failed. Inspect build/private-release/android-build.log.' }
-    if ((Get-FileHash -LiteralPath (Join-Path $app 'pubspec.lock') -Algorithm SHA256).Hash -ne $lockBefore) { throw 'Dependency lock changed. Review it before certifying the release.' }
-  } finally { Pop-Location }
-  $apk = Join-Path $app 'build/app/outputs/flutter-apk/app-release.apk'
-  $verification = & (Join-Path $AndroidBuildTools 'apksigner.bat') verify --verbose --print-certs $apk
-  if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
-  $expected = (Get-FileHash -LiteralPath $certificate -Algorithm SHA256).Hash.ToLowerInvariant()
-  $text = $verification -join "`n"
-  if ($text -notmatch ('certificate SHA-256 digest:\s*' + $expected)) { throw 'APK is not signed by the selected owner certificate.' }
-  if ($text -match 'Android Debug') { throw 'Debug certificate cannot certify a private release.' }
-  if (-not (Test-Path -LiteralPath $identityFile)) {
-    @{alias=$alias; certificateSha256=$expected} | ConvertTo-Json |
-      Set-Content -LiteralPath $identityFile -Encoding UTF8
+      Write-Host 'Do not run another Flutter build/test in this checkout until signing finishes.'
+      $lockBefore = (Get-FileHash -LiteralPath (Join-Path $app 'pubspec.lock') -Algorithm SHA256).Hash
+      $previousErrorAction = $ErrorActionPreference
+      try {
+        $ErrorActionPreference = 'Continue'
+        # Flutter 3.47 regenerates release-only plugin registrants during its pub
+        # phase. --no-pub can retain integration_test after a development run.
+        & flutter.bat build apk --release @($variant.extra) --dart-define-from-file=build/p2-public-defines.json 2>&1 |
+          ForEach-Object { $_.ToString() } |
+          Tee-Object -FilePath (Join-Path $out "$($variant.name)-build.log")
+        $buildExit = $LASTEXITCODE
+      } finally { $ErrorActionPreference = $previousErrorAction }
+      if ($buildExit -ne 0) { throw "Android release compilation failed. Inspect $($variant.name)-build.log." }
+      if ((Get-FileHash -LiteralPath (Join-Path $app 'pubspec.lock') -Algorithm SHA256).Hash -ne $lockBefore) { throw 'Dependency lock changed. Review it before certifying the release.' }
+    } finally { Pop-Location }
+    $apk = Join-Path $app 'build/app/outputs/flutter-apk/app-release.apk'
+    $verification = & (Join-Path $AndroidBuildTools 'apksigner.bat') verify --verbose --print-certs $apk
+    if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
+    $expected = (Get-FileHash -LiteralPath $certificate -Algorithm SHA256).Hash.ToLowerInvariant()
+    $text = $verification -join "`n"
+    if ($text -notmatch ('certificate SHA-256 digest:\s*' + $expected)) { throw 'APK is not signed by the selected owner certificate.' }
+    if ($text -match 'Android Debug') { throw 'Debug certificate cannot certify a private release.' }
+    $aapt = Join-Path $AndroidBuildTools 'aapt2.exe'
+    if (Test-Path -LiteralPath $aapt) {
+      $badging = (& $aapt dump badging $apk 2>$null) -join "`n"
+      if ($badging -notmatch "versionCode='$releaseBuild'") { throw "The $($variant.name) APK's versionCode isn't $releaseBuild." }
+    }
+    if (-not (Test-Path -LiteralPath $identityFile)) {
+      @{alias=$alias; certificateSha256=$expected} | ConvertTo-Json |
+        Set-Content -LiteralPath $identityFile -Encoding UTF8
+    }
+    $verification | Set-Content -LiteralPath (Join-Path $out "$($variant.name)-signature.txt") -Encoding UTF8
+    @{ alias=$alias; certificateSha256=$expected; apkSha256=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant(); signed=$true; inspectedAt=[DateTime]::UtcNow.ToString('o') } |
+      ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out "$($variant.name)-signing.json") -Encoding UTF8
+    $retainedApk = Join-Path $out "Salapiya-$releaseVersion-$releaseBuild-$($variant.name)-owner-signed.apk"
+    if (Test-Path -LiteralPath $retainedApk) { throw 'A retained candidate already exists. Preserve it and review before producing another.' }
+    Copy-Item -LiteralPath $apk -Destination $retainedApk
   }
-  $verification | Set-Content -LiteralPath (Join-Path $out 'android-signature.txt') -Encoding UTF8
-  @{ alias=$alias; certificateSha256=$expected; apkSha256=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant(); signed=$true; inspectedAt=[DateTime]::UtcNow.ToString('o') } |
-    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'android-signing.json') -Encoding UTF8
-  $retainedApk = Join-Path $out "Salapiya-$releaseVersion-$releaseBuild-android-owner-signed.apk"
-  if (Test-Path -LiteralPath $retainedApk) { throw 'A retained candidate already exists. Preserve it and review before producing another.' }
-  Copy-Item -LiteralPath $apk -Destination $retainedApk
   Write-Host 'APK signature matches the owner-controlled release certificate.' -ForegroundColor Green
   Write-Host 'Back up the PKCS12 file to two encrypted owner-controlled locations. Store its password separately in your password manager.'
   Write-Host 'Keep alias, certificate fingerprint and key-generation details. Never rotate/delete this key as an update shortcut.'

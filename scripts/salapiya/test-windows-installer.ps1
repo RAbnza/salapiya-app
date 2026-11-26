@@ -2,7 +2,14 @@ param(
   [Parameter(Mandatory=$true)][string]$BaselineInstaller,
   [Parameter(Mandatory=$true)][string]$CandidateInstaller,
   [Parameter(Mandatory=$true)][string]$CandidateBundle,
-  [Parameter(Mandatory=$true)][string]$TestRoot
+  [Parameter(Mandatory=$true)][string]$TestRoot,
+  # What each installer should leave installed, e.g. 0.7.80+10 and 0.7.81+11.
+  [Parameter(Mandatory=$true)][string]$BaselineVersion,
+  [Parameter(Mandatory=$true)][string]$CandidateVersion,
+  # Updates (0.8): run the candidate as the app does, with /RELAUNCH, and check
+  # setup opened the installed app. It opens the app, so only in an account
+  # with no Salapiya profile.
+  [switch]$CheckRelaunch
 )
 # Actual per-user staging installation. Never launches an unknown owner profile.
 # No screenshots, trust-store changes, SmartScreen changes or signing claims.
@@ -21,6 +28,7 @@ $evidence=Join-Path $target 'evidence'
 $install=Join-Path $target 'installed'
 New-Item -ItemType Directory -Path $evidence -Force | Out-Null
 $support=Join-Path $env:APPDATA 'dev.salapiya\Salapiya'
+if($CheckRelaunch -and (Test-Path -LiteralPath (Join-Path $support 'local-v1'))) { throw 'The relaunch check opens Salapiya. Run it in an account with no Salapiya profile.' }
 function Protected-Inventory {
   $files=@()
   $profile=Join-Path $support 'local-v1'
@@ -49,19 +57,39 @@ for($i=0;$i -lt $links.Count;$i++) {
     $originalLinks[$links[$i]]=$saved
   }
 }
-function Install-Staging([string]$file,[string]$log) {
-  $process=Start-Process -FilePath ([IO.Path]::GetFullPath($file)) -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/DIR="'+$install+'"'),('/LOG="'+$log+'"')) -PassThru -Wait
+function Install-Staging([string]$file,[string]$log,[switch]$relaunch) {
+  $arguments=@('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/DIR="'+$install+'"'),('/LOG="'+$log+'"'))
+  if($relaunch) { $arguments+='/RELAUNCH' }
+  $process=Start-Process -FilePath ([IO.Path]::GetFullPath($file)) -WindowStyle Hidden -ArgumentList $arguments -PassThru -Wait
   return $process.ExitCode
+}
+# The app setup opened from the test folder, if any, within 30 seconds.
+function Wait-Relaunched {
+  $exe=[IO.Path]::GetFullPath((Join-Path $install 'salapiya.exe'))
+  for($i=0;$i -lt 60;$i++) {
+    $found=@(Get-Process -Name salapiya -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path).Equals($exe,[StringComparison]::OrdinalIgnoreCase) })
+    if($found.Count -gt 0) { return $found }
+    Start-Sleep -Milliseconds 500
+  }
+  return @()
 }
 $proof=[ordered]@{ measuredAt=[DateTime]::UtcNow.ToString('o'); stagingUnsigned=$true; screenshots=$false; applicationLaunched=$false; syntheticProfileUpgrade=$false }
 try {
   if((Install-Staging $BaselineInstaller (Join-Path $evidence 'baseline-install.log')) -ne 0) { throw 'Baseline installer did not complete.' }
-  if((Get-Item -LiteralPath (Join-Path $install 'salapiya.exe')).VersionInfo.ProductVersion -ne '0.6.0+7') { throw 'Unexpected installed update baseline.' }
+  if((Get-Item -LiteralPath (Join-Path $install 'salapiya.exe')).VersionInfo.ProductVersion -ne $BaselineVersion) { throw 'Unexpected installed update baseline.' }
   if((Protected-Inventory) -cne $before) { throw 'Protected local files changed during baseline installation. Stop for review.' }
   $proof.freshBaselineInstall=$true
-  if((Install-Staging $CandidateInstaller (Join-Path $evidence 'candidate-upgrade.log')) -ne 0) { throw 'Candidate upgrade did not complete.' }
+  if((Install-Staging $CandidateInstaller (Join-Path $evidence 'candidate-upgrade.log') -relaunch:$CheckRelaunch) -ne 0) { throw 'Candidate upgrade did not complete.' }
+  if($CheckRelaunch) {
+    $opened=Wait-Relaunched
+    if($opened.Count -eq 0) { throw 'Setup did not open Salapiya after a /RELAUNCH update.' }
+    $opened | Stop-Process -Force
+    Start-Sleep -Seconds 1
+    $proof.applicationLaunched=$true
+    $proof.relaunchedAfterUpdate=$true
+  }
   $version=(Get-Item -LiteralPath (Join-Path $install 'salapiya.exe')).VersionInfo.ProductVersion
-  if($version -ne '0.6.1+8') { throw 'Unexpected installed candidate identity.' }
+  if($version -ne $CandidateVersion) { throw 'Unexpected installed candidate identity.' }
   $proof.installedVersion=$version
   $proof.installedDisplayVersion=(Get-ItemProperty -LiteralPath $key).DisplayVersion
   $verified=0

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/update_controller.dart';
+import '../app/update_views.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../gallery/settings.dart';
@@ -181,10 +183,24 @@ class _ProfilePageState extends State<ProfilePage> {
         onTab: toTab,
         onStart: () => session.setStarted('open', skip: false),
       ),
-      'Notifications' => LifeRemindersTab(
-        source: lifeSource(context, session),
-        hub: lifeHubOf(session),
-      ),
+      'Notifications' => switch (UpdateScope.maybeOf(context)) {
+        null => LifeRemindersTab(
+          source: lifeSource(context, session),
+          hub: lifeHubOf(session),
+        ),
+        // Updates last, the whole width (0.8).
+        final updates => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LifeRemindersTab(
+              source: lifeSource(context, session),
+              hub: lifeHubOf(session),
+            ),
+            SizedBox(height: Space.cardGapOf(context)),
+            UpdatesCard(updates: updates),
+          ],
+        ),
+      },
       'Connection' => ConnectionTab(
         source: source,
         backupSaved: backupSaved,
