@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay, civilMonth;
+import '../profile/picture_view.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -168,6 +169,7 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
                           rows.take(shown),
                           source.amount,
                           widget.onRow,
+                          picture: actorPicture(source, g),
                         ),
                       if (rows.length > shown)
                         ShowMore(
@@ -186,13 +188,29 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
   }
 }
 
+/// Who did it, by their shared picture or initial, at 24 (0.8; picked 26
+/// November). A row whose person isn't known keeps the space, so rows line
+/// up.
+Widget Function(String? actor) actorPicture(
+  SharedSource source,
+  SharedGroup g,
+) =>
+    (actor) => actor == null
+    ? const SizedBox.square(dimension: Space.xl)
+    : PictureCircle(
+        name: g.personName(actor),
+        picture: source.pictureOf(g, actor),
+        size: Space.xl,
+      );
+
 /// History as a table, by month. The tab and the shareable page share it.
 Widget historyTable(
   BuildContext context,
   Iterable<HistoryRow> rows,
   String Function(BigInt) amount,
-  ValueChanged<HistoryRow>? onRow,
-) {
+  ValueChanged<HistoryRow>? onRow, {
+  Widget Function(String? actor)? picture,
+}) {
   final c = CraftTheme.of(context);
   final text = Theme.of(context).textTheme;
   final table = <AppTableRow>[];
@@ -234,21 +252,32 @@ Widget historyTable(
                 : '${civilMonth(date)} ${DateTime.parse(date).day}',
             style: text.bodySmall?.copyWith(color: c.secondary),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+          Row(
             children: [
-              Text(r.title, style: text.titleSmall),
-              if (reason.isNotEmpty)
-                Text(
-                  reason,
-                  style: text.bodySmall?.copyWith(color: c.secondary),
+              if (picture != null) ...[
+                picture(r.actor),
+                const SizedBox(width: Space.sm),
+              ],
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(r.title, style: text.titleSmall),
+                    if (reason.isNotEmpty)
+                      Text(
+                        reason,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ],
         narrow: AdaptiveRow(
           key: ValueKey('history-${r.id}'),
+          avatar: picture?.call(r.actor),
           title: r.title,
           subtitle: detailLine([
             if (date != null) civilDay(date),
@@ -306,7 +335,11 @@ class _SharedHistoryPageState extends State<SharedHistoryPage> {
         as: source.today,
         empty: rows.isEmpty,
         stats: [
-          (label: 'Expenses', value: '${count(HistoryKind.bill)}', detail: null),
+          (
+            label: 'Expenses',
+            value: '${count(HistoryKind.bill)}',
+            detail: null,
+          ),
           (
             label: 'Payments',
             value: '${count(HistoryKind.payment)}',

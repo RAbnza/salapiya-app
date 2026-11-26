@@ -10,6 +10,7 @@ import '../local/local_runtime.dart';
 import '../local/local_store.dart' show LocalStore;
 import '../prototype/scenarios.dart';
 import '../shared/shared_hub.dart';
+import 'picture_data.dart';
 import 'profile_actions.dart';
 import 'profile_data.dart';
 
@@ -42,6 +43,10 @@ class ProfileSource {
     this.hub,
     this.goTo,
     this.debugLists,
+    this.picture = const InitialPicture(),
+    this.sharePicture = false,
+    this.setPicture,
+    this.setSharePicture,
   });
   final GallerySettings settings;
   final String name, profileId;
@@ -70,7 +75,29 @@ class ProfileSource {
   /// The real profile's store, in debug builds only, for the lists sync test
   /// card. Null in release builds and the demo.
   final LocalStore? debugLists;
+
+  /// The profile picture (0.8), and Show my picture in my groups.
+  final ProfilePicture picture;
+  final bool sharePicture;
+
+  /// Null where the picture can't be changed.
+  final Future<void> Function(ProfilePicture picture)? setPicture;
+
+  /// Null where nothing can be shared: a profile that isn't signed in with
+  /// Google, which can't be in a group, and the demo.
+  final Future<void> Function(bool on)? setSharePicture;
 }
+
+/// Saves a picture for this session: to the profile on a real one, in
+/// memory in the demo.
+Future<void> Function(ProfilePicture picture) pictureSaver(
+  PrototypeSession session,
+) => session is LocalSession
+    ? session.runtime.setPicture
+    : (picture) async {
+        session.profile.picture = picture;
+        session.profile.changed();
+      };
 
 ProfileSource profileSource(
   BuildContext context,
@@ -137,6 +164,10 @@ ProfileSource profileSource(
       hub: hub,
       goTo: goTo,
       debugLists: kDebugMode ? finance.store : null,
+      picture: session.profile.picture,
+      sharePicture: session.profile.sharePicture,
+      setPicture: pictureSaver(session),
+      setSharePicture: connected ? session.runtime.setSharePicture : null,
     );
   }
   return ProfileSource(
@@ -165,5 +196,7 @@ ProfileSource profileSource(
     filesListed: demoFiles,
     hub: hub,
     goTo: goTo,
+    picture: session.profile.picture,
+    setPicture: pictureSaver(session),
   );
 }

@@ -432,6 +432,32 @@ void main() {
         expect(rowEnd, moreOrLessEquals(tester.getTopRight(
           find.byType(HistoryTable),
         ).dx, epsilon: Space.sm + 1));
+        // On a phone a row with no ⋯ runs to the card's edge instead of
+        // keeping the ⋯'s space (my review, 27 November).
+        if (platform == TargetPlatform.android) {
+          expect(
+            tester.getTopRight(key('history-row-task')).dx,
+            moreOrLessEquals(rowEnd, epsilon: Space.sm + 1),
+          );
+        }
+        // The part and the amount stay beside the text, centred with the
+        // chevron, on a phone too (my review, 27 November).
+        for (final id in [
+          if (platform == TargetPlatform.android) ...['fare', 'task'],
+        ]) {
+          expect(
+            tester
+                .widget<ListRow>(
+                  find.descendant(
+                    of: key('history-row-$id'),
+                    matching: find.byType(ListRow),
+                  ),
+                )
+                .stackTrailing,
+            isFalse,
+            reason: id,
+          );
+        }
         expect(tester.takeException(), isNull);
       });
     }

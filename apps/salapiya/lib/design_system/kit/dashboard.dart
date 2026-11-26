@@ -1073,6 +1073,7 @@ class AdaptiveRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.leading,
+    this.avatar,
     this.trailing,
     this.pill,
     this.onTap,
@@ -1084,6 +1085,9 @@ class AdaptiveRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final IconData? leading;
+
+  /// See `ListRow.avatar`.
+  final Widget? avatar;
   final Widget? trailing;
 
   /// A phone's two-line row (§5 List rows): the amount ([trailing], a
@@ -1114,7 +1118,12 @@ class AdaptiveRow extends StatelessWidget {
       if (amountUp) return _amountUp(context, box.maxWidth);
       final status = pill ?? (trailing is StatusPill ? trailing : null);
       final rest = identical(status, trailing) ? null : trailing;
-      final narrow = narrowAt(context, box.maxWidth, narrowBelow);
+      // A person's picture takes more room than an icon (0.8).
+      final narrow = narrowAt(
+        context,
+        box.maxWidth - (avatar == null ? 0 : Space.xxl + ListRow.leadingGap),
+        narrowBelow,
+      );
       // A pill with no amount beside it sits in the row's middle, as the
       // chevron does, while the title keeps a readable width (24
       // November); otherwise on the title's line.
@@ -1125,6 +1134,7 @@ class AdaptiveRow extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         leading: leading,
+        avatar: avatar,
         titleEnd: onTitle ? status : null,
         trailing: onTitle || status == null
             ? rest
@@ -1151,7 +1161,7 @@ class AdaptiveRow extends StatelessWidget {
     final room =
         width -
         ListRow.horizontalPadding * 2 -
-        (leading == null ? 0 : icons + ListRow.leadingGap) -
+        (leading == null && avatar == null ? 0 : icons + ListRow.leadingGap) -
         (onTap == null ? 0 : icons + Space.sm) -
         Space.sm -
         (amount is MoneyAmount ? moneyColumnWidth(context, [amount.text]) : 0);
@@ -1162,6 +1172,7 @@ class AdaptiveRow extends StatelessWidget {
       status: status,
       statusColor: statusColor,
       leading: leading,
+      avatar: avatar,
       trailing: amount,
       stackTrailing: !beside,
       onTap: onTap,
@@ -1175,7 +1186,7 @@ class AdaptiveRow extends StatelessWidget {
     final room =
         width -
         ListRow.horizontalPadding * 2 -
-        (leading == null ? 0 : icons + ListRow.leadingGap) -
+        (leading == null && avatar == null ? 0 : icons + ListRow.leadingGap) -
         (onTap == null ? 0 : icons + Space.sm) -
         Space.sm -
         status.widthIn(context);

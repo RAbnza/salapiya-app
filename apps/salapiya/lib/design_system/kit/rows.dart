@@ -14,6 +14,7 @@ class ListRow extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.leadingColor,
+    this.avatar,
     this.trailing,
     this.onTap,
     this.stackTrailing = false,
@@ -33,6 +34,9 @@ class ListRow extends StatelessWidget {
 
   /// The leading icon's color, such as a status tone; `secondary` if null.
   final Color? leadingColor;
+
+  /// A person's picture in place of [leading] (0.8, the profile picture).
+  final Widget? avatar;
   final Widget? trailing;
 
   /// Puts [trailing] under the text, end-aligned, for rows too narrow to
@@ -90,7 +94,10 @@ class ListRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                if (leading != null) ...[
+                if (avatar != null) ...[
+                  avatar!,
+                  const SizedBox(width: leadingGap),
+                ] else if (leading != null) ...[
                   Icon(
                     leading,
                     size: iconSize,

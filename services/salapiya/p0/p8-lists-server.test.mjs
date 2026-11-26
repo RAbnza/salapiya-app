@@ -184,6 +184,16 @@ test('a keeper\'s own contribution: anyone records their own on a live plan; onl
  await ok(a,ours({op:'delete',target:'item',list:own,record:item,kind:'groupPlanOwn',expectedVersion:2}));
 });
 
+test('a group picture: only the main admin and admins set it, and every member reads it',async()=>{
+ const look=randomUUID(),pic=randomUUID();
+ await no(b,ours({list:look,record:look,kind:'groupLook',fields:{picture:'icon:leaf:3',files:''}}),'access');
+ await ok(a,ours({list:look,record:look,kind:'groupLook',fields:{picture:'icon:leaf:3',files:''}}));
+ assert.deepEqual((await read(b,'p8_list')).find(r=>r.id===look).fields,{picture:'icon:leaf:3',files:''});
+ await ok(a,ours({list:look,record:look,kind:'groupLook',expectedVersion:1,fields:{picture:'',files:`${pic}.png|20480|Group.png`}}));
+ await no(a,ours({list:look,record:look,kind:'groupLook',expectedVersion:2,fields:{picture:'',files:'not a file'}}),'invalid');
+ await no(a,ours({target:'item',list:look,record:randomUUID(),kind:'groupLook',fields:{}}),'invalid');
+});
+
 test('polls and questions: a vote is its voter\'s own, one choice means one vote, an edit that changes what a vote means starts a new round, and the server keeps the history',async()=>{
  const poll=randomUUID(),o1=randomUUID(),o2=randomUUID(),va=randomUUID(),vb=randomUUID();
  const pollFields=valid('groupPoll','list');

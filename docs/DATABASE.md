@@ -8,6 +8,7 @@
 - [Group tools, plan tags and repeating bills](#group-tools-plan-tags-and-repeating-bills) (0.8)
 - [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
 - [Updates: notes on this device](#updates-notes-on-this-device) (0.8)
+- [Profile picture: local schema 9 and shared pictures](#profile-picture-local-schema-9-and-shared-pictures) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1258,6 +1259,7 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `groupPlanOwn` | group | plan | amount, date, notes |
 | `groupPoll` | group | name, details, multi, shown, closes, round (the server's), files | type (option/vote/change), name, option, round, what, before, after, position, files |
 | `groupQuestion` | group | name, details, answer, files | type (reply/change), text, about, what, before, after, files |
+| `groupLook` | group, no items, admins only | picture (`label`: a built-in id or empty), files (`files`: empty or one photo) | — |
 | `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start, shares (since Groups as a shared space) | — |
 
 **Groceries' change (20 November 2026).** `20261120004900_p8_food_basis.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:100g|100ml|piece` to `enum:|100g|100ml|piece`, so the Foods catalog can remember a price before it has any nutrition. It refuses to run if the row isn't what it expects. The new format is a superset, so every stored row and backup stays valid; no table, function, stream or stored row changes. `list_kinds.dart` and two cases in `p8_lists.json` match it. Groceries uses `grocery.source` for the record id of the expense a trip was logged as; it was defined with the kind and nothing else used it.
@@ -1305,7 +1307,7 @@ A meal plan's start can't be after its end. Amounts stay text everywhere; arithm
 
 ### Local tables (schema 8)
 
-`local_schema` is 8 and accepts 1–8. The step from 7 only creates tables (`CREATE TABLE IF NOT EXISTS`) in the same migration transaction, so an interrupted upgrade rolls back and nothing earlier changes.
+`local_schema` was 8 from this milestone (9 since the profile picture, [below](#profile-picture-local-schema-9-and-shared-pictures)) and accepts every earlier version. The step from 7 only creates tables (`CREATE TABLE IF NOT EXISTS`) in the same migration transaction, so an interrupted upgrade rolls back and nothing earlier changes.
 
 | Table | Holds |
 | --- | --- |
@@ -1321,7 +1323,7 @@ A meal plan's start can't be after its end. Amounts stay text everywhere; arithm
 
 ### Backups
 
-A backup has an optional `lists` section: `{contract: 1, docs, items, conflicts}`. It holds my personal lists and items, group rows only while they wait to upload, and changes still to check. Group lists otherwise come back from the group. Restoring a local backup brings the rows back as they were. A connected backup's personal rows stand in as `synced` until the download replaces them, and anything that hadn't reached the service comes back as a change to check (`restored`), never sent again by itself. Older backups have no `lists` and restore without it. A 0.8 backup records `localSchema` 8, so 0.7 can't open it.
+A backup has an optional `lists` section: `{contract: 1, docs, items, conflicts}`. It holds my personal lists and items, group rows only while they wait to upload, and changes still to check. Group lists otherwise come back from the group. Restoring a local backup brings the rows back as they were. A connected backup's personal rows stand in as `synced` until the download replaces them, and anything that hadn't reached the service comes back as a change to check (`restored`), never sent again by itself. Older backups have no `lists` and restore without it. A 0.8 backup records `localSchema` 8 (9 since the profile picture), so 0.7 can't open it.
 
 ## Group admins in the group document
 
@@ -1392,6 +1394,36 @@ The updater (0.8, 3.19, R7) keeps three keys in `life_device`, the table that ne
 - They're per profile, because `life_device` is in each profile's database: two profiles on one device each check at most once a day, and each has its own switch.
 - A profile restored from a backup starts with none of them, so it checks as new.
 - Downloads aren't in the database: `%LOCALAPPDATA%\Salapiya\updates` on Windows and `salapiya-updates` in the app's cache on Android, deleted after a hand-off, a failure, or at the next start.
+
+## Profile picture: local schema 9 and shared pictures
+
+I built this in the Profile picture milestone of 0.8 (3.10). The picture lives on this device; my groups get a copy only while Show my picture in my groups is on. No server migration: `p8_avatar` and `p8_apply`'s `avatar` target were built and deployed with Lists, and nothing on the device used them until now.
+
+### On the device
+
+- **Schema 9.** `local_schema` is 9 and accepts 1–9. The step from 8 only creates one table (`CREATE TABLE IF NOT EXISTS`, in the same migration transaction as every other step), so an interrupted upgrade rolls back and nothing earlier changes. 0.7 and earlier 0.8 builds can't open a profile once this build has (they say the records need a newer Salapiya).
+
+  | Table | Holds |
+  | --- | --- |
+  | `profile_picture` | One row per profile: `owner_id` (the local profile), `png` (a 256 × 256 PNG, 67 bytes to 512 KB, checked by the table), `updated_at` |
+
+- **Preferences.** `picture` is `icon:<name>:<colour>` for a built-in picture (twelve names, colours 0–5), `photo` when the row above holds one, or absent for the initial. `pictureShare` is `true` while Show my picture in my groups is on. Both are profile preferences: per profile, on this device, in a backup, not synced. 0.7 drops them at its next preference save. A `photo` preference with no row reads as the initial.
+- **Choosing a built-in picture or the initial deletes the photo.**
+- **`picture:shared`** in `life_device` (not synced, not in a backup): what this device last sent to the service, as the service's version, a hash of what was sent, what was sent, and the change still waiting, so the same picture is never sent twice and a refused change can go again.
+
+### Backups
+
+A backup has an optional `picture` section, `{contract: 1, png}`, with the photo in base64, only when there's one; a built-in choice travels in the preferences. Checking a backup refuses a section that isn't a 256 × 256 PNG. Restoring brings the photo back. Older backups have no `picture` and restore without one. A backup made now records `localSchema` 9, so 0.7 refuses it whole ("This version of Salapiya can't open this backup."), as it already did every 0.8 backup, and so do 0.8 builds from before this one. Nothing is half-restored.
+
+### Shared with my groups
+
+- **What's sent.** A built-in id, or `png:` and base64 of a 96 × 96 opaque RGB PNG, written by the app's own PNG writer so it can never pass 32 KB (it's 27,744 bytes before compression). One `p8_transport` change (`target` `avatar`, `scope` `personal`, `profile` this profile, `group`, `list`, `record` and `kind` empty) to `p8_apply`, which keeps one copy per Google account and one `p8_avatar` row per group I'm active in. Its `expectedVersion` is the version in `picture:shared`, or my own row's in the `p8_avatar` download, or 0.
+- **Turning it off** sends a `delete`, which removes every copy. Off on a device that never sent it still takes down what's there. Removing a profile from a device doesn't: the copy belongs to the account, so the switch's note says to turn it off first. Deleting the account removes it (`purge_deleted_account`, from Lists).
+- **Answers.** Accepted: the note takes the new version. `changed` (another of my devices moved it on): sent once more from my row's version in the download. A `delete` refused as `invalid` means nothing was there. Anything else clears the note, and the next change or sync goes again. A picture change is never a change to check and never counts toward Needs review.
+- **Who sees it.** Members of the groups in my `p8_member` rows, through the `p8_avatars` stream: active members of groups I'm active in. An archived group keeps its `p8_member` rows, so its members still see the copy until I turn it off. Leaving or being removed drops the copy at the group's next publish.
+- **Reading.** `groupPictures()` reads `p8_avatar` by Google account; a group member's `user` id finds theirs. A copy that isn't a 96 × 96 PNG of at most 32 KB, or a built-in id this build knows, shows the member's initial.
+- **A group's picture** (27 November, my review). `20261127005900_p8_group_look.sql` adds the kind `groupLook` (group scope, no items, admins only) with two list fields: `picture` (`label`: `icon:<name>:<n>` or empty) and `files` (`files`: empty, or one `<uuid>.png|<bytes>|<name>` line for a 256 × 256 PNG in the private `group-files` bucket). It only inserts rows into `salapiya_p8.kind` and `salapiya_p8.field`, and refuses to run twice. No table, function, stream or policy changes; group lists already reach every active member. The app reads the newest one per group (`groupLooks()`); with none, or both fields empty, the group's initial shows. Replacing a photo removes the old file when this device uploaded it. Every device needs the build that knows the kind. `list_kinds.dart` and `p8_lists.json` match it; `p8-lists-server.test.mjs` checks that only admins set it. **Applied to the hosted project on 27 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+- **Server** for my own picture. Nothing new: `salapiya_p8.apply_avatar`, `salapiya_p8.avatar`, `public.p8_avatar`, its RLS and stream as in [Lists](#lists-the-p8-tables-and-local-schema-8). The later `apply` wrappers (polls, a keeper's own contribution) pass `avatar` through to it. No `deploy-powersync`.
 
 ## V1 CSV export contract
 

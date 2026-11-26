@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -224,6 +226,11 @@ class _Pane extends StatelessWidget {
           ),
           ('List rows', 'Right side centered on the row.', const _Rows()),
           (
+            'Image cropper',
+            'Drag, pinch, scroll or the slider; arrow keys, + and −.',
+            const _Cropper(),
+          ),
+          (
             'Tick rows and quantities',
             'A 48 tall tick; an exact amount with its unit.',
             const _Ticks(),
@@ -271,6 +278,85 @@ class _Pane extends StatelessWidget {
 }
 
 String _php(int centavos) => DemoMoney.format(BigInt.from(centavos));
+
+/// `ImageCropper` on a sample drawn here, so the gallery needs no asset.
+class _Cropper extends StatefulWidget {
+  const _Cropper();
+  @override
+  State<_Cropper> createState() => _CropperState();
+}
+
+class _CropperState extends State<_Cropper> {
+  ui.Image? image;
+  Rect? crop;
+
+  @override
+  void initState() {
+    super.initState();
+    final recorder = ui.PictureRecorder();
+    const size = Size(Space.xxxl * 16, Space.xxxl * 12);
+    final canvas = Canvas(recorder);
+    final series = const CraftTheme(dark: false).chartSeries;
+    for (var i = 0; i < series.length; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          size.width / series.length * i,
+          0,
+          size.width / series.length,
+          size.height,
+        ),
+        Paint()..color = series[i],
+      );
+    }
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      size.shortestSide / 4,
+      Paint()..color = series.first.withValues(alpha: .5),
+    );
+    recorder
+        .endRecording()
+        .toImage(size.width.round(), size.height.round())
+        .then((drawn) {
+          if (mounted) {
+            setState(() => image = drawn);
+          } else {
+            drawn.dispose();
+          }
+        });
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final drawn = image;
+    if (drawn == null) return const SizedBox(height: Space.xxxl);
+    return Wrap(
+      spacing: Space.xl,
+      runSpacing: Space.md,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: Space.xxxl * 7,
+          child: ImageCropper(
+            image: drawn,
+            onChanged: (r) => setState(() => crop = r),
+          ),
+        ),
+        Text(
+          crop == null
+              ? 'Kept: whole'
+              : 'Kept: ${crop!.width.round()} × ${crop!.height.round()} at '
+                    '${crop!.left.round()}, ${crop!.top.round()}',
+        ),
+      ],
+    );
+  }
+}
 
 /// `AppTabs` over a `SwipeTabs` body: a swipe does what a tap on the row
 /// does. Spending's chart is in a `NoTabSwipe`, and Activity's period

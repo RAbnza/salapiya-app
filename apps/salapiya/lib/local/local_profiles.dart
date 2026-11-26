@@ -354,6 +354,10 @@ class LocalProfiles {
           connected: [2, 3].contains(bundle['format']),
         );
       }
+      // Older backups have no picture and restore without one.
+      if (bundle['picture'] case final Map picture) {
+        await store.restorePicture(Map<String, dynamic>.from(picture));
+      }
       await store.integrity();
       if (interrupt) throw StateError('Injected restore interruption');
     } finally {
@@ -601,6 +605,8 @@ class LocalBackup {
           },
           'life': await store.captureLifeArchive(tx),
           'lists': await store.captureListsArchive(tx),
+          // Only with a photo; a built-in picture is in the preferences.
+          'picture': ?await store.capturePicture(tx),
         };
         validate(result);
         return result;
@@ -608,7 +614,7 @@ class LocalBackup {
   static void validate(Map<String, dynamic> b) {
     final connected = [2, 3].contains(b['format']);
     if (![1, 2, 3].contains(b['format']) ||
-        ![1, 2, 3, 4, 5, 6, 7, localSchemaVersion].contains(b['localSchema']) ||
+        ![1, 2, 3, 4, 5, 6, 7, 8, localSchemaVersion].contains(b['localSchema']) ||
         b['commandContract'] != 1 ||
         b['calculationVersion'] != 1 ||
         b['authority'] != (connected ? 'connected-review-required' : 'local') ||
@@ -637,6 +643,9 @@ class LocalBackup {
         Map<String, dynamic>.from(lists),
         connected: connected,
       );
+    }
+    if (b['picture'] case final Map picture) {
+      validatePictureArchive(Map<String, dynamic>.from(picture));
     }
     if (b['financialCoverage'] case final Map coverage) {
       if (coverage['contract'] != 1 ||

@@ -287,6 +287,8 @@ class ConnectedRuntime extends ChangeNotifier {
         complete: store.db.currentStatus.hasSynced == true,
       );
       await store.publishLocalLists();
+      // My picture in my groups, when it differs from what was sent (0.8).
+      unawaited(local.sharePicture());
       final lists = await store.listCounts();
       listPendingCount = lists.waiting;
       listReviewCount = lists.toCheck;

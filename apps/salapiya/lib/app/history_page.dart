@@ -603,24 +603,54 @@ class _HistoryTableState extends State<HistoryTable> {
               key: ValueKey('history-row-${e.id}'),
               child: LayoutBuilder(
                 // The part above the amount, both at the row's end, so every
-                // row's part lines up whatever its amount (or none).
-                builder: (context, box) => ListRow(
-                  title: w.what,
-                  subtitle: w.title.isEmpty ? null : w.title,
-                  trailing: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(e.part.label, style: muted),
-                      if (w.amount != null) MoneyAmount(w.amount),
-                    ],
-                  ),
-                  stackTrailing: narrowAt(context, box.maxWidth),
-                  onTap: open,
-                ),
+                // row's part lines up whatever its amount (or none). They
+                // stay beside the text, centred with the chevron, and go
+                // under it only when the text would be left too narrow
+                // (large text): a phone's row with its ⋯ is under 336, which
+                // used to stack every row (fixed 27 November).
+                builder: (context, box) {
+                  final label = TextPainter(
+                    text: TextSpan(text: e.part.label, style: muted),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                    maxLines: 1,
+                  )..layout();
+                  final end = [
+                    label.width,
+                    if (w.amount != null) moneyColumnWidth(context, [w.amount]),
+                  ].reduce((a, b) => a > b ? a : b);
+                  label.dispose();
+                  final room =
+                      box.maxWidth -
+                      ListRow.horizontalPadding * 2 -
+                      (open == null
+                          ? 0
+                          : ListRow.leadingSize(context) + Space.sm) -
+                      Space.lg -
+                      end;
+                  return ListRow(
+                    title: w.what,
+                    subtitle: w.title.isEmpty ? null : w.title,
+                    trailing: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(e.part.label, style: muted),
+                        if (w.amount != null) MoneyAmount(w.amount),
+                      ],
+                    ),
+                    stackTrailing: narrowAt(context, room, titleBase),
+                    onTap: open,
+                  );
+                },
               ),
             );
-            return menus ? RowWithMenu(row: row, menu: menu) : row;
+            // A row with no ⋯ runs to the card's edge on a phone, so its part,
+            // amount and chevron end where the other rows' ⋯ does (my
+            // review, 27 November). Windows' table keeps the empty column.
+            return menus && menu != null
+                ? RowWithMenu(row: row, menu: menu)
+                : row;
           }(),
         ),
       );

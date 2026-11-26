@@ -6,6 +6,7 @@ import '../app/overview_data.dart' show addCivilDays;
 import '../app/overview_demo.dart' show demoSample;
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
+import '../profile/picture_data.dart' show ProfilePicture;
 import '../prototype/scenarios.dart';
 import 'group_files.dart';
 import 'group_polls_data.dart';
@@ -934,9 +935,14 @@ String _demoCommand(String group, String name, String today) => jsonEncode({
   },
 });
 
-SharedSource demoSharedSource(PrototypeSession session) {
+/// [pictureOf] gives a group's own picture (Profile picture review 1).
+SharedSource demoSharedSource(
+  PrototypeSession session, {
+  ProfilePicture? Function(SharedGroup g)? pictureOf,
+}) {
   final today = civilToday();
   final empty = session.empty;
+  final groups = demoSharedGroups(today, empty: empty);
   final sample = demoSample(today, empty: empty);
   final current = [
     for (final r in sample.current)
@@ -944,7 +950,11 @@ SharedSource demoSharedSource(PrototypeSession session) {
   ];
   return SharedSource(
     today: today,
-    groups: demoSharedGroups(today, empty: empty),
+    groups: groups,
+    groupPictures: {
+      if (pictureOf != null)
+        for (final g in groups) g.id: ?pictureOf(g),
+    },
     current: current,
     reviews: empty ? const [] : _demoReviews(today, current),
     accountName: (id) =>

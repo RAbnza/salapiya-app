@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
+import '../profile/picture_view.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -111,6 +112,10 @@ class PeopleCard extends StatelessWidget {
     }
 
     String name(SharedMember m) => m.person == me ? '${m.name} (you)' : m.name;
+    // What they share with the group, or their initial (0.8; picked 26
+    // November).
+    Widget picture(SharedMember m) =>
+        PictureCircle(name: m.name, picture: source.pictureOf(g, m.person));
     String details(SharedMember m) => detailLine([
       if (m.left != null)
         'Left ${civilDay(m.left!)}'
@@ -148,14 +153,24 @@ class PeopleCard extends StatelessWidget {
                   ].join(', '),
                   onTap: () => onPerson(m.person),
                   cells: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                    Row(
                       children: [
-                        Text(name(m), style: text.titleSmall),
-                        Text(
-                          details(m),
-                          style: text.bodySmall?.copyWith(color: c.secondary),
+                        picture(m),
+                        const SizedBox(width: Space.sm),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(name(m), style: text.titleSmall),
+                              Text(
+                                details(m),
+                                style: text.bodySmall?.copyWith(
+                                  color: c.secondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -166,6 +181,7 @@ class PeopleCard extends StatelessWidget {
                   ],
                   narrow: AdaptiveRow(
                     key: ValueKey('person-${m.person}'),
+                    avatar: picture(m),
                     title: name(m),
                     // "Left 19 Sep 2026" already says it.
                     subtitle: detailLine([

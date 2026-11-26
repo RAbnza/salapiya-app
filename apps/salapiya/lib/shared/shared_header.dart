@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../profile/picture_data.dart' show ProfilePicture;
+import '../profile/picture_view.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 
@@ -39,6 +41,7 @@ class SharedHeader extends StatelessWidget {
     this.actions = const [],
     this.toConfirm = 0,
     this.onToConfirm,
+    this.onPicture,
   });
   final SharedSource source;
   final SharedGroup? group;
@@ -50,6 +53,9 @@ class SharedHeader extends StatelessWidget {
   final List<QuickAction> actions;
   final int toConfirm;
   final VoidCallback? onToConfirm;
+
+  /// Changes the group's picture: the main admin's and admins' (review 1).
+  final VoidCallback? onPicture;
 
   @override
   Widget build(BuildContext context) {
@@ -118,13 +124,15 @@ class SharedHeader extends StatelessWidget {
       onJoin: onJoin,
       onAll: onAll,
       onAbout: onAbout,
+      onPicture: onPicture,
     );
     if (android) {
-      // One compact row (Simpler groups, picked 25 November), so the
-      // summary fits above the fold: the group's initial, its name with ⌄
-      // (one target that changes group), and its people. What's to confirm
-      // is the summary's Needs you line now, so the pill isn't here.
-      return Align(alignment: AlignmentDirectional.centerStart, child: switcher);
+      // Centred like the profile sheet, kept compact (my pick, 26 November,
+      // over Simpler groups' one row): the group's initial, its name with ⌄
+      // (one target that changes group), and its people, so the summary
+      // still starts high. What's to confirm is the summary's Needs you line,
+      // so there's no pill here.
+      return Center(child: switcher);
     }
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
@@ -187,11 +195,13 @@ class _GroupSwitcher extends StatelessWidget {
     required this.onJoin,
     required this.onAll,
     required this.onAbout,
+    this.onPicture,
   });
   final SharedSource source;
   final SharedGroup group;
   final ValueChanged<String> onChoose;
   final VoidCallback onCreate, onJoin, onAll, onAbout;
+  final VoidCallback? onPicture;
 
   /// A phone's switcher (picked 24 November): the group as a dropdown under
   /// a label, so a long list of groups is one control, then the doors.
@@ -378,10 +388,12 @@ class _GroupSwitcher extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (android) ...[
-                GroupInitial(group.name),
-                const SizedBox(width: Space.sm),
-              ],
+              GroupInitial(
+                group.name,
+                picture: source.groupPictures[group.id],
+                size: android ? Space.navAvatar : Space.xxl,
+              ),
+              const SizedBox(width: Space.sm),
               Flexible(
                 child: Text(
                   group.name,
@@ -396,45 +408,68 @@ class _GroupSwitcher extends StatelessWidget {
       ),
     );
     if (android) {
-      return Semantics(
-        container: true,
-        onTap: () => sheet(context),
-        button: true,
-        label: 'Group: ${group.name}. Change group',
-        excludeSemantics: true,
-        child: Pressable(
-          key: const ValueKey('shared-switcher'),
-          onTap: () => sheet(context),
-          padding: const EdgeInsets.symmetric(
-            horizontal: Space.sm,
-            vertical: Space.xs,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Space.target),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                GroupInitial(group.name, size: Space.xxl),
-                const SizedBox(width: Space.sm),
-                // At 200% text the people wrap under the name; nothing is cut.
-                Flexible(
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
+      // The group's picture at 64, like the profile sheet's, and its own
+      // button for an admin; the name with ⌄ and the people under it change
+      // group (my review, 27 November).
+      final picture = source.groupPictures[group.id];
+      final size = Space.xxxl + Space.lg;
+      final edit = onPicture;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (edit != null)
+            EditablePicture(
+              key: const ValueKey('shared-group-picture'),
+              name: group.name,
+              picture: picture,
+              size: size,
+              label: 'Change the group’s picture',
+              onTap: edit,
+            )
+          else
+            GroupInitial(group.name, picture: picture, size: size),
+          const SizedBox(height: Space.xs),
+          Semantics(
+            container: true,
+            onTap: () => sheet(context),
+            button: true,
+            label: 'Group: ${group.name}. Change group',
+            excludeSemantics: true,
+            child: Pressable(
+              key: const ValueKey('shared-switcher'),
+              onTap: () => sheet(context),
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.sm,
+                vertical: Space.xs,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // A long name wraps, centred; nothing is cut at 200% text.
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(group.name, style: text.titleMedium),
-                      Text(
-                        '  ·  ${group.people.length} ${group.people.length == 1 ? 'person' : 'people'}',
-                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      Flexible(
+                        child: Text(
+                          group.name,
+                          style: text.titleMedium,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
+                      const SizedBox(width: Space.xs),
+                      Icon(Icons.expand_more, size: Space.lg, color: c.primary),
                     ],
                   ),
-                ),
-                const SizedBox(width: Space.xs),
-                Icon(Icons.expand_more, size: Space.lg, color: c.primary),
-              ],
+                  Text(
+                    '${group.people.length} ${group.people.length == 1 ? 'person' : 'people'}',
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       );
     }
     return MenuAnchor(
@@ -449,14 +484,26 @@ class _GroupSwitcher extends StatelessWidget {
 }
 
 class GroupInitial extends StatelessWidget {
-  const GroupInitial(this.name, {super.key, this.size = Space.navAvatar});
+  const GroupInitial(
+    this.name, {
+    super.key,
+    this.size = Space.navAvatar,
+    this.picture,
+  });
   final String name;
+
+  /// The group's own picture (Profile picture review 1); null for the
+  /// initial.
+  final ProfilePicture? picture;
 
   /// Across; a phone's group header uses a picture's size.
   final double size;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
+    if (picture case final p?) {
+      return PictureCircle(name: name, picture: p, size: size);
+    }
     return ExcludeSemantics(
       child: Container(
         width: size,

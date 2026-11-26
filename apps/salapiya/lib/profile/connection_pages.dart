@@ -297,6 +297,11 @@ class WhatIsShared extends StatelessWidget {
           'Stays on this device',
           'File contents, drafts and device settings',
         ),
+        FactRow(
+          'Your picture',
+          'Only while Show my picture in my groups is on, for the members of '
+              'your groups',
+        ),
         FactRow('Google', 'Confirms who you are, and holds none of this'),
         FactRow(
           'Who can reach it',

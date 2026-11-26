@@ -54,6 +54,7 @@
       "list": {"name": "Who has the ladder?", "details": "", "answer": "", "files": ""},
       "item": {"type": "reply", "text": "It's at Tita Rosa's.", "about": "", "what": "", "before": "", "after": "", "files": ""}
     },
+    "groupLook": {"list": {"picture": "icon:leaf:3", "files": ""}},
     "billTemplate": {
       "list": {"title": "Rent", "amount": "18000", "payer": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23", "split": "equal", "repeat": "monthly", "day": "5", "category": "Bills", "notes": "", "start": "2026-11-01", "shares": ""}
     }

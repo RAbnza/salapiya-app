@@ -6,6 +6,8 @@ import 'package:flutter/scheduler.dart';
 import '../design_system/craft.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../profile/picture_data.dart';
+import '../profile/picture_view.dart';
 import '../prototype/scenarios.dart';
 
 IconData destinationIcon(AppDestination destination) => switch (destination) {
@@ -370,6 +372,7 @@ class ShellSidebar extends StatefulWidget {
     required this.navigation,
     required this.expanded,
     required this.profileName,
+    this.profilePicture,
     this.status,
     required this.profileLinks,
     required this.tabs,
@@ -389,6 +392,7 @@ class ShellSidebar extends StatefulWidget {
   final ShellNavigation navigation;
   final bool expanded, hideAmounts;
   final String profileName;
+  final ProfilePicture? profilePicture;
 
   /// Null when the title bar shows the sync state.
   final ShellStatus? status;
@@ -478,6 +482,7 @@ class _ShellSidebarState extends State<ShellSidebar> {
                 children: [
                   _ProfileCard(
                     name: widget.profileName,
+                    picture: widget.profilePicture,
                     status: widget.status,
                     links: widget.profileLinks,
                     compact: !wide,
@@ -1370,11 +1375,13 @@ class _ThemeSwitch extends StatelessWidget {
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({
     required this.name,
+    this.picture,
     required this.status,
     required this.links,
     required this.compact,
   });
   final String name;
+  final ProfilePicture? picture;
   final ShellStatus? status;
   final List<SidebarLink> links;
   final bool compact;
@@ -1417,7 +1424,11 @@ class _ProfileCard extends StatelessWidget {
                     onTap: toggle,
                     radius: Radii.pill,
                     child: Center(
-                      child: ProfileInitial(name: name, size: Space.navAvatar),
+                      child: ProfileInitial(
+                        name: name,
+                        picture: picture,
+                        size: Space.navAvatar,
+                      ),
                     ),
                   ),
                 ),
@@ -1439,7 +1450,11 @@ class _ProfileCard extends StatelessWidget {
             padding: const EdgeInsets.all(Space.sm),
             child: Row(
               children: [
-                ProfileInitial(name: name, size: Space.navAvatar),
+                ProfileInitial(
+                  name: name,
+                  picture: picture,
+                  size: Space.navAvatar,
+                ),
                 const SizedBox(width: Space.sm + Space.xxs),
                 Expanded(
                   child: Column(
@@ -1657,34 +1672,29 @@ class ShellBreadcrumb extends StatelessWidget {
   }
 }
 
-/// The profile's initial in a tinted circle, [size] across.
+/// The profile's picture, [size] across: its initial in a tinted circle
+/// unless a built-in picture or a photo was chosen (0.8, 3.10).
 class ProfileInitial extends StatelessWidget {
   const ProfileInitial({
     super.key,
     required this.name,
+    this.picture,
     this.size = Space.xxl,
     this.onAccent = false,
   });
   final String name;
+  final ProfilePicture? picture;
   final double size;
 
   /// On the tinted focal card it uses `surface`, as [IconBadge] does.
   final bool onAccent;
   @override
-  Widget build(BuildContext context) {
-    final c = CraftTheme.of(context);
-    final text = Theme.of(context).textTheme;
-    return CircleAvatar(
-      radius: size / 2,
-      backgroundColor: onAccent ? c.surface : c.selection,
-      foregroundColor: c.onSelection,
-      child: Text(
-        name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
-        style: (size < Space.xxl ? text.labelMedium : text.labelLarge)
-            ?.copyWith(color: c.onSelection),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PictureCircle(
+    name: name,
+    picture: picture,
+    size: size,
+    onAccent: onAccent,
+  );
 }
 
 /// One place Go to can open: a section, a tab, a create action or a

@@ -263,6 +263,14 @@ const listKinds = <String, ListKind>{
       'files': 'files',
     },
   ),
+  // A group's picture (Profile picture review 1): a built-in id or a photo
+  // in the group's files, set by the main admin and admins. The newest wins.
+  'groupLook': ListKind(
+    scopes: {'group'},
+    items: false,
+    adminOnly: true,
+    list: {'picture': 'label', 'files': 'files'},
+  ),
   'billTemplate': ListKind(
     scopes: {'group'},
     items: false,

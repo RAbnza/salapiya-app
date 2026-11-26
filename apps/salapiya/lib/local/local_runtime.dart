@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../connected/connected_runtime.dart';
 
@@ -17,6 +18,7 @@ import '../life/groceries_source.dart' show LocalGroceries;
 import '../shared/group_tools.dart' show GroupTaskDues;
 import '../life/meals_source.dart' show MealsSource;
 import '../life/life_controller.dart';
+import '../profile/picture_data.dart';
 
 class LocalRuntime extends ChangeNotifier {
   LocalRuntime(this.profiles, this.settings);
@@ -134,6 +136,14 @@ class LocalRuntime extends ChangeNotifier {
       for (final t in (preferences['calendarOff'] ?? '').split(','))
         if (t.isNotEmpty) t,
     };
+    // The picture: a built-in id, `photo` with its row, or the initial.
+    final photo = preferences['picture'] == 'photo'
+        ? await store.photo()
+        : null;
+    session!.profile.picture = photo != null
+        ? PhotoPicture(photo)
+        : parseBuiltIn(preferences['picture']) ?? const InitialPicture();
+    session!.profile.sharePicture = preferences['pictureShare'] == 'true';
     session!.groceryNext = preferences['groceryNext'];
     session!.started = preferences['started'];
     session!.startedSkip = preferences['startedSkip'] == 'true';
@@ -181,6 +191,9 @@ class LocalRuntime extends ChangeNotifier {
       'groceryNext': ?s.groceryNext,
       'started': ?s.started,
       if (s.startedSkip) 'startedSkip': 'true',
+      // The profile picture (0.8). 0.7 drops these at its next save.
+      'picture': ?s.profile.picture.preference,
+      if (s.profile.sharePicture) 'pictureShare': 'true',
     };
     final name = s.profile.name;
     _preferences = _preferences
@@ -203,6 +216,66 @@ class LocalRuntime extends ChangeNotifier {
     await store.savePreferences(name, await store.preferences());
     session!.profile.name = name.trim();
     session!.profile.changed();
+  }
+
+  /// Saves the profile picture: the photo in `profile_picture` (any other
+  /// choice deletes it), the choice in the preferences, then what my groups
+  /// see when I share it.
+  Future<void> setPicture(ProfilePicture picture) async {
+    final s = session!;
+    final store = s.localFinance.store;
+    await flushPreferences();
+    if (picture is PhotoPicture) {
+      await store.savePhoto(picture.png);
+    } else {
+      await store.clearPhoto();
+    }
+    final wasShared = s.profile.sharePicture;
+    s.profile.picture = picture;
+    // The initial is what members see anyway; nothing stays shared.
+    if (picture is InitialPicture) s.profile.sharePicture = false;
+    _persist();
+    await flushPreferences();
+    s.profile.changed();
+    if (wasShared) await sharePicture(explicit: picture is InitialPicture);
+  }
+
+  /// Show my picture in my groups. Off deletes the copy on the service.
+  Future<void> setSharePicture(bool on) async {
+    final s = session!;
+    s.profile.sharePicture = on && s.profile.picture is! InitialPicture;
+    _persist();
+    await flushPreferences();
+    s.profile.changed();
+    await sharePicture(explicit: !on);
+  }
+
+  // The copy my groups get, made once per photo.
+  Uint8List? _sharedFor;
+  String? _shared;
+
+  /// Queues what my groups should see, when this profile is connected and
+  /// it differs from what was sent. A failure here never stops anything
+  /// else: the next change or sync tries again.
+  Future<void> sharePicture({bool explicit = false}) async {
+    final s = session;
+    if (s == null || s.local) return;
+    try {
+      final p = s.profile.picture;
+      String? want;
+      if (s.profile.sharePicture) {
+        if (p is BuiltInPicture) want = p.id;
+        if (p is PhotoPicture) {
+          if (!identical(_sharedFor, p.png)) {
+            _shared = sharedValue(p, await sharedCopy(p.png));
+            _sharedFor = p.png;
+          }
+          want = _shared;
+        }
+      }
+      // The upload picks it up like any other waiting change.
+      await s.localFinance.store.queuePicture(want, explicit: explicit);
+    } catch (_) {}
   }
 
   Future<void> close() async {

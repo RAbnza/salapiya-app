@@ -745,9 +745,14 @@ class HistoryRow {
     this.amount,
     this.bill,
     this.payment,
+    this.actor,
   });
   final String id, title;
   final HistoryKind kind;
+
+  /// Who did it, as a person in the group, when that's known (0.8: their
+  /// picture leads the row).
+  final String? actor;
 
   /// The civil day it happened, not the date on the bill.
   final String? date;
@@ -951,6 +956,7 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
         amount: amount,
         bill: billId,
         payment: paymentId,
+        actor: actor,
       ),
     );
   }

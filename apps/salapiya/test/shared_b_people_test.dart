@@ -573,11 +573,7 @@ void main() {
         expect(all, hasLength(1));
         final dismissed = [
           for (final tab in SharedTaskScope.values)
-            ...sharedTasks(
-              source(op, dismissed: {'work'}),
-              crew(),
-              scope: tab,
-            ),
+            ...sharedTasks(source(op, dismissed: {'work'}), crew(), scope: tab),
         ];
         expect(dismissed, isEmpty, reason: op);
       }
@@ -1040,6 +1036,77 @@ void main() {
         });
       }
     }
+
+    for (final (platform, width) in const [
+      (windows, 1200.0),
+      (android, 412.0),
+    ]) {
+      testWidgets('the group picture: an admin changes it, and it shows on '
+          'the header and This group (${platform.name})', (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        await tab(
+          tester,
+          session,
+          'Manage Group',
+          platform: platform,
+          width: width,
+        );
+        // A phone's header has the picture at 64, its own button.
+        if (platform == android) {
+          expect(
+            tester
+                .getSize(find.byKey(const ValueKey('shared-group-picture')))
+                .width,
+            greaterThanOrEqualTo(Space.xxxl + Space.lg),
+          );
+        }
+        await tester.tap(
+          find.byKey(const ValueKey('lifecycle-change-picture')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Group picture'), findsOneWidget);
+        await tester.tap(find.text('Built-in'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('picture-icon-house')));
+        await tester.tap(find.byKey(const ValueKey('picture-colour-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save picture'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('lifecycle-about')),
+            matching: find.byIcon(Icons.home),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.home), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the group picture: a member sees it but can’t change it', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      // Boracay trip is a member's view.
+      final index = demoSharedGroups(civilToday())
+          .indexWhere((g) => g.name == 'Boracay trip');
+      await tab(
+        tester,
+        session,
+        'Manage Group',
+        platform: android,
+        width: 412,
+        index: index,
+      );
+      expect(
+        find.byKey(const ValueKey('lifecycle-change-picture')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('shared-group-picture')), findsNothing);
+    });
 
     testWidgets(
       'Manage Group: an owner sees theirs, and why they can’t leave',

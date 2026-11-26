@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../profile/picture_chooser.dart';
+import '../../../profile/picture_data.dart';
 import '../../../shared/group_home_tab.dart';
 import '../../../shared/group_lists_tab.dart';
 import '../../../shared/group_notes_tab.dart';
@@ -19,6 +21,7 @@ import '../../../shared/shared_lifecycle_tab.dart';
 import '../../../shared/shared_pages.dart';
 import '../../../shared/shared_payment_form.dart';
 import '../../../shared/shared_payments_tab.dart';
+import '../../../shared/shared_people_data.dart' show groupChoices;
 import '../../../shared/shared_records_tab.dart';
 
 import '../../../app/shell_navigation.dart';
@@ -348,6 +351,28 @@ class _SharedScreenState extends State<SharedScreen> {
       onRevoke: (i) => flows.revoke(context, g, i),
       onDismiss: hub.dismiss,
       tools: tools,
+      onPicture: groupPicture(context, source, g),
+    );
+  }
+
+  /// Changes a group's picture, for the main admin and admins while the
+  /// group is open (Profile picture review 1); null for everyone else.
+  VoidCallback? groupPicture(
+    BuildContext context,
+    SharedSource source,
+    SharedGroup g,
+  ) {
+    if (!groupChoices(g, g.participant(source.actor ?? '')).rename) {
+      return null;
+    }
+    return () => showPictureChooser(
+      context,
+      name: g.name,
+      current: source.groupPictures[g.id] ?? const InitialPicture(),
+      save: (p) => hub.setGroupPicture(g, p),
+      title: 'Group picture',
+      photoNote:
+          'Everyone in this group sees it. Adding a photo needs a connection.',
     );
   }
 
@@ -397,6 +422,7 @@ class _SharedScreenState extends State<SharedScreen> {
                 if (g != null) flows.openGroup(context, g);
               },
               count: chooser ? source.groups.length : 0,
+              onPicture: g == null ? null : groupPicture(context, source, g),
             ),
             if (g != null) ...[
               // Android's header row is already a 48 target; keep the tabs close.

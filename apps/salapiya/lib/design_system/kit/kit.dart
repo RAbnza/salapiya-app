@@ -11,6 +11,7 @@ export 'compact_form.dart';
 export 'dashboard.dart';
 export 'dashboard_grid.dart';
 export 'fields.dart';
+export 'image_cropper.dart';
 export 'focus_ring.dart';
 export 'formula.dart';
 export 'modals.dart';

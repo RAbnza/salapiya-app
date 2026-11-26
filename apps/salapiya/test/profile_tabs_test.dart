@@ -21,7 +21,11 @@ import 'package:salapiya/profile/devices_tab.dart';
 import 'package:salapiya/profile/profile_actions.dart';
 import 'package:salapiya/profile/profile_data.dart';
 import 'package:salapiya/profile/profile_demo.dart';
+import 'package:salapiya/profile/picture_chooser.dart';
+import 'package:salapiya/profile/picture_data.dart';
 import 'package:salapiya/profile/profile_page.dart';
+import 'package:salapiya/profile/profile_source.dart';
+import 'package:salapiya/profile/profile_tab.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/shared_hub.dart';
 
@@ -756,6 +760,223 @@ void main() {
         expect(key('list-keep-theirs'), findsOneWidget);
         clean(tester, 'list change at 320, $brightness');
       }
+    });
+  });
+
+  group('Profile picture', () {
+    testWidgets('Change picture opens the chooser; a built-in picture and '
+        'its colour save', (tester) async {
+      for (final (platform, width) in const [
+        (windows, 1200.0),
+        (android, 412.0),
+      ]) {
+        final d = demo();
+        final actions = fake(d.session, connected);
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Profile'),
+          platform: platform,
+          width: width,
+        );
+        expect(
+          find.descendant(
+            of: key('profile-picture'),
+            matching: find.text(d.session.profile.name[0].toUpperCase()),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(key('profile-change-picture'));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile picture'), findsOneWidget);
+        await tester.tap(find.text('Built-in'));
+        await tester.pumpAndSettle();
+        // Twelve pictures and six colours, not every pair.
+        expect(
+          find.byWidgetPredicate((w) => '${w.key}'.contains('picture-icon-')),
+          findsNWidgets(12),
+        );
+        expect(
+          find.byWidgetPredicate((w) => '${w.key}'.contains('picture-colour-')),
+          findsNWidgets(6),
+        );
+        await tester.tap(key('picture-icon-sun'));
+        await tester.tap(key('picture-colour-2'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save picture'));
+        await tester.pumpAndSettle();
+        expect(d.session.profile.picture, const BuiltInPicture('sun', 2));
+        expect(
+          find.descendant(
+            of: key('profile-picture'),
+            matching: find.byIcon(Icons.wb_sunny),
+          ),
+          findsOneWidget,
+        );
+        // The demo can't share; nothing offers it.
+        expect(key('profile-share-picture'), findsNothing);
+        // The picture itself opens the chooser too (my review, 27 November).
+        await tester.tap(key('profile-picture-button'));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile picture'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        clean(tester, '$platform');
+      }
+    });
+
+    Future<List<ProfilePicture>> chooser(
+      WidgetTester tester,
+      PhotoPicker pick, {
+      TargetPlatform platform = windows,
+    }) async {
+      final saved = <ProfilePicture>[];
+      await app(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => AppButton(
+              'Open',
+              onPressed: () => showPictureChooser(
+                context,
+                name: 'Mara',
+                current: const InitialPicture(),
+                save: (p) async => saved.add(p),
+                pick: pick,
+              ),
+            ),
+          ),
+        ),
+        platform: platform,
+        width: platform == windows ? 1200 : 412,
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photo'));
+      await tester.pumpAndSettle();
+      return saved;
+    }
+
+    Future<void> choosePhoto(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(key('picture-choose-photo'));
+        for (var i = 0; i < 20; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+    }
+
+    testWidgets('a photo too small is refused, and says why', (tester) async {
+      await chooser(
+        tester,
+        () async => encodePngRgb(100, 100, Uint8List(100 * 100 * 4)),
+      );
+      await choosePhoto(tester);
+      expect(
+        find.text('This picture is too small. Choose one at least 128 × 128.'),
+        findsOneWidget,
+      );
+      expect(key('picture-cropper'), findsNothing);
+    });
+
+    for (final platform in const [windows, android]) {
+      testWidgets('a photo is cropped and saved at 256 × 256 on $platform', (
+        tester,
+      ) async {
+        final saved = await chooser(
+          tester,
+          () async => encodePngRgb(300, 200, Uint8List(300 * 200 * 4)),
+          platform: platform,
+        );
+        // Choose a photo lines up with Save and Cancel on a phone.
+        expect(
+          tester.getSize(key('picture-choose-photo')).width,
+          platform == android
+              ? moreOrLessEquals(
+                  tester
+                      .getSize(find.widgetWithText(AppButton, 'Cancel'))
+                      .width,
+                )
+              : lessThan(Space.formMaxWidth / 2),
+        );
+        await choosePhoto(tester);
+        expect(key('picture-cropper'), findsOneWidget);
+        // Windows shows the result at 64 and 28 beside it.
+        expect(
+          find.text('Sidebar'),
+          platform == windows ? findsOneWidget : findsNothing,
+        );
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Save picture'));
+          for (var i = 0; i < 20 && saved.isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+        final photo = saved.single as PhotoPicture;
+        expect(pictureHeader(photo.png)?.width, photoSide);
+        expect(pictureHeader(photo.png)?.height, photoSide);
+        clean(tester, '$platform');
+      });
+    }
+
+    testWidgets('Show my picture in my groups: only where it can share, off '
+        'by default, and not with the initial', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      final calls = <bool>[];
+      ProfileSource source({
+        required ProfilePicture picture,
+        required bool share,
+      }) => ProfileSource(
+        settings: d.settings,
+        name: 'Mara',
+        profileId: 'p',
+        demo: false,
+        connected: true,
+        hidden: false,
+        syncLine: 'Synced',
+        rename: (_) async {},
+        togglePrivacy: () {},
+        openLifeSettings: () {},
+        openLifeChecks: () {},
+        actions: actions,
+        connection: connected,
+        listenable: d.session,
+        picture: picture,
+        sharePicture: share,
+        setPicture: (_) async {},
+        setSharePicture: (on) async => calls.add(on),
+      );
+      Future<void> show(ProfileSource s) => app(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ProfileTab(source: s, onTab: (_) {}),
+          ),
+        ),
+      );
+      await show(source(picture: const InitialPicture(), share: false));
+      expect(find.text('Choose a picture first'), findsOneWidget);
+      expect(
+        tester.widget<SwitchRow>(find.byType(SwitchRow)).onChanged,
+        isNull,
+      );
+      await show(
+        source(picture: const BuiltInPicture('leaf', 3), share: false),
+      );
+      expect(find.textContaining('Nothing is shared until'), findsOneWidget);
+      tester.widget<SwitchRow>(find.byType(SwitchRow)).onChanged!(true);
+      expect(calls, [true]);
+      await show(source(picture: const BuiltInPicture('leaf', 3), share: true));
+      expect(
+        find.textContaining('Turning this off deletes the copy'),
+        findsOneWidget,
+      );
+      expect(tester.widget<SwitchRow>(find.byType(SwitchRow)).value, isTrue);
+      clean(tester, 'share');
     });
   });
 

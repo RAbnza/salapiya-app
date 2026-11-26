@@ -154,7 +154,7 @@ class BackupTab extends StatelessWidget {
           const FactRow(
             'In it',
             'Money and Life records and their history, lists, waiting '
-                'changes, saved drafts and settings',
+                'changes, saved drafts, settings and your profile picture',
           ),
           const FactRow(
             'Not in it',
