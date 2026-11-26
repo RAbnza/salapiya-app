@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart';
@@ -1408,25 +1409,151 @@ void main() {
           'Dialogs and sheets',
           'Cards and section headers',
           'List rows',
+          'Image cropper',
           'Status',
           'Amounts',
           'Google sign-in',
           'Empty, loading and error',
         ]) {
-          await tester.scrollUntilVisible(
-            find.descendant(
-              of: pane,
-              matching: find.widgetWithText(SectionHeader, title),
-            ),
-            300,
-            scrollable: list,
+          // Drags start in the list's left gutter: a drag that starts on
+          // the image cropper moves its picture, not the page.
+          final header = find.descendant(
+            of: pane,
+            matching: find.widgetWithText(SectionHeader, title),
           );
+          for (var i = 0; i < 60 && header.evaluate().isEmpty; i++) {
+            await tester.dragFrom(
+              tester.getTopLeft(list) + const Offset(Space.xs, 200),
+              const Offset(0, -300),
+            );
+            await tester.pump();
+          }
+          await tester.ensureVisible(header);
           // Busy spinners never settle; give images and fades time instead.
           await tester.pump(Motion.medium);
           expect(tester.takeException(), isNull, reason: title);
         }
       });
     }
+  });
+
+  group('ImageCropper', () {
+    const area = ValueKey('image-cropper-area');
+    Future<(ui.Image, List<Rect>)> pumpCropper(
+      WidgetTester tester, {
+      TargetPlatform platform = TargetPlatform.windows,
+    }) async {
+      final image = (await tester.runAsync(() {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 400, 200),
+          Paint()..color = const Color(0xff6546a3),
+        );
+        return recorder.endRecording().toImage(400, 200);
+      }))!;
+      addTearDown(image.dispose);
+      final crops = <Rect>[];
+      await tester.pumpWidget(
+        harness(
+          ImageCropper(image: image, onChanged: crops.add),
+          platform: platform,
+        ),
+      );
+      await tester.pump();
+      return (image, crops);
+    }
+
+    // The area is 320 across here (the harness is 320 wide), showing a
+    // 200-pixel square at first, so 1 of the area is 0.625 of the picture.
+    testWidgets('starts on the middle square, the whole short side', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(tester);
+      expect(crops.last, const Rect.fromLTWH(100, 0, 200, 200));
+      expect(tester.getSize(find.byKey(area)), const Size(320, 320));
+    });
+
+    testWidgets('a touch drag moves the picture and never past its edge', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(
+        tester,
+        platform: TargetPlatform.android,
+      );
+      await tester.drag(find.byKey(area), const Offset(-48, 30));
+      await tester.pump();
+      expect(crops.last.left, closeTo(130, .5));
+      // Only sideways: the short side already fills the area.
+      expect(crops.last.top, 0);
+      await tester.drag(find.byKey(area), const Offset(-2000, 0));
+      await tester.pump();
+      expect(crops.last, const Rect.fromLTWH(200, 0, 200, 200));
+    });
+
+    testWidgets('pinching and the scroll wheel zoom in', (tester) async {
+      final (_, crops) = await pumpCropper(
+        tester,
+        platform: TargetPlatform.android,
+      );
+      final centre = tester.getCenter(find.byKey(area));
+      final a = await tester.startGesture(centre - const Offset(40, 0));
+      final b = await tester.startGesture(centre + const Offset(40, 0));
+      await a.moveBy(const Offset(-40, 0));
+      await b.moveBy(const Offset(40, 0));
+      await a.up();
+      await b.up();
+      await tester.pump();
+      expect(crops.last.width, closeTo(100, 1));
+      final wheel = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(wheel.hover(centre));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+      await tester.pump();
+      expect(crops.last.width, closeTo(110, 1));
+    });
+
+    testWidgets('the keyboard moves and zooms, and 0 starts over', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(tester);
+      Focus.of(tester.element(find.byKey(area))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      expect(crops.last.width, closeTo(160, .01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      // Like a drag to the right: the kept square moves left by 8 of 320.
+      expect(crops.last.left, closeTo(120 - 4, .01));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(crops.last.top, closeTo(20 - 16, .01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await tester.pump();
+      expect(crops.last, const Rect.fromLTWH(100, 0, 200, 200));
+    });
+
+    testWidgets('the slider and its buttons zoom', (tester) async {
+      final (_, crops) = await pumpCropper(tester);
+      expect(
+        tester
+            .widget<AppIconButton>(
+              find.byKey(const ValueKey('image-cropper-out')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(const ValueKey('image-cropper-in')));
+      await tester.pump();
+      expect(crops.last.width, closeTo(160, .01));
+      final slider = find.byKey(const ValueKey('image-cropper-zoom'));
+      await tester.tapAt(tester.getTopRight(slider) + const Offset(-4, 10));
+      await tester.pump();
+      // Up to 200 / 96 here: never closer than 96 of the picture's pixels.
+      expect(crops.last.width, closeTo(96, 2));
+    });
   });
 
   // Review 6 of Simpler groups.

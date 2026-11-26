@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -12,6 +13,8 @@ import '../connected/financial_contract.dart';
 import '../life/life_domain.dart';
 import '../lists/list_kinds.dart';
 import '../lists/list_model.dart';
+import '../profile/picture_data.dart'
+    show maxPhotoPng, photoSide, squarePng;
 
 export '../lists/list_model.dart';
 
@@ -21,6 +24,7 @@ part '../shared/shared_snapshots.dart';
 part '../finance/finance_store.dart';
 part '../life/life_store.dart';
 part '../lists/lists_store.dart';
+part '../profile/picture_store.dart';
 
 // P0-verified encrypted native factory. P1 financial tables remain ordinary
 // local tables; only the bounded P2 command transport/projection use SDK views.
@@ -49,7 +53,7 @@ final class _LocalFactory extends NativePowerSyncOpenFactory {
   ];
 }
 
-const localSchemaVersion = 8;
+const localSchemaVersion = 9;
 const defaultLocalCategories = [
   ('food', 'Food & drink', 'expense'),
   ('transport', 'Transport', 'expense'),
@@ -81,6 +85,7 @@ class LocalStore {
             5,
             6,
             7,
+            8,
             localSchemaVersion,
           ].contains(versions.single['version'])) {
         reject(
@@ -93,6 +98,7 @@ class LocalStore {
       await _migrateCashImport(tx);
       await _migrateLife(tx);
       await _migrateLists(tx);
+      await _migratePicture(tx);
       await _migrateJournalIndexes(tx);
       if (versions.single['version'] != localSchemaVersion) {
         if (interrupt) {
@@ -129,6 +135,7 @@ class LocalStore {
     await _migrateCashImport(tx);
     await _migrateLife(tx);
     await _migrateLists(tx);
+    await _migratePicture(tx);
     await _migrateJournalIndexes(tx);
     if (interrupt) {
       throw StateError('Injected migration interruption');

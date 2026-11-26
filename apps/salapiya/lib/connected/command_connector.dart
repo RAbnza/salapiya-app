@@ -178,10 +178,19 @@ class FinancialConnector extends PowerSyncBackendConnector {
             : change.profile.isNotEmpty) {
           throw StateError('List change differs from this profile');
         }
-        if (await store.foldIntoListConflict(change)) continue;
         if (submitLists == null) {
           throw StateError('List transport unavailable');
         }
+        // My profile picture (0.8): its own answer, never a change to check.
+        if (change.target == 'avatar') {
+          await store.recordPictureReceipt(
+            change,
+            actor,
+            await submitLists!(entry.id, payload),
+          );
+          continue;
+        }
+        if (await store.foldIntoListConflict(change)) continue;
         await store.recordListReceipt(
           change,
           actor,

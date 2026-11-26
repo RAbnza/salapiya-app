@@ -168,7 +168,7 @@ class _GroupCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              GroupInitial(g.name),
+              GroupInitial(g.name, picture: source.groupPictures[g.id]),
               const SizedBox(width: Space.sm),
               Expanded(
                 child: Column(

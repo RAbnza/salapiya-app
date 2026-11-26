@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
+import '../profile/picture_data.dart' show ProfilePicture;
 import 'group_tool_forms.dart' show GroupToolFlows;
 import 'group_tools.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'shared_header.dart' show GroupInitial;
 import 'shared_people_data.dart';
 import 'shared_people_tab.dart' show InvitationsCard, PeopleCard, RolesCard;
 import 'shared_person_pages.dart' show memberPill;
@@ -35,6 +37,7 @@ class SharedLifecycleTab extends StatelessWidget {
     this.onRevoke,
     this.onDismiss,
     this.tools,
+    this.onPicture,
   });
   final SharedSource source;
   final SharedGroup group;
@@ -43,6 +46,10 @@ class SharedLifecycleTab extends StatelessWidget {
   final VoidCallback? onRename, onMakeAdmin, onAdd, onInvite;
   final ValueChanged<String>? onRemoveAdmin, onPerson;
   final ValueChanged<OpenInvitation>? onRevoke;
+
+  /// Changes the group's picture: the main admin's and admins' (Profile
+  /// picture review 1).
+  final VoidCallback? onPicture;
 
   /// Dismisses refused changes on this device (Simpler groups).
   final ValueChanged<List<String>>? onDismiss;
@@ -65,7 +72,12 @@ class SharedLifecycleTab extends StatelessWidget {
       onLeave: onLeave,
       onRename: onRename,
     );
-    final about = _AboutCard(group: g, me: me);
+    final about = _AboutCard(
+      group: g,
+      me: me,
+      picture: source.groupPictures[g.id],
+      onPicture: onPicture,
+    );
     final admins = _AdminsCard(
       group: g,
       me: me,
@@ -404,9 +416,16 @@ class _CanCard extends StatelessWidget {
 }
 
 class _AboutCard extends StatelessWidget {
-  const _AboutCard({required this.group, required this.me});
+  const _AboutCard({
+    required this.group,
+    required this.me,
+    this.picture,
+    this.onPicture,
+  });
   final SharedGroup group;
   final String? me;
+  final ProfilePicture? picture;
+  final VoidCallback? onPicture;
 
   @override
   Widget build(BuildContext context) {
@@ -424,6 +443,32 @@ class _AboutCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The group's picture, and Change picture under its name for an
+          // admin, so large text never pushes it off (review 1).
+          Row(
+            children: [
+              GroupInitial(g.name, picture: picture, size: Space.xxxl),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      g.name,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (onPicture != null)
+                      CardLink(
+                        'Change picture',
+                        key: const ValueKey('lifecycle-change-picture'),
+                        onPressed: onPicture!,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
           FactRow(
             'Status',
             !g.active(me)

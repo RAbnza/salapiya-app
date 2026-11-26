@@ -50,7 +50,10 @@ import '../life/groceries_tab.dart' show openGroceryList;
 import '../life/meals_forms.dart' show openLogFood;
 import '../life/meals_tab.dart' show addDish;
 import '../local/finance_domain.dart' show civilToday;
+import '../profile/picture_chooser.dart';
+import '../profile/picture_view.dart' show EditablePicture;
 import '../profile/profile_data.dart' show settingsTabs;
+import '../profile/profile_source.dart' show pictureSaver;
 import '../shared/group_polls_tab.dart' show GroupPollFlows;
 import '../shared/group_tool_forms.dart' show GroupToolFlows;
 import '../shared/group_tools.dart'
@@ -417,13 +420,23 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Centred, a picture's size: the profile picture milestone
-              // puts a photo here.
+              // Centred, a picture's size. Tapping it, with its pencil,
+              // opens the chooser over the sheet (picked 26 November).
               Center(
-                child: ProfileInitial(
-                  key: const ValueKey('profile-sheet-picture'),
-                  name: session.profile.name,
-                  size: Space.xxxl + Space.lg,
+                child: ListenableBuilder(
+                  listenable: session.profile,
+                  builder: (sheet, _) => EditablePicture(
+                    key: const ValueKey('profile-sheet-change-picture'),
+                    pictureKey: const ValueKey('profile-sheet-picture'),
+                    name: session.profile.name,
+                    picture: session.profile.picture,
+                    onTap: () => showPictureChooser(
+                      sheet,
+                      name: session.profile.name,
+                      current: session.profile.picture,
+                      save: pictureSaver(session),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: Space.sm),
@@ -1558,7 +1571,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             key: const ValueKey('shell-profile'),
             onTap: profileSheet,
             radius: Radii.pill,
-            child: Center(child: ProfileInitial(name: session.profile.name)),
+            child: Center(
+              child: ProfileInitial(
+                name: session.profile.name,
+                picture: session.profile.picture,
+              ),
+            ),
           ),
         ),
       ),
@@ -1902,6 +1920,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                     navigation: navigation,
                                     expanded: isExpanded,
                                     profileName: session.profile.name,
+                                    profilePicture: session.profile.picture,
                                     status: titleBar ? null : status,
                                     titleBar: titleBar,
                                     quickCreate: [

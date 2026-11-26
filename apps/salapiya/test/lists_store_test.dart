@@ -204,7 +204,7 @@ void main() {
         (await f.store.db.get('SELECT version FROM local_schema'))['version'],
         localSchemaVersion,
       );
-      expect(localSchemaVersion, 8);
+      expect(localSchemaVersion, 9);
       expect(await f.store.lists(), isEmpty);
       expect((await f.store.snapshot()).version, before.version);
       expect(
@@ -554,7 +554,7 @@ void main() {
       final bundle = await LocalBackup.capture(f.store);
       expect((bundle['lists'] as Map)['docs'], hasLength(1));
       expect((bundle['lists'] as Map)['items'], hasLength(1));
-      expect(bundle['localSchema'], 8);
+      expect(bundle['localSchema'], 9);
       final sealed = await LocalBackup.seal(bundle, 'A' * 43 + '=');
       final opened = await LocalBackup.unseal(sealed, 'A' * 43 + '=');
       final restored = await profiles.restore(opened);

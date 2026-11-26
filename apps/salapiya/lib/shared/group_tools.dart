@@ -364,6 +364,11 @@ abstract class GroupToolsSource extends ChangeNotifier {
 
   /// The group's one task list (made with the first task), and its tasks.
   ListDoc? get taskList => docs('groupTasks', archived: true).firstOrNull;
+
+  /// The group's picture (Profile picture review 1): the newest one.
+  ListDoc? get look => ([
+    ...docs('groupLook'),
+  ]..sort((a, b) => a.updatedAt.compareTo(b.updatedAt))).lastOrNull;
   List<GroupTask> get tasks => [
     for (final i in items(taskList?.id ?? ''))
       if (!i.archived) GroupTask(i),
@@ -1093,6 +1098,7 @@ List<HistoryRow> toolHistoryRows(
           id: 'bought:${i.id}',
           kind: HistoryKind.tools,
           title: '${who(i.updatedBy)} bought ${i.title}',
+          actor: byUser[i.updatedBy],
           date: civilDayOf(i.updatedAt),
           at: i.updatedAt,
           bill: g.bills.containsKey(i.fields['bill']) ? i.fields['bill'] : null,
@@ -1103,6 +1109,7 @@ List<HistoryRow> toolHistoryRows(
           id: 'task:${t.id}',
           kind: HistoryKind.tools,
           title: '${who(t.item.doneBy)} finished ${t.title}',
+          actor: byUser[t.item.doneBy],
           date: civilDayOf(t.item.doneAt ?? t.item.updatedAt),
           at: t.item.doneAt ?? t.item.updatedAt,
         ),
@@ -1111,6 +1118,7 @@ List<HistoryRow> toolHistoryRows(
         id: 'plan:${d.id}',
         kind: HistoryKind.tools,
         title: '${who(d.createdBy)} started the plan ${d.title}',
+        actor: byUser[d.createdBy],
         date: civilDayOf(d.createdAt),
         at: d.createdAt,
       ),
@@ -1136,6 +1144,7 @@ List<HistoryRow> toolHistoryRows(
             },
             date: civilDayOf(c.createdAt),
             at: c.createdAt,
+            actor: byUser[c.createdBy],
           ),
   ];
 }

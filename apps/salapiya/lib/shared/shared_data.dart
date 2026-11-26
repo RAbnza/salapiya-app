@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
+import '../profile/picture_data.dart' show ProfilePicture;
 import 'shared_domain.dart';
 
 /// Display-only views of a group, for Shared Expenses (§2 Shared Expenses A,
@@ -67,6 +68,8 @@ class SharedSource {
     this.accountName,
     this.demo = false,
     this.dismissed = const {},
+    this.pictures = const {},
+    this.groupPictures = const {},
   });
   final String today;
   final List<SharedGroup> groups;
@@ -96,6 +99,16 @@ class SharedSource {
 
   /// Refused changes dismissed on this device: not listed as needing me.
   final Set<String> dismissed;
+
+  /// Pictures members share with their groups (0.8), by Google account.
+  final Map<String, ProfilePicture> pictures;
+
+  /// Each group's own picture (review 1), by group; none for its initial.
+  final Map<String, ProfilePicture> groupPictures;
+
+  /// [person]'s shared picture in [g], or null for their initial.
+  ProfilePicture? pictureOf(SharedGroup g, String? person) =>
+      pictures[g.people[person]?['user']];
 
   /// The chosen group, or the one that needs the user most.
   SharedGroup? group(String? id) =>

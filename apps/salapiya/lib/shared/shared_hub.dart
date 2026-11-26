@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
-import '../local/finance_domain.dart' show civilToday;
+import '../local/finance_domain.dart' show civilToday, newLocalId, reject;
 import '../local/local_runtime.dart';
+import '../profile/picture_data.dart';
 import '../prototype/scenarios.dart';
 import 'group_files.dart';
 import 'group_glance.dart';
@@ -79,6 +81,75 @@ class SharedHub extends ChangeNotifier {
   /// A group's shopping lists, in Life's shopping view.
   GroupGroceries groceriesFor(SharedGroup g) =>
       _groceries[g.id] ??= GroupGroceries(toolsFor(g));
+
+  // A group's picture (Profile picture review 1): the newest `groupLook`,
+  // a built-in id or a photo in the group's files. Photos are read once a
+  // session and kept.
+  final _lookPhotos = <String, Uint8List?>{};
+
+  Map<String, String>? _look(SharedGroup g) =>
+      repo != null ? repo!.looks[g.id] : toolsFor(g).look?.fields;
+
+  /// The group's picture, or null for its initial. A photo still loading,
+  /// or one that can't be read here (offline and not seen yet), shows the
+  /// initial too.
+  ProfilePicture? groupPicture(SharedGroup g) {
+    final look = _look(g);
+    if (look == null) return null;
+    final file = GroupFile.parse(look['files'] ?? '');
+    if (file == null) return parseBuiltIn(look['picture']);
+    if (!_lookPhotos.containsKey(file.object)) {
+      _lookPhotos[file.object] = null;
+      unawaited(
+        files.read(g.id, file).then((bytes) {
+          if (bytes != null && squarePng(bytes, photoSide, maxPhotoPng)) {
+            _lookPhotos[file.object] = bytes;
+            notifyListeners();
+          } else {
+            // Tried again the next time it's asked for.
+            _lookPhotos.remove(file.object);
+          }
+        }),
+      );
+    }
+    final png = _lookPhotos[file.object];
+    return png == null ? null : PhotoPicture(png);
+  }
+
+  /// Sets the group's picture; the server lets only the main admin and
+  /// admins. A photo goes to the group's files first, so it needs a
+  /// connection; the one it replaces is removed when this device can.
+  Future<void> setGroupPicture(SharedGroup g, ProfilePicture picture) async {
+    final tools = toolsFor(g);
+    await tools.load();
+    final was = tools.look;
+    final old = GroupFile.parse(was?.fields['files'] ?? '');
+    var fields = {
+      'picture': picture is BuiltInPicture ? picture.id : '',
+      'files': '',
+    };
+    if (picture is PhotoPicture) {
+      if (!files.canAdd) reject('A photo for the group needs a connection.');
+      final file = GroupFile(
+        id: newLocalId(),
+        ext: 'png',
+        bytes: picture.png.length,
+        name: 'Group picture.png',
+      );
+      await files.upload(g.id, file, picture.png);
+      _lookPhotos[file.object] = picture.png;
+      fields = {'picture': '', 'files': file.line};
+    }
+    await tools.saveList('groupLook', fields, was: was);
+    if (old != null && old.line != fields['files']) {
+      try {
+        await files.remove(g.id, old);
+      } catch (_) {
+        // Another admin's upload stays; only the group's members read it.
+      }
+    }
+    notifyListeners();
+  }
 
   void choose(String id) {
     if (selected == id && !choosing) return;
@@ -163,7 +234,9 @@ class SharedHub extends ChangeNotifier {
 
   SharedSource source() {
     final repo = this.repo;
-    if (repo == null) return demoSharedSource(session);
+    if (repo == null) {
+      return demoSharedSource(session, pictureOf: groupPicture);
+    }
     final local = session as LocalSession;
     final connected = repo.actor != null;
     return SharedSource(
@@ -193,6 +266,8 @@ class SharedHub extends ChangeNotifier {
       syncLabel: session.syncLabel,
       onReview: openConnection,
       onConnect: openConnection,
+      pictures: repo.pictures,
+      groupPictures: {for (final g in repo.groups) g.id: ?groupPicture(g)},
     );
   }
 
