@@ -70,7 +70,13 @@ class MoneyEditor extends StatefulWidget {
     this.lead,
     this.closeOnSave = false,
     this.amountHelper,
+    this.again = false,
   });
+
+  /// Log again (0.8, S1): filled in from a record. It keeps no draft, so it
+  /// never replaces an unsent one of the same form, and it always goes
+  /// through the full Review step.
+  final bool again;
   final LocalFinancialController controller;
   final FinancialAction action;
   final String? sourceId;
@@ -159,6 +165,10 @@ class _MoneyEditorState extends State<MoneyEditor>
   }
 
   Future<void> restore() async {
+    if (widget.again) {
+      if (mounted) setState(() => loading = false);
+      return;
+    }
     try {
       final draft = await c.restoreDraft(operation);
       if (draft != null) {
@@ -177,6 +187,7 @@ class _MoneyEditorState extends State<MoneyEditor>
   @override
   void retain() {
     setState(() => dirty = true);
+    if (widget.again) return;
     final frozen = Map<String, String>.from(values), command = id;
     writes = writes
         .then((_) => c.retainDraft(operation, command, frozen))
@@ -218,6 +229,50 @@ class _MoneyEditorState extends State<MoneyEditor>
     } on FormatException {
       return null;
     }
+  }
+
+  /// One-step logging (0.8, F33): a plain expense from cash, bank or wallet,
+  /// or plain income, saves from its details, its review one line above a
+  /// button named for the action. A card, a split, a balance going below
+  /// zero, a change that needs the latest records and Log again keep the
+  /// Review step.
+  bool get oneStep =>
+      !widget.again &&
+      (action == FinancialAction.expense &&
+              answer('funding') != 'card' &&
+              values['split'] != 'true' ||
+          action == FinancialAction.income) &&
+      !needsConsent &&
+      !needsLatest;
+
+  /// The one line: "₱250.00 from Cash wallet · Food · today". Null until
+  /// the amount and account make sense.
+  String? get oneLine {
+    BigInt amount;
+    try {
+      amount = parsePhp(answer('amount'));
+    } on FormatException {
+      return null;
+    }
+    final account = activeAccounts[values['account']];
+    if (amount <= BigInt.zero || account == null) return null;
+    final category = c.categoryChoices(kind!)[values['category']];
+    final date = answer('date'), today = civilToday();
+    final yesterday = DateTime.parse(
+      today,
+    ).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+    final when = date == today
+        ? 'today'
+        : date == yesterday
+        ? 'yesterday'
+        : DateTime.tryParse(date) == null
+        ? null
+        : DateField.format(DateTime.parse(date));
+    return [
+      '${shown(amount)} ${action == FinancialAction.income ? 'into' : 'from'} $account',
+      ?category,
+      ?when,
+    ].join(' · ');
   }
 
   /// Masked with Hide amounts, unlike `c.amount`.
@@ -288,6 +343,7 @@ class _MoneyEditorState extends State<MoneyEditor>
         helper: widget.amountHelper,
       ),
       textInput('name', 'What was it for?', required: true),
+      ?suggestion(kind),
       if (kind == 'expense') ...[
         if (cards.isNotEmpty)
           pickInput('funding', 'Paid with', const {
@@ -333,6 +389,66 @@ class _MoneyEditorState extends State<MoneyEditor>
         }),
       ...extra,
     ];
+  }
+
+  /// Logging suggestions (0.8, S2): one chip under the title for the newest
+  /// record whose title starts with what's typed. It fills the title, the
+  /// category and where it was paid from or into, and only on a tap; the
+  /// amount is never filled. Gone once the form already matches it.
+  Widget? suggestion(String kind) {
+    if (action != FinancialAction.expense && action != FinancialAction.income) {
+      return null;
+    }
+    final r = loggedBefore(c.snapshot, kind, answer('name'));
+    if (r == null) return null;
+    final v = r.values;
+    final card = financeType(r) == 'cardPurchase' || v['funding'] == 'card';
+    final cards = {
+      for (final x in c.snapshot.current.where(
+        (x) => financeType(x) == 'creditCard',
+      ))
+        x.actionId: x.title,
+    };
+    // Only what can still be chosen: an archived account or a card that's
+    // gone stays as it is in the form.
+    final account = card ? null : activeAccounts[v['account']];
+    final cardName = card ? cards[v['card']] : null;
+    final category = c.categoryChoices(kind)[v['category']];
+    final matches =
+        answer('name') == r.title &&
+        (category == null || values['category'] == v['category']) &&
+        (account == null ||
+            values['account'] == v['account'] && answer('funding') != 'card') &&
+        (cardName == null ||
+            answer('funding') == 'card' && values['card'] == v['card']);
+    if (matches) return null;
+    final label = [r.title, ?category, ?account, ?cardName].join(' · ');
+    return Padding(
+      key: const ValueKey('money-suggestion'),
+      padding: const EdgeInsets.only(top: Space.xs),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ChipButton(
+          label,
+          icon: Icons.history,
+          spoken: 'Fill in from last time: $label',
+          onPressed: () => setState(() {
+            controllerFor('name').text = r.title;
+            changed('name', r.title);
+            if (category != null) changed('category', v['category']!);
+            if (account != null) {
+              changed('funding', 'cash');
+              changed('account', v['account']!);
+            }
+            if (cardName != null) {
+              changed('funding', 'card');
+              changed('card', v['card']!);
+              values['authorization'] = '';
+            }
+          }),
+        ),
+      ),
+    );
   }
 
   Widget toggle(String key, String label) => Padding(
@@ -902,17 +1018,27 @@ class _MoneyEditorState extends State<MoneyEditor>
       await writes;
       if (draftFailed) reject('Your draft needs saving before you continue.');
       if (reviewed == null) {
+        final direct = oneStep;
         check();
         await c.reload();
         reviewed = c.command(action, Map.of(values), id, c.snapshot.version);
         reviewSnapshot = c.snapshot;
         plan = planLocal(reviewSnapshot!, reviewed!);
+        // One step (F33): the rules found nothing to stop on, so it saves
+        // now. Anything they raise lands on its field, as before.
+        if (direct) {
+          await c.store.commit(reviewed!);
+          await c.reload();
+          await c.discardDraft(operation);
+          saved = true;
+        }
       } else if (await refreshBeforeSaving()) {
         rechecked = true;
       } else {
         await c.store.commit(reviewed!);
         await c.reload();
-        await c.discardDraft(operation);
+        // Log again has no draft; an unsent one of this form stays.
+        if (!widget.again) await c.discardDraft(operation);
         saved = true;
       }
     } catch (e) {
@@ -968,7 +1094,9 @@ class _MoneyEditorState extends State<MoneyEditor>
   Future<void> checkResult() async {
     setState(() => busy = true);
     final outcome = await c.resolveReceipt(id);
-    if (outcome == DemoOutcome.accepted) await c.discardDraft(operation);
+    if (outcome == DemoOutcome.accepted && !widget.again) {
+      await c.discardDraft(operation);
+    }
     if (!mounted) return;
     setState(() {
       busy = false;
@@ -1138,6 +1266,18 @@ class _MoneyEditorState extends State<MoneyEditor>
           review(),
           ...syncNotices(),
         ],
+        if (reviewed == null && oneStep && oneLine != null) ...[
+          SizedBox(height: CompactForm.groupGap(context)),
+          Text(
+            oneLine!,
+            key: const ValueKey('money-one-line'),
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          if (c.connected)
+            const FormNote(
+              'On a connected profile, this waits to sync after you save.',
+            ),
+        ],
         SizedBox(height: CompactForm.groupGap(context)),
         actions(
           unknown
@@ -1153,7 +1293,7 @@ class _MoneyEditorState extends State<MoneyEditor>
                     busy
                         ? 'Saving…'
                         : reviewed == null
-                        ? 'Review'
+                        ? (oneStep ? title : 'Review')
                         : syncBlocked
                         ? 'Sync and save'
                         // The form's own name: it says what it does.
@@ -1183,17 +1323,19 @@ class _MoneyEditorState extends State<MoneyEditor>
     return FormExitGuard(
       dirty: dirty && !saved,
       busy: busy || loading || unknown,
-      keepDraft: () async {
-        await writes;
-        if (draftFailed) throw StateError('Draft not saved');
-      },
+      keepDraft: widget.again
+          ? null
+          : () async {
+              await writes;
+              if (draftFailed) throw StateError('Draft not saved');
+            },
       child: CompactForm(
         child: SectionPage(
           title: title,
           caption: loading || saved
               ? null
               : reviewed == null
-              ? 'Step 1 of 2 · Details · * Required'
+              ? (oneStep ? '* Required' : 'Step 1 of 2 · Details · * Required')
               : 'Step 2 of 2 · Review',
           maxWidth: Space.formMaxWidth,
           child: SurfaceCard(child: body()),

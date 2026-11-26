@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcuts (0.8, S9): long-press the icon. Each opens a form or
+     a tab through MainActivity's "salapiya/launch" channel; nothing is saved
+     without the user. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="log_expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_expense"
+        android:shortcutShortLabel="@string/shortcut_log_expense"
+        android:shortcutLongLabel="@string/shortcut_log_expense">
+        <intent
+            android:action="dev.salapiya.salapiya.LAUNCH_ACTION"
+            android:targetPackage="dev.salapiya.salapiya"
+            android:targetClass="dev.salapiya.salapiya.MainActivity">
+            <extra android:name="action" android:value="log-expense" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="groceries"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_groceries"
+        android:shortcutShortLabel="@string/shortcut_groceries"
+        android:shortcutLongLabel="@string/shortcut_groceries">
+        <intent
+            android:action="dev.salapiya.salapiya.LAUNCH_ACTION"
+            android:targetPackage="dev.salapiya.salapiya"
+            android:targetClass="dev.salapiya.salapiya.MainActivity">
+            <extra android:name="action" android:value="groceries" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_task"
+        android:shortcutShortLabel="@string/shortcut_add_task"
+        android:shortcutLongLabel="@string/shortcut_add_task">
+        <intent
+            android:action="dev.salapiya.salapiya.LAUNCH_ACTION"
+            android:targetPackage="dev.salapiya.salapiya"
+            android:targetClass="dev.salapiya.salapiya.MainActivity">
+            <extra android:name="action" android:value="add-task" />
+        </intent>
+    </shortcut>
+</shortcuts>

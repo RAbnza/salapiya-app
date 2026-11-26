@@ -10,6 +10,7 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../features/finance/presentation/money_screen.dart'
     show debtsShown, groupsShown, moneySourceOf;
+import '../finance/money_cards.dart' show logAgainMenu;
 import '../finance/money_data.dart' show dayLabel;
 import '../life/life_domain.dart' show LifeType;
 import '../life/life_hub.dart' show lifeSource;
@@ -177,6 +178,20 @@ class HistoryFeed extends ChangeNotifier {
       if (!identical(groups[i], _groups[i])) return false;
     }
     return true;
+  }
+
+  /// Each row's ⋯ (0.8, S1): Log again on a money row that can be logged
+  /// again; null where Log again isn't offered at all, as in the demo.
+  Widget? Function(HistoryEntry e)? menus(BuildContext context) {
+    final money = moneySourceOf(context, session);
+    if (money.actions.logAgain == null || !money.complete) return null;
+    return (e) {
+      if (e.target case MoneyTarget(:final id)) {
+        final r = money.snapshot.revisions.where((r) => r.id == id).firstOrNull;
+        return r == null ? null : logAgainMenu(money, r);
+      }
+      return null;
+    };
   }
 
   /// Opens what [e] is about, on the page it opens everywhere else.
@@ -462,6 +477,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 today: today,
                 days: true,
                 onOpen: (e) => feed.open(context, e),
+                menu: feed.menus(context),
               ),
       );
     }
@@ -508,10 +524,15 @@ class HistoryTable extends StatefulWidget {
     this.days = false,
     this.pageSize = 50,
     this.footer,
+    this.menu,
   });
   final List<HistoryEntry> entries;
   final String today;
   final ValueChanged<HistoryEntry> onOpen;
+
+  /// Each row's ⋯ (Log again), or the same space empty; null leaves the
+  /// rows without it (`HistoryFeed.menus`).
+  final Widget? Function(HistoryEntry e)? menu;
   final bool days;
   final int pageSize;
 
@@ -558,8 +579,11 @@ class _HistoryTableState extends State<HistoryTable> {
       }
       final w = e.words;
       final open = e.target == null ? null : () => widget.onOpen(e);
+      final menus = widget.menu != null;
+      final menu = widget.menu?.call(e);
       rows.add(
         AppTableRow(
+          action: menu,
           id: e.id,
           spoken: [
             w.what,
@@ -574,27 +598,30 @@ class _HistoryTableState extends State<HistoryTable> {
             Text(w.title, style: text.bodyMedium),
           ],
           money: [w.amount],
-          narrow: KeyedSubtree(
-            key: ValueKey('history-row-${e.id}'),
-            child: LayoutBuilder(
-              // The part above the amount, both at the row's end, so every
-              // row's part lines up whatever its amount (or none).
-              builder: (context, box) => ListRow(
-                title: w.what,
-                subtitle: w.title.isEmpty ? null : w.title,
-                trailing: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(e.part.label, style: muted),
-                    if (w.amount != null) MoneyAmount(w.amount),
-                  ],
+          narrow: () {
+            final row = KeyedSubtree(
+              key: ValueKey('history-row-${e.id}'),
+              child: LayoutBuilder(
+                // The part above the amount, both at the row's end, so every
+                // row's part lines up whatever its amount (or none).
+                builder: (context, box) => ListRow(
+                  title: w.what,
+                  subtitle: w.title.isEmpty ? null : w.title,
+                  trailing: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(e.part.label, style: muted),
+                      if (w.amount != null) MoneyAmount(w.amount),
+                    ],
+                  ),
+                  stackTrailing: narrowAt(context, box.maxWidth),
+                  onTap: open,
                 ),
-                stackTrailing: narrowAt(context, box.maxWidth),
-                onTap: open,
               ),
-            ),
-          ),
+            );
+            return menus ? RowWithMenu(row: row, menu: menu) : row;
+          }(),
         ),
       );
     }
@@ -610,6 +637,7 @@ class _HistoryTableState extends State<HistoryTable> {
             (label: 'Title', flex: 3, width: null),
           ],
           moneyColumns: const ['Amount'],
+          actionSlot: widget.menu == null ? null : RowMenu.slot,
           rows: rows,
         ),
         if (widget.footer != null)
@@ -706,6 +734,7 @@ class HistoryRecentCard extends StatelessWidget {
               today: civilToday(),
               days: true,
               onOpen: (e) => feed.open(context, e),
+              menu: feed.menus(context),
               footer: ListEnd(
                 key: const ValueKey('overview-recent-history'),
                 label: 'See all in History',

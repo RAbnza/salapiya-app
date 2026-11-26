@@ -31,6 +31,7 @@ String dueWhen(int days) => days < 0
 String frequencyLabel(LocalRevision? schedule) {
   final v = schedule?.values ?? const <String, String>{};
   return switch (v['frequency']) {
+    'once' => 'One payment',
     'weekly' => 'Weekly',
     'monthly' => 'Monthly',
     'yearly' => 'Yearly',
@@ -163,7 +164,28 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
       money: [widget.amount(d.outstanding)],
       action: log,
       cells: [
-        name,
+        // The table's cell: the pill beside the name and lender together,
+        // centred on both lines (26 November); when both don't fit, it goes
+        // under them, as before. Narrow rows keep `name`.
+        OverflowBar(
+          spacing: Space.sm,
+          overflowSpacing: Space.xs,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(d.debt.title, style: text.titleSmall),
+                if (lender.isNotEmpty)
+                  Text(
+                    lender,
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                  ),
+              ],
+            ),
+            DebtProgressCard.pill(d),
+          ],
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -235,9 +257,14 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             subtitle: [
               detailLine([if (lender.isNotEmpty) lender]),
               detailLine([
-                if (!late && !d.paidOff && next != null)
-                  'Next ${civilLabel(next.$1.date)}',
-                if (d.scheduled && !d.paidOff) '${d.done} of ${d.total} logged',
+                if (d.onePayment && !d.paidOff && !d.finished)
+                  'One payment on ${civilLabel(d.rows.single.date)}'
+                else ...[
+                  if (!late && !d.paidOff && next != null)
+                    'Next ${civilLabel(next.$1.date)}',
+                  if (d.scheduled && !d.paidOff)
+                    '${d.done} of ${d.total} logged',
+                ],
               ]),
             ].where((l) => l.isNotEmpty).join('\n'),
             trailing: MoneyAmount(
@@ -971,7 +998,9 @@ class AboutDebtCard extends StatelessWidget {
         (values['lender'] ?? '').isEmpty ? null : values['lender'],
       ),
       fact('Type', debtTypeLabel(values['debtType'])),
-      if (d.scheduled) ...[
+      if (d.onePayment)
+        fact('How often', 'One payment on ${civilLabel(d.rows.single.date)}')
+      else if (d.scheduled) ...[
         fact('How often', frequencyLabel(schedule)),
         fact('Payment amounts', switch (schedule!.values['splitMode']) {
           'varied' => 'Different each time',

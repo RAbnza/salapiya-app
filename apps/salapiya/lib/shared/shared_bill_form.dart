@@ -15,6 +15,7 @@ import 'group_plan_data.dart' show GroupPlan;
 import 'group_templates.dart' show weekdays;
 import 'group_tools.dart';
 import 'shared_hub.dart';
+import 'shared_pages.dart' show SharedFlows;
 
 /// What a group form does when its answer doesn't come back.
 const lostResponseTitle = 'We couldn’t tell if this reached the group';
@@ -457,6 +458,14 @@ class BillResult extends StatelessWidget {
   }
 }
 
+/// What Quick split's More choices carries to Add shared expense: the group
+/// and the answers so far, as the full form's own keys.
+class QuickSplitMore {
+  const QuickSplitMore(this.group, this.prefill);
+  final SharedGroup group;
+  final Map<String, String> prefill;
+}
+
 /// A purchase already in Money, being shared. Its amount, date and payer are
 /// settled, so only what the group needs is asked.
 class SharedPurchase {
@@ -485,8 +494,15 @@ class SharedBillForm extends StatefulWidget {
     this.prefill,
     this.template,
     this.onSaved,
+    this.quick = false,
   });
   final SharedHub hub;
+
+  /// Quick split (0.8, S4): How much, What for and Who paid, split equally
+  /// among everyone in [group], in a sheet. The same rules, review and
+  /// `bill` command as Add shared expense; More choices closes it with the
+  /// answers (`QuickSplitMore`) for the full form. It keeps no draft.
+  final bool quick;
 
   /// Null when the form should ask which group.
   final SharedGroup? group;
@@ -508,7 +524,9 @@ class SharedBillForm extends StatefulWidget {
   final String? bill;
   final String? draftId;
 
-  String get title => purchase != null
+  String get title => quick
+      ? 'Split a bill'
+      : purchase != null
       ? 'Share your saved purchase'
       : bill == null
       ? 'Add shared expense'
@@ -895,8 +913,9 @@ class _SharedBillFormState extends State<SharedBillForm>
 
   @override
   void retain() {
-    // A shared purchase keeps no draft: it's already saved in Money.
-    if (widget.purchase == null) {
+    // A shared purchase keeps no draft: it's already saved in Money. Quick
+    // split keeps none either; More choices carries its answers.
+    if (widget.purchase == null && !widget.quick) {
       super.retain();
     } else {
       setState(() => dirty = true);
@@ -1219,8 +1238,116 @@ class _SharedBillFormState extends State<SharedBillForm>
     );
   }
 
+  /// Quick split's split, as a line: "Barkada · 4 people · ₱250.00 each".
+  /// Every figure is exact, so an extra centavo shows as two amounts.
+  String splitLine() {
+    final a = source.amount, n = included.length;
+    final parts = [
+      group.name,
+      '$n ${n == 1 ? 'person' : 'people'}',
+    ];
+    final shares = liveShares;
+    if (shares != null) {
+      final each = {for (final v in shares.values) sharedMinor(v)}.toList()
+        ..sort();
+      parts.add('${each.map(a).join(' or ')} each');
+    }
+    return parts.join(' · ');
+  }
+
+  /// Another of my groups for Quick split: the answers stay, the people
+  /// are the new group's.
+  Future<void> changeGroup() async {
+    final chosen = await SharedFlows(hub).pickGroup(context);
+    if (chosen == null || chosen.id == group.id || !mounted) return;
+    setState(() {
+      final kept = {
+        for (final key in ['name', 'date', 'total']) key: values[key]!,
+      };
+      group = chosen;
+      values
+        ..clear()
+        ..addAll(startingValues())
+        ..addAll(kept);
+    });
+    retain();
+  }
+
+  /// Closes Quick split with its answers, for the full form.
+  void moreChoices() => Navigator.pop(
+    context,
+    QuickSplitMore(group, {
+      for (final key in ['name', 'date', 'total', 'payer'])
+        key: values[key] ?? '',
+    }),
+  );
+
+  List<Widget> quickDetails() {
+    firstField = true;
+    final text = Theme.of(context).textTheme;
+    final c = CraftTheme.of(context);
+    final many = currentGroups.length > 1;
+    return [
+      amountInput('total', 'How much?', required: true),
+      textInput('name', 'What for?', required: true),
+      pickInput('payer', 'Who paid?', {
+        for (final p in people) p.key: personLabel(group, p.key, me),
+      }, required: true),
+      Padding(
+        key: const ValueKey('quick-split-line'),
+        padding: gapAbove(),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                splitLine(),
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              ),
+            ),
+            if (many)
+              CardLink(
+                'Change',
+                key: const ValueKey('quick-split-group'),
+                chevron: false,
+                onPressed: changeGroup,
+              ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: gapAbove(),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: CardLink(
+            'More choices',
+            key: const ValueKey('quick-split-more'),
+            onPressed: moreChoices,
+          ),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.quick) {
+      final body = saved
+          ? savedPanel('Shared expense added')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                errorNotices(),
+                if (reviewing) review() else ...quickDetails(),
+                SizedBox(height: CompactForm.groupGap(context)),
+                stepActions('Save'),
+              ],
+            );
+      return FormExitGuard(
+        dirty: dirty && !saved,
+        busy: busy || unknown,
+        child: CompactForm(child: body),
+      );
+    }
     final body = loading
         ? const LoadingSkeleton.lines(label: 'your draft', lines: 4)
         : saved

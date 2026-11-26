@@ -1241,7 +1241,9 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
           'replaceVersion': '${current.number}',
           'reason': 'Updated payment amounts',
           'schedule': lines.join('\n'),
-          if ((current.values['frequency'] ?? '').isNotEmpty) ...{
+          // One payment has no split (R6); its row's amount is enough.
+          if ((current.values['frequency'] ?? '').isNotEmpty &&
+              current.values['frequency'] != 'once') ...{
             'splitMode': 'varied',
             'installmentAmount': '',
           },

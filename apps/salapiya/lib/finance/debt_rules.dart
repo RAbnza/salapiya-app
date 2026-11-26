@@ -648,7 +648,15 @@ Map<String, BigInt> debtAllocations(String input) {
   return result;
 }
 
-const debtScheduleFrequencies = {'weekly', 'monthly', 'yearly', 'custom'};
+/// `once` (0.8, R6) is a debt paid back in one payment: exactly one row, no
+/// interval, no split and no payment amount besides the row's own.
+const debtScheduleFrequencies = {
+  'once',
+  'weekly',
+  'monthly',
+  'yearly',
+  'custom',
+};
 
 /// How installment amounts were chosen: the same each time, a total divided
 /// evenly, or a different amount for each payment.
@@ -671,13 +679,24 @@ void validateDebtCadence(FinanceRuleContext c, List<FinanceScheduleRow> rows) {
     return;
   }
   if (!debtScheduleFrequencies.contains(frequency)) {
-    reject('Choose weekly, monthly, yearly or custom.');
+    reject('Choose one payment, weekly, monthly, yearly or custom.');
   }
   if (c.value('firstDue').isEmpty) {
     reject('Enter the date of your first payment.');
   }
   if (civilDate(c.value('firstDue')) != rows.first.date) {
     reject('The first due date must match the first payment in the schedule.');
+  }
+  if (frequency == 'once') {
+    if (rows.length != 1 ||
+        [
+          'intervalDays',
+          'splitMode',
+          'installmentAmount',
+        ].any((k) => c.value(k).isNotEmpty)) {
+      reject('A one-time payment has exactly one date.');
+    }
+    return;
   }
   if (frequency == 'custom') {
     debtIntervalDays(c.value('intervalDays'));
@@ -718,11 +737,13 @@ String debtOccurrence(
   }
 
   final day = switch (frequency) {
+    'once' when index == 0 => a,
+    'once' => reject('A one-time payment has exactly one date.'),
     'weekly' => a.add(Duration(days: 7 * index)),
     'monthly' => monthsLater(index),
     'yearly' => monthsLater(12 * index),
     'custom' => a.add(Duration(days: debtIntervalDays(intervalDays) * index)),
-    _ => reject('Choose weekly, monthly, yearly or custom.'),
+    _ => reject('Choose one payment, weekly, monthly, yearly or custom.'),
   };
   return civilDate(day.toIso8601String().substring(0, 10));
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher shortcut icons (0.8, S9): the brand violet (Palette.violet)
+         on the launcher icon's own background. -->
+    <color name="shortcut_glyph">#6546A3</color>
+</resources>

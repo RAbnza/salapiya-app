@@ -41,6 +41,12 @@ screens only format their results).
   result, so there is no drift (Jan 31 → Feb 28 → Mar 31 → Apr 30). Date-only
   arithmetic, no time zones; "today" is the app's existing `civilToday()`
   (Asia/Manila).
+- One payment (`once`, since 0.8, rule R6): a debt paid back in one go. The
+  schedule has exactly one row, on the first due date, and no interval, split
+  mode or payment amount besides that row's own. There's no second occurrence.
+  The server's cadence check (`20261126005800_p8_debt_once.sql`) holds the
+  same rule. "Monthly, 1 payment" schedules saved before stay valid and read as
+  they always did.
 
 **Statuses** (`DebtDueStatus`, computed on every call, never stored):
 Overdue, Due today, Due soon, Upcoming, Schedule not set. The repo has no
@@ -70,6 +76,11 @@ early-repayment or settlement logic; nothing posts money)
   through the same correction. Paid payments are read-only.
 
 **Schedule creation rules (as built)**
+- A new schedule starts with "One payment or several?" (since 0.8, R6). One
+  payment asks only for the due date: its amount is the whole debt, as the
+  exact-total rule below says, so it's shown, not asked, and Update amounts
+  can change it later. Several keeps the questions below. Add a debt and Log
+  a new loan also offer Not now.
 - Frequency, next due date and number of payments are required; the "how are
   payments split" choice is disabled until a valid payment count (1 to 120) is
   entered.

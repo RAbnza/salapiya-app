@@ -85,6 +85,7 @@ class AppTable extends StatelessWidget {
     required this.rows,
     this.moneyColumns = const [],
     this.actionLabel,
+    this.actionSlot,
     this.dense = false,
     this.leadWidth,
     this.measure,
@@ -110,6 +111,10 @@ class AppTable extends StatelessWidget {
 
   /// Reserves a column as wide as this label for each row's action.
   final String? actionLabel;
+
+  /// Reserves a column this wide for an action with no label, a row's ⋯
+  /// (`RowMenu.slot`). Ignored when [actionLabel] is set.
+  final double? actionSlot;
 
   /// Rows of one line, for long lists.
   final bool dense;
@@ -177,7 +182,7 @@ class AppTable extends StatelessWidget {
       // A rule is a hairline with a gap on each side of it.
       const ruleGap = Space.md + 1;
       final actionWidth = actionLabel == null
-          ? null
+          ? actionSlot
           : _actionWidth(context, actionLabel!);
       // Fixed widths grow with the text; what's left must still hold the
       // flexible columns, or the table turns into rows.

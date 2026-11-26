@@ -7,6 +7,8 @@ import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/app/shell_tools.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
+import 'package:salapiya/design_system/theme.dart';
+import 'package:salapiya/life/life_domain.dart' show LifeType;
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/shared_hub.dart';
@@ -346,6 +348,93 @@ void main() {
         expect(anchor.useRootOverlay, isTrue);
       }
     });
+  });
+
+  group('Log again', () {
+    windowsTest('the demo build offers no ⋯ on History rows', (tester) async {
+      await pumpDemo(tester, size: wide);
+      await tapKey(tester, 'nav-history');
+      expect(find.byType(RowMenu), findsNothing);
+    });
+
+    // A real profile gives HistoryTable each row's ⋯ (HistoryFeed.menus):
+    // Log again on money rows only, the same space empty on the rest.
+    for (final (platform, size) in [
+      (TargetPlatform.windows, wide),
+      (TargetPlatform.android, phone),
+    ]) {
+      testWidgets('a row’s ⋯ sits at its end; other rows keep the space '
+          '(${platform.name})', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        HistoryEntry entry(String id, HistoryTarget target, String what) =>
+            HistoryEntry(
+              id: id,
+              part: target is MoneyTarget
+                  ? HistoryPart.money
+                  : HistoryPart.life,
+              day: '2026-11-25',
+              order: 0,
+              target: target,
+              make: () => HistoryWords(
+                what,
+                'Jeepney fare',
+                amount: target is MoneyTarget ? '−₱13.00' : null,
+              ),
+            );
+        final entries = [
+          entry('fare', const MoneyTarget('m1'), 'Logged an expense'),
+          entry('task', const LifeTarget('t1', LifeType.task), 'Added a task'),
+        ];
+        var again = '';
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: HistoryTable(
+                  entries: entries,
+                  today: '2026-11-26',
+                  days: true,
+                  onOpen: (_) {},
+                  menu: (e) => e.target is MoneyTarget
+                      ? RowMenu(
+                          key: ValueKey('menu-${e.id}'),
+                          items: [
+                            MenuItemButton(
+                              onPressed: () => again = e.id,
+                              child: const Text('Log again'),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(RowMenu), findsOneWidget);
+        expect(key('menu-fare'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: key('menu-fare'),
+            matching: find.byType(IconButton),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Log again'));
+        await tester.pumpAndSettle();
+        expect(again, 'fare');
+        // The ⋯ ends its row, and rows without one end at the same x.
+        final rowEnd = tester.getTopRight(key('menu-fare')).dx;
+        expect(rowEnd, moreOrLessEquals(tester.getTopRight(
+          find.byType(HistoryTable),
+        ).dx, epsilon: Space.sm + 1));
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   test('History’s heading names the chip and the scope', () {

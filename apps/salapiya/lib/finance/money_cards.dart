@@ -553,7 +553,35 @@ String _states(MoneyRow r) => [
   if (r.waiting) 'Waiting to sync',
 ].join(' · ');
 
-/// One row of a dated list.
+/// A money row's ⋯ (0.8, S1): Log again and Open, on what can be logged
+/// again. Null for the rest, which keep the space empty.
+RowMenu? logAgainMenu(MoneySource source, LocalRevision record) {
+  final again = source.actions.logAgain;
+  if (again == null ||
+      !source.complete ||
+      logAgainAction(source.snapshot, record) == null) {
+    return null;
+  }
+  return RowMenu(
+    key: ValueKey('log-again-menu-${record.id}'),
+    items: [
+      MenuItemButton(
+        key: ValueKey('log-again-${record.id}'),
+        leadingIcon: const Icon(Icons.replay),
+        onPressed: () => again(record),
+        child: const Text('Log again'),
+      ),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.open_in_new),
+        onPressed: () => source.actions.openRecord(record.id),
+        child: const Text('Open'),
+      ),
+    ],
+  );
+}
+
+/// One row of a dated list. With [menus], each row has a ⋯ slot at its end:
+/// [menu], or the same space empty.
 AppTableRow activityRow(
   BuildContext context,
   MoneyRow r, {
@@ -561,6 +589,8 @@ AppTableRow activityRow(
   required bool hidden,
   required ValueChanged<String> onOpen,
   String? account,
+  bool menus = false,
+  Widget? menu,
 }) {
   final c = CraftTheme.of(context);
   final text = Theme.of(context).textTheme;
@@ -605,20 +635,24 @@ AppTableRow activityRow(
       Text(kind, style: muted),
     ],
     money: [shown],
-    narrow: KeyedSubtree(
-      key: ValueKey('row-${r.id}'),
-      child: AdaptiveRow(
-        leading: moneyIcon(r),
-        title: r.title,
-        subtitle: [
-          if (where.isNotEmpty) where,
-          kind,
-          if (states.isNotEmpty) states,
-        ].join(' · '),
-        trailing: MoneyAmount(shown),
-        onTap: () => onOpen(r.id),
-      ),
-    ),
+    action: menus ? menu : null,
+    narrow: () {
+      final row = KeyedSubtree(
+        key: ValueKey('row-${r.id}'),
+        child: AdaptiveRow(
+          leading: moneyIcon(r),
+          title: r.title,
+          subtitle: [
+            if (where.isNotEmpty) where,
+            kind,
+            if (states.isNotEmpty) states,
+          ].join(' · '),
+          trailing: MoneyAmount(shown),
+          onTap: () => onOpen(r.id),
+        ),
+      );
+      return menus ? RowWithMenu(row: row, menu: menu) : row;
+    }(),
   );
 }
 
@@ -637,10 +671,14 @@ class ActivityListCard extends StatefulWidget {
     this.corner,
     this.account,
     this.pageSize = 50,
+    this.menu,
   });
   final String title;
   final String? caption;
   final List<MoneyRow> rows;
+
+  /// Each row's ⋯ (Log again); null keeps the rows without one.
+  final Widget? Function(MoneyRow row)? menu;
   final String today;
   final Amount amount;
   final bool hidden;
@@ -726,6 +764,8 @@ class _ActivityListCardState extends State<ActivityListCard> {
           hidden: widget.hidden,
           onOpen: widget.onOpen,
           account: account,
+          menus: widget.menu != null,
+          menu: widget.menu?.call(r),
         ),
       );
     }
@@ -748,6 +788,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
                     (label: 'Category', flex: 2, width: null),
                   ],
                   moneyColumns: const ['Amount'],
+                  actionSlot: widget.menu == null ? null : RowMenu.slot,
                   rows: entries,
                 ),
                 if (rows.length > shown) ...[
