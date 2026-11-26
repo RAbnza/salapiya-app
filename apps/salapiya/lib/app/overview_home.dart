@@ -12,6 +12,9 @@ import '../life/meals_tab.dart' show mealsCaption, shortDay;
 import '../prototype/scenarios.dart';
 import '../shared/group_glance.dart';
 import '../shared/group_plan_data.dart';
+import '../life/groceries_forms.dart' show groceryLinesOf;
+import '../life/meals_tab.dart' show dayLinesOf;
+import 'overview_formulas.dart';
 
 /// Summary's fourth row on the Windows Overview (milestone 13): Today,
 /// Groups and At home, each only for what I chose in What to show.
@@ -134,6 +137,23 @@ Widget planRow(
   );
 }
 
+/// How it's worked out for plans in rows (14.5): each plan's spent of its
+/// target, from the same figures its row shows.
+List<FormulaLine> planGlanceLines(
+  List<(GroupGlance, GroupPlan)> plans,
+  String Function(BigInt) amount,
+) => [
+  for (final (g, p) in plans)
+    if (g.group.complete)
+      planGlanceFormula(
+        amount,
+        name: p.name,
+        spent: g.figures(p).spent,
+        target: p.target,
+        percent: planPercent(p, g.figures(p)),
+      ),
+];
+
 /// Groups: payments to confirm, each plan's progress and my open tasks.
 /// Counts and each plan's own figures only: one group's money is never
 /// added to another's, or to mine.
@@ -164,6 +184,19 @@ class GroupsSummaryCard extends StatelessWidget {
       caption: glance.groups.length == 1
           ? glance.groups.single.group.name
           : '${glance.groups.length} groups',
+      // The rest of the card is counts; the plans are worked out.
+      info: shown.isEmpty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Groups',
+              hidden: s.hidden,
+              unavailable: !glance.complete,
+              seeAll: shown.length == 1
+                  ? () => onPlan(shown.single.$1, shown.single.$2)
+                  : null,
+              lines: planGlanceLines(shown, s.amount),
+            ),
       rowsFirst: glance.complete,
       child: !glance.complete
           ? const NotAvailable(
@@ -318,8 +351,28 @@ class AtHomeCard extends StatelessWidget {
       );
     }
     if (meals) rows.add(foodRow(context, session, today, onMeals));
+    final trip = groceries
+        ? groceriesOf(session).shownFor(session.groceryNext)
+        : null;
+    final food = meals ? dayLinesOf(mealsOf(session), today) : null;
+    final lines = [
+      if (trip != null && trip.items.isNotEmpty)
+        ...groceryLinesOf(session, trip),
+      ...?food,
+    ];
     return OverviewCard(
       title: 'At home',
+      info: lines.isEmpty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'At home',
+              // Calories aren't amounts: only the trip's lines are hidden.
+              hidden: session.hideAmounts && food == null,
+              lines: session.hideAmounts && food != null
+                  ? food
+                  : lines,
+            ),
       caption: groceries && meals
           ? 'Groceries and food'
           : groceries

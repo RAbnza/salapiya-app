@@ -9,6 +9,7 @@ import 'card_data.dart';
 import 'debt_cards.dart' show dueWhen;
 import 'finance_screen.dart' show formTitles;
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// "What do I owe on my cards, what's due, and how much credit is left?"
 /// Card debt and available credit are never shown as money you have.
@@ -65,6 +66,13 @@ class CardsTab extends StatelessWidget {
       'Available credit',
     ];
     final limited = summary.limited.length;
+    void explain(String title, List<FormulaLine> lines) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+    );
     final tiles = <Widget>[
       KpiTile(
         key: const ValueKey('cards-debt'),
@@ -88,6 +96,17 @@ class CardsTab extends StatelessWidget {
             : null,
         spark: trend ? [for (final m in months) m.$2] : const [],
         caption: 'Not counted in Available money',
+        formulas: () => explain(
+          'Card debt',
+          cardDebtFormulas(
+            amount,
+            owed: [for (final c in summary.cards) c.owed],
+            total: summary.owed,
+            credit: summary.credit,
+            before: months[months.length - 2].$2,
+            since: civilLabel(before),
+          ),
+        ),
       ),
       KpiTile(
         key: const ValueKey('cards-due-next'),
@@ -128,6 +147,10 @@ class CardsTab extends StatelessWidget {
             : summary.statementsDue == 0
             ? 'No statements to pay'
             : 'Newest statement on each card',
+        formulas: () => explain(
+          'Still due on statements',
+          cardStillDueLines(amount, summary),
+        ),
       ),
       KpiTile(
         key: const ValueKey('cards-available'),
@@ -150,6 +173,13 @@ class CardsTab extends StatelessWidget {
         caption: !complete
             ? null
             : 'Not money you have · $limited of ${summary.cards.length} ${summary.cards.length == 1 ? 'card has' : 'cards have'} a limit',
+        // "No limit recorded" isn't worked out.
+        formulas: complete && limited == 0
+            ? null
+            : () => explain(
+                'Available credit',
+                cardCreditLines(amount, summary),
+              ),
       ),
     ];
 

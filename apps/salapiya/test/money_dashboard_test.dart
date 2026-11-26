@@ -396,11 +396,12 @@ void main() {
       for (final (i, key) in order.indexed.skip(1)) {
         expect(top(key), greaterThan(top(order[i - 1])), reason: key);
       }
-      // In and Out are one line in the accent; what it counts is behind ⓘ.
+      // In and Out are one line in the accent; what it counts is in How
+      // it's worked out, behind its ⓘ (14.5).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('money-available')),
-          matching: find.byType(InfoControl),
+          matching: find.byKey(const ValueKey('formula-info-Available money')),
         ),
         findsOneWidget,
       );
@@ -941,6 +942,147 @@ void main() {
         width: 412,
       );
       expect(find.text('No changes yet'), findsOneWidget);
+    });
+  });
+
+  // How it's worked out (14.5): the ⓘ opens the card's own figures.
+  group('How it’s worked out', () {
+    Future<void> open(WidgetTester tester, String title) async {
+      final info = find.byKey(ValueKey('formula-info-$title'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · $title'), findsOneWidget);
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the tiles and Where your money is end on their figures', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.textContaining('= ₱29,300.75'), findsOneWidget);
+      await close(tester);
+      await open(tester, 'Where your money is');
+      expect(find.textContaining('= ₱29,300.75'), findsWidgets);
+      await close(tester);
+      final today = civilToday();
+      final week = OverviewDues.from(
+        overviewDueSources(sample(), today),
+        today,
+        DuePeriod.week,
+      );
+      await open(tester, 'Due this week');
+      expect(
+        find.textContaining('= ${session.amount(week.upcomingTotal)}'),
+        findsWidgets,
+      );
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await close(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone: the footnote is the first line, Why? opens', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412);
+      expect(find.byType(InfoControl), findsNothing);
+      await open(tester, 'Available money');
+      expect(
+        find.text(
+          'Every cash and bank balance added up; card credit isn’t counted',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('formula-why-Available money')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('card debt and card credit stay out'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('hidden and incomplete leave the numbers out', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      session.togglePrivacy();
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+      session.togglePrivacy();
+      session.select(OverviewScenario.incomplete);
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.text('= not available yet'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('Activity and an account’s statement explain their totals', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: windows, width: 1440, tab: 'Activity');
+      final info = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('formula-info-'),
+      );
+      expect(info, findsOneWidget);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('Money in − Money out'), findsOneWidget);
+      await close(tester);
+      final s = sample();
+      final id = s.accounts.first.id;
+      await app(
+        tester,
+        AccountDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          accountId: id,
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      await open(tester, 'Balance');
+      expect(
+        find.textContaining(
+          '= ${session.amount(s.balance(id, through: civilToday()))}',
+        ),
+        findsOneWidget,
+      );
+      await close(tester);
+    });
+
+    testWidgets('a balance check: actual − in Salapiya = the difference', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final r = record('Reconciliation');
+      await app(
+        tester,
+        RecordDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          id: r.id,
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      await open(tester, 'What this did');
+      expect(find.textContaining('= ${session.amount(r.amount)}'), findsOneWidget);
+      await close(tester);
     });
   });
 }

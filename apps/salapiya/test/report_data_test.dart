@@ -3,6 +3,7 @@ import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
 import 'package:salapiya/connected/financial_contract.dart';
 import 'package:salapiya/finance/money_data.dart';
+import 'package:salapiya/finance/money_formulas.dart';
 import 'package:salapiya/finance/planning_data.dart';
 import 'package:salapiya/finance/report_data.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -568,5 +569,32 @@ void main() {
         );
       },
     );
+  });
+
+  // How it's worked out (14.5): the Spending tile's lines add its own
+  // categories up to its own figure.
+  test('the Spending tile explains itself with its categories', () {
+    final today = civilToday();
+    final s = demoSample(today);
+    final (from, to) = const ReportFilter().range(today);
+    final before = const ReportFilter().before(today);
+    final spent = spendingBetween(s, from, to);
+    final categories = spendingByCategory(s, from, to, (id) => '$id');
+    String a(BigInt v) => 'P$v';
+    final lines = reportTotalFormulas(
+      a,
+      name: 'Spending',
+      formula: 'Every expense in the period, refunds taken off',
+      why: '',
+      current: spent,
+      previous: spendingBetween(s, before.$1, before.$2),
+      versus: 'vs before',
+      parts: [for (final c in categories) c.$2],
+    );
+    expect(lines.first.result, a(spent));
+    // Early in a month there may be nothing to add up yet.
+    if (categories.isNotEmpty) {
+      expect(lines.first.worked, isNot('the records in this period'));
+    }
   });
 }

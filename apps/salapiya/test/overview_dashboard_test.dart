@@ -1769,5 +1769,113 @@ void main() {
       expect(find.text(MoneyAmount.unknown), findsWidgets);
       expect(tester.takeException(), isNull);
     });
+
+    // How it's worked out (14.5): each ⓘ ends on its card's figure.
+    group('How it’s worked out', () {
+      Future<void> info(WidgetTester tester, String title) async {
+        final button = find.byKey(ValueKey('formula-info-$title')).first;
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.text('How it’s worked out · $title'), findsOneWidget);
+      }
+
+      Future<void> close(WidgetTester tester) async {
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+      }
+
+      String? shown(WidgetTester tester, String tile) => tester
+          .widget<MoneyAmount>(
+            find.descendant(of: key(tile), matching: find.byType(MoneyAmount)),
+          )
+          .text;
+
+      testWidgets('the four tiles end on what they show', (tester) async {
+        final (session, hub) = demo(everything);
+        await render(tester, session, hub);
+        for (final (title, tile) in const [
+          ('Available money', 'overview-available'),
+          ('Spent this month', 'overview-spent'),
+          ('Income this month', 'overview-income'),
+          ('What you owe', 'overview-owed'),
+        ]) {
+          final figure = shown(tester, tile);
+          await info(tester, title);
+          expect(find.textContaining('= $figure'), findsWidgets, reason: title);
+          await close(tester);
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Due and overdue and the Groups card open; At home waits', (
+        tester,
+      ) async {
+        final (session, hub) = demo(everything);
+        await render(tester, session, hub);
+        await info(tester, 'Due and overdue');
+        await close(tester);
+        // No trip and nothing logged today: nothing worked out, no ⓘ.
+        expect(find.text('No trip planned'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('formula-info-At home')),
+          findsNothing,
+        );
+        if (find
+            .byKey(const ValueKey('formula-info-Groups'))
+            .evaluate()
+            .isNotEmpty) {
+          await info(tester, 'Groups');
+          expect(find.text('Spent on the plan ÷ its target'), findsWidgets);
+          await close(tester);
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('the Groups and Life tabs explain theirs', (tester) async {
+        final (session, hub) = demo(everything);
+        await render(tester, session, hub);
+        await openTab(tester, OverviewTab.groups);
+        await info(tester, 'Your groups');
+        expect(find.text('Owed to you − you owe, in this group'), findsWidgets);
+        await close(tester);
+        await openTab(tester, OverviewTab.life);
+        if (find
+            .byKey(const ValueKey('formula-info-Groceries'))
+            .evaluate()
+            .isNotEmpty) {
+          await info(tester, 'Groceries');
+          expect(find.textContaining('= about'), findsWidgets);
+          await close(tester);
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('hidden and incomplete: formulas, no amounts', (
+        tester,
+      ) async {
+        final (session, hub) = demo(const {'debts'});
+        session.hideAmounts = true;
+        await render(tester, session, hub);
+        await info(tester, 'Available money');
+        expect(find.text('= hidden'), findsWidgets);
+        expect(find.textContaining('₱'), findsNothing);
+        await close(tester);
+        session.hideAmounts = false;
+        session.select(OverviewScenario.incomplete);
+        await render(tester, session, hub);
+        await info(tester, 'What you owe');
+        expect(find.text('= not available yet'), findsWidgets);
+        expect(find.textContaining('₱'), findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('Budgets hides its gauge with amounts hidden', (tester) async {
+        final (session, hub) = demo(const {'debts'});
+        session.hideAmounts = true;
+        await render(tester, session, hub);
+        expect(find.byKey(const ValueKey('budget-gauge')), findsNothing);
+      });
+    });
   });
 }

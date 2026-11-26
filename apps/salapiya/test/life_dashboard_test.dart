@@ -8,6 +8,7 @@ import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/features/life/presentation/life_screen.dart';
 import 'package:salapiya/finance/debt_screen.dart' show DebtDetailView;
 import 'package:salapiya/life/agenda_page.dart';
+import 'package:salapiya/life/groceries_source.dart' show groceriesOf;
 import 'package:salapiya/life/life_data.dart';
 import 'package:salapiya/life/life_demo.dart';
 import 'package:salapiya/life/life_domain.dart';
@@ -1332,5 +1333,61 @@ void main() {
     expect(lifeModuleName('Personal'), 'Events');
     expect(lifeModuleName('Recurring'), 'Recurring bills');
     expect(zoneName('America/Los_Angeles'), 'Los Angeles');
+  });
+
+  // How it's worked out (14.5): a worked-out figure has an ⓘ; a count of
+  // stored records doesn't.
+  group('How it’s worked out', () {
+    testWidgets('the Calendar’s tiles are counts, with no ⓘ', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(tester, life(session), platform: windows, width: 1440);
+      expect(find.byType(KpiTile), findsNWidgets(4));
+      expect(find.byType(FormulaButton), findsNothing);
+    });
+
+    testWidgets('Groceries’ next trip ends on its estimate', (tester) async {
+      final session = PrototypeSession()..show = {'groceries'};
+      addTearDown(session.dispose);
+      Widget groceries() => Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(Space.lg),
+          child: LifeScreen(
+            key: UniqueKey(),
+            session: session,
+            initial: 'Groceries',
+          ),
+        ),
+      );
+      await app(tester, groceries(), platform: windows, width: 1440);
+      await tester.pump();
+      final trip = groceriesOf(session).shownFor(session.groceryNext);
+      // The demo plans a trip with priced items.
+      expect(trip?.items, isNotEmpty);
+      trip!;
+      final info = find.byKey(const ValueKey('formula-info-Next trip'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · Next trip'), findsOneWidget);
+      expect(
+        find.text(
+          '${trip.estimate.lines} ${trip.estimate.lines == 1 ? 'item' : 'items'} with a price'
+          '${trip.estimate.unpriced > 0 ? ', ${trip.estimate.unpriced} with none left out' : ''}'
+          ' = about ${session.amount(trip.estimate.centavos)}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      session.hideAmounts = true;
+      await app(tester, groceries(), platform: windows, width: 1440);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('formula-info-Next trip')));
+      await tester.pumpAndSettle();
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+    });
   });
 }

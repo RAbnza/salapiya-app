@@ -692,4 +692,16 @@ void main() {
       expect(find.textContaining('of 5'), findsNothing);
     });
   });
+
+  // How it's worked out (14.5): Learning's and Books' tiles count stored
+  // records, so they have no ⓘ.
+  testWidgets('progress tiles are counts, with no ⓘ', (tester) async {
+    final session = PrototypeSession();
+    addTearDown(session.dispose);
+    for (final tab in const ['Learning', 'Books']) {
+      await app(tester, life(session, tab), platform: windows, width: 1440);
+      expect(find.byType(KpiTile), findsWidgets, reason: tab);
+      expect(find.byType(FormulaButton), findsNothing, reason: tab);
+    }
+  });
 }

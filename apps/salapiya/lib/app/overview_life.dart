@@ -21,6 +21,8 @@ import 'overview_cards.dart' show civilLabel, overviewSpan;
 import 'overview_dashboard.dart' show overviewLongDate;
 import 'overview_data.dart';
 import 'overview_home.dart';
+import '../life/life_formulas.dart' show listsFormulas;
+import '../life/meals_tab.dart' show dayFormulasOf;
 
 /// The Overview's Life tab on Windows (milestone 13, the audit's layout):
 /// the Calendar's four tiles; This week (8) beside Tasks to do (4);
@@ -209,6 +211,17 @@ class OverviewLife {
       caption: open.isEmpty
           ? null
           : '${open.length} open ${open.length == 1 ? 'list' : 'lists'}',
+      info: !shown.any((l) => l.estimate.any)
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Groceries',
+              hidden: session.hideAmounts,
+              lines: listsFormulas(session.amount, [
+                for (final l in shown)
+                  if (l.estimate.any) (l.name, l.estimate),
+              ]),
+            ),
       rowsFirst: open.isNotEmpty,
       child: open.isEmpty
           ? EmptyState(
@@ -265,6 +278,8 @@ class OverviewLife {
       key: const ValueKey('overview-life-meals'),
       title: 'Meals this week',
       caption: overviewSpan(monday, sunday),
+      // Food today is the card's one worked-out figure.
+      info: dayFormulasOf(context, m, today, title: 'Meals this week'),
       rowsFirst: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

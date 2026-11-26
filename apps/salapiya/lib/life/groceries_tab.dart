@@ -751,6 +751,14 @@ class GroceryListPage extends StatelessWidget {
           key: const ValueKey('grocery-this-trip'),
           title: 'This trip',
           caption: l.count,
+          info: l.items.isEmpty
+              ? null
+              : () => showGroceryFormulas(
+                  context,
+                  session,
+                  l,
+                  title: 'This trip',
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1164,6 +1172,15 @@ class _WindowsGroceries extends StatelessWidget {
       key: const ValueKey('grocery-next-trip'),
       title: 'Next trip',
       caption: place.isEmpty ? null : place,
+      info: trip == null || trip.items.isEmpty
+          ? null
+          : () => showGroceryFormulas(
+              context,
+              session,
+              trip,
+              title: 'Next trip',
+              seeAll: () => openGroceryList(context, session, trip.id),
+            ),
       trailing: trip != null && g.open.length > 1 ? switcher(trip) : null,
       accent: true,
       child: trip == null

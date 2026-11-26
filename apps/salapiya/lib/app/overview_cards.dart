@@ -4,6 +4,7 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'overview_data.dart';
+import 'overview_formulas.dart';
 import 'title_bar_tools.dart';
 
 /// Overview cards (Chat 6). Each card shows values it is given; the
@@ -357,6 +358,8 @@ class DuesCard extends StatefulWidget {
     required this.amount,
     required this.onOpen,
     this.available = true,
+    this.hidden = false,
+    this.seeAll,
     this.shown = 6,
     this.caption = 'Debts, card statements and recurring bills',
     this.period,
@@ -380,7 +383,10 @@ class DuesCard extends StatefulWidget {
   final ValueChanged<int>? onAhead;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
-  final bool available;
+  final bool available, hidden;
+
+  /// How it's worked out's See every step: the period's list as a page.
+  final VoidCallback? seeAll;
 
   /// Rows shown in each group before "Show all".
   final int shown;
@@ -591,6 +597,22 @@ class _DuesCardState extends State<DuesCard> {
     return OverviewCard(
       title: 'Due and overdue',
       caption: widget.caption,
+      // The figures for the period on show, whichever day is picked.
+      info: () => showFormulas(
+        context,
+        title: 'Due and overdue',
+        hidden: widget.hidden,
+        unavailable: !widget.available,
+        seeAll: widget.seeAll,
+        lines: duesFormulas(
+          widget.amount,
+          label: dues.dueLabel,
+          upcoming: [for (final i in dues.upcoming) i.amount],
+          overdue: [for (final i in dues.overdue) i.amount],
+          expected: [for (final i in dues.expected) i.amount],
+          total: list,
+        ),
+      ),
       stackBelow: periodBase + rowBase + Space.xxxl,
       trailing: MiniSegmented<DuePeriod>(
         key: const ValueKey('dues-period'),
@@ -918,9 +940,25 @@ class DebtProgressCard extends StatelessWidget {
               ),
       ),
     );
+    final scheduled = [
+      for (final d in debts.take(shown))
+        if (d.scheduled && !d.closed && !d.settled)
+          (d.debt.title, d.scheduledTotal, d.scheduledLeft, d.onePayment),
+    ];
     return OverviewCard(
       title: 'Debt payoff',
       caption: 'Progress by payment schedule · one bar step per payment',
+      // Nothing to explain until a debt with a schedule is there.
+      info: scheduled.isEmpty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Debt payoff',
+              hidden: hidden,
+              unavailable: !available,
+              seeAll: onOpen,
+              lines: debtPayoffFormulas(amount, scheduled),
+            ),
       trailing: debts.isEmpty
           ? null
           : CardLink('View debts', onPressed: onOpen),
@@ -1188,6 +1226,20 @@ class _CategoryCardState extends State<CategoryCard> {
       title: widget.title,
       centered: true,
       caption: widget.caption,
+      // A filter the card can't answer, or nothing to share, explains
+      // nothing.
+      info:
+          widget.unavailable != null ||
+              (widget.available && !widget.hidden && shares.isEmpty)
+          ? null
+          : () => showFormulas(
+              context,
+              title: widget.title,
+              hidden: widget.hidden,
+              unavailable: !widget.available,
+              seeAll: open,
+              lines: categoryFormulas(amount, shares),
+            ),
       trailing: open == null ? null : CardLink('View report', onPressed: open),
       child: !widget.available
           ? const NotAvailable('Spending shows once your records are complete.')
@@ -1335,6 +1387,21 @@ class _SpendingCardState extends State<SpendingCard> {
       title: 'Spending this month',
       caption: widget.caption,
       stackBelow: periodBase + rowBase,
+      info: widget.available && !widget.hidden && empty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Spending this month',
+              hidden: widget.hidden,
+              unavailable: !widget.available,
+              lines: spendingChartFormulas(
+                amount,
+                days: [for (final d in daily) d.$2],
+                peak: peak == null ? null : (civilLabel(peak.$1), peak.$2),
+                before: comparison?.previousTotal,
+                beforeName: 'Last month by now',
+              ),
+            ),
       trailing: comparison == null
           ? null
           : MiniSegmented<SpendingView>(
@@ -1480,6 +1547,22 @@ class OwedCard extends StatelessWidget {
     return OverviewCard(
       title: 'What you owe over time',
       caption: 'At each month end, then today',
+      info: available && !hidden && owed.every((p) => p.$2 == BigInt.zero)
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'What you owe over time',
+              hidden: hidden,
+              unavailable: !available,
+              lines: owedChartFormulas(
+                amount,
+                now: now,
+                before: before.$2,
+                beforeLabel: monthLabel(before.$1),
+                peak: peak.$2,
+                peakLabel: monthLabel(peak.$1),
+              ),
+            ),
       child: !available
           ? const NotAvailable('Charts show once your records are complete.')
           : hidden

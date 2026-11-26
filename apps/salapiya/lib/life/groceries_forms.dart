@@ -17,6 +17,7 @@ import '../local/local_finance_controller.dart';
 import '../local/local_store.dart' show ListItem;
 import '../prototype/scenarios.dart';
 import 'groceries_data.dart';
+import 'life_formulas.dart';
 import 'groceries_source.dart';
 import 'meals_source.dart' show mealsOf;
 
@@ -39,6 +40,46 @@ String? lineWords(PrototypeSession s, Map<String, String> f) {
 /// A list's or a cart's estimate: "about ₱2,340.00".
 String estimateWords(PrototypeSession s, Estimate e) =>
     s.hideAmounts ? 'Amount hidden' : 'about ${s.amount(e.centavos)}';
+
+/// How it's worked out for a list's Estimate and In the cart (14.5), with
+/// its first priced item as the example. [seeAll] opens the list.
+void showGroceryFormulas(
+  BuildContext context,
+  PrototypeSession s,
+  GroceryList l, {
+  required String title,
+  VoidCallback? seeAll,
+}) => showFormulas(
+  context,
+  title: title,
+  hidden: s.hideAmounts,
+  seeAll: seeAll,
+  lines: groceryLinesOf(s, l),
+);
+
+/// A list's Estimate and In the cart, with its first priced item.
+List<FormulaLine> groceryLinesOf(PrototypeSession s, GroceryList l) {
+  final priced = l.items
+      .where((i) => lineEstimate(i.fields) != null)
+      .firstOrNull;
+  (String, String, BigInt)? example;
+  if (priced != null) {
+    final f = priced.fields;
+    final amount = (f['amount'] ?? '').isEmpty ? '1' : f['amount']!;
+    final unit = (f['unit'] ?? '').isEmpty ? '' : ' ${f['unit']}';
+    example = (
+      priced.title,
+      '$amount$unit × ${s.amount(priceCentavos(f['price']!)!)} ${perWords(f['unit'] ?? '')}',
+      Estimate(lineEstimate(f)!).centavos,
+    );
+  }
+  return groceryFormulas(
+    s.amount,
+    estimate: l.estimate,
+    cart: l.cart,
+    example: example,
+  );
+}
 
 /// "₱180.00 per kg": an item's price as it was given.
 String? priceWords(PrototypeSession s, Map<String, String> f) {

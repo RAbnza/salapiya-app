@@ -372,10 +372,11 @@ void main() {
       expect(find.byKey(const ValueKey(DebtsTab.payments)), findsNothing);
       expect(find.byKey(const ValueKey('debts-due-next')), findsNothing);
       expect(find.byKey(const ValueKey('debts-menu')), findsNothing);
+      // What the figure counts is How it's worked out's first line (14.5).
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('debts-owed')),
-          matching: find.byType(InfoControl),
+          matching: find.byKey(const ValueKey('formula-info-What you owe')),
         ),
         findsOneWidget,
       );
@@ -841,5 +842,123 @@ void main() {
     expect(find.byType(DuesListPage), findsOneWidget);
     expect(find.byType(AppTabs<DebtsTab>), findsNothing);
     expect(find.textContaining('as of'), findsOneWidget);
+  });
+
+  // How it's worked out (14.5): each ⓘ ends on its card's figure.
+  group('How it’s worked out', () {
+    Future<void> open(WidgetTester tester, String title) async {
+      final info = find.byKey(ValueKey('formula-info-$title'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · $title'), findsOneWidget);
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Summary’s tiles end on their figures', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: windows, width: 1440);
+      final today = civilToday();
+      final summary = DebtsSummary(
+        overviewDebtProgress(demoSample(today), today),
+        today,
+      );
+      await open(tester, 'What you owe');
+      expect(
+        find.text('The sum of each debt’s balance through today; cards are separate'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('= ${session.amount(summary.owed)}'),
+        findsOneWidget,
+      );
+      await close(tester);
+      await open(tester, 'Overdue');
+      expect(
+        find.textContaining('= ${session.amount(summary.overdueTotal)}'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('formula-see-all')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DuesListPage), findsOneWidget);
+    });
+
+    testWidgets('Schedule and Payments explain their charts', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: DebtsTab.schedule,
+      );
+      await open(tester, 'Due and overdue');
+      expect(find.textContaining('= '), findsWidgets);
+      await close(tester);
+      await open(tester, 'Upcoming by month');
+      expect(find.text('Next six months'), findsWidgets);
+      await close(tester);
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: DebtsTab.payments,
+      );
+      await open(tester, 'Paid over time');
+      expect(find.text('Paid down this month'), findsWidgets);
+      await close(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a debt’s Payoff: scheduled − left = logged so far', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await detail(
+        tester,
+        session,
+        'Phone installment',
+        platform: windows,
+        width: 1440,
+      );
+      await open(tester, 'Payoff');
+      expect(find.text('Scheduled − Left on the schedule'), findsOneWidget);
+      expect(find.byKey(const ValueKey('formula-see-all')), findsNothing);
+      await close(tester);
+      // About this debt keeps no ⓘ: its principal range isn't explained.
+      expect(
+        find.byKey(const ValueKey('formula-info-About this debt')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a phone, hidden and incomplete: formulas, no amounts', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      session.togglePrivacy();
+      await show(tester, session, platform: android, width: 412);
+      await open(tester, 'What you owe');
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+      session.togglePrivacy();
+      session.select(OverviewScenario.incomplete);
+      await show(tester, session, platform: android, width: 412);
+      await open(tester, 'What you owe');
+      expect(find.text('= not available yet'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+    });
   });
 }

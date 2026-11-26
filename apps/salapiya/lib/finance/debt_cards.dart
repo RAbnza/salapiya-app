@@ -7,6 +7,7 @@ import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import 'debt_data.dart';
+import 'debt_formulas.dart';
 
 /// Debts cards (Chat 7). Each card shows values it is given; the screens read
 /// the source and `debt_data.dart` derives the rest.
@@ -499,8 +500,15 @@ class MonthBarsCard extends StatelessWidget {
     required this.summary,
     this.available = true,
     this.hidden = false,
+    this.formulas,
+    this.seeAll,
   });
   final String title, caption, emptyTitle, emptyMessage;
+
+  /// How it's worked out: the figures under the chart, and the page with
+  /// every step where there is one.
+  final List<FormulaLine>? formulas;
+  final VoidCallback? seeAll;
 
   /// The word for the bars in the spoken summary ("Due", "Paid").
   final String summary;
@@ -513,6 +521,18 @@ class MonthBarsCard extends StatelessWidget {
     title: title,
     caption: caption,
     centered: true,
+    info:
+        formulas == null ||
+            (available && !hidden && months.every((m) => m.$2 == BigInt.zero))
+        ? null
+        : () => showFormulas(
+            context,
+            title: title,
+            hidden: hidden,
+            unavailable: !available,
+            lines: formulas!,
+            seeAll: seeAll,
+          ),
     child: !available
         ? const NotAvailable('Charts show once your records are complete.')
         : hidden
@@ -558,16 +578,26 @@ class BreakdownsCard extends StatelessWidget {
     required this.amount,
     required this.onBreakDown,
     this.available = true,
+    this.hidden = false,
   });
   final List<DebtPaymentRow> rows;
   final List<DebtProgress> debts;
   final Amount amount;
   final void Function(DebtProgress debt, String paymentId) onBreakDown;
-  final bool available;
+  final bool available, hidden;
   @override
   Widget build(BuildContext context) => OverviewCard(
     title: 'Payments to break down',
     caption: 'Add what each one covered, once you know',
+    info: available && rows.isEmpty
+        ? null
+        : () => showFormulas(
+            context,
+            title: 'Payments to break down',
+            hidden: hidden,
+            unavailable: !available,
+            lines: [breakdownsFormula(amount, [for (final p in rows) p.left])],
+          ),
     child: !available
         ? const NotAvailable(
             'Payments show once your first download is complete.',
@@ -885,6 +915,21 @@ class DebtPayoffCard extends StatelessWidget {
       title: 'Payoff',
       caption: 'By payment schedule · one bar step per payment',
       accent: true,
+      // The Payments card under it is every step, so no See every step.
+      info: () => showFormulas(
+        context,
+        title: 'Payoff',
+        hidden: hidden,
+        lines: payoffFormulas(
+          amount,
+          outstanding: d.outstanding,
+          scheduled: [for (final r in d.rows) r.amount],
+          left: [for (final o in due.open) o.$2],
+          overdue: [for (final o in overdue) o.$2],
+          onePayment: d.onePayment,
+          clearing: d.clearing,
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

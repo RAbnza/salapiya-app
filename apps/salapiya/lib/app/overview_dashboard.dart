@@ -22,6 +22,7 @@ import 'overview_cards.dart';
 import 'overview_controls.dart';
 import 'overview_data.dart';
 import 'overview_demo.dart';
+import 'overview_formulas.dart' show tileFormulas;
 import 'overview_groups.dart';
 import 'overview_home.dart';
 import 'overview_life.dart';
@@ -359,6 +360,37 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       'What you owe',
     ];
     final income = incomeBetween(accepted, start, today);
+    final availableBefore = sumMinor(
+      balanceByDay(
+        accepted,
+        accountIds,
+        lastMonthEnd,
+        lastMonthEnd,
+      ).map((d) => d.$2),
+    );
+    final incomeBefore = comparison == null
+        ? null
+        : incomeBetween(
+            accepted,
+            comparison.previousStart,
+            comparison.previousEnd,
+          );
+    final versus = comparison == null
+        ? null
+        : overviewSpan(comparison.previousStart, comparison.previousEnd);
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+      bool unavailable = false,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete || unavailable,
+      lines: lines,
+      seeAll: seeAll,
+    );
     final tiles = [
       KpiTile(
         labels: kpiLabels,
@@ -374,14 +406,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         change: showTrend && source.available != null
             ? ChangeLine.between(
                 balances.last.$2,
-                sumMinor(
-                  balanceByDay(
-                    accepted,
-                    accountIds,
-                    lastMonthEnd,
-                    lastMonthEnd,
-                  ).map((d) => d.$2),
-                ),
+                availableBefore,
                 versus: 'since ${_dayMonth(lastMonthEnd)}',
                 meaning: ChangeMeaning.riseIsGood,
               )
@@ -389,6 +414,24 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         spark: showTrend ? [for (final b in balances) b.$2] : const [],
         caption: 'Cash and bank · card credit excluded',
         onTap: () => open(PreviewSource.accounts),
+        // Each account's part is on Money's Where your money is.
+        formulas: () => explain(
+          'Available money',
+          tileFormulas(
+            amount,
+            name: 'Available money',
+            formula:
+                'Every cash and bank balance added up; card credit isn’t counted',
+            words: 'every account’s balance',
+            why: 'What your wallets and accounts hold today, archived ones too. A card’s balance isn’t money you have, so card debt and card credit stay out.',
+            total: source.available ?? BigInt.zero,
+            now: balances.last.$2,
+            before: availableBefore,
+            since: _dayMonth(lastMonthEnd),
+          ),
+          unavailable: source.available == null,
+          seeAll: () => open(PreviewSource.accounts),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -413,6 +456,21 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             ? SpendingComparison.running(comparison.current)
             : const [],
         caption: 'Refunds subtracted',
+        formulas: () => explain(
+          'Spent this month',
+          tileFormulas(
+            amount,
+            name: 'Spent this month',
+            formula: 'The sum of each category’s spending, refunds taken off',
+            why: 'Every expense this month counts on its own date, whatever paid for it. A refund lowers the spending it was for.',
+            total: spent,
+            parts: [for (final c in categories) c.$2],
+            now: comparison?.currentTotal,
+            before: comparison?.previousTotal,
+            since: versus,
+          ),
+          seeAll: () => open(PreviewSource.reports),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -441,6 +499,19 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             ? SpendingComparison.running(dailyIncome(accepted, start, today))
             : const [],
         caption: 'Borrowed money isn’t income',
+        formulas: () => explain(
+          'Income this month',
+          tileFormulas(
+            amount,
+            name: 'Income this month',
+            formula: 'Every income record this month',
+            why: 'What you earned or received. Borrowed money isn’t income, and neither is a transfer between your accounts.',
+            total: income,
+            before: incomeBefore,
+            since: versus,
+          ),
+          seeAll: () => open(PreviewSource.activity),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -463,6 +534,22 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         spark: showTrend ? [for (final p in owed) p.$2] : const [],
         caption: 'Debts through today · cards are separate',
         onTap: () => open(PreviewSource.debt),
+        // Each debt's part is on Debts' What you owe.
+        formulas: () => explain(
+          'What you owe',
+          tileFormulas(
+            amount,
+            name: 'What you owe',
+            formula:
+                'Every debt’s balance through today, added up; cards are separate',
+            words: 'each debt’s balance',
+            why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Card debt is on Cards, not here.',
+            total: owed.last.$2,
+            before: owed[owed.length - 2].$2,
+            since: _dayMonth(owed[owed.length - 2].$1),
+          ),
+          seeAll: () => open(PreviewSource.debt),
+        ),
       ),
     ];
 
@@ -654,6 +741,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       amount: amount,
       onOpen: (due) => _openDue(source, due),
       available: complete,
+      hidden: hidden,
       shown: tab == OverviewTab.summary ? 4 : 6,
       // This month steps up to twelve months ahead (review of 13).
       monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
@@ -680,6 +768,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       budgets: budgets,
       amount: amount,
       onOpen: () => open(PreviewSource.planning),
+      // Missing until 14.5: the gauge showed with amounts hidden.
+      available: complete,
+      hidden: hidden,
     );
     final insightsCard = insights.isEmpty
         ? null

@@ -35,6 +35,7 @@ import '../life/career_documents.dart'
 import '../life/life_forms.dart' show lifeDraftKind, openLifeDraft;
 import 'money_data.dart';
 import 'money_editor.dart';
+import 'money_formulas.dart';
 import 'planning_pages.dart';
 import 'record_facts.dart';
 import 'report_data.dart';
@@ -620,6 +621,13 @@ class _AccountDetailViewState extends State<AccountDetailView> {
             ],
           ],
         ),
+        formulas: accountFormulas(
+          amount,
+          balance: balance,
+          opening: opening,
+          moneyIn: month.moneyIn,
+          moneyOut: month.moneyOut,
+        ),
         stats: [
           (
             label: 'Money in',
@@ -656,6 +664,21 @@ class _AccountDetailViewState extends State<AccountDetailView> {
       );
       final from = all.isEmpty ? today : all.last.date;
       final statement = Statement.of(s, all, from, today, account: id);
+      final totals = listedTotals(statement.rows, today, account: id);
+      void explain(String title) => showFormulas(
+        context,
+        title: title,
+        hidden: hidden,
+        unavailable: !source.complete,
+        lines: activityFormulas(
+          amount,
+          moneyIn: totals.moneyIn,
+          moneyOut: totals.moneyOut,
+          starting: statement.starting,
+          closing: statement.closing,
+          balances: statement.balances,
+        ),
+      );
       final list = StatementList(
         key: const ValueKey('account-statement'),
         statement: statement,
@@ -695,6 +718,7 @@ class _AccountDetailViewState extends State<AccountDetailView> {
               key: const ValueKey('account-statement-card'),
               title: 'Statement',
               corner: menu,
+              info: statement.rows.isEmpty ? null : () => explain('Statement'),
               child: list,
             )
           : ActivityListCard(
@@ -709,6 +733,7 @@ class _AccountDetailViewState extends State<AccountDetailView> {
               hidden: hidden,
               onOpen: actions.openRecord,
               account: id,
+              info: () => explain('Activity'),
               empty: const EmptyState(
                 icon: Icons.receipt_long_outlined,
                 title: 'No activity yet',
@@ -883,6 +908,23 @@ class RecordDetailView extends StatelessWidget {
         key: const ValueKey('record-effect'),
         title: 'What this did',
         accent: true,
+        // A balance check's difference is worked out (14.5); other records'
+        // effects are their own postings.
+        info: check
+            ? () => showFormulas(
+                context,
+                title: 'What this did',
+                hidden: hidden,
+                lines: [
+                  checkFormula(
+                    amount,
+                    actual: signedPhp(r.values['amount']!),
+                    calculated: BigInt.parse(r.values['calculated']!),
+                    difference: r.amount,
+                  ),
+                ],
+              )
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

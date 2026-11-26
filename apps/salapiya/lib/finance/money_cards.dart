@@ -7,6 +7,7 @@ import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'debt_cards.dart' show civilDay, civilMonth;
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// Money cards (Chat 8). Each card shows values it is given; the screens read
 /// the source and `money_data.dart` derives the rest.
@@ -230,6 +231,22 @@ class _AccountsCardState extends State<AccountsCard> {
     final held = sumMinor(widget.archived.map((a) => a.balance));
     return OverviewCard(
       title: 'Where your money is',
+      info: () => showFormulas(
+        context,
+        title: 'Where your money is',
+        hidden: hidden,
+        unavailable: !widget.available,
+        lines: accountsFormulas(
+          amount,
+          active: [
+            for (final r in widget.rows)
+              (r.account.name, r.balance, r.basisPoints),
+          ],
+          archived: [for (final r in widget.archived) r.balance],
+          total: widget.total,
+          cards: widget.cards,
+        ),
+      ),
       caption: showing
           ? 'Archived accounts keep their history'
           : 'Balances today · largest first',
@@ -391,10 +408,15 @@ class BalanceCard extends StatefulWidget {
     required this.empty,
     this.lead,
     this.stats = const [],
+    this.formulas,
     this.accent = false,
   });
   final String title, caption;
   final List<(String, BigInt)> days, months;
+
+  /// How it's worked out, for a card whose [stats] replace the chart's own
+  /// figures; without them the change, high and low explain themselves.
+  final List<FormulaLine>? formulas;
   final Amount amount;
   final bool available, hidden;
 
@@ -433,10 +455,24 @@ class _BalanceCardState extends State<BalanceCard> {
         : date.endsWith(monthEnd(date).substring(8))
         ? civilMonth(date)
         : 'Today';
+    final lines =
+        widget.formulas ??
+        (widget.stats.isEmpty
+            ? balanceChartFormulas(amount, values: values, period: view.label)
+            : null);
     return OverviewCard(
       title: widget.title,
       caption: widget.caption,
       accent: widget.accent,
+      info: lines == null || (widget.available && widget.empty)
+          ? null
+          : () => showFormulas(
+              context,
+              title: widget.title,
+              hidden: widget.hidden,
+              unavailable: !widget.available,
+              lines: lines,
+            ),
       centered: true,
       stackBelow: periodBase,
       trailing: widget.available && !widget.hidden && !widget.empty
@@ -672,10 +708,14 @@ class ActivityListCard extends StatefulWidget {
     this.account,
     this.pageSize = 50,
     this.menu,
+    this.info,
   });
   final String title;
   final String? caption;
   final List<MoneyRow> rows;
+
+  /// How it's worked out: the figures above the list.
+  final VoidCallback? info;
 
   /// Each row's ⋯ (Log again); null keeps the rows without one.
   final Widget? Function(MoneyRow row)? menu;
@@ -773,6 +813,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
       title: widget.title,
       caption: widget.caption,
       corner: widget.corner,
+      info: rows.isEmpty ? null : widget.info,
       child: rows.isEmpty
           ? widget.empty
           : Column(

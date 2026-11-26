@@ -628,9 +628,15 @@ class KpiTile extends StatelessWidget with PairCard {
     this.compactSpark = false,
     this.footer,
     this.info,
+    this.formulas,
   });
   final IconData icon;
   final String label;
+
+  /// "How it's worked out" (14.5): an ⓘ beside the label, out of the label
+  /// line's height, as on a card's title. It replaces [info]'s footnote where
+  /// the figure is worked out; the footnote's words go into the popup.
+  final VoidCallback? formulas;
 
   /// A footnote behind ⓘ beside the label, in place of [caption]'s line: a
   /// phone keeps what a figure counts one tap away (F29).
@@ -667,10 +673,20 @@ class KpiTile extends StatelessWidget with PairCard {
           LayoutBuilder(
             builder: (context, box) {
               final style = text.labelLarge?.copyWith(color: c.secondary);
-              // Measured as if every tile had the chevron, so all tiles in
-              // the set reserve the same height.
+              // Measured as if every tile had the chevron and the ⓘ, so all
+              // tiles in the set reserve the same height.
+              final mark =
+                  Theme.of(context).iconButtonTheme.style?.iconSize?.resolve(
+                    const {},
+                  ) ??
+                  Space.lg + Space.sm;
               final width =
-                  box.maxWidth - (Space.xxl - Space.xs) - Space.sm - Space.lg;
+                  box.maxWidth -
+                  (Space.xxl - Space.xs) -
+                  Space.sm -
+                  Space.lg -
+                  Space.sm -
+                  mark;
               var reserve = 0.0;
               for (final l in labels) {
                 final painter = TextPainter(
@@ -690,7 +706,20 @@ class KpiTile extends StatelessWidget with PairCard {
                       constraints: BoxConstraints(minHeight: reserve),
                       child: Align(
                         alignment: AlignmentDirectional.centerStart,
-                        child: Text(label, style: style),
+                        child: formulas == null
+                            ? Text(label, style: style)
+                            : InfoBeside(
+                                title: label,
+                                style: style,
+                                onInfo: formulas!,
+                                builder: (slot) => Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(child: Text(label, style: style)),
+                                    SizedBox(width: slot),
+                                  ],
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -1342,53 +1371,14 @@ class OverviewCard extends StatelessWidget {
       ],
     );
     // The info button keeps its full touch area without making the title's
-    // line taller (review 6): the row keeps room for its icon only, and the
-    // button sits over that room in a Stack, placed from the title's
-    // measured size. No layer tricks, so its tooltip and focus work.
+    // line taller (review 6): see [InfoBeside].
     final heading = info == null
         ? titles()
-        : LayoutBuilder(
-            builder: (context, box) {
-              final target = hitTarget(context);
-              final icon =
-                  Theme.of(context).iconButtonTheme.style?.iconSize
-                      ?.resolve(const {}) ??
-                  Space.lg + Space.sm;
-              const gap = Space.sm;
-              final slot = gap + icon;
-              final painter =
-                  TextPainter(
-                    text: TextSpan(text: title, style: text.titleSmall),
-                    textDirection: Directionality.of(context),
-                    textScaler: MediaQuery.textScalerOf(context),
-                  )..layout(
-                    maxWidth: (box.maxWidth - slot).clamp(0, double.infinity),
-                  );
-              final width = painter.width, height = painter.height;
-              painter.dispose();
-              final rtl = Directionality.of(context) == TextDirection.rtl;
-              final centre = width + gap + icon / 2;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  titles(slot: slot),
-                  Positioned(
-                    left: rtl ? null : centre - target / 2,
-                    right: rtl ? centre - target / 2 : null,
-                    top: height / 2 - target / 2,
-                    child: SizedBox.square(
-                      dimension: target,
-                      child: Center(
-                        child: FormulaButton(
-                          key: ValueKey('formula-info-$title'),
-                          onPressed: info!,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+        : InfoBeside(
+            title: title,
+            style: text.titleSmall,
+            onInfo: info!,
+            builder: (slot) => titles(slot: slot),
           );
     return LayoutBuilder(
       builder: (context, box) {
