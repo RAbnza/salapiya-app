@@ -8,6 +8,7 @@ import 'card_data.dart';
 import 'debt_cards.dart' show civilMonth, dueWhen;
 import 'finance_screen.dart' show formTitles;
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// Cards cards (Chat 9). Each shows values it is given; the screens read the
 /// source and `card_data.dart` derives the rest.
@@ -171,6 +172,21 @@ class YourCardsCard extends StatelessWidget {
     return OverviewCard(
       title: 'Your cards',
       caption: 'What you owe today · not counted in Available money',
+      info: () => showFormulas(
+        context,
+        title: 'Your cards',
+        hidden: hidden,
+        unavailable: !available,
+        lines: [
+          ...cardDebtFormulas(
+            amount,
+            owed: [for (final c in summary.cards) c.owed],
+            total: summary.owed,
+            credit: summary.credit,
+          ),
+          if (summary.limited.isNotEmpty) ...cardCreditLines(amount, summary),
+        ],
+      ),
       stackBelow: Space.xxxl * 10,
       corner: corner,
       trailing: available
@@ -352,6 +368,20 @@ class CardDebtCard extends StatelessWidget {
     return OverviewCard(
       title: 'Card debt over time',
       caption: 'Month ends, then today',
+      info: () => showFormulas(
+        context,
+        title: 'Card debt over time',
+        hidden: hidden,
+        unavailable: !available,
+        lines: monthLineFormulas(
+          amount,
+          what: 'every card’s debt',
+          now: months.last.$2,
+          before: before.$2,
+          beforeLabel: civilMonth(before.$1),
+          high: high,
+        ),
+      ),
       centered: true,
       child: !available
           ? const NotAvailable('Charts show once your records are complete.')
@@ -406,6 +436,25 @@ class CardDebtCard extends StatelessWidget {
     );
   }
 }
+
+/// How it's worked out for the cards' totals (14.5), from [summary]'s rows.
+List<FormulaLine> cardCreditLines(Amount amount, CardsSummary summary) =>
+    creditFormulas(
+      amount,
+      limited: [
+        for (final c in summary.limited)
+          (c.name, c.limit!, c.owed, c.available!),
+      ],
+      available: summary.available,
+      usedBasisPoints: summary.usedBasisPoints,
+      credit: summary.credit,
+    );
+
+List<FormulaLine> cardStillDueLines(Amount amount, CardsSummary summary) =>
+    stillDueFormulas(amount, [
+      for (final c in summary.cards)
+        if (c.newest case final n?) (c.name, n.balance, n.paid, n.stillDue),
+    ]);
 
 /// What needs the user on the cards. The screen leaves it out when empty.
 class CardTasksCard extends StatelessWidget {

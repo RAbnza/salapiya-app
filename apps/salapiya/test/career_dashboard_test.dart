@@ -781,4 +781,13 @@ void main() {
       }
     });
   });
+
+  // How it's worked out (14.5): Career's tiles count stored records, so
+  // they have no ⓘ.
+  testWidgets('career tiles are counts, with no ⓘ', (tester) async {
+    final session = PrototypeSession();
+    addTearDown(session.dispose);
+    await app(tester, life(session), platform: windows, width: 1440);
+    expect(find.byType(FormulaButton), findsNothing);
+  });
 }

@@ -13,6 +13,7 @@ import 'debt_cards.dart' show civilDay;
 import 'finance_screen.dart' show detailsInitial, formTitles;
 import 'money_cards.dart';
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// The pages a card opens (Chat 9). Each reads the source again when it
 /// changes, so a record saved from a form shows as soon as it's closed.
@@ -125,6 +126,22 @@ class CardDetailView extends StatelessWidget {
         available: source.complete,
         hidden: hidden,
         empty: activity.isEmpty,
+        formulas: [
+          ...cardDebtFormulas(
+            amount,
+            owed: [card.owed],
+            total: card.owed,
+            credit: card.credit,
+          ),
+          if (card.hasLimit)
+            ...creditFormulas(
+              amount,
+              limited: [(card.name, card.limit!, card.owed, card.available!)],
+              available: card.available!,
+              usedBasisPoints: card.usedBasisPoints,
+              credit: card.credit,
+            ),
+        ],
         lead: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -407,7 +424,7 @@ class StatementDetailView extends StatelessWidget {
     builder: (context, _) {
       final source = this.source(context);
       final s = source.snapshot, today = source.today;
-      final amount = source.amount;
+      final amount = source.amount, hidden = source.hidden;
       final actions = source.actions;
       final record = s.current
           .where((r) => r.actionId == id && financeType(r) == 'statement')
@@ -427,6 +444,22 @@ class StatementDetailView extends StatelessWidget {
         title: 'This statement',
         accent: true,
         centered: true,
+        // On this statement, below, is every step; the minimum due is the
+        // statement's own figure.
+        info: () => showFormulas(
+          context,
+          title: 'This statement',
+          hidden: hidden,
+          unavailable: !source.complete,
+          lines: [
+            statementFormula(
+              amount,
+              balance: r.balance,
+              paid: r.paid,
+              still: r.stillDue,
+            ),
+          ],
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -468,6 +501,20 @@ class StatementDetailView extends StatelessWidget {
         key: const ValueKey('statement-compare'),
         title: 'Compared with your records',
         caption: 'By the date each record posted',
+        info: () => showFormulas(
+          context,
+          title: 'Compared with your records',
+          hidden: hidden,
+          unavailable: !source.complete,
+          lines: [
+            compareFormula(
+              amount,
+              balance: r.balance,
+              recorded: r.recorded,
+              difference: r.difference,
+            ),
+          ],
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -885,6 +932,19 @@ class PlanDetailView extends StatelessWidget {
         title: 'Payments',
         accent: true,
         centered: true,
+        info: () => showFormulas(
+          context,
+          title: 'Payments',
+          hidden: source.hidden,
+          unavailable: !source.complete,
+          lines: [
+            planLeftFormula(
+              amount,
+              left: [for (final p in plan.payments) p.left],
+              total: plan.amount,
+            ),
+          ],
+        ),
         child: Semantics(
           label:
               '${plan.done} of ${plan.total} payments. ${amount(plan.left)} left of ${amount(plan.amount)}.',

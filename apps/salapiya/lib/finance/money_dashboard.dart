@@ -6,6 +6,7 @@ import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
+import '../app/overview_formulas.dart' show duesFormulas;
 import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
@@ -13,6 +14,7 @@ import '../prototype/scenarios.dart' show AppDestination;
 import 'debt_data.dart' show DebtsSummary;
 import 'money_cards.dart';
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// Money's header: on Windows the title, the date and quick actions; on
 /// Android one compact row, because the app bar has the title and the +
@@ -194,6 +196,24 @@ class AccountsTab extends StatelessWidget {
     final ids = [for (final a in s.accounts) a.id];
     final total = availableMoney(s, today);
     final before = lastMonthEnd(today);
+    final beforeTotal = availableMoney(s, before);
+    // Where your money is and the tile's popup read the same rows.
+    final active = complete ? accountRows(s, today) : const <AccountRow>[];
+    final archived = complete
+        ? accountRows(s, today, archived: true)
+        : const <AccountRow>[];
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+      seeAll: seeAll,
+    );
     final month = cashFlow(s, ids, monthStart(today), today);
     final (lastStart, lastEnd) = lastMonthSpan(today);
     final last = cashFlow(s, ids, lastStart, lastEnd);
@@ -228,20 +248,29 @@ class AccountsTab extends StatelessWidget {
         change: trend
             ? ChangeLine.between(
                 total,
-                availableMoney(s, before),
+                beforeTotal,
                 versus: 'since ${civilLabel(before)}',
                 meaning: ChangeMeaning.riseIsGood,
               )
             : null,
         spark: trend ? [for (final d in days) d.$2] : const [],
         // A phone has Money in and out as one line here, and what the figure
-        // counts behind ⓘ (F10, F29).
+        // counts in the first line of How it's worked out (F10, F29, 14.5).
         caption: !android
             ? 'Cash and bank · card credit excluded'
             : complete && !hidden
             ? 'In ${amount(month.moneyIn)} · Out ${amount(month.moneyOut)}'
             : null,
-        info: android ? 'Cash and bank · card credit excluded' : null,
+        formulas: () => explain(
+          'Available money',
+          availableFormulas(
+            amount,
+            total: total,
+            balances: [for (final r in [...active, ...archived]) r.balance],
+            before: beforeTotal,
+            since: civilLabel(before),
+          ),
+        ),
         footer: owed == null
             ? null
             : CardLink(
@@ -273,6 +302,17 @@ class AccountsTab extends StatelessWidget {
             : month.moneyIn == BigInt.zero
             ? 'Nothing yet this month'
             : 'This month · transfers between your accounts aren’t counted',
+        formulas: () => explain(
+          'Money in',
+          flowFormulas(
+            amount,
+            into: true,
+            now: month.moneyIn,
+            last: last.moneyIn,
+            versus: versus,
+          ),
+          seeAll: () => onTab('Activity'),
+        ),
       ),
       KpiTile(
         key: const ValueKey('money-out'),
@@ -297,6 +337,17 @@ class AccountsTab extends StatelessWidget {
             : month.moneyOut == BigInt.zero
             ? 'Nothing yet this month'
             : 'This month · card purchases aren’t cash',
+        formulas: () => explain(
+          'Money out',
+          flowFormulas(
+            amount,
+            into: false,
+            now: month.moneyOut,
+            last: last.moneyOut,
+            versus: versus,
+          ),
+          seeAll: () => onTab('Activity'),
+        ),
       ),
       KpiTile(
         key: const ValueKey('money-due'),
@@ -319,13 +370,23 @@ class AccountsTab extends StatelessWidget {
                 if (week.overdue.isNotEmpty) '${week.overdue.length} overdue',
               ].join(' · '),
         onTap: onDues,
+        formulas: () => explain(
+          'Due this week',
+          duesFormulas(
+            amount,
+            label: 'Due this week',
+            upcoming: [for (final i in week.upcoming) i.amount],
+            overdue: [for (final i in week.overdue) i.amount],
+          ),
+          seeAll: onDues,
+        ),
       ),
     ];
 
     final accounts = AccountsCard(
       key: const ValueKey('money-accounts'),
-      rows: complete ? accountRows(s, today) : const [],
-      archived: complete ? accountRows(s, today, archived: true) : const [],
+      rows: active,
+      archived: archived,
       total: total,
       amount: amount,
       available: complete,
@@ -854,6 +915,19 @@ class _ActivityTabState extends State<ActivityTab> {
       ],
     );
     final title = filter.searching ? 'Search results' : heading;
+    void explain() => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      lines: activityFormulas(
+        amount,
+        moneyIn: totals.moneyIn,
+        moneyOut: totals.moneyOut,
+        starting: statement.starting,
+        closing: statement.closing,
+        balances: statement.balances,
+      ),
+    );
     final caption = [
       '${rows.length} ${rows.length == 1 ? 'record' : 'records'}',
       ?accountName,
@@ -865,6 +939,7 @@ class _ActivityTabState extends State<ActivityTab> {
             title: title,
             caption: caption,
             corner: menu,
+            info: rows.isEmpty ? null : explain,
             child: list,
           )
         : ActivityListCard(
@@ -880,6 +955,7 @@ class _ActivityTabState extends State<ActivityTab> {
             menu: actions.logAgain == null
                 ? null
                 : (r) => logAgainMenu(source, r.record),
+            info: explain,
             empty: all.isEmpty
                 ? EmptyState(
                     icon: Icons.receipt_long_outlined,

@@ -15,6 +15,7 @@ import 'meals_forms.dart';
 import 'meals_math.dart';
 import 'life_hub.dart' show lifeHubOf;
 import 'meals_source.dart';
+import 'life_formulas.dart';
 
 // Ways in. The screens say Recipe and Ingredient (picked 24 November); the
 // code keeps the kinds' names, Dish and Food.
@@ -224,6 +225,61 @@ Widget _pageAction(
 ) => isDesktop(context)
     ? AppButton.secondary(label, key: key, onPressed: onPressed)
     : AppIconButton(key: key, icon: icon, tooltip: label, onPressed: onPressed);
+
+// How it's worked out (14.5). Calories aren't amounts, so Hide amounts
+// leaves them; a day or week that doesn't add up has nothing to explain.
+
+/// A day's calories against its target; null when they don't add up.
+List<FormulaLine>? dayLinesOf(MealsSource m, String day) {
+  final total = m.dayTotal(day)?['calories'].value;
+  if (total == null) return null;
+  return dayFormulas(
+    entries: [
+      for (final e in m.entriesOn(day))
+        entryNutrition(e.title, e.fields)['calories'].value ?? Exact.zero,
+    ],
+    total: total,
+    target: m.targetOn(day)['calories'],
+  );
+}
+
+/// Opens a day's lines; null when they don't add up.
+VoidCallback? dayFormulasOf(
+  BuildContext context,
+  MealsSource m,
+  String day, {
+  required String title,
+  VoidCallback? seeAll,
+}) {
+  final lines = dayLinesOf(m, day);
+  if (lines == null) return null;
+  return () =>
+      showFormulas(context, title: title, seeAll: seeAll, lines: lines);
+}
+
+/// A week's average over the days that add up; null with none.
+VoidCallback? weekFormulasOf(
+  BuildContext context,
+  Iterable<FigureTotal?> days, {
+  required String title,
+  VoidCallback? seeAll,
+}) {
+  final avg = averageOf(days);
+  final average = avg.average;
+  if (average == null) return null;
+  return () => showFormulas(
+    context,
+    title: title,
+    seeAll: seeAll,
+    lines: weekFormulas(
+      counted: [
+        for (final d in days) ?d?.value,
+      ],
+      average: average,
+      leftOut: avg.leftOut,
+    ),
+  );
+}
 
 // A day's log.
 
@@ -477,6 +533,13 @@ class LifeMealsTab extends StatelessWidget {
           title: 'What I ate today',
           caption: civilLabel(today),
           accent: true,
+          info: dayFormulasOf(
+            context,
+            m,
+            today,
+            title: 'What I ate today',
+            seeAll: () => openFoodDay(context, session, today),
+          ),
           trailing: CardLink(
             'Daily target',
             key: const ValueKey('meals-target'),
@@ -550,6 +613,12 @@ class _WeekCard extends StatelessWidget {
       key: const ValueKey('meals-week'),
       title: 'This week',
       caption: weekWords(monday),
+      info: weekFormulasOf(
+        context,
+        totals.values,
+        title: 'This week',
+        seeAll: () => openFoodWeek(context, session, day: today),
+      ),
       trailing: CardLink(
         'See week',
         key: const ValueKey('meals-see-week'),
@@ -936,9 +1005,26 @@ class DishPage extends StatelessWidget {
           );
         }
         final text = Theme.of(context).textTheme;
+        final n = m.nutritionOf(d);
+        final whole = n.whole['calories'].value;
+        final serving = n.perServing['calories'].value;
         final ingredients = OverviewCard(
           key: const ValueKey('meals-dish-ingredients'),
           title: 'Ingredients',
+          // Only once the calories add up; until then the card names what's
+          // missing.
+          info: whole == null || serving == null || d.ingredients.isEmpty
+              ? null
+              : () => showFormulas(
+                  context,
+                  title: 'Ingredients',
+                  lines: recipeFormulas(
+                    ingredients: d.ingredients.length,
+                    whole: figureText('calories', whole),
+                    serving: figureText('calories', serving),
+                    servings: d.servings,
+                  ),
+                ),
           trailing: d.ingredients.isEmpty
               ? null
               : CardLink(
@@ -1447,6 +1533,23 @@ class _MealPlanPageState extends State<MealPlanPage> {
           key: const ValueKey('meals-plan-servings'),
           title: 'What to cook',
           caption: 'For the whole plan. Batches are worked out from the meals.',
+          info: p.dishes.isEmpty
+              ? null
+              : () => showFormulas(
+                  context,
+                  title: 'What to cook',
+                  lines: cookFormulas([
+                    for (final i in p.dishes)
+                      if (m.dish(i.fields['dish'] ?? '') case final d?)
+                        (
+                          d.name,
+                          d.servings,
+                          int.tryParse(i.fields['batches'] ?? '') ?? 1,
+                          m.servingsOf(p, i).made,
+                          m.servingsOf(p, i).needed,
+                        ),
+                  ]),
+                ),
           child: p.dishes.isEmpty
               ? _muted(context, 'Plan a meal above and it shows here.')
               : Column(
@@ -1699,6 +1802,7 @@ class FoodDayPage extends StatelessWidget {
           key: const ValueKey('meals-day-page'),
           title: 'What I ate',
           accent: true,
+          info: dayFormulasOf(context, m, day, title: 'What I ate'),
           trailing: CardLink(
             'Daily target',
             key: const ValueKey('meals-day-target'),
@@ -1820,6 +1924,11 @@ class _FoodWeekPageState extends State<FoodWeekPage> {
           key: const ValueKey('meals-week-average-card'),
           title: 'Average',
           accent: true,
+          info: weekFormulasOf(
+            context,
+            [for (final d in days) totals[d]?['calories']],
+            title: 'Average',
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

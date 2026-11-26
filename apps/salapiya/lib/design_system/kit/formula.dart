@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'buttons.dart';
+import 'focus_ring.dart' show hitTarget;
 import 'modals.dart';
 
 /// One worked-out figure, for "How it's worked out" (review 5 of Simpler
@@ -82,7 +83,9 @@ class _Formulas extends StatelessWidget {
             icon: Icons.list_alt_outlined,
             expand: true,
             onPressed: () {
-              Navigator.of(context).maybePop();
+              // Closed at once, not maybePop's later, so a page that only
+              // opens over the current route (openDemoPage) opens (14.5).
+              Navigator.of(context).pop();
               seeAll!();
             },
           ),
@@ -136,6 +139,68 @@ class _LineState extends State<_Line> {
       ],
     );
   }
+}
+
+/// A title with the ⓘ beside it, `Space.sm` from its text, without making
+/// its line taller (review 6): [builder] lays out the title with room for
+/// the icon only ([slot] wide, at no height), and the button sits over that
+/// room in a Stack, placed from the title's measured size. Its touch area
+/// stays full. No layer tricks, so its tooltip and focus work. A card's title
+/// and a KPI tile's label both use it.
+class InfoBeside extends StatelessWidget {
+  const InfoBeside({
+    super.key,
+    required this.title,
+    required this.style,
+    required this.onInfo,
+    required this.builder,
+  });
+  final String title;
+  final TextStyle? style;
+  final VoidCallback onInfo;
+  final Widget Function(double slot) builder;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final target = hitTarget(context);
+      final icon =
+          Theme.of(context).iconButtonTheme.style?.iconSize?.resolve(
+            const {},
+          ) ??
+          Space.lg + Space.sm;
+      const gap = Space.sm;
+      final slot = gap + icon;
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: (box.maxWidth - slot).clamp(0, double.infinity));
+      final width = painter.width, height = painter.height;
+      painter.dispose();
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final centre = width + gap + icon / 2;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          builder(slot),
+          Positioned(
+            left: rtl ? null : centre - target / 2,
+            right: rtl ? centre - target / 2 : null,
+            top: height / 2 - target / 2,
+            child: SizedBox.square(
+              dimension: target,
+              child: Center(
+                child: FormulaButton(
+                  key: ValueKey('formula-info-$title'),
+                  onPressed: onInfo,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 /// The ⓘ in a card's header that opens "How it's worked out".

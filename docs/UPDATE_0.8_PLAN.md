@@ -809,7 +809,7 @@ Four of the nineteen come from the frontend audit of 15 November 2026 (`docs-fro
 | 12.5 | Simpler groups | Every part of a group made simpler, starting with its first screen: a plain summary, one master list of what the group bought, who owes whom with everyone's standing, an easy breakdown of why I owe or am owed, fewer and clearer tabs, then each other tab, page and form; plus a plan description and a Polls & Questions tool (R12) (my review of 12) | 12 | Done 26 November 2026 (approved after six review rounds; R12 to R16's migrations applied to the hosted project 25 November) |
 | 13 | A fuller Overview on Windows | Summary's fourth row (Today, Groups, At home), the Life and Groups tabs (frontend audit) | 10, 12 | Done 26 November 2026 (approved after five review rounds) |
 | 14 | One-payment debts and faster logging | `once` schedules, Log again, logging suggestions, Quick split, launcher shortcuts, one-step expense and income (3.13, S1, S2, S4, S9) | 2, 8, 9 | Done 26 November 2026 (approved after one review change; its migration applied to the hosted project the same day) |
-| 14.5 | How it's worked out, everywhere | The ⓘ "How it's worked out" on every card in the app that works a figure out: Money, Debts, Cards, Planning, Reports, Life and the Overview (S13, from my review of 12.5) | 12.5, 13, 14 | Not started |
+| 14.5 | How it's worked out, everywhere | The ⓘ "How it's worked out" on every card in the app that works a figure out: Money, Debts, Cards, Planning, Reports, Life and the Overview (S13, from my review of 12.5) | 12.5, 13, 14 | Done 26 November 2026 (approved on first look) |
 | 15 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Not started |
 | 16 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Not started |
 | 17 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
@@ -1695,6 +1695,27 @@ These scripts read `SUPABASE_ACCESS_TOKEN` from `services/salapiya/p0/.env.local
 
 **Risks.** Some figures are worked out deep in the rules (a debt's interest, the forecast). Their lines must come from the same results the card shows, never a second calculation, or the popup and the card could disagree.
 
+**As built** (26 November 2026, from one round of questions: the tile's ⓘ beside its label, the footnote in the first line, and no ⓘ on About this debt, all the recommended picks).
+- **What the code said differently.**
+  - No interest is worked out anywhere. `DebtProgress` has no interest or principal-paid figure; a debt's balance is its ledger through today, and Payoff's last scheduled payment is a schedule date ("Not a payoff date"). So a debt's lines explain its balance and its schedule, and nothing about interest.
+  - About this debt's principal range comes from `debtPrincipalRange`, which keeps only its result. It gets no ⓘ (my pick), and `debt_rules.dart` didn't change.
+  - Budgets have no pace, a card's minimum due is the statement's own figure, the what-ifs show no separate total on their own card, price memory is a stored price, and Life's progress tiles are counts of stored records. None of them gets an ⓘ.
+  - Money's record page has no split. A balance check's Difference is its one worked-out figure (actual − balance in Salapiya).
+  - Reports and Cards had no file named in the plan; they're Money's tabs, so their lines are in `money_formulas.dart`.
+  - The Overview's Budgets card wasn't given Hide amounts or an unfinished download, so its gauge showed with amounts hidden. It gets both now.
+  - Due and overdue read Hide amounts by checking for a peso sign; it takes `hidden` now, for its popup.
+  - The Overview's Available money and What you owe come from different sums than Money's and Debts' (the session's total, the month-end series), so their tiles don't add parts up; See every step goes to Money and Debts, whose cards hold each part.
+- **The kit.** `InfoBeside` is the ⓘ beside a title, out of its line's height; `OverviewCard(info:)` uses it now, and `KpiTile(formulas:)` is new. A tile measures its label as if it had the ⓘ, so a set keeps one label height. See every step closes the popup with `pop()`: with `maybePop()`, a page opened through `openDemoPage` saw the popup still current and didn't open, which Groups' pages never hit.
+- **Shared words.** `shared/formula_words.dart` holds `sumWords` (moved from Groups' file, unchanged), `signedWords` and `changeFormula`. A tile's change line ends on the tile's own percent ("up 7.1%"), from the same `changeBasisPoints`.
+- **Money.** Available money, Money in, Money out and Due this week; Where your money is; Balance over time; Activity's list; an account's Balance and Statement; a balance check. On a phone Available money's footnote is its first line, and its old footnote ⓘ is gone.
+- **Debts.** What you owe (its footnote the same way on a phone), Overdue, Next payment, Due this month, Due and overdue, Upcoming by month, Paid over time, Payments to break down, and a debt's Payoff, including one payment.
+- **Cards and Planning.** The Cards tiles, Your cards, Card debt over time, a card's What you owe, a statement's two cards and an installment plan's Payments; Planning's tiles, Budgets, Savings goals, Cash forecast and Your cash ahead. The forecast's last day is written as today + in − out only when that's exactly how its days add up; otherwise the line says it in words.
+- **Reports.** The four tiles, Where it went, By category, Spending over time and Debts and cards. See every step from a tile or By category opens the report page.
+- **Life.** Groceries' This trip and Next trip (the estimate, what's in the cart, one item as the example); Meals' What I ate today, a day's page, This week, the week's Average, a recipe's Ingredients and What to cook. Calories aren't hidden with amounts.
+- **Overview.** The four tiles, Due and overdue, Debt payoff, Spending by category, Spending this month, What you owe over time, Budgets, Summary's Groups and At home, and the tabs' Your groups, Plan progress, Groceries and Meals this week. Your groups' lines are each group's standing as its Home says it, never added to another group's or mine.
+- **Tests:** money_formulas 10/10, debt_formulas 7/7, planning_formulas 4/4, life_formulas 4/4, overview_formulas 4/4; consistency_sweep, design_system_kit and group_formulas 78/78 in one run; money_dashboard, debts_dashboard, life_dashboard, career_dashboard, progress_dashboard and money_formulas 193/193 in one run; money_b_dashboard 63/63; overview_dashboard 53/53; report_data 32/32; Groups' two ⓘ tests in group_tools_test. Analyze clean on every changed file. Two phone tests that looked for the footnote ⓘ now look for the formula ⓘ.
+- **Server:** none. **Local data:** none.
+
 ### 15. Updates
 
 **Changed by the frontend audit (15 November 2026).** On Windows an update that's ready also shows as a notice under the Overview's tabs. Nothing is added to Android's sections.
@@ -2004,3 +2025,6 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-26 | Approved A fuller Overview on Windows (13) after five review rounds, and committed it. |
 | 2026-11-26 | One-payment debts and faster logging (14), my picks: "One payment or several?" as a segmented choice; Log again as a ⋯ at each row's end; one suggestion chip from two letters; Quick split amount first with the group as a line; one step for a plain expense or income (audit §9's question 3: yes); the Windows jump list. Built the same day; R6's migration applied to the hosted project the same day. |
 | 2026-11-26 | My look at One-payment debts and faster logging: Your debts' pill centred on the name and lender. Approved the milestone, the two reworded debt rule messages with it, and committed it. |
+| 2026-11-26 | How it's worked out, everywhere (14.5), my picks from the banner: a tile's ⓘ beside its label; on a phone the footnote about what a figure counts becomes the popup's first line; no ⓘ on About this debt. Built the same day; no migration. |
+| 2026-11-26 | The Overview's Budgets card hides its gauge with amounts hidden: it hadn't been given Hide amounts or an unfinished download. Fixed with 14.5, since its popup needs both. |
+| 2026-11-26 | Approved How it’s worked out, everywhere (14.5) on my first look, and committed it. |

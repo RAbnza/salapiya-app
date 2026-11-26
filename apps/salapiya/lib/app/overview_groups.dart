@@ -12,6 +12,7 @@ import '../shared/group_tool_forms.dart' show GroupToolFlows;
 import '../shared/group_tools.dart';
 import '../shared/shared_header.dart' show standingLine;
 import '../shared/shared_hub.dart';
+import 'overview_formulas.dart';
 import 'overview_home.dart';
 
 /// The Overview's Groups tab on Windows (milestone 13, the audit's layout):
@@ -63,6 +64,26 @@ class OverviewGroups {
     key: const ValueKey('overview-groups-list'),
     title: 'Your groups',
     caption: 'Where you stand in each, on its own',
+    info: () => showFormulas(
+      context,
+      title: 'Your groups',
+      hidden: hidden,
+      unavailable: !complete,
+      seeAll: glance.groups.length == 1
+          ? () => onGroup(glance.groups.single.group.id)
+          : null,
+      lines: [
+        for (final g in glance.groups)
+          standingGlanceFormula(
+            g.group.name,
+            standingLine(g.row.standing, amount),
+          ),
+        ...planGlanceLines([
+          for (final g in glance.groups)
+            if (g.plans.firstOrNull case final p?) (g, p),
+        ], amount),
+      ],
+    ),
     rowsFirst: complete,
     child: !complete
         ? const NotAvailable('Your groups show once your records are complete.')
@@ -175,6 +196,21 @@ class OverviewGroups {
       key: const ValueKey('overview-groups-plans'),
       title: 'Plan progress',
       caption: 'Target, spent and recorded, plan by plan',
+      info: () => showFormulas(
+        context,
+        title: 'Plan progress',
+        hidden: hidden,
+        unavailable: !complete,
+        seeAll: plans.length == 1
+            ? () => openPlanPage(
+                context,
+                hub,
+                plans.single.$1.group,
+                plans.single.$2,
+              )
+            : null,
+        lines: planGlanceLines(plans, amount),
+      ),
       rowsFirst: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -18,6 +18,7 @@ import '../p0/exact_money.dart';
 import '../prototype/scenarios.dart';
 import 'debt_cards.dart';
 import 'debt_data.dart';
+import 'debt_formulas.dart';
 import 'finance_screen.dart';
 import 'form_mechanics.dart';
 
@@ -402,6 +403,19 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     ];
     final next = summary.next;
     final overdue = summary.overdue;
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+      seeAll: seeAll,
+    );
+    List<BigInt> lefts(List<OpenPayment> rows) => [for (final p in rows) p.left];
     final tiles = <Widget>[
       KpiTile(
         key: const ValueKey('debts-owed'),
@@ -442,7 +456,18 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                     civilLabel(next.first.date),
                   ].join(' '),
               ].join(' · '),
-        info: android ? 'Debts through today · cards are separate' : null,
+        // What the figure counts is the popup's first line (F29, 14.5).
+        formulas: () => explain(
+          'What you owe',
+          owedFormulas(
+            amount,
+            debts: [for (final d in debts) d.outstanding],
+            total: summary.owed,
+            now: owed.last.$2,
+            before: owed[owed.length - 2].$2,
+            since: civilLabel(owed[owed.length - 2].$1),
+          ),
+        ),
         onTap: android ? () => select(DebtsTab.schedule) : null,
       ),
       KpiTile(
@@ -460,6 +485,11 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             : overdue.isEmpty
             ? 'Nothing overdue'
             : '${overdue.length} ${overdue.length == 1 ? 'payment' : 'payments'} · oldest ${summary.oldestOverdueDays} ${summary.oldestOverdueDays == 1 ? 'day' : 'days'}',
+        formulas: () => explain(
+          'Overdue',
+          overdueFormulas(amount, lefts(overdue)),
+          seeAll: openList,
+        ),
         onTap: () => select(DebtsTab.schedule),
       ),
       KpiTile(
@@ -484,6 +514,18 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                 civilLabel(next.first.date),
                 dueWhen(next.first.days),
               ].join(' · '),
+        // "None" isn't worked out.
+        formulas: complete && next.isEmpty
+            ? null
+            : () => explain(
+                'Next payment',
+                nextFormulas(
+                  amount,
+                  lefts(next),
+                  next.isEmpty ? 'the next date' : civilLabel(next.first.date),
+                ),
+                seeAll: openList,
+              ),
         onTap: () => select(DebtsTab.schedule),
       ),
       KpiTile(
@@ -501,6 +543,11 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             : summary.thisMonth.isEmpty
             ? 'Nothing left this month'
             : '${summary.thisMonth.length} ${summary.thisMonth.length == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
+        formulas: () => explain(
+          'Due this month',
+          thisMonthFormulas(amount, lefts(summary.thisMonth)),
+          seeAll: openList,
+        ),
         onTap: () => select(DebtsTab.schedule),
       ),
     ];
@@ -676,6 +723,8 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         month: month,
         amount: amount,
         available: complete,
+        hidden: hidden,
+        seeAll: openList,
         shown: 6,
         caption: debtsOnly
             ? 'Your debts only'
@@ -723,6 +772,14 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         hidden: hidden,
         emptyTitle: 'Nothing scheduled',
         emptyMessage: 'Payments due in the next six months show here.',
+        formulas: monthBarsFormulas(
+          amount,
+          months: months,
+          what: 'what’s due',
+          totalName: 'Next six months',
+          monthName: civilMonth,
+        ),
+        seeAll: openList,
         stats: [
           (label: 'Next six months', value: amount(total), detail: null),
           (
@@ -804,6 +861,9 @@ List<DebtsTab> debtsTabsShown({required bool android}) =>
   final months = complete ? paidByMonth(s, today) : const <(String, BigInt)>[];
   final paid = months.isEmpty ? BigInt.zero : months.last.$2;
   final before = months.length < 2 ? BigInt.zero : months[months.length - 2].$2;
+  final paidDown = complete
+      ? paidDownBetween(s, monthStart(today), today)
+      : BigInt.zero;
   final over = MonthBarsCard(
     key: const ValueKey('debts-paid'),
     title: 'Paid over time',
@@ -815,12 +875,18 @@ List<DebtsTab> debtsTabsShown({required bool android}) =>
     hidden: hidden,
     emptyTitle: 'No payments yet',
     emptyMessage: 'What you log on your debts each month shows here.',
+    formulas: paidFormulas(
+      amount,
+      month: paid,
+      last: before,
+      paidDown: paidDown,
+    ),
     stats: [
       (label: 'This month', value: amount(paid), detail: null),
       (label: 'Last month', value: amount(before), detail: null),
       (
         label: 'Paid down this month',
-        value: amount(paidDownBetween(s, monthStart(today), today)),
+        value: amount(paidDown),
         detail: 'Off what you owe',
       ),
     ],
@@ -831,6 +897,7 @@ List<DebtsTab> debtsTabsShown({required bool android}) =>
     debts: debts,
     amount: amount,
     available: complete,
+    hidden: hidden,
     onBreakDown: (d, id) => actions.breakDown(d, id),
   );
   final history = PaymentHistoryCard(

@@ -1,26 +1,13 @@
 import '../design_system/kit/kit.dart' show FormulaLine;
 import '../local/finance_domain.dart' show sumMinor;
+import 'formula_words.dart';
 
-/// "How it's worked out" for Groups' cards (review 5 of Simpler groups):
-/// each card's figures as a formula in words, the same with the real
-/// numbers, the result and why. Every builder takes the values its card
-/// already shows; nothing is worked out a second way.
-typedef Money = String Function(BigInt);
+export 'formula_words.dart' show Money;
 
-String _sum(Money a, Iterable<BigInt> parts, {int most = 6}) {
-  final list = parts.toList();
-  if (list.isEmpty) return a(BigInt.zero);
-  // A negative part reads as "− ₱100.00", not "+ -₱100.00".
-  final shown = list.take(most).toList();
-  final words = StringBuffer(
-    shown.first < BigInt.zero ? '−${a(-shown.first)}' : a(shown.first),
-  );
-  for (final v in shown.skip(1)) {
-    words.write(v < BigInt.zero ? ' − ${a(-v)}' : ' + ${a(v)}');
-  }
-  if (list.length > most) words.write(' + … (${list.length} in all)');
-  return words.toString();
-}
+// "How it's worked out" for Groups' cards (review 5 of Simpler groups):
+// each card's figures as a formula in words, the same with the real
+// numbers, the result and why. Every builder takes the values its card
+// already shows; nothing is worked out a second way.
 
 /// Where you stand on Home.
 List<FormulaLine> standingFormulas(
@@ -47,7 +34,7 @@ List<FormulaLine> standingFormulas(
     FormulaLine(
       name: 'You owe',
       formula: 'The sum of what you owe each person',
-      worked: _sum(a, [
+      worked: sumWords(a, [
         for (final (_, s) in pairs)
           if (s < BigInt.zero) -s,
       ]),
@@ -57,7 +44,7 @@ List<FormulaLine> standingFormulas(
     FormulaLine(
       name: 'Owed to you',
       formula: 'The sum of what each person owes you',
-      worked: _sum(a, [
+      worked: sumWords(a, [
         for (final (_, s) in pairs)
           if (s > BigInt.zero) s,
       ]),
@@ -98,7 +85,7 @@ List<FormulaLine> totalsFormulas(
   FormulaLine(
     name: 'Total',
     formula: 'The sum of every counted expense’s total, refunds taken off',
-    worked: _sum(a, totals),
+    worked: sumWords(a, totals),
     result: a(sumMinor(totals)),
     why: waiting > 0
         ? 'What the group spent. $waiting waiting to reach the group ${waiting == 1 ? 'isn’t' : 'aren’t'} counted yet.'
@@ -115,7 +102,7 @@ List<FormulaLine> totalsFormulas(
   FormulaLine(
     name: 'The columns add up',
     formula: 'The sum of everyone’s parts = Total',
-    worked: _sum(a, [for (final (_, p) in people) p]),
+    worked: sumWords(a, [for (final (_, p) in people) p]),
     result: a(sumMinor([for (final (_, p) in people) p])),
     why: 'Every centavo of an expense is someone’s part, so the parts always add up to what was spent.',
   ),
@@ -167,7 +154,7 @@ List<FormulaLine> personFormulas(
     name: 'The same, by people',
     formula:
         'The sum of what each person owes them − what they owe each person',
-    worked: _sum(a, pairs),
+    worked: sumWords(a, pairs),
     result: a(position.abs()),
     why: 'Adding up every pair they’re in gives the same figure.',
   ),
@@ -177,7 +164,7 @@ List<FormulaLine> personFormulas(
 FormulaLine groupSumFormula(Money a, List<BigInt> standings) => FormulaLine(
   name: 'Everyone together',
   formula: 'The sum of everyone’s standing',
-  worked: _sum(a, standings),
+  worked: sumWords(a, standings),
   result: a(sumMinor(standings)),
   why: 'Whatever one person is owed, someone else owes. So the standings always add up to ₱0.00.',
 );
@@ -205,7 +192,7 @@ List<FormulaLine> splitFormulas(
   FormulaLine(
     name: 'The parts add up',
     formula: 'The sum of the parts = Total',
-    worked: _sum(a, [for (final p in parts) p.$2]),
+    worked: sumWords(a, [for (final p in parts) p.$2]),
     result: a(total),
     why: 'Every centavo of the expense is someone’s part.',
   ),
@@ -255,7 +242,7 @@ List<FormulaLine> progressFormulas(
   FormulaLine(
     name: 'Spent on the plan',
     formula: 'The sum of the expenses tagged to the plan, refunds taken off',
-    worked: _sum(a, bills),
+    worked: sumWords(a, bills),
     result: a(spent),
     why: 'Every expense marked "Part of a plan" counts here once, whoever paid it.',
   ),
@@ -364,7 +351,7 @@ FormulaLine linesFormula(Money a, List<BigInt> lines, BigInt? target) =>
       formula: target == null
           ? 'The sum of the lines'
           : 'The sum of the lines, against the target',
-      worked: _sum(a, lines),
+      worked: sumWords(a, lines),
       result: target == null
           ? a(sumMinor(lines))
           : '${a(sumMinor(lines))} of ${a(target)}',

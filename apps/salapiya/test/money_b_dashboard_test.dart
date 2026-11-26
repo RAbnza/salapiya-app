@@ -1591,4 +1591,158 @@ void main() {
       }
     });
   });
+
+  // How it's worked out (14.5): Cards, Planning and Reports.
+  group('How it’s worked out', () {
+    // A tile and a card can share a title (Budgets, Cash forecast): the
+    // tile comes first.
+    Future<void> open(WidgetTester tester, String title) async {
+      final info = find.byKey(ValueKey('formula-info-$title')).first;
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · $title'), findsOneWidget);
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Cards: the tiles and Your cards end on their figures', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: windows, width: 1440, tab: 'Cards');
+      final summary = CardsSummary(cardRows(sample(), civilToday()));
+      await open(tester, 'Card debt');
+      expect(
+        find.textContaining('= ${session.amount(summary.owed)}'),
+        findsOneWidget,
+      );
+      await close(tester);
+      await open(tester, 'Still due on statements');
+      expect(
+        find.textContaining('= ${session.amount(summary.stillDue)}'),
+        findsWidgets,
+      );
+      await close(tester);
+      await open(tester, 'Your cards');
+      expect(find.text('Card debt'), findsWidgets);
+      await close(tester);
+      // Due next is one stored amount: no ⓘ.
+      expect(find.byKey(const ValueKey('formula-info-Due next')), findsNothing);
+      clean(tester, 'cards');
+    });
+
+    testWidgets('Planning: Budgets, Set aside and the forecast', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: 'Planning',
+      );
+      await open(tester, 'Set aside');
+      expect(
+        find.textContaining('= ${session.amount(savingsReserved(sample()))}'),
+        findsOneWidget,
+      );
+      await close(tester);
+      await open(tester, 'Cash forecast');
+      expect(find.text('Last day'), findsWidgets);
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await close(tester);
+      await open(tester, 'Budgets');
+      await close(tester);
+      // Coming up is a count of rows: no ⓘ.
+      expect(find.byKey(const ValueKey('formula-info-Coming up')), findsNothing);
+      clean(tester, 'planning');
+    });
+
+    testWidgets('the forecast page: the last day is the card’s', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(
+        tester,
+        ForecastPage(
+          listenable: session,
+          source: (c) => demoMoneySource(c, session),
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      final today = civilToday();
+      final f = defaultForecast(sample(), today)!;
+      await open(tester, 'Your cash ahead');
+      expect(
+        find.textContaining('= ${session.amount(f.daily.values.last)}'),
+        findsWidgets,
+      );
+      await close(tester);
+    });
+
+    testWidgets('Reports: the tiles, By category and the charts', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: 'Reports',
+      );
+      for (final title in const [
+        'Spending',
+        'Income',
+        'Money in',
+        'Money out',
+        'Where it went',
+        'Spending over time',
+        'Debts and cards',
+      ]) {
+        await open(tester, title);
+        expect(find.textContaining('= '), findsWidgets, reason: title);
+        await close(tester);
+      }
+      await open(tester, 'Spending');
+      await tester.tap(find.byKey(const ValueKey('formula-see-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('Report'), findsWidgets);
+      clean(tester, 'reports');
+    });
+
+    testWidgets('hidden and incomplete leave the numbers out', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      session.hideAmounts = true;
+      await show(tester, session, platform: android, width: 412, tab: 'Cards');
+      await open(tester, 'Card debt');
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+      session.hideAmounts = false;
+      session.select(OverviewScenario.incomplete);
+      await show(
+        tester,
+        session,
+        platform: android,
+        width: 412,
+        tab: 'Reports',
+      );
+      await open(tester, 'Spending');
+      expect(find.text('= not available yet'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+    });
+  });
 }

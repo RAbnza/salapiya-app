@@ -1511,6 +1511,60 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('a KPI tile with its info button is as tall as without it, '
+      'on a phone and on Windows, and hovers and taps cleanly', (
+    tester,
+  ) async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+      var opened = 0;
+      await tester.pumpWidget(
+        harness(
+          Row(
+            children: [
+              const Expanded(
+                child: KpiTile(
+                  key: ValueKey('plain'),
+                  icon: Icons.savings_outlined,
+                  label: 'Set aside',
+                  labels: ['Set aside'],
+                  value: Text('₱9,000.00'),
+                  caption: 'Still part of your balance',
+                ),
+              ),
+              Expanded(
+                child: KpiTile(
+                  key: const ValueKey('with-info'),
+                  icon: Icons.savings_outlined,
+                  label: 'Set aside',
+                  labels: const ['Set aside'],
+                  value: const Text('₱9,000.00'),
+                  caption: 'Still part of your balance',
+                  formulas: () => opened++,
+                ),
+              ),
+            ],
+          ),
+          platform: platform,
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('with-info'))).height,
+        tester.getSize(find.byKey(const ValueKey('plain'))).height,
+        reason: '$platform',
+      );
+      final button = find.byKey(const ValueKey('formula-info-Set aside'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(button));
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+      await mouse.removePointer();
+      await tester.tap(button);
+      await tester.pump();
+      expect(opened, 1, reason: '$platform');
+    }
+  });
+
   testWidgets('a two-line row centres its amount on the row, beside the '
       'chevron, and its text wraps in its own column', (tester) async {
     await tester.pumpWidget(

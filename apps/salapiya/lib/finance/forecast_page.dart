@@ -9,6 +9,7 @@ import '../p0/exact_money.dart' show parsePhp;
 import 'card_data.dart';
 import 'money_data.dart';
 import 'planning_cards.dart';
+import 'planning_formulas.dart';
 
 /// What each kind of forecast line is, in everyday words.
 const _basisLabels = {
@@ -548,6 +549,23 @@ class _ForecastPageState extends State<ForecastPage> {
         key: const ValueKey('forecast-figures'),
         title: 'Your cash ahead',
         caption: 'Closing balance each day, across your accounts',
+        // What's included, beside it, is every step.
+        info: source.complete && (f == null || f.daily.isEmpty)
+            ? null
+            : () => showFormulas(
+                context,
+                title: 'Your cash ahead',
+                hidden: hidden,
+                unavailable: !source.complete,
+                lines: f == null
+                    ? const []
+                    : forecastFormulas(
+                        amount,
+                        forecast: f,
+                        day: civilLabel,
+                        reserved: true,
+                      ),
+              ),
         child: !source.complete
             ? const NotAvailable(
                 'The forecast shows once records are complete.',
