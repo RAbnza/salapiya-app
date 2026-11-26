@@ -206,11 +206,24 @@ const helpTopics = [
       'Can I open my files on another device?',
       'No. A file’s contents stay on the device you added it on.',
     ),
+    HelpEntry(
+      'How do updates work?',
+      'Once a day, when you’re online, Salapiya asks GitHub whether there’s '
+          'a newer version. It sends no account or device details. It offers '
+          'only a version signed by Salapiya’s developer, never an older one, '
+          'and checks the file before it installs. You can turn the daily '
+          'check off and still check from About Salapiya.',
+      link: (
+        label: 'Open Notifications',
+        destination: null,
+        tab: 'Notifications',
+      ),
+    ),
   ]),
   HelpTopic('Backups', [
     HelpEntry(
       'When should I back up?',
-      'Before you change devices, at the least.',
+      'Before you change devices or install an update, at the least.',
     ),
     HelpEntry(
       'What do I need to restore?',

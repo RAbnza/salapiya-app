@@ -3,8 +3,11 @@ package dev.salapiya.salapiya
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -82,6 +85,55 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 } catch (_: ActivityNotFoundException) {
                     result.success(false)
+                }
+            }
+        // Updates (0.8): only a file in the updates cache, after Dart has
+        // checked its size and SHA-256 against the signed manifest. Android
+        // asks me to confirm, checks the signature and refuses a lower
+        // versionCode.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "salapiya/update")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canInstall" -> result.success(
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                            packageManager.canRequestPackageInstalls(),
+                    )
+                    "openInstallSettings" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:$packageName"),
+                                    ),
+                                )
+                            }
+                            result.success(null)
+                        } catch (_: ActivityNotFoundException) {
+                            result.error("unavailable", null, null)
+                        }
+                    }
+                    "install" -> {
+                        val file = File(call.argument<String>("path")!!)
+                        val updates = File(cacheDir, "salapiya-updates")
+                        if (file.parentFile?.canonicalPath != updates.canonicalPath ||
+                            !file.name.endsWith(".apk") || !file.isFile
+                        ) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+                        val install = Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        try {
+                            startActivity(install)
+                            result.success(true)
+                        } catch (_: ActivityNotFoundException) {
+                            result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
         // Google's account list over the app. Dart sends the hashed nonce and

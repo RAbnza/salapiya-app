@@ -7,6 +7,7 @@
 - [Lists: the p8 tables and local schema 8](#lists-the-p8-tables-and-local-schema-8) (0.8)
 - [Group tools, plan tags and repeating bills](#group-tools-plan-tags-and-repeating-bills) (0.8)
 - [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
+- [Updates: notes on this device](#updates-notes-on-this-device) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1377,6 +1378,20 @@ I built this in the Groups as a shared space milestone of 0.8 (rule R9). The too
 - **Clients.** The native planner holds the same rule (`validateDebtCadence`). A 0.7 client doesn't know `once`, so every device needs this build before a one-payment schedule is made.
 - **Tests.** `debt-schedule-cadence.test.mjs` runs every migration on PGlite and checks `once` saved, and refused with two rows, an interval, a split mode, an amount or a different first date.
 - **Applied to the hosted project on 26 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
+## Updates: notes on this device
+
+The updater (0.8, 3.19, R7) keeps three keys in `life_device`, the table that never syncs and isn't in a backup beyond `life:view`. No migration: the table already exists in every profile. The server and every synced table are unchanged; releases come from GitHub, not Supabase.
+
+| Key | Holds |
+| --- | --- |
+| `update:check` | The last answer from GitHub: `at` (when it last answered), `tried` (the last attempt), `waitUntil` (a rate limit), the release's `etag` and `tag`, its asset list (`name → [size, download URL]`), and the signed manifest's exact bytes (base64) with its signature. A 304 is answered from these, and they're verified again every time they're read. |
+| `update:auto` | `{"on": false}` when I turn Check for updates automatically off in Settings › Notifications. Absent means on. |
+| `update:later` | `{"build": N}`: the Windows Overview's notice was put off for that build with Not now. |
+
+- They're per profile, because `life_device` is in each profile's database: two profiles on one device each check at most once a day, and each has its own switch.
+- A profile restored from a backup starts with none of them, so it checks as new.
+- Downloads aren't in the database: `%LOCALAPPDATA%\Salapiya\updates` on Windows and `salapiya-updates` in the app's cache on Android, deleted after a hand-off, a failure, or at the next start.
 
 ## V1 CSV export contract
 

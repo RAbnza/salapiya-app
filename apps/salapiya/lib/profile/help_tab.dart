@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/release_identity.dart';
+import '../app/update_controller.dart';
+import '../app/update_views.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import 'help_data.dart';
@@ -77,7 +79,18 @@ class _HelpTabState extends State<HelpTab> {
           applicationVersion: salapiyaReleaseVersion,
         ),
       ),
-      child: const FactRow('Version', salapiyaReleaseVersion),
+      child: switch (UpdateScope.maybeOf(context)) {
+        // The demo and tests without a profile: the version only.
+        null => const FactRow('Version', salapiyaReleaseVersion),
+        final updates => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const FactRow('Version', salapiyaReleaseVersion),
+            const SizedBox(height: Space.md),
+            UpdateAboutStatus(updates: updates),
+          ],
+        ),
+      },
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +24,8 @@ import 'release_identity.dart' show salapiyaReleaseVersion;
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
+import 'update_controller.dart';
+import 'updates.dart';
 import '../features/finance/contracts/financial_models.dart';
 import '../features/finance/presentation/financial_editor.dart';
 import '../features/finance/presentation/money_screen.dart';
@@ -100,6 +104,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       sharedHub.choose(group);
       navigation.select(AppDestination.shared, tab: 'History');
     };
+    if (updates case final u?) {
+      // Once a day at most, when the app opens or comes back.
+      _returns = AppLifecycleListener(onResume: u.checkIfDue);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) u.start();
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       LaunchActions.instance.addListener(launchArrived);
@@ -127,6 +138,37 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   late final PrototypeSession session = widget.session ?? PrototypeSession();
   final navigation = ShellNavigation();
+
+  /// The updater (0.8, 3.19): a real profile on Android or Windows only, so
+  /// never the demo, and never under `flutter test`, whose shells give
+  /// their own.
+  late final UpdateController? updates = _makeUpdates();
+  AppLifecycleListener? _returns;
+  UpdateController? _makeUpdates() {
+    final local = this.local, platform = currentUpdatePlatform;
+    if (local == null ||
+        platform == null ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    final store = local.localFinance.store;
+    final updates = UpdateController(
+      checker: UpdateChecker(
+        store: DeviceUpdateStore(store),
+        platform: platform,
+        arm64: platform == UpdatePlatform.android && runsArm64,
+      ),
+      online: () => session.syncLabel != 'Waiting for connection',
+    );
+    updates.lastBackup = store.lastBackup;
+    updates.waiting = () =>
+        local.pendingCount + local.runtime.connected.sharedPendingCount;
+    updates.openBackup = () => openSettings('Backup & Recovery');
+    updates.flush = local.runtime.flushPreferences;
+    updates.closeData = local.runtime.close;
+    updates.host = () => navigation.navigatorKey.currentContext;
+    return updates;
+  }
 
   /// Outlives the section's screen, which is keyed on its tab, so the group
   /// on show and its records survive a change of tab.
@@ -187,6 +229,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   @override
   void dispose() {
+    _returns?.dispose();
+    updates?.dispose();
     LaunchActions.instance.removeListener(launchArrived);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
@@ -565,6 +609,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                   session,
                 )
               : utilities('Connection'),
+        ),
+      // A newer version, last in Needs you (0.8, 3.19).
+      if (updates?.offer case final offer?)
+        SidebarNotice(
+          'Salapiya ${offer.version} is available',
+          icon: Icons.system_update_alt_outlined,
+          tone: PillTone.information,
+          detail: 'Settings › Help',
+          onTap: () => openSettings('Help'),
         ),
     ];
   }
@@ -1748,7 +1801,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   );
 
   @override
-  Widget build(BuildContext context) => ShellNavigationScope(
+  Widget build(BuildContext context) => UpdateScope(
+    updates: updates,
+    child: Builder(builder: shell),
+  );
+
+  /// The shell itself, under [UpdateScope].
+  Widget shell(BuildContext context) => ShellNavigationScope(
     navigation: navigation,
     child: SharedScope(
       hub: sharedHub,
@@ -1760,6 +1819,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           history,
           widget.settings,
           ?local?.runtime.connected,
+          ?updates,
         ]),
         builder: (context, _) {
           final desktop = isDesktop(context);
