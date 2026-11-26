@@ -169,6 +169,18 @@ MoneySource localMoneySource(
           : edit(FinancialAction.reversal, sourceId: r.id),
       refund: (r) => edit(FinancialAction.refund, sourceId: r.id),
       adjustToMatch: (r) => edit(FinancialAction.reconcile, sourceId: r.id),
+      logAgain: (r) {
+        final action = logAgainAction(c.snapshot, r);
+        if (action == null) return;
+        openFinancialEditor(
+          context,
+          c,
+          action,
+          initial: logAgainValues(c.snapshot, r),
+          again: true,
+          lead: 'Filled in from ${civilLabel(r.date)}. The date is today.',
+        );
+      },
       form:
           (op, title, {initial = const {}, replacing, overrides = const {}}) =>
               openNativeFinance(
@@ -771,20 +783,32 @@ class RecordDetailView extends StatelessWidget {
   final MoneySource Function(BuildContext context) source;
   final String id;
 
-  Widget more(MoneySource source, LocalRevision r, RecordActions can) {
+  Widget more(
+    MoneySource source,
+    LocalRevision r,
+    RecordActions can, {
+    bool again = false,
+  }) {
     final actions = source.actions;
     return CardMenu(
       key: const ValueKey('record-more'),
       tooltip: 'More actions',
       items: [
-        if (can.refund)
+        if (again)
+          MenuItemButton(
+            key: const ValueKey('record-log-again'),
+            leadingIcon: const Icon(Icons.replay),
+            onPressed: () => actions.logAgain!(r),
+            child: const Text('Log again'),
+          ),
+        if (can.correct && can.refund)
           MenuItemButton(
             key: const ValueKey('record-refund'),
             leadingIcon: const Icon(Icons.undo),
             onPressed: () => actions.refund(r),
             child: const Text('Log a refund'),
           ),
-        if (can.reverse)
+        if (can.correct && can.reverse)
           MenuItemButton(
             key: const ValueKey('record-reverse'),
             leadingIcon: const Icon(Icons.remove_circle_outline),
@@ -829,6 +853,11 @@ class RecordDetailView extends StatelessWidget {
         source.categoryName,
       ).where((x) => x.record.id == r.id).firstOrNull;
       final can = recordActions(s, r);
+      // Log again (0.8, S1), from the latest version only.
+      final again =
+          actions.logAgain != null &&
+          s.current.contains(r) &&
+          logAgainAction(s, r) != null;
       final check = financeType(r) == 'reconcile';
       final state = check ? balanceCheckState(s, r) : null;
       final effects = recordEffects(s, effect, source.categoryName);
@@ -1116,8 +1145,9 @@ class RecordDetailView extends StatelessWidget {
                     : null,
               ),
             ),
-            if (can.refund || can.reverse) more(source, r, can),
           ],
+          if (can.correct && (can.refund || can.reverse) || again)
+            more(source, r, can, again: again),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

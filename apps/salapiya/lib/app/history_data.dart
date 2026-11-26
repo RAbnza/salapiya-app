@@ -259,6 +259,10 @@ String? moneyWhat(LocalRevision r) {
   if (r.values.containsKey('sharedGroup')) {
     return 'Logged ${_noun(moneyLabel(r))}';
   }
+  // A debt paid back in one payment (0.8, R6).
+  if (type == 'debtSchedule' && r.values['frequency'] == 'once') {
+    return 'Set one payment';
+  }
   return _logged[type];
 }
 

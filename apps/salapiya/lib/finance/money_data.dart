@@ -3,6 +3,8 @@ import 'package:flutter/material.dart' show IconData, Icons;
 import '../app/overview_cards.dart' show civilLabel, overviewSpan;
 import '../app/overview_data.dart';
 import '../design_system/kit/fields.dart' show DateField;
+import '../features/finance/contracts/financial_models.dart'
+    show FinancialAction;
 import '../local/finance_domain.dart';
 import '../shared/shared_private_data.dart' show sharedRecordTitle;
 import 'files_data.dart' show FileAccess;
@@ -892,6 +894,81 @@ List<RecordEffect> recordEffects(
   ];
 }
 
+/// Log again (0.8, S1): the form a record logs again with, or null when it
+/// can't be. Expenses, card purchases, income and transfers, in their latest
+/// version and not reversed; a group's bill is logged in its group.
+FinancialAction? logAgainAction(LocalSnapshot s, LocalRevision r) {
+  if (r.change == 'reverse' || r.values.containsKey('sharedGroup')) {
+    return null;
+  }
+  final latest = s.current.where((x) => x.actionId == r.actionId).lastOrNull;
+  if (latest == null || latest.change == 'reverse') return null;
+  return switch (financeType(latest)) {
+    'expense' || 'cardPurchase' => FinancialAction.expense,
+    'income' => FinancialAction.income,
+    'transfer' => FinancialAction.transfer,
+    _ => null,
+  };
+}
+
+/// What Log again fills in: the same title, amount, category, account or
+/// card, and the transfer's accounts and fee. The date is left to the form,
+/// so it's today. Notes, references, attachments and links aren't copied.
+Map<String, String> logAgainValues(LocalSnapshot s, LocalRevision r) {
+  final latest = s.current.where((x) => x.actionId == r.actionId).last;
+  final v = latest.values;
+  const keep = {
+    'name',
+    'amount',
+    'account',
+    'category',
+    'funding',
+    'card',
+    'incomeClass',
+    'destination',
+    'fee',
+    'feeTreatment',
+    'feeCategory',
+    'feeAccount',
+    'feeCount',
+    'split',
+    'splitAmount',
+    'splitCategory',
+    'splitCount',
+  };
+  return {
+    for (final e in v.entries)
+      if (keep.contains(e.key) ||
+          RegExp(r'^(split\d+(Amount|Category)|extraFee\d+(Label|Amount|Treatment))$')
+              .hasMatch(e.key))
+        e.key: e.value,
+    'amount': v['amount'] ?? phpDecimal(latest.amount.abs()),
+    if (financeType(latest) == 'cardPurchase') 'funding': 'card',
+  };
+}
+
+/// Logging suggestions (0.8, S2): the newest expense (with card purchases)
+/// or income whose title starts with what's typed, from two letters. It's
+/// worked out from my own records on the device; nothing is stored or sent.
+LocalRevision? loggedBefore(LocalSnapshot s, String kind, String typed) {
+  final words = typed.trim().toLowerCase();
+  if (words.length < 2) return null;
+  final kinds = kind == 'income'
+      ? const {'income'}
+      : const {'expense', 'cardPurchase'};
+  LocalRevision? best;
+  for (final r in s.current) {
+    if (!kinds.contains(financeType(r)) ||
+        r.change == 'reverse' ||
+        r.values.containsKey('sharedGroup') ||
+        !r.title.toLowerCase().startsWith(words)) {
+      continue;
+    }
+    if (best == null || r.date.compareTo(best.date) >= 0) best = r;
+  }
+  return best;
+}
+
 /// Opens a records form: a real one, or the demo's placeholder.
 typedef MoneyForm = void Function(
   String operation,
@@ -930,7 +1007,12 @@ class MoneyActions {
     required this.openImport,
     required this.attachFile,
     required this.openFile,
+    this.logAgain,
   });
+
+  /// Log again (0.8, S1): the record's form, filled in and dated today.
+  /// Null where it isn't offered, as in the demo.
+  final void Function(LocalRevision record)? logAgain;
   final void Function(String? account) logExpense, logIncome, logTransfer;
   final void Function() addAccount, addCategory, openCategories, openDrafts;
   final void Function(String account) checkBalance, adjustBalance, archive;

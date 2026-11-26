@@ -1644,6 +1644,42 @@ class CardMenu extends StatelessWidget {
   );
 }
 
+/// A row's own ⋯ at its end (0.8, Log again), outside the row's tap target.
+/// Rows without one keep [slot] empty, so every amount lines up.
+class RowMenu extends StatelessWidget {
+  const RowMenu({
+    super.key,
+    required this.items,
+    this.tooltip = 'More actions',
+  });
+
+  /// The width a row's ⋯ takes, used or not.
+  static const double slot = Space.target;
+  final List<Widget> items;
+  final String tooltip;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: slot,
+    child: Center(
+      child: CardMenu(tooltip: tooltip, items: items),
+    ),
+  );
+}
+
+/// A narrow row with a [RowMenu] after it, or the same space empty.
+class RowWithMenu extends StatelessWidget {
+  const RowWithMenu({super.key, required this.row, this.menu});
+  final Widget row;
+  final Widget? menu;
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: row),
+      menu ?? const SizedBox(width: RowMenu.slot),
+    ],
+  );
+}
+
 /// One fact on a details card: its label, then its value on the same line,
 /// or under it when the card is narrow.
 class FactRow extends StatelessWidget {

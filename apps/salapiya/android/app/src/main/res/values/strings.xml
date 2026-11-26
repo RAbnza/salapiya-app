@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher shortcuts (0.8, S9), the + sheet's own words. -->
+    <string name="shortcut_log_expense">Log expense</string>
+    <string name="shortcut_groceries">Groceries</string>
+    <string name="shortcut_add_task">Add task</string>
+</resources>

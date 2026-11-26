@@ -5,6 +5,8 @@ import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/features/finance/contracts/financial_models.dart';
 import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
+import 'package:salapiya/finance/money_data.dart'
+    show logAgainAction, logAgainValues;
 import 'package:salapiya/finance/money_details.dart';
 import 'package:salapiya/finance/money_editor.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -107,6 +109,14 @@ void main() {
     expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
   }
 
+  /// One step (F33): a plain expense or income saves from its details.
+  Future<void> saveNow(WidgetTester tester) async {
+    expect(find.byKey(const ValueKey('money-one-line')), findsOneWidget);
+    await localTap(tester, submit());
+    expect(find.textContaining('Step 2 of 2'), findsNothing);
+    expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
+  }
+
   /// The saved record kept every value the form started from: nothing it
   /// doesn't show is lost or changed, and what it does show is what was typed.
   void kept(
@@ -145,7 +155,7 @@ void main() {
     await localSettle(tester);
     await enter(tester, 'name', 'Groceries');
     await enter(tester, 'amount', '100.00');
-    await save(tester);
+    await saveNow(tester);
     await localTap(tester, find.text('Share this purchase'));
     await localSettle(tester);
     expect(
@@ -171,7 +181,19 @@ void main() {
         await enter(tester, 'amount', '120.50');
         await enter(tester, 'name', 'Lunch');
         await enter(tester, 'date', '2026-10-21');
-        await save(tester);
+        // The review is one line above a button named for the action.
+        expect(
+          find.text('₱120.50 from Wallet · Food & drink · 21 Oct 2026'),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<Text>(
+            find.descendant(of: submit(), matching: find.byType(Text)),
+          ).data,
+          'Log expense',
+        );
+        expect(find.textContaining('Step 1 of 2'), findsNothing);
+        await saveNow(tester);
         final r = c.snapshot.current.singleWhere((r) => r.kind == 'expense');
         kept(c, r, before, {
           'account': wallet,
@@ -197,13 +219,58 @@ void main() {
         await enter(tester, 'amount', '100.01');
         await enter(tester, 'name', 'Gift');
         await enter(tester, 'date', '2026-10-21');
-        await save(tester);
+        expect(
+          find.text('₱100.01 into Wallet · Income · 21 Oct 2026'),
+          findsOneWidget,
+        );
+        await saveNow(tester);
         kept(
           c,
           c.snapshot.current.singleWhere((r) => r.kind == 'income'),
           before,
           {'amount': '100.01', 'name': 'Gift', 'date': '2026-10-21'},
         );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('a split or a balance going below zero keeps the Review step', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, wallet, _) = await open(tester);
+      try {
+        await tester.pumpWidget(
+          app(c, FinancialAction.expense, initial: {'account': wallet}),
+        );
+        await localSettle(tester);
+        await enter(tester, 'amount', '600.00');
+        await enter(tester, 'name', 'Shoes');
+        // Wallet has ₱500.00: the rules ask before it goes below zero, and
+        // nothing is saved.
+        await localTap(tester, submit());
+        expect(find.byKey(const ValueKey('form-saved')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('native-select-acknowledge')),
+          findsOne,
+        );
+        // With the consent, it's no longer plain: Review, as before.
+        expect(find.byKey(const ValueKey('money-one-line')), findsNothing);
+        expect(find.textContaining('Step 1 of 2'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        // The first form kept a draft; this one starts fresh.
+        await tester.runAsync(() => c.discardDraft('expense:'));
+        await tester.pumpWidget(
+          app(
+            c,
+            FinancialAction.expense,
+            initial: {'account': wallet, 'split': 'true'},
+          ),
+        );
+        await localSettle(tester);
+        expect(find.byKey(const ValueKey('money-one-line')), findsNothing);
+        expect(find.textContaining('Step 1 of 2'), findsOneWidget);
       } finally {
         await close(tester, f, c);
       }
@@ -463,7 +530,9 @@ void main() {
         await enter(tester, 'amount', '10.00');
         await localTap(tester, submit());
         expect(fieldError(tester, 'name'), 'Enter a description.');
-        expect(find.textContaining('Step 1 of 2'), findsOneWidget);
+        // Still on its details, and nothing saved.
+        expect(find.byKey(const ValueKey('form-saved')), findsNothing);
+        expect(c.snapshot.current.where((r) => r.kind == 'expense'), isEmpty);
       } finally {
         await close(tester, f, c);
       }
@@ -964,16 +1033,244 @@ void main() {
           app(c, FinancialAction.expense, initial: {'account': wallet}),
         );
         await localSettle(tester);
+        var syncs = 0;
+        c.connected = true;
+        c.syncLatest = () async => syncs++;
         await enter(tester, 'amount', '10.00');
         await enter(tester, 'name', 'Lunch');
         await enter(tester, 'date', '2026-10-21');
         await localTap(tester, submit());
-        var syncs = 0;
-        c.connected = true;
-        c.syncLatest = () async => syncs++;
-        await localTap(tester, submit());
+        expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
         expect(syncs, 0);
         expect(c.snapshot.current.any((r) => r.title == 'Lunch'), isTrue);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+  });
+
+  group('Log again', () {
+    String yesterday() => DateTime.parse(
+      civilToday(),
+    ).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+
+    testWidgets('fills in the record, dated today, and goes through Review', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, wallet, _) = await open(tester);
+      try {
+        late String id;
+        await tester.runAsync(() async {
+          id = await f.post('expense', {
+            'name': 'Jeepney fare',
+            'account': wallet,
+            'amount': '13.00',
+            'category': 'category-transport',
+            'date': yesterday(),
+            'notes': 'Line 4',
+            'reference': 'ticket 8',
+          });
+          // An unsent Log expense draft, which Log again must not touch.
+          await c.retainDraft('expense:', newLocalId(), {
+            ...c.defaults(FinancialAction.expense),
+            'name': 'Half typed',
+          });
+          await c.reload();
+        });
+        final r = c.snapshot.revision(id);
+        expect(logAgainAction(c.snapshot, r), FinancialAction.expense);
+        final values = logAgainValues(c.snapshot, r);
+        expect(values, {
+          'name': 'Jeepney fare',
+          'account': wallet,
+          'amount': '13.00',
+          'category': 'category-transport',
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            themeAnimationDuration: Duration.zero,
+            theme: SalapiyaTheme.build(Brightness.light, platform: windows),
+            home: FinancialEnvironment(
+              production: true,
+              child: MoneyEditor(
+                controller: c,
+                action: FinancialAction.expense,
+                initial: values,
+                again: true,
+              ),
+            ),
+          ),
+        );
+        await localSettle(tester);
+        expect(find.textContaining('Your draft is back'), findsNothing);
+        expect(
+          tester
+              .widget<AmountField>(find.byKey(const ValueKey('native-amount')))
+              .controller
+              .text,
+          '13.00',
+        );
+        expect(
+          tester.widget<DateField>(find.byKey(const ValueKey('native-date')))
+              .value,
+          DateTime.parse(civilToday()),
+        );
+        // Typing keeps no draft.
+        await enter(tester, 'name', 'Jeepney fare home');
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await save(tester);
+        final saved = c.snapshot.current.singleWhere(
+          (x) => x.title == 'Jeepney fare home',
+        );
+        expect(saved.date, civilToday());
+        expect(saved.amount.abs(), BigInt.from(1300));
+        expect(saved.values['notes'] ?? '', '');
+        expect(saved.values['reference'] ?? '', '');
+        // The unsent draft is still the only one, and unchanged.
+        final drafts = (await tester.runAsync(() => c.store.drafts()))!;
+        expect(drafts, hasLength(1));
+        expect(drafts.single['values_json'] as String, contains('Half typed'));
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('offered on expenses, income and transfers, not reversed', (
+      tester,
+    ) async {
+      final (f, c, wallet, bank) = await open(tester);
+      try {
+        late String income, transfer, reversed;
+        await tester.runAsync(() async {
+          income = await f.post('income', {
+            'name': 'Salary',
+            'account': bank,
+            'amount': '25000.00',
+            'category': 'category-income',
+            'incomeClass': 'earned',
+          });
+          transfer = await f.post('transfer', {
+            'name': 'Load wallet',
+            'account': bank,
+            'destination': wallet,
+            'amount': '200.00',
+            'fee': '0.00',
+            'feeTreatment': 'source_additional',
+            'feeCategory': 'category-fees',
+          });
+          reversed = await f.post('expense', {
+            'name': 'Twice',
+            'account': wallet,
+            'amount': '20.00',
+            'category': 'category-food',
+          });
+          await f.post('reversal', {
+            'source': reversed,
+            'sourceVersion': '1',
+            'reason': 'Logged twice',
+          });
+          await c.reload();
+        });
+        final s = c.snapshot;
+        expect(logAgainAction(s, s.revision(income)), FinancialAction.income);
+        expect(logAgainValues(s, s.revision(income))['incomeClass'], 'earned');
+        expect(
+          logAgainAction(s, s.revision(transfer)),
+          FinancialAction.transfer,
+        );
+        expect(logAgainValues(s, s.revision(transfer))['destination'], wallet);
+        expect(logAgainAction(s, s.revision(reversed)), isNull);
+        // An opening balance isn't something to log again.
+        final opening = s.current.firstWhere((r) => r.kind == 'opening');
+        expect(logAgainAction(s, opening), isNull);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+  });
+
+  group('suggestions and the last category', () {
+    testWidgets('a past title is suggested from two letters; only a tap fills', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, wallet, bank) = await open(tester);
+      try {
+        await tester.runAsync(() async {
+          await f.post('expense', {
+            'name': 'Jeepney fare',
+            'account': bank,
+            'amount': '13.00',
+            'category': 'category-transport',
+          });
+          await c.reload();
+        });
+        await tester.pumpWidget(app(c, FinancialAction.expense));
+        await localSettle(tester);
+        Finder chip() => find.byKey(const ValueKey('money-suggestion'));
+        String text(String key) => tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(ValueKey('native-$key')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text;
+        await enter(tester, 'name', 'J');
+        expect(chip(), findsNothing);
+        await enter(tester, 'name', 'jee');
+        expect(chip(), findsOneWidget);
+        expect(
+          find.text('Jeepney fare · Transport · Bank'),
+          findsOneWidget,
+        );
+        // Nothing is filled until the chip is tapped.
+        expect(text('name'), 'jee');
+        await enter(tester, 'amount', '15.00');
+        await localTap(tester, find.text('Jeepney fare · Transport · Bank'));
+        expect(text('name'), 'Jeepney fare');
+        expect(text('amount'), '15.00');
+        // It goes once the form matches it.
+        expect(chip(), findsNothing);
+        await saveNow(tester);
+        final saved = c.snapshot.current.lastWhere(
+          (r) => r.title == 'Jeepney fare' && r.amount.abs() == BigInt.from(1500),
+        );
+        expect(saved.values['account'], bank);
+        expect(saved.values['category'], 'category-transport');
+        expect(wallet, isNot(bank));
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('a new expense starts on the category used last', (
+      tester,
+    ) async {
+      final (f, c, wallet, _) = await open(tester);
+      try {
+        // Nothing logged yet: the first in the list.
+        expect(
+          c.defaults(FinancialAction.expense)['category'],
+          c.categoryChoices('expense').keys.first,
+        );
+        await tester.runAsync(() async {
+          await f.post('expense', {
+            'name': 'Load',
+            'account': wallet,
+            'amount': '50.00',
+            'category': 'category-bills',
+          });
+          await c.reload();
+        });
+        expect(c.defaults(FinancialAction.expense)['category'], 'category-bills');
+        // Income keeps its own.
+        expect(c.defaults(FinancialAction.income)['category'], 'category-income');
       } finally {
         await close(tester, f, c);
       }

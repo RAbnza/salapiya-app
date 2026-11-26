@@ -412,6 +412,9 @@ class AccountsTab extends StatelessWidget {
             onTap: () => actions.openRecord(r.id),
           ),
       ],
+      menus: actions.logAgain == null
+          ? null
+          : [for (final r in logged.take(6)) logAgainMenu(source, r.record)],
       footer: ListEnd(
         key: const ValueKey('money-recent-end'),
         label: logged.length > 6
@@ -874,6 +877,9 @@ class _ActivityTabState extends State<ActivityTab> {
             amount: amount,
             hidden: hidden,
             onOpen: actions.openRecord,
+            menu: actions.logAgain == null
+                ? null
+                : (r) => logAgainMenu(source, r.record),
             empty: all.isEmpty
                 ? EmptyState(
                     icon: Icons.receipt_long_outlined,

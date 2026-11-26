@@ -3,6 +3,7 @@ package dev.salapiya.salapiya
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -22,8 +23,47 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    // Launcher shortcuts (0.8): the shortcut that started the app, until Dart
+    // asks for it once, and the channel for the ones that reach it later.
+    private var pendingAction: String? = null
+    private var launchChannel: MethodChannel? = null
+
+    /// The shortcut's action, or null for any other start. A start from
+    /// Recents brings the old intent back, so it's never a shortcut.
+    private fun launchAction(intent: Intent?): String? {
+        if (intent?.action != LAUNCH_ACTION ||
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        ) {
+            return null
+        }
+        return intent.getStringExtra("action")?.takeIf { it in LAUNCH_ACTIONS }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // A recreated activity has already shown its shortcut.
+        if (savedInstanceState == null) pendingAction = launchAction(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val action = launchAction(intent) ?: return
+        launchChannel?.invokeMethod("action", action)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        launchChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "salapiya/launch")
+            .also { channel ->
+                channel.setMethodCallHandler { call, result ->
+                    if (call.method != "initial") {
+                        result.notImplemented()
+                        return@setMethodCallHandler
+                    }
+                    result.success(pendingAction)
+                    pendingAction = null
+                }
+            }
         // Hands a temporary copy to another app for reading only. The grant
         // covers this one file, and only for the app that opens it.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "salapiya/open_file")
@@ -105,5 +145,12 @@ class MainActivity : FlutterActivity() {
                     unavailable(e)
                 }
             }
+    }
+
+    companion object {
+        /// The shortcuts' intent action and the actions Dart knows
+        /// (`LaunchAction` in lib/app/launch_actions.dart).
+        private const val LAUNCH_ACTION = "dev.salapiya.salapiya.LAUNCH_ACTION"
+        private val LAUNCH_ACTIONS = setOf("log-expense", "groceries", "add-task")
     }
 }

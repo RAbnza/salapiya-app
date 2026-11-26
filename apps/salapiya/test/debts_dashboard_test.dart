@@ -306,47 +306,46 @@ void main() {
       }
     });
 
-    testWidgets('a debt’s pill sits on its name’s line, never under it', (
-      tester,
-    ) async {
+    testWidgets('a debt’s pill is centred on its name and lender, or under '
+        'them', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      // A phone's rows say the status in words (see the next test).
+      // A phone's rows say the status in words (see the next test). On
+      // Windows the pill sits beside the name and lender together, centred
+      // on both lines (26 November), and under them when both don't fit.
       for (final (platform, width) in [(windows, 1440.0)]) {
         await show(tester, session, platform: platform, width: width);
         final yours = find.byKey(const ValueKey('debts-yours'));
-        final lines = find.descendant(of: yours, matching: find.byType(Wrap));
-        expect(lines, findsWidgets);
-        for (final line in lines.evaluate()) {
-          final wrap = find.byWidget(line.widget);
-          final name = find
-              .descendant(of: wrap, matching: find.byType(Text))
+        final cells = find.descendant(
+          of: yours,
+          matching: find.byType(OverflowBar),
+        );
+        expect(cells, findsWidgets);
+        for (final cell in cells.evaluate()) {
+          final bar = find.byWidget(cell.widget);
+          final words = find
+              .descendant(of: bar, matching: find.byType(Column))
               .first;
           final pill = find.descendant(
-            of: wrap,
+            of: bar,
             matching: find.byType(StatusPill),
           );
-          final room = tester
-              .renderObject<RenderBox>(wrap)
-              .constraints
-              .maxWidth;
+          final room = tester.renderObject<RenderBox>(bar).constraints.maxWidth;
           final fits =
-              tester.getSize(name).width +
+              tester.getSize(words).width +
                   Space.sm +
                   tester.getSize(pill).width <=
               room;
-          // Beside the name when both fit (the test font is wider than
-          // Geist, so some don't here); otherwise right under it.
           if (fits) {
             expect(
-              (tester.getCenter(pill).dy - tester.getCenter(name).dy).abs(),
-              lessThan(Space.sm),
+              (tester.getCenter(pill).dy - tester.getCenter(words).dy).abs(),
+              lessThan(1),
               reason: '$platform $width',
             );
           } else {
             expect(
               tester.getTopLeft(pill).dy,
-              greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+              greaterThanOrEqualTo(tester.getBottomLeft(words).dy),
             );
           }
         }

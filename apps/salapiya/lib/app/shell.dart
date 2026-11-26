@@ -13,6 +13,7 @@ import 'demo_routes.dart';
 import 'getting_started.dart';
 import 'history_data.dart';
 import 'history_page.dart';
+import 'launch_actions.dart';
 import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
@@ -101,6 +102,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      LaunchActions.instance.addListener(launchArrived);
+      runLaunch();
       final life = session.life;
       if (life is DurableLifeController && life.device != null) {
         life.device!.navigate = (item) {
@@ -158,8 +161,33 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   bool? expanded;
   bool opening = false;
   double dockHeight = 0;
+  void launchArrived() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => runLaunch());
+
+  /// Launcher shortcuts (0.8, S9): the waiting one, once the shell is up.
+  /// Each opens what the + would; before the first download Log expense
+  /// isn't offered, so Money opens instead.
+  void runLaunch() {
+    if (!mounted) return;
+    NewItem? item(AppDestination d, String label) =>
+        newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
+    switch (LaunchActions.instance.take()) {
+      case null:
+        return;
+      case LaunchAction.logExpense:
+        navigation.select(AppDestination.money);
+        if (item(AppDestination.money, 'Log expense') case final i?) runNew(i);
+      case LaunchAction.groceries:
+        openGroceries();
+      case LaunchAction.addTask:
+        final i = item(AppDestination.life, 'Add task');
+        i == null ? navigation.select(AppDestination.life) : runNew(i);
+    }
+  }
+
   @override
   void dispose() {
+    LaunchActions.instance.removeListener(launchArrived);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -721,6 +749,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ('Record income', 'Log income', Icons.add_circle_outline),
       ('Transfer money', 'Log a transfer', Icons.swap_horiz),
     ];
+    // Quick split (0.8, S4), while groups are on.
+    const split = ('Split a bill', 'Split a bill', Icons.call_split);
+    final withGroups = groupsShown(session);
     // What to show: an action for a tab or topic that isn't on doesn't
     // list. Each section's own actions always do.
     final money = moneyShownTabs(session);
@@ -744,12 +775,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           items: [
             ...everyday,
             if (debts) debtPayment,
-            if (groupsShown(session))
+            if (withGroups) ...[
+              split,
               (
                 'Add shared expense',
                 'Add shared expense',
                 Icons.people_outline,
               ),
+            ],
             if (life.contains('Tasks'))
               ('Add task', 'Add task', Icons.check_circle_outline),
           ],
@@ -767,6 +800,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 Icons.credit_card_outlined,
               ),
             if (debts) debtPayment,
+            // A phone has no Overview, so Money's + reaches it (0.8).
+            if (withGroups) split,
           ],
         ),
         (
@@ -835,6 +870,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         (
           heading: 'Groups',
           items: [
+            split,
             ('Add shared expense', 'Add shared expense', Icons.people_outline),
             (
               'Report payment',
@@ -906,6 +942,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Record borrowing',
     'Pay credit card',
     'Add shared expense',
+    'Split a bill',
     'Report payment',
     'Add task',
     'Add event',
@@ -937,6 +974,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'Record income',
     'Transfer money',
     'Add shared expense',
+    'Split a bill',
     'Report payment',
     'account',
     'import',
@@ -977,6 +1015,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       addDish(content, session);
     } else if (key == 'Add shared expense' && session.complete) {
       SharedFlows(sharedHub).addBill(content);
+    } else if (key == 'Split a bill' && session.complete) {
+      SharedFlows(sharedHub).quickSplit(content);
     } else if (key == 'Report payment' && session.complete) {
       SharedFlows(sharedHub).startPayment(content);
     } else if (key == 'Add to a list' ||

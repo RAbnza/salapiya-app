@@ -88,6 +88,7 @@ const nativeRuleFields = [
   ('Put each payment on its own line', 'schedule'),
   ('List the payments in date order', 'schedule'),
   ('What’s already paid can’t be more', 'schedule'),
+  ('A one-time payment has exactly one date', 'schedule'),
   ('A budget covers 1 to 366 days', 'lastDay'),
   ('Choose what counts as spending', 'basis'),
   ('already has a budget for some of these dates', 'start'),
@@ -185,13 +186,25 @@ List<FinanceInput> debtCadenceInputs({
   required bool editing,
   required bool embedded,
 }) => [
+  // A new schedule asks this first (0.8, R6): one payment needs only its
+  // date; several asks how often, how many and how they're split.
+  if (!editing)
+    FinanceInput(
+      'payBack',
+      'One payment or several?',
+      help: embedded ? 'Optional. You can add the schedule later.' : null,
+      options: {
+        'once': 'One payment',
+        'several': 'Several',
+        if (embedded) '': 'Not now',
+      },
+    ),
   FinanceInput(
     'frequency',
     'How often do you pay?',
-    help: embedded ? 'Optional. You can add the schedule later.' : null,
     options: {
-      if (embedded) '': 'Not now · I will set it later',
       if (editing) '': 'No repeating pattern · dates listed below',
+      if (editing) 'once': 'One payment',
       'weekly': 'Weekly',
       'monthly': 'Monthly',
       'yearly': 'Yearly',
@@ -1235,6 +1248,12 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   late final values = {
     for (final f in inputs) f.key: f.value,
     ...widget.initial,
+    // Opened with a frequency already chosen: "One payment or several?"
+    // answers itself (0.8).
+    if (inputs.any((i) => i.key == 'payBack') &&
+        !widget.initial.containsKey('payBack') &&
+        (widget.initial['frequency'] ?? '').isNotEmpty)
+      'payBack': widget.initial['frequency'] == 'once' ? 'once' : 'several',
     ...?widget.replacing?.values,
     if (widget.replacing?.values['endExclusive'] case final end?)
       'lastDay': lastDay(end),
@@ -1421,9 +1440,19 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     try {
       final draft = await c.store.draft(draftKey);
       if (draft != null) {
-        values.addAll(Map<String, String>.from(draft['values'] as Map));
+        final kept = Map<String, String>.from(draft['values'] as Map);
+        values.addAll(kept);
         id = draft['command'] as String;
         dirty = true;
+        // A draft from before "One payment or several?" (0.8) keeps the
+        // schedule it was setting up.
+        if (!kept.containsKey('payBack') &&
+            inputs.any((i) => i.key == 'payBack') &&
+            (values['frequency'] ?? '').isNotEmpty) {
+          values['payBack'] = values['frequency'] == 'once'
+              ? 'once'
+              : 'several';
+        }
       }
     } catch (_) {
       error = 'Saved input could not be read. Reopen this profile.';
@@ -1576,6 +1605,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   }
 
   static const cadenceKeys = [
+    'payBack',
     'frequency',
     'intervalDays',
     'firstDue',
@@ -1593,7 +1623,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   bool get embeddedSchedule =>
       widget.replacing == null &&
       ['debtImport', 'borrowing'].contains(widget.operation) &&
-      (values['frequency'] ?? '').isNotEmpty;
+      (values['payBack'] ?? '').isNotEmpty;
+
+  /// One payment (0.8, R6): only its date, and its amount is the debt.
+  bool get oneSchedulePayment => values['frequency'] == 'once';
 
   /// How many payments are left, once a usable number has been entered.
   int? get paymentCount {
@@ -1645,9 +1678,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'intervalDays' when type == 'installment' =>
         !varied && values['frequency'] == 'custom',
       'intervalDays' => values['frequency'] == 'custom',
-      'firstDue' ||
+      // A new debt schedule asks how often only for several payments.
+      'frequency' when inputs.any((i) => i.key == 'payBack') =>
+        values['payBack'] == 'several',
+      'firstDue' => (values['frequency'] ?? '').isNotEmpty,
       'installmentCount' ||
-      'splitMode' => (values['frequency'] ?? '').isNotEmpty,
+      'splitMode' =>
+        (values['frequency'] ?? '').isNotEmpty && !oneSchedulePayment,
       // Shown under the account it's about, once the rules ask.
       'acknowledge' => false,
       'providerPayoff' => false,
@@ -1899,9 +1936,36 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'paymentAmounts',
       ]);
       values['splitMode'] = widget.replacing == null ? 'divide' : '';
+    } else if (values['frequency'] == 'once') {
+      // One payment has no interval, split or payment amount (R6).
+      clearCadence([
+        'intervalDays',
+        'installmentAmount',
+        'installmentCount',
+        'totalAmount',
+        'paymentAmounts',
+        'splitMode',
+      ]);
     } else if (values['frequency'] != 'custom') {
       clearCadence(['intervalDays']);
     }
+  }
+
+  /// "One payment or several?" sets the frequency for one payment, and
+  /// leaves how often to choose for several.
+  void payBackChanged(String choice) {
+    if (choice == 'once') {
+      values['frequency'] = 'once';
+      frequencyChanged('once');
+    } else if (choice == '') {
+      values['frequency'] = '';
+      frequencyChanged('');
+    } else if (values['frequency'] == 'once') {
+      // The date stays for when how often is chosen.
+      values['frequency'] = '';
+      values['splitMode'] = 'divide';
+    }
+    retain();
   }
 
   /// Payments on the chosen debt that still have no breakdown.
@@ -2281,9 +2345,19 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (dateKeys.contains(key)) {
       return dateInput(
         key,
-        label,
+        key == 'firstDue' && oneSchedulePayment ? 'When is it due?' : label,
         helper: input.help,
         required: !input.optional,
+      );
+    }
+    if (key == 'payBack') {
+      return pickInput(
+        key,
+        label,
+        input.options!,
+        helper: input.help,
+        style: PickerStyle.segmented,
+        onChanged: payBackChanged,
       );
     }
     if (input.options != null) {
@@ -2369,6 +2443,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             ),
           ),
         if (input.key == 'account' && needsConsent) consentInput(),
+        if (input.key == 'firstDue' &&
+            oneSchedulePayment &&
+            recordType != 'installment')
+          onePaymentLine(),
         if (input.key == 'splitMode' &&
             recordType != 'installment' &&
             answer('frequency').isNotEmpty &&
@@ -2725,6 +2803,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     } on FormatException catch (e) {
       reject(e.message, field: 'firstDue');
     }
+    if (oneSchedulePayment) {
+      return debtScheduleRows(
+        firstDue: answer('firstDue'),
+        frequency: 'once',
+        amounts: [debtTarget()],
+      );
+    }
     final count = paymentCount;
     if (count == null) {
       reject(
@@ -2789,6 +2874,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final same = amounts.every((a) => a == amounts.first);
     final lo = amounts.reduce((a, b) => a < b ? a : b);
     final hi = amounts.reduce((a, b) => a > b ? a : b);
+    if (answer('frequency') == 'once') {
+      return 'one payment of ${c.amount(total)} on ${DateField.format(DateTime.parse(list.first.date))}';
+    }
     final every = switch (answer('frequency')) {
       'custom' => 'every ${answer('intervalDays')} days',
       final f => f,
@@ -2801,6 +2889,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   /// Only the cadence facts worth keeping on the schedule record.
   Map<String, String> cadenceStored(String rows) {
+    if (answer('frequency') == 'once') {
+      return {
+        'frequency': 'once',
+        'firstDue': answer('firstDue'),
+        'splitMode': '',
+        'installmentAmount': '',
+        'intervalDays': '',
+      };
+    }
     final split = answer('splitMode');
     return {
       'frequency': answer('frequency'),
@@ -2898,6 +2995,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       };
     }
     final v = Map<String, String>.from(values)
+      ..remove('payBack')
       ..remove('installmentCount')
       ..remove('totalAmount')
       ..remove('paymentAmounts')
@@ -3219,6 +3317,29 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   }
 
   /// What "divide the debt evenly" will do, from the debt's own amount.
+  /// One payment's amount is the whole debt (the payments add up to it
+  /// exactly), so it's said, not asked.
+  Widget onePaymentLine() {
+    String text;
+    try {
+      final target = debtTarget();
+      text = c.amountsHidden
+          ? 'One payment of the whole debt.'
+          : 'One payment of ${c.amount(target)}: the whole debt.';
+    } on LocalRuleException catch (e) {
+      text = e.message;
+    }
+    return Padding(
+      key: const ValueKey('native-one-payment'),
+      padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: CraftTheme.of(context).secondary),
+      ),
+    );
+  }
+
   Widget divideSummary() {
     final count = paymentCount;
     String text;

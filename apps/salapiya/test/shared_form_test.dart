@@ -1060,6 +1060,71 @@ void main() {
       expect(writer.sent, isEmpty);
     });
 
+    testWidgets('$name: Quick split is an equal split in my default group', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final hub = FakeHub(session, writer, [
+        makeGroup(),
+        makeGroup(id: 'g2', name: 'Trip', version: 3),
+      ]);
+      addTearDown(hub.dispose);
+      session.sharedDefaultGroup = 'g2';
+      await launcher(tester, (context) => SharedFlows(hub).quickSplit(context));
+      expect(find.text('Split a bill'), findsOneWidget);
+      // Only what a quick split needs.
+      expect(field('select-method'), findsNothing);
+      expect(field('date'), findsNothing);
+      expect(find.text('Trip · 3 people'), findsOneWidget);
+      await enter(tester, 'total', '100.00');
+      await enter(tester, 'name', 'Pizza');
+      // Every figure exact: the extra centavo shows as a second amount.
+      expect(
+        find.text('Trip · 3 people · ₱33.33 or ₱33.34 each'),
+        findsOneWidget,
+      );
+      expect(writer.drafts, isEmpty);
+      await submit(tester);
+      expect(find.byKey(const ValueKey('shared-review-table')), findsOne);
+      expect(writer.sent, isEmpty);
+      await submit(tester);
+      final (group, op, values, version, _) = writer.sent.single;
+      expect((group, op, version), ('g2', 'bill', 3));
+      expect(values['method'], 'equal');
+      expect(values['date'], civilDate(today));
+      expect(values['paid'], {a: '10000', b: '0', c: '0'});
+      expect(values['shares'], {a: '3334', b: '3333', c: '3333'});
+      expect(find.text('Saved. Waiting for the group.'), findsOneWidget);
+      expect(writer.drafts, isEmpty);
+    });
+
+    testWidgets('$name: Quick split’s More choices keeps the answers', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final hub = FakeHub(session, writer, [makeGroup()]);
+      addTearDown(hub.dispose);
+      await launcher(tester, (context) => SharedFlows(hub).quickSplit(context));
+      // One group: nothing to change.
+      expect(find.byKey(const ValueKey('quick-split-group')), findsNothing);
+      await enter(tester, 'total', '90.00');
+      await enter(tester, 'name', 'Taxi');
+      await tester.tap(find.byKey(const ValueKey('quick-split-more')));
+      await tester.pumpAndSettle();
+      // The full form, with what was typed.
+      expect(find.text('Add shared expense'), findsWidgets);
+      expect(field('select-method'), findsOneWidget);
+      String text(String key) => tester
+          .widget<TextField>(
+            find.descendant(of: field(key), matching: find.byType(TextField)),
+          )
+          .controller!
+          .text;
+      expect(text('name'), 'Taxi');
+      expect(text('total'), '90.00');
+      expect(writer.sent, isEmpty);
+    });
+
     testWidgets('$name: New asks which group when there are several', (
       tester,
     ) async {

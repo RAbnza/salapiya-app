@@ -183,6 +183,11 @@ Future<void> localConfirm(WidgetTester tester) async {
   FocusManager.instance.primaryFocus?.unfocus();
   final submit = find.byKey(const ValueKey('native-submit'));
   await localTap(tester, submit);
+  // A plain expense or income saves in one step (0.8, F33).
+  if (find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty) {
+    await localTap(tester, find.text('Done'));
+    return;
+  }
   // The review is showing; its last button reads the form's own name.
   expect(
     find.textContaining('Step 2 of 2'),

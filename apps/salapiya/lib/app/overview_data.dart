@@ -323,6 +323,11 @@ class DebtProgress {
   BigInt get scheduledTotal => sumMinor(rows.map((r) => r.amount));
   BigInt get scheduledLeft => sumMinor(due.open.map((o) => o.$2));
 
+  /// Paid back in one payment (0.8, R6): "One payment on Thu, 3 Dec" stands
+  /// in for "0 of 1 payment logged".
+  bool get onePayment =>
+      due.schedule?.values['frequency'] == 'once' && rows.length == 1;
+
   /// Share of the scheduled amount covered, for the bar only. Null without a
   /// schedule. A closed debt shows a full bar.
   double? get fraction => !scheduled

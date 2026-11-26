@@ -1369,6 +1369,15 @@ I built this in the Groups as a shared space milestone of 0.8 (rule R9). The too
 - **A keeper's own contribution** (Simpler groups review 4, rule R16, `20261125005700_p8_plan_own.sql`). Kind `groupPlanOwn` (group scope, not admin-only): a list per plan (`plan` ref) whose items are a keeper's own contributions (`amount` peso, `date` date, `notes` label). A new `salapiya_p8.apply` (the earlier one kept as `apply_own_base`) refuses a list that doesn't name a live `groupPlan` of the same group, an amount of zero or less, and a change to someone else's item; an admin may still delete one, as for any group item. Applied to the hosted project on 25 November 2026.
 - **On the device.** Group lists need a connected profile (they sync). `GroupTaskDues` reads my open group tasks with a due date from `list_item` and the groups' copies in `shared_snapshot_cache`, for Life's Calendar and the Group tasks reminder type; nothing new is stored.
 
+## One-payment debts (0.8, R6)
+
+`20261126005800_p8_debt_once.sql`. A debt schedule's cadence can be `once`: exactly one row in `schedule`, `firstDue` on it, and no `intervalDays`, `splitMode` or `installmentAmount`. The cadence check of `20261029004400_debt_schedule_cadence.sql` now lives in `salapiya_p2.plan_budget_series_base`, because `20261115004700_p8_budget_series.sql` renamed it when it wrapped `plan`, and later wrappers call it in turn. So the migration replaces that function in place with the same body and the same rules for every other frequency, plus `once`, and revokes it from `PUBLIC`, `anon` and `authenticated` again.
+
+- **Nothing stored changes.** No table, index, stream, policy or row; schedules saved before stay valid, "monthly, 1 payment" included.
+- **Clients.** The native planner holds the same rule (`validateDebtCadence`). A 0.7 client doesn't know `once`, so every device needs this build before a one-payment schedule is made.
+- **Tests.** `debt-schedule-cadence.test.mjs` runs every migration on PGlite and checks `once` saved, and refused with two rows, an interval, a split mode, an amount or a different first date.
+- **Applied to the hosted project on 26 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
 ## V1 CSV export contract
 
 Current schema version **2**, calculation definition **`v2-a2-reports-signed-card-purchases-1`**. V2-A2 adds posted card purchase evidence to the existing export contract. Existing schema-version-1 exports retain their recorded definition. These are owner-scoped record/report snapshots, **not a complete workspace backup or a restoration format**. No attachments, passwords, sessions, full audit archive, or future modules are exported. CSV import is not released.

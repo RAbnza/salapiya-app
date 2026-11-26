@@ -823,15 +823,23 @@ class DebtProgressCard extends StatelessWidget {
   }) => d.closed
       ? 'Closed with a payoff'
       : d.settled
-      ? d.scheduled
+      ? d.onePayment
+            ? 'Payment logged'
+            : d.scheduled
             ? 'All ${_plural(d.total, 'payment')} logged'
             : 'Nothing left to pay'
       : d.scheduleFinished
       ? hidden
-            ? 'All ${_plural(d.total, 'payment')} logged'
-            : 'All ${_plural(d.total, 'payment')} logged · ${amount(d.outstanding)} still owed'
+            ? d.onePayment
+                  ? 'Payment logged'
+                  : 'All ${_plural(d.total, 'payment')} logged'
+            : '${d.onePayment ? 'Payment logged' : 'All ${_plural(d.total, 'payment')} logged'} · ${amount(d.outstanding)} still owed'
       : !d.scheduled
       ? 'No payment schedule yet'
+      : d.onePayment
+      ? hidden
+            ? 'One payment on ${civilLabel(d.rows.single.date)}'
+            : 'One payment on ${civilLabel(d.rows.single.date)} · ${amount(d.scheduledLeft)} left'
       : hidden
       ? '${d.done} of ${_plural(d.total, 'payment')} logged'
       : '${d.done} of ${_plural(d.total, 'payment')} logged · ${amount(d.scheduledLeft)} of ${amount(d.scheduledTotal)} left';
@@ -1591,12 +1599,21 @@ class ActivityCard extends StatelessWidget {
     this.caption,
     this.action,
     this.footer,
+    this.menus,
   });
   final String title;
   final String? caption;
   final List<ActivityRow> rows;
   final Widget empty;
   final Widget? action, footer;
+
+  /// Each row's ⋯ (Log again), in the rows' order; a null keeps that row's
+  /// space empty. Null leaves the rows without the space.
+  final List<Widget?>? menus;
+
+  Widget _withMenu(int i, Widget row) => menus == null
+      ? row
+      : RowWithMenu(row: row, menu: i < menus!.length ? menus![i] : null);
 
   @override
   Widget build(BuildContext context) {
@@ -1678,13 +1695,17 @@ class ActivityCard extends StatelessWidget {
                       ListGroup(
                         leading: true,
                         children: [
-                          for (final r in rows)
-                            AdaptiveRow(
-                              leading: r.icon,
-                              title: r.title,
-                              subtitle: '${civilLabel(r.date)} · ${r.category}',
-                              trailing: MoneyAmount(r.amount),
-                              onTap: r.onTap,
+                          for (final (i, r) in rows.indexed)
+                            _withMenu(
+                              i,
+                              AdaptiveRow(
+                                leading: r.icon,
+                                title: r.title,
+                                subtitle:
+                                    '${civilLabel(r.date)} · ${r.category}',
+                                trailing: MoneyAmount(r.amount),
+                                onTap: r.onTap,
+                              ),
                             ),
                         ],
                       ),
@@ -1725,6 +1746,8 @@ class ActivityCard extends StatelessWidget {
                                 style: head,
                               ),
                             ),
+                            if (menus != null)
+                              const SizedBox(width: RowMenu.slot),
                           ],
                         ),
                       ),
@@ -1732,7 +1755,7 @@ class ActivityCard extends StatelessWidget {
                     Divider(height: 1, color: c.divider),
                     for (final (i, r) in rows.indexed) ...[
                       if (i > 0) Divider(height: 1, color: c.divider),
-                      tableRow(r),
+                      _withMenu(i, tableRow(r)),
                     ],
                     ?footer,
                   ],

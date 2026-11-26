@@ -188,6 +188,47 @@ class SharedFlows {
     );
   }
 
+  /// Quick split from the + (0.8, S4): a short sheet for an equal split in
+  /// my default group, else the open or only one. More choices opens Add
+  /// shared expense with the answers kept.
+  Future<void> quickSplit(BuildContext context) async {
+    final s = source;
+    if (!s.connected) {
+      await _needsConnection(context);
+      return;
+    }
+    final open = sharedGroupRows(s).where((r) => r.current).toList();
+    if (open.isEmpty) {
+      await createGroup(context);
+      return;
+    }
+    SharedGroup? byId(String? id) =>
+        open.where((r) => r.group.id == id).firstOrNull?.group;
+    final group =
+        byId(hub.defaultGroup) ?? byId(hub.group(s)?.id) ?? open.first.group;
+    if (!context.mounted) return;
+    final more = await showAdaptiveModal<QuickSplitMore>(
+      context,
+      title: 'Split a bill',
+      purpose: ModalPurpose.choice,
+      primary: null,
+      secondary: null,
+      body: SharedBillForm(
+        key: const ValueKey('quick-split'),
+        hub: hub,
+        group: group,
+        quick: true,
+      ),
+    );
+    if (more == null || !context.mounted) return;
+    await openDemoPage<void>(
+      context,
+      SharedBillForm(hub: hub, group: more.group, prefill: more.prefill),
+      'shared/editor',
+      title: 'Add shared expense',
+    );
+  }
+
   /// Asks which group, for an action that needs one before its form opens.
   Future<SharedGroup?> pickGroup(BuildContext context) async {
     final rows = sharedGroupRows(source).where((r) => r.current).toList();
