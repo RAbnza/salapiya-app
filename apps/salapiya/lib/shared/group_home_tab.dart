@@ -305,9 +305,9 @@ class GroupHomeTab extends StatelessWidget {
     final waitingTags = [
       for (final i in source.intents)
         if (i['group_id'] == g.id && i['payload'] is String)
-          ?RegExp(
-            r'"template":"([^"]+)"',
-          ).firstMatch(i['payload'] as String)?.group(1),
+          ?RegExp(r'"template":"([^"]+)"')
+              .firstMatch(i['payload'] as String)
+              ?.group(1),
     ];
     return readyToAdd(
       tools.tools.docs('billTemplate'),
@@ -768,8 +768,15 @@ class PlanProgressCard extends StatelessWidget {
     this.title,
     this.action,
     this.info,
+    this.whole,
+    this.wholeNote,
   });
   final GroupPlan plan;
+
+  /// With a loan (R17): what comes in, the pledges, the loan and its
+  /// payments, which Progress measures against instead of the target.
+  final BigInt? whole;
+  final String? wholeNote;
 
   /// How it's worked out (review 5).
   final VoidCallback? info;
@@ -790,8 +797,8 @@ class PlanProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final f = figures, t = plan.target;
-    final (spent, committed) = f == null ? (0.0, 0.0) : planProgress(plan, f);
+    final f = figures, t = whole ?? plan.target;
+    final (spent, committed) = f == null ? (0.0, 0.0) : planProgressOf(t, f);
     Widget line(String label, String value, {Key? key}) => Padding(
       padding: const EdgeInsets.only(top: Space.xs),
       child: Row(
@@ -815,6 +822,8 @@ class PlanProgressCard extends StatelessWidget {
           ? 'No target yet'
           : hidden
           ? 'Target hidden'
+          : whole != null
+          ? '${amount(t)} coming in, with the loan'
           : '${amount(t)} target',
       trailing: onOpen == null
           ? null
@@ -872,6 +881,15 @@ class PlanProgressCard extends StatelessWidget {
                       amount(f.recordedTotal),
                       key: const ValueKey('plan-recorded'),
                     ),
+                    if (wholeNote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: Space.xs),
+                        child: Text(
+                          wholeNote!,
+                          key: const ValueKey('plan-whole-note'),
+                          style: text.bodySmall?.copyWith(color: c.secondary),
+                        ),
+                      ),
                   ],
                 ),
               ),

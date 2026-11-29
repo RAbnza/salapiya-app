@@ -8,7 +8,9 @@ import 'package:salapiya/lists/list_model.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/group_lists_tab.dart';
+import 'package:salapiya/shared/group_plan_money.dart' show accountFields;
 import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
+import 'package:salapiya/shared/group_tool_forms.dart' show GroupToolFlows;
 import 'package:salapiya/shared/group_polls_data.dart';
 import 'package:salapiya/shared/group_templates.dart';
 import 'package:salapiya/shared/group_tools.dart';
@@ -1251,6 +1253,357 @@ void main() {
       // Ben keeps the money, so Ben paid it all.
       expect((values['paid'] as Map)[b], '100000');
       expect(values['shares'], {a: '30000', b: '20000', c: '50000'});
+    });
+
+    // Plans paid over time (16.5, R17).
+    Future<({String plan, String card, String loan, String list, String stove})>
+    overTime(MemoryGroupTools tools) async {
+      final plan = await tools.saveList('groupPlan', {
+        ...planFields('Renovation', target: '300000', keepers: '$b=1'),
+        'shares': '$a=100000.00,$b=100000.00,$c=100000.00',
+        'start': '2026-11-01',
+        'budget': '',
+        'budgets': '',
+      });
+      final card = await tools.saveList(
+        'groupPlanAccount',
+        accountFields({
+          'plan': plan,
+          'type': 'later',
+          'name': 'SPayLater 12 months',
+          'holder': a,
+          'months': '12',
+          'budget': '50000',
+        }),
+      );
+      final loan = await tools.saveList(
+        'groupPlanAccount',
+        accountFields({
+          'plan': plan,
+          'type': 'loan',
+          'name': 'SB Ready Cash Loan',
+          'holder': a,
+          'amount': '80000',
+          'received': '2026-11-01',
+          'first': '2026-12-01',
+          'months': '24',
+          'monthly': '4133.32',
+          'keeper': b,
+        }),
+      );
+      final list = await tools.saveList('groupList', {
+        'name': 'Kitchen',
+        'notes': '',
+        'plan': plan,
+      });
+      final stove = await tools.saveItem(
+        list,
+        thingFields({
+          'name': 'Stove',
+          'price': '3150.55',
+          'account': card,
+          'months': '12',
+          'monthly': '355.29',
+          'first': '2026-11-01',
+          'store': 'Shopee',
+          'phase': 'Pre-move',
+        }),
+      );
+      return (plan: plan, card: card, loan: loan, list: list, stove: stove);
+    }
+
+    testWidgets('a plan paid over time: Payment accounts with this month, the '
+        'loan counted for its keeper, a tick, and the monthly report', (
+      tester,
+    ) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final accounts = find.byKey(const ValueKey('plan-accounts'));
+      expect(accounts, findsOneWidget);
+      expect(
+        find.descendant(
+          of: accounts,
+          matching: find.text('SPayLater 12 months'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: accounts, matching: find.text('₱355.29')),
+        findsOneWidget,
+      );
+      // The loan's ₱80,000 is received by Ben, who keeps the money; the card
+      // says what money it is (16.5 review).
+      expect(
+        find.text('Received: ₱0.00 from members · ₱80000.00 the loan'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('plan-keepers-what')), findsOneWidget);
+      // Everything in this plan says how the stove is paid.
+      expect(
+        find.textContaining('SPayLater 12 months · 12 × ₱355.29'),
+        findsOneWidget,
+      );
+      final tick = find.byKey(ValueKey('plan-account-paid-${ids.card}'));
+      await tester.ensureVisible(tick);
+      await tester.tap(tick);
+      await tester.pumpAndSettle();
+      expect(find.text('Mark Nov 2026 paid?'), findsOneWidget);
+      await tester.tap(find.text('Only mark it paid'));
+      await tester.pumpAndSettle();
+      final month = tools.items(ids.card).single;
+      expect(month.fields['month'], '2026-11-01');
+      expect(month.done, isTrue);
+      expect(hub.writer.sent, isEmpty);
+      final report = find.byKey(const ValueKey('plan-report-open'));
+      await tester.ensureVisible(report);
+      await tester.tap(report);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plan-report-table')), findsOneWidget);
+      expect(find.text('Total expense'), findsOneWidget);
+      expect(find.text('Running balance'), findsOneWidget);
+      // Month 0 to the loan's last payment: Nov 2026 to Nov 2028.
+      expect(find.text('Month 24'), findsOneWidget);
+    });
+
+    testWidgets('a plan’s list spends from the plan, leaving out what’s paid '
+        'on an account or for one person', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      await tools.saveItem(
+        ids.list,
+        thingFields({'name': 'Sink', 'price': '2998'}),
+      );
+      await tools.saveItem(
+        ids.list,
+        thingFields({'name': 'Her chair', 'price': '6400', 'person': c}),
+      );
+      final l = tools.things.firstWhere((x) => x.id == ids.list);
+      final context = tester.element(find.byType(SharedScreen));
+      openThingsList(context, hub, hub.g, l);
+      await tester.pumpAndSettle();
+      expect(find.text('Spend all from the plan'), findsOneWidget);
+      expect(find.text('Add all as a shared expense'), findsNothing);
+      expect(
+        find.text(
+          'Not spent from here: 1 paid on an account (tick their months Paid '
+          'instead), 1 for one person.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a loan’s months are picked as a month and a year, with the '
+        'plan’s month number under them', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final add = find.byKey(const ValueKey('plan-loan-add'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('Year'), findsWidgets);
+      expect(
+        find.text(
+          'Month 0 of this plan, which starts in Nov 2026. It counts as '
+          'money in that month.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Spend from the plan in Progress also adds the item to a '
+        'list, Bought and linked to the expense', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final food = await tools.saveItem(ids.plan, {
+        'name': 'Food',
+        'amount': '5000',
+        'position': '0',
+      });
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('plan-spend')));
+      await tester.pumpAndSettle();
+      expect(find.text('Goes on the list'), findsOneWidget);
+      expect(find.text('Planned spending'), findsWidgets);
+      await tester.enterText(
+        find.byKey(const ValueKey('native-name')),
+        'Snacks for the workers',
+      );
+      await tester.enterText(find.byKey(const ValueKey('native-total')), '300');
+      await tester.pumpAndSettle();
+      final submit = find.byKey(const ValueKey('shared-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      final (_, op, values, _, id) = hub.writer.sent.single;
+      expect(op, 'bill');
+      expect(values['plan'], ids.plan);
+      final added = tools
+          .items(ids.list)
+          .where((i) => i.fields['name'] == 'Snacks for the workers')
+          .single;
+      expect(added.fields['status'], 'bought');
+      expect(added.fields['bill'], id);
+      expect(added.fields['price'], '300.00');
+      expect(added.fields['line'], '');
+      expect(food, isNotEmpty);
+    });
+
+    testWidgets('a phone’s report opens a wide view: the Windows table in '
+        'a zoomable view, prepared first', (tester) async {
+      final (hub, tools) = await pumpScreen(tester);
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final report = find.byKey(const ValueKey('plan-report-open'));
+      await tester.ensureVisible(report);
+      await tester.tap(report);
+      await tester.pumpAndSettle();
+      final wide = find.byKey(const ValueKey('report-wide'));
+      expect(wide, findsOneWidget);
+      await tester.tap(wide);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plan-report-zoom')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-report-table')), findsOneWidget);
+      expect(find.text('Total expense'), findsOneWidget);
+    });
+
+    testWidgets('a pledge: Spread evenly fills its months, and each month '
+        'says where it stands', (tester) async {
+      final (hub, tools) = await pumpScreen(tester);
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final mine = find.byKey(ValueKey('plan-share-$a-open'));
+      await tester.ensureVisible(mine);
+      await tester.tap(mine);
+      await tester.pumpAndSettle();
+      expect(find.text('Your share'), findsOneWidget);
+      await tester.tap(find.text('Spread evenly'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('pledge-spread-months')),
+          matching: find.byType(TextField),
+        ),
+        '10',
+      );
+      final fill = find.byKey(const ValueKey('pledge-spread-fill'));
+      await tester.ensureVisible(fill);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      final pledge = tools.pledges(ids.plan)[a]!;
+      final months = pledge.fields['schedule']!.split(',');
+      expect(months.length, 10);
+      expect(months.first, '2026-11=10000');
+      // Nov 2026 is this month and nothing's logged: Due; December waits.
+      expect(find.textContaining('Due'), findsWidgets);
+      expect(find.textContaining('Coming'), findsWidgets);
+    });
+
+    testWidgets('an item paid over time shows its total and interest as '
+        'it’s typed', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final l = tools.things.firstWhere((x) => x.id == ids.list);
+      final context = tester.element(find.byType(SharedScreen));
+      GroupToolFlows(
+        hub,
+        hub.g,
+      ).thing(context, l, item: tools.item(ids.stove), details: true);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Total ₱4263.48 · Interest and fees ₱1112.93'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Budgets: by account, then by person', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final table = find.byKey(const ValueKey('plan-budgets-table'));
+      await tester.ensureVisible(table);
+      await tester.pumpAndSettle();
+      // ₱50,000 less the stove's ₱3,150.55.
+      expect(
+        find.descendant(of: table, matching: find.text('₱46849.45')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('By person'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: table, matching: find.text('Everyone')),
+        findsOneWidget,
+      );
     });
 
     // Review 5: how it's worked out, the plan table's swipe, the note

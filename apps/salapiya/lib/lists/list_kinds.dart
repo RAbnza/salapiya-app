@@ -164,6 +164,21 @@ const listKinds = <String, ListKind>{
       'notes': 'long',
       'bill': 'ref',
       'position': 'position',
+      // Plans paid over time (R17): where it's bought and when, who it's
+      // for, how it's paid (only admins change `account`, `first`, `months`
+      // and `monthly`) and options of one thing with one final.
+      'store': 'label',
+      'phase': 'label',
+      'person': 'ref',
+      'account': 'ref',
+      'date': 'day',
+      'first': 'day',
+      'months': 'term',
+      'monthly': 'peso',
+      'options': 'ref',
+      'final': 'flag',
+      // The plan's Planned spending line it counts toward (16.5 review).
+      'line': 'ref',
     },
   ),
   'groupTasks': ListKind(
@@ -205,6 +220,11 @@ const listKinds = <String, ListKind>{
       // Who keeps the plan's money and how it's split between them (R13).
       'keepers': 'shares',
       'keeperMode': 'enum:equal|exact|percent',
+      // Plans paid over time (R17): Month 0, and budgets for Everyone's
+      // items and each person's.
+      'start': 'day',
+      'budget': 'peso',
+      'budgets': 'shares',
     },
     item: {'name': 'name', 'amount': 'peso', 'position': 'position'},
   ),
@@ -214,6 +234,34 @@ const listKinds = <String, ListKind>{
     scopes: {'group'},
     list: {'plan': 'ref'},
     item: {'amount': 'peso', 'date': 'date', 'notes': 'label'},
+  ),
+  // A plan's payment account or its loan (R17): the account is admins'; its
+  // items are the months ticked Paid, by an admin, a keeper or the holder.
+  'groupPlanAccount': ListKind(
+    scopes: {'group'},
+    tick: true,
+    list: {
+      'plan': 'ref',
+      'type': 'enum:cash|card|later|installment|loan',
+      'name': 'label',
+      'holder': 'ref',
+      'months': 'term',
+      'budget': 'peso',
+      'amount': 'peso',
+      'received': 'day',
+      'first': 'day',
+      'monthly': 'peso',
+      'split': 'enum:equal|shares',
+      'keeper': 'ref',
+    },
+    item: {'month': 'date', 'bill': 'ref'},
+  ),
+  // Each person's pledge month table (R17): a list per plan, an item per
+  // person, written by that person or an admin.
+  'groupPlanPledge': ListKind(
+    scopes: {'group'},
+    list: {'plan': 'ref'},
+    item: {'person': 'ref', 'schedule': 'schedule'},
   ),
   // Polls & Questions (Simpler groups, R12). A poll's items are its options,
   // each person's votes and the change rows the server writes; `round` is the
@@ -307,6 +355,10 @@ final _meal = RegExp(
 final _share = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}=(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$',
 );
+final _term = RegExp(r'^([1-9]|[1-9][0-9]|1[01][0-9]|120)$');
+final _scheduleEntry = RegExp(
+  r'^([0-9]{4})-(0[1-9]|1[0-2])=((0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?)$',
+);
 final _urlStart = RegExp(r'^https?://[^/@ \t\n\v\f\r]+');
 final _urlUser = RegExp(r'^https?://[^/]*@');
 final _space = RegExp(r'[ \t\n\v\f\r]');
@@ -371,6 +423,10 @@ bool listValueOk(String format, String x) {
       return x.isEmpty || _dayOfPeriod.hasMatch(x);
     case 'files':
       return filesValueOk(x);
+    case 'term':
+      return x.isEmpty || _term.hasMatch(x);
+    case 'schedule':
+      return scheduleValueOk(x);
     case 'urls' || 'tags' || 'days' || 'meals' || 'shares':
       if (x.isEmpty) return true;
       final parts = x.split(format == 'urls' ? '\n' : ',');
@@ -454,3 +510,24 @@ bool filesValueOk(String x) {
 final _file = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:png|pdf)\|([1-9][0-9]{0,6})\|([^|\x00-\x1f\x7f]+)$',
 );
+
+/// A pledge's month table (R17): up to 120 `YYYY-MM=amount`, comma-separated,
+/// months increasing between 1900 and 2200, each amount a peso above zero.
+/// The server checks the same.
+bool scheduleValueOk(String x) {
+  if (x.isEmpty) return true;
+  if (_chars(x) > 2000) return false;
+  final parts = x.split(',');
+  if (parts.length > 120) return false;
+  var prev = '';
+  for (final part in parts) {
+    final m = _scheduleEntry.firstMatch(part);
+    if (m == null) return false;
+    final year = m.group(1)!, month = part.substring(0, 7);
+    if (year.compareTo('1900') < 0 || year.compareTo('2200') > 0) return false;
+    if (month.compareTo(prev) <= 0) return false;
+    if (!RegExp(r'[1-9]').hasMatch(m.group(3)!)) return false;
+    prev = month;
+  }
+  return true;
+}

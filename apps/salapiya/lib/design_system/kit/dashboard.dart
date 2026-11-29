@@ -1079,6 +1079,7 @@ class AdaptiveRow extends StatelessWidget {
     this.onTap,
     this.narrowBelow = rowBase,
     this.amountUp = false,
+    this.amountBelow = false,
     this.status,
     this.statusColor,
   });
@@ -1099,6 +1100,11 @@ class AdaptiveRow extends StatelessWidget {
   /// be left too narrow beside it (large text).
   final bool amountUp;
 
+  /// A phone's three-line row (16.5 review): the title, the details, then
+  /// the amount on its own line at the text's start, so it never runs
+  /// under the text or squeezes it.
+  final bool amountBelow;
+
   /// See `ListRow.status`.
   final String? status;
   final Color? statusColor;
@@ -1115,6 +1121,20 @@ class AdaptiveRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      if (amountBelow && trailing != null) {
+        return ListRow(
+          title: title,
+          subtitle: subtitle,
+          status: this.status,
+          statusColor: statusColor,
+          leading: leading,
+          avatar: avatar,
+          trailing: trailing,
+          stackTrailing: true,
+          trailingStart: true,
+          onTap: onTap,
+        );
+      }
       if (amountUp) return _amountUp(context, box.maxWidth);
       final status = pill ?? (trailing is StatusPill ? trailing : null);
       final rest = identical(status, trailing) ? null : trailing;
@@ -1667,18 +1687,36 @@ class RowMenu extends StatelessWidget {
   );
 }
 
-/// A narrow row with a [RowMenu] after it, or the same space empty.
+/// A narrow row with a [RowMenu] after it, or the same space empty. On a
+/// phone (16.5 review) the menu takes the chevron's place instead, through
+/// [RowEnd], and a row without one keeps its chevron there: one end slot, so
+/// every amount lines up and keeps its room beside the text.
 class RowWithMenu extends StatelessWidget {
   const RowWithMenu({super.key, required this.row, this.menu});
   final Widget row;
   final Widget? menu;
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(child: row),
-      menu ?? const SizedBox(width: RowMenu.slot),
-    ],
-  );
+  Widget build(BuildContext context) {
+    if (!isDesktop(context)) {
+      return menu == null ? row : RowEnd(end: menu!, child: row);
+    }
+    return Row(
+      children: [
+        Expanded(child: row),
+        menu ?? const SizedBox(width: RowMenu.slot),
+      ],
+    );
+  }
+}
+
+/// What a [ListRow] below shows in its chevron's place: a phone row's ⋯.
+class RowEnd extends InheritedWidget {
+  const RowEnd({super.key, required this.end, required super.child});
+  final Widget end;
+  static Widget? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<RowEnd>()?.end;
+  @override
+  bool updateShouldNotify(RowEnd old) => old.end != end;
 }
 
 /// One fact on a details card: its label, then its value on the same line,

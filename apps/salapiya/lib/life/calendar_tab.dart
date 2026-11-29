@@ -501,7 +501,7 @@ class LifeCalendarTab extends StatelessWidget {
     ];
     final money = calendar.late.length - own.length;
     if (own.isEmpty && money == 0) return null;
-    final shell = ShellNavigation.maybeOf(context);
+    final shell = ShellNavigation.read(context);
     return LifeRowsCard(
       key: const ValueKey('life-overdue-card'),
       title: 'Overdue',

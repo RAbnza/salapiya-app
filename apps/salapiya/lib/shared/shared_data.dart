@@ -860,6 +860,15 @@ class PaymentChoices {
       notRight;
 }
 
+/// Logged by the one who got it for a registered member (16.5 review):
+/// confirmed at once, and its sender may dispute it.
+bool loggedByRecipient(Map<String, dynamic> s) {
+  final events = (s['events'] as List?) ?? const [];
+  return events.isNotEmpty &&
+      events.first is Map &&
+      (events.first as Map)['loggedBy'] == 'recipient';
+}
+
 /// [now] is for tests; the app uses [sharedNow].
 PaymentChoices paymentChoices(
   SharedGroup g,
@@ -882,7 +891,13 @@ PaymentChoices paymentChoices(
       reported != null && !reported.add(senderWait).isAfter(now ?? sharedNow());
   return PaymentChoices(
     confirm: answers && state == 'pending',
-    dispute: answers && state == 'pending',
+    // A payment its recipient logged for me (16.5 review): mine to dispute.
+    dispute:
+        (answers && state == 'pending') ||
+        (me != null &&
+            sender == me &&
+            loggedByRecipient(s) &&
+            (state == 'pending' || state == 'confirmed')),
     // "That's not right" answers one confirmed for them instead.
     undo: answers && state == 'confirmed' && !followUp,
     cancel:

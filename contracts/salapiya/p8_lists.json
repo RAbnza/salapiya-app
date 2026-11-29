@@ -28,7 +28,7 @@
     },
     "groupList": {
       "list": {"name": "Renovation wishlist", "notes": "", "plan": ""},
-      "item": {"name": "Refrigerator", "amount": "1", "unit": "pc", "price": "45999", "link": "https://example.com/fridge", "handler": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22", "status": "toBuy", "priority": "high", "notes": "", "bill": "", "position": "0"}
+      "item": {"name": "Refrigerator", "amount": "1", "unit": "pc", "price": "45999", "link": "https://example.com/fridge", "handler": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22", "status": "toBuy", "priority": "high", "notes": "", "bill": "", "position": "0", "store": "IKEA", "phase": "Post-move essentials", "person": "", "account": "", "date": "2026-11-27", "first": "", "months": "", "monthly": "", "options": "", "final": "false", "line": ""}
     },
     "groupTasks": {
       "list": {"name": "Tasks"},
@@ -39,12 +39,20 @@
       "item": {"title": "Contractor", "text": "Mang Jun, 0917 000 0000", "links": "https://example.com/a\nhttps://example.com/b", "pinned": "true", "files": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f30.png|20480|gate.png\n6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f31.pdf|102400|Quote.pdf"}
     },
     "groupPlan": {
-      "list": {"name": "Renovation", "target": "500000", "shareMode": "equal", "shares": "", "notes": "", "keepers": "", "keeperMode": "equal"},
+      "list": {"name": "Renovation", "target": "500000", "shareMode": "equal", "shares": "", "notes": "", "keepers": "", "keeperMode": "equal", "start": "2026-11-01", "budget": "150000", "budgets": ""},
       "item": {"name": "Materials", "amount": "200000", "position": "0"}
     },
     "groupPlanOwn": {
       "list": {"plan": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f40"},
       "item": {"amount": "3333.33", "date": "2026-11-20", "notes": ""}
+    },
+    "groupPlanAccount": {
+      "list": {"plan": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f40", "type": "loan", "name": "SB Ready Cash Loan", "holder": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22", "months": "24", "budget": "", "amount": "80000", "received": "2026-11-01", "first": "2026-12-01", "monthly": "4133.32", "split": "equal", "keeper": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f23"},
+      "item": {"month": "2026-12-01", "bill": ""}
+    },
+    "groupPlanPledge": {
+      "list": {"plan": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f40"},
+      "item": {"person": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22", "schedule": "2026-11=40000,2027-01=4000,2027-02=4000"}
     },
     "groupPoll": {
       "list": {"name": "Where do we hold the party?", "details": "", "multi": "false", "shown": "true", "closes": "2026-11-30", "round": "1", "files": ""},
@@ -172,6 +180,39 @@
     {"kind": "groupQuestion", "target": "list", "set": {"answer": "first reply"}, "ok": false},
     {"kind": "groupQuestion", "target": "item", "set": {"type": "change", "what": "reply", "about": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f27"}, "ok": true},
     {"kind": "groupQuestion", "target": "item", "set": {"what": "closed"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"months": "120", "monthly": "1"}, "ok": true},
+    {"kind": "groupList", "target": "item", "set": {"months": "121"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"line": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f42"}, "ok": true},
+    {"kind": "groupList", "target": "item", "set": {"line": "Food"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"line": null}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"months": "0"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"months": "012"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"account": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f41", "months": "3", "monthly": "2999.67", "first": "2027-02-01", "date": ""}, "ok": true},
+    {"kind": "groupList", "target": "item", "set": {"final": ""}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"person": "Rency"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"phase": " Moving day"}, "ok": false},
+    {"kind": "groupList", "target": "item", "set": {"account": null}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"start": "2026-11-31"}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"budgets": "6f2b1a0c-3d4e-4f50-8a61-7b8c9d0e1f22=50000"}, "ok": true},
+    {"kind": "groupPlan", "target": "list", "set": {"budget": "-1"}, "ok": false},
+    {"kind": "groupPlan", "target": "list", "set": {"start": null}, "ok": false},
+    {"kind": "groupPlanAccount", "target": "list", "set": {"type": "cash", "name": "", "holder": "", "months": "", "amount": "", "received": "", "first": "", "monthly": "", "keeper": ""}, "ok": true},
+    {"kind": "groupPlanAccount", "target": "list", "set": {"type": "wallet"}, "ok": false},
+    {"kind": "groupPlanAccount", "target": "list", "set": {"split": ""}, "ok": false},
+    {"kind": "groupPlanAccount", "target": "list", "set": {"months": "200"}, "ok": false},
+    {"kind": "groupPlanAccount", "target": "item", "set": {"month": ""}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": ""}, "ok": true},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=58000.50"}, "ok": true},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-12=1,2026-11=1"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=1,2026-11=1"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=0"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=0.00"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-13=1"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "1899-12=1"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=1.234"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11=1,"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "item", "set": {"schedule": "2026-11 =1"}, "ok": false},
+    {"kind": "groupPlanPledge", "target": "list", "set": {"plan": ""}, "ok": true},
     {"kind": "unknown", "target": "list", "set": {}, "ok": false}
   ]
 }

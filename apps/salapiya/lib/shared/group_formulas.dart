@@ -396,3 +396,78 @@ FormulaLine countFormula({
   result: '$result',
   why: why,
 );
+
+// Plans paid over time (R17).
+
+/// Payment accounts: each account's month is its items' monthly payments
+/// added up; a loan's is its monthly payment.
+List<FormulaLine> accountFormulas(
+  Money a,
+  String month,
+  List<(String name, List<BigInt> parts, BigInt total)> accounts,
+) => [
+  for (final (name, parts, total) in accounts)
+    FormulaLine(
+      name: '$name in $month',
+      formula: 'The monthly payments of its items, as the provider shows each',
+      worked: sumWords(a, parts),
+      result: a(total),
+      why: 'Typed as the app shows them, so the sum can be checked against the provider’s own total for the month. Nothing is worked out from a rate.',
+    ),
+];
+
+/// Budgets: what's left is the budget less the chosen items' prices.
+List<FormulaLine> budgetFormulas(
+  Money a,
+  List<(String name, BigInt? budget, BigInt spent)> lines,
+) => [
+  for (final (name, budget, spent) in lines)
+    if (budget != null)
+      FormulaLine(
+        name: '$name left',
+        formula: 'Budget − the prices of the chosen items',
+        worked: '${a(budget)} − ${a(spent)}',
+        result: a(budget - spent),
+        why: 'Only the chosen option of each thing counts, at its price. Interest and fees aren’t part of a budget.',
+      ),
+];
+
+/// A pledge's months: contributions fill the oldest month first.
+FormulaLine pledgeFormula(
+  Money a, {
+  required BigInt logged,
+  required BigInt due,
+  required int paid,
+  required int months,
+}) => FormulaLine(
+  name: 'Logged',
+  formula: 'Confirmed contributions, filling the oldest month first',
+  worked: '${a(logged)} logged · ${a(due)} due to this month',
+  result: '$paid of $months months paid',
+  why: 'Each peso goes to the oldest month still open, so paying late or ahead lands where you’d expect.',
+);
+
+/// The monthly report's last rows for one month.
+List<FormulaLine> reportFormulas(
+  Money a, {
+  required String month,
+  required BigInt moneyIn,
+  required BigInt expense,
+  required BigInt before,
+  required BigInt running,
+}) => [
+  FormulaLine(
+    name: 'Remaining balance, $month',
+    formula: 'Money in − Total expense, this month on its own',
+    worked: '${a(moneyIn)} − ${a(expense)}',
+    result: a(moneyIn - expense),
+    why: 'What the month adds or takes, before any month before it.',
+  ),
+  FormulaLine(
+    name: 'Running balance, $month',
+    formula: 'Last month’s running balance + this month’s remaining balance',
+    worked: '${a(before)} ${signedWords(a, moneyIn - expense)}',
+    result: a(running),
+    why: 'Below zero, the keeper is covering the difference until more comes in.',
+  ),
+];

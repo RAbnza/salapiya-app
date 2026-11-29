@@ -10,6 +10,7 @@ import '../local/finance_domain.dart'
 import '../app/demo_routes.dart' show openDemoPage;
 import 'group_files.dart';
 import 'group_plan_data.dart';
+import 'group_plan_money.dart';
 import 'group_plan_spend.dart';
 import 'group_templates.dart';
 import 'group_tools.dart';
@@ -75,6 +76,156 @@ class QuantitySpec extends ToolField {
 class SwitchSpec extends ToolField {
   const SwitchSpec(super.key, super.label, {this.note});
   final String? note;
+}
+
+/// A month (R17), picked as a month and a year and saved as its first day,
+/// with the plan's month number under it when [start] is given. [none] is an
+/// empty choice first ("The month after it's received").
+class MonthSpec extends ToolField {
+  const MonthSpec(super.key, super.label, {this.start, this.none, this.helper});
+  final PlanMonth? start;
+  final String? none, helper;
+}
+
+/// A number of months, 1 to 120 (R17).
+class TermSpec extends ToolField {
+  const TermSpec(super.key, super.label, {this.helper, this.required = false});
+  final String? helper;
+  final bool required;
+}
+
+/// A line worked out from what's typed so far, such as a loan's total and
+/// interest. [watch] names the fields it reads.
+class LiveSpec extends ToolField {
+  const LiveSpec(this.line, {this.watch = const []}) : super('', '');
+  final String? Function(Map<String, String> values) line;
+  final List<String> watch;
+}
+
+/// A month picked as Month and Year (16.5 review): two dropdowns side by
+/// side, saved as the month's first day, and under them which month of the
+/// plan it is ("Month 1 of this plan, which starts in Nov 2026") when the
+/// plan's [start] is given. The number is shown, never picked.
+class MonthYearField extends StatelessWidget {
+  const MonthYearField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.start,
+    this.none,
+    this.helper,
+  });
+  final String label;
+
+  /// A month's first day ("2026-11-01"), or empty for [none].
+  final String value;
+  final ValueChanged<String> onChanged;
+  final PlanMonth? start;
+  final String? none, helper;
+
+  static const names = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final picked = PlanMonth.parse(value);
+    final base = start ?? PlanMonth.of(DateTime.now());
+    final shown = picked ?? (none == null ? base : null);
+    final year = shown?.year ?? base.year;
+    final low = (year < base.year ? year : base.year) - 2;
+    final high = (year > base.year ? year : base.year) + 6;
+    final line = [
+      if (shown != null && start != null)
+        shown - start! < 0
+            ? '${start! - shown} ${start! - shown == 1 ? 'month' : 'months'} before this plan starts, in ${start!.label}.'
+            : '${monthNumber(shown, start!)} of this plan, which starts in ${start!.label}.',
+      ?helper,
+    ].join(' ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: OptionPicker<String>(
+                key: key == null
+                    ? null
+                    : ValueKey('${(key as ValueKey).value}-month'),
+                label: label,
+                style: PickerStyle.dropdown,
+                chosenLine: false,
+                value: shown == null ? '' : '${shown.month}',
+                options: [
+                  if (none != null) PickerOption(value: '', label: none!),
+                  for (var i = 1; i <= 12; i++)
+                    PickerOption(value: '$i', label: names[i - 1]),
+                ],
+                onChanged: (v) => onChanged(
+                  v.isEmpty ? '' : PlanMonth(year, int.parse(v)).day,
+                ),
+              ),
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              flex: 2,
+              child: OptionPicker<String>(
+                key: key == null
+                    ? null
+                    : ValueKey('${(key as ValueKey).value}-year'),
+                label: 'Year',
+                style: PickerStyle.dropdown,
+                chosenLine: false,
+                value: '$year',
+                disabledReason: shown == null ? 'Choose a month first.' : null,
+                options: [
+                  for (var y = low; y <= high; y++)
+                    PickerOption(value: '$y', label: '$y'),
+                ],
+                onChanged: shown == null
+                    ? null
+                    : (v) =>
+                          onChanged(PlanMonth(int.parse(v), shown.month).day),
+              ),
+            ),
+          ],
+        ),
+        if (line.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.helperGap),
+            child: Text(
+              line,
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Fields shown only while [when] holds for what's chosen so far (R17: an
+/// item's months once it's paid on an account).
+class WhenSpec extends ToolField {
+  const WhenSpec(this.when, this.fields) : super('', '');
+  final bool Function(Map<String, String> values) when;
+  final List<ToolField> fields;
 }
 
 /// Fields most people skip, closed until asked for.
@@ -164,15 +315,20 @@ class _ToolFormState extends State<_ToolForm> {
 
   void problem(String message) => setState(() => overall = message);
 
-  Iterable<ToolField> get all sync* {
-    for (final f in widget.fields) {
+  Iterable<ToolField> get all => _flat(widget.fields);
+  Iterable<ToolField> _flat(List<ToolField> fields) sync* {
+    for (final f in fields) {
       if (f is MoreSpec) {
-        yield* f.fields;
+        yield* _flat(f.fields);
+      } else if (f is WhenSpec) {
+        if (shown(f)) yield* _flat(f.fields);
       } else {
         yield f;
       }
     }
   }
+
+  bool shown(ToolField f) => f is! WhenSpec || f.when(values);
 
   /// Reads the fields, checks them, and saves. Says whether to close.
   Future<bool> save() async {
@@ -214,6 +370,17 @@ class _ToolFormState extends State<_ToolForm> {
       }
       if (f is QuantitySpec && v.isNotEmpty && quantityMilli(v) == null) {
         errors['amount'] = 'Enter an amount like 1.5, up to three decimals.';
+      }
+      if (f is MonthSpec && v.isEmpty && f.none == null) {
+        values[f.key] = (f.start ?? PlanMonth.of(DateTime.now())).day;
+      }
+      if (f is TermSpec) {
+        final n = int.tryParse(v);
+        if (v.isEmpty) {
+          if (f.required) errors[f.key] = 'Enter how many months.';
+        } else if (n == null || n < 1 || n > 120 || '$n' != v) {
+          errors[f.key] = 'Enter a number of months from 1 to 120.';
+        }
       }
     }
     if (errors.isNotEmpty) {
@@ -274,6 +441,36 @@ class _ToolFormState extends State<_ToolForm> {
       ],
       onChanged: (v) => setState(() => values[f.key] = v),
     ),
+    MonthSpec() => MonthYearField(
+      key: ValueKey('tool-${f.key}'),
+      label: f.label,
+      value: values[f.key] ?? '',
+      start: f.start,
+      none: f.none,
+      helper: f.helper,
+      onChanged: (v) => setState(() => values[f.key] = v),
+    ),
+    TermSpec() => HelpTextField(
+      key: ValueKey('tool-${f.key}'),
+      label: f.label,
+      controller: controller(f.key),
+      required: f.required,
+      keyboardType: TextInputType.number,
+      helper: f.helper,
+      errorText: errors[f.key],
+    ),
+    LiveSpec() => ListenableBuilder(
+      listenable: Listenable.merge([for (final k in f.watch) controller(k)]),
+      builder: (context, _) {
+        final line = f.line({
+          ...values,
+          for (final k in f.watch) k: controller(k).text.trim(),
+        });
+        return line == null
+            ? const SizedBox.shrink()
+            : InlineNotice(line, key: const ValueKey('tool-live'));
+      },
+    ),
     QuantitySpec() => QuantityField(
       key: const ValueKey('tool-amount'),
       amount: controller('amount'),
@@ -289,10 +486,21 @@ class _ToolFormState extends State<_ToolForm> {
       onChanged: (on) => setState(() => values[f.key] = '$on'),
     ),
     MoreSpec() => FormMoreDetails(
-      open: f.open || f.fields.any((x) => errors.containsKey(x.key)),
+      open: f.open || _flat(f.fields).any((x) => errors.containsKey(x.key)),
       children: [
-        for (final x in f.fields) ...[
-          SizedBox(height: CompactForm.fieldGap(context)),
+        for (final x in f.fields)
+          if (shown(x)) ...[
+            SizedBox(height: CompactForm.fieldGap(context)),
+            field(x),
+          ],
+      ],
+    ),
+    WhenSpec() => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, x) in f.fields.indexed) ...[
+          if (i > 0) SizedBox(height: CompactForm.fieldGap(context)),
           field(x),
         ],
       ],
@@ -309,10 +517,11 @@ class _ToolFormState extends State<_ToolForm> {
           InlineNotice(overall!, tone: NoticeTone.error, live: true),
           SizedBox(height: CompactForm.fieldGap(context)),
         ],
-        for (final (i, f) in widget.fields.indexed) ...[
-          if (i > 0) SizedBox(height: CompactForm.fieldGap(context)),
-          field(f),
-        ],
+        for (final (i, f) in widget.fields.indexed)
+          if (shown(f)) ...[
+            if (i > 0) SizedBox(height: CompactForm.fieldGap(context)),
+            field(f),
+          ],
       ],
     ),
   );
@@ -416,11 +625,60 @@ class GroupToolFlows {
   }) {
     final f = item?.fields ?? const <String, String>{};
     final mayDelete = item != null && rights.owns(item.createdBy);
+    // On a plan's list (R17): where it's bought, its phase, who it's for,
+    // options of one thing, and for admins how it's paid.
+    final planDoc = l.plan.isEmpty ? null : tools.doc(l.plan);
+    final plan = planDoc == null
+        ? null
+        : GroupPlan(planDoc, tools.items(planDoc.id));
+    final start =
+        PlanMonth.parse(plan?.start ?? '') ?? PlanMonth.of(DateTime.now());
+    final accounts = plan == null
+        ? const <PlanAccount>[]
+        : [
+            for (final d in tools.planAccounts(plan.id))
+              if (PlanAccount(d, const []) case final a when !a.cash && !a.loan)
+                a,
+          ];
+    final phases = <String>{
+      for (final x in tools.things)
+        if (plan != null && x.plan == plan.id)
+          for (final i in x.items)
+            if ((i.fields['phase'] ?? '').isNotEmpty) i.fields['phase']!,
+    };
+    final self = item?.id ?? '';
+    final others = {
+      '': 'Not an option',
+      if ((f['options'] ?? '') == self && self.isNotEmpty)
+        self: 'Has options: this is the first',
+      for (final i in l.items)
+        if (i.id != self) i.id: i.title,
+    };
+    final optionOf = (f['options'] ?? '').isEmpty
+        ? ''
+        : others.containsKey(f['options'])
+        ? f['options']!
+        : l.items
+                  .where(
+                    (i) => i.id != self && i.fields['options'] == f['options'],
+                  )
+                  .firstOrNull
+                  ?.id ??
+              '';
+    String accountLabel(PlanAccount a) => [
+      a.name.isEmpty ? a.type.label : a.name,
+      if (a.holder.isNotEmpty) personLabel(group, a.holder, me),
+    ].join(' · ');
+    final amount = source.amount;
     return showToolForm(
       context,
       title: item == null ? 'Add to ${l.name}' : 'Edit item',
       saveLabel: item == null ? 'Add item' : 'Save item',
-      values: thingFields({...f, 'status': f['status'] ?? 'toBuy'}),
+      values: thingFields({
+        ...f,
+        'status': f['status'] ?? 'toBuy',
+        'options': optionOf,
+      }),
       fields: [
         const TextSpec(
           'name',
@@ -447,14 +705,147 @@ class GroupToolFlows {
             'normal': 'Medium',
             'low': 'Low',
           }),
+          if (plan != null) ...[
+            const TextSpec('store', 'Store', hint: 'Example: IKEA'),
+            TextSpec(
+              'phase',
+              'Phase',
+              hint: 'Example: Moving day',
+              helper: phases.isEmpty
+                  ? 'Optional. Groups items by when they’re needed.'
+                  : 'In this plan: ${(phases.toList()..sort()).join(', ')}.',
+            ),
+            PickSpec(
+              'person',
+              'For',
+              people('Everyone'),
+              helper: 'An item for one person counts toward their budget, not the group’s totals.',
+            ),
+            const DateSpec(
+              'date',
+              'Bought on',
+              helper: 'Or when it’s planned. Cash counts in this month.',
+            ),
+            if (plan.lines.isNotEmpty)
+              PickSpec(
+                'line',
+                'Planned spending',
+                {
+                  '': 'Not on a line',
+                  for (final x in plan.lines) x.id: x.title,
+                },
+                helper: 'Counts its price toward this line in Budgets.',
+              ),
+            PickSpec(
+              'options',
+              'Option of',
+              others,
+              helper:
+                  'Compare several for one thing; only the chosen one counts.',
+            ),
+            WhenSpec((v) => (v['options'] ?? '').isNotEmpty, const [
+              SwitchSpec('final', 'The one we chose'),
+            ]),
+            if (rights.admin) ...[
+              PickSpec('account', 'How it’s paid', {
+                '': 'Cash (the plan’s money)',
+                for (final a in accounts) a.id: accountLabel(a),
+              }),
+              WhenSpec((v) => (v['account'] ?? '').isNotEmpty, [
+                const TermSpec(
+                  'months',
+                  'Months',
+                  helper: 'Empty for one payment, the month after.',
+                ),
+                MonthSpec(
+                  'first',
+                  'First payment',
+                  start: start,
+                  none: 'The month after it’s bought',
+                ),
+                const AmountSpec(
+                  'monthly',
+                  'Monthly payment',
+                  helper: 'As the provider’s app shows it.',
+                ),
+                LiveSpec(watch: const ['price', 'amount', 'months', 'monthly'], (
+                  v,
+                ) {
+                  final i = PlanItem.of(thingFields(v), start: start);
+                  final total = i.total, extra = i.extra;
+                  if (total == null || !i.overTime) return null;
+                  if (source.hidden) return 'The total shows here.';
+                  return [
+                    'Total ${amount(total)}',
+                    if (extra != null && extra != BigInt.zero)
+                      i.rounding
+                          ? 'Rounding ${extra.isNegative ? '−' : '+'}${amount(extra.abs())}'
+                          : 'Interest and fees ${amount(extra)}',
+                    if (extra == BigInt.zero) 'No interest',
+                  ].join(' · ');
+                }),
+              ]),
+            ],
+          ],
           const TextSpec('notes', 'Notes', lines: 3),
         ]),
       ],
-      onSave: (v) => tools.saveItem(
-        l.id,
-        thingFields({...f, ...v, 'name': cleanName(v['name']!)}),
-        was: item,
-      ),
+      onSave: (v) async {
+        final next = {...f, ...v, 'name': cleanName(v['name']!)};
+        final acct = accounts
+            .where((a) => a.id == (next['account'] ?? ''))
+            .firstOrNull;
+        if (acct == null) {
+          if (rights.admin) {
+            next['months'] = next['monthly'] = next['first'] = '';
+            next['account'] = '';
+          }
+        } else {
+          if ((next['months'] ?? '').isEmpty && acct.months != null) {
+            next['months'] = '${acct.months}';
+          }
+          if ((next['months'] ?? '').isNotEmpty &&
+              (next['monthly'] ?? '').isEmpty) {
+            throw const LocalRuleException(
+              'Enter the monthly payment as the provider’s app shows it.',
+            );
+          }
+        }
+        // Options of one thing share the first one's id; only one is final.
+        final pick = next['options'] ?? '';
+        if (pick.isNotEmpty && pick != self) {
+          final first = l.items.where((i) => i.id == pick).firstOrNull;
+          final key = first == null
+              ? pick
+              : (first.fields['options'] ?? '').isEmpty
+              ? first.id
+              : first.fields['options']!;
+          next['options'] = key;
+          if (first != null && (first.fields['options'] ?? '').isEmpty) {
+            await tools.saveItem(
+              l.id,
+              thingFields({...first.fields, 'options': key}),
+              was: first,
+            );
+          }
+        }
+        if ((next['options'] ?? '').isEmpty) next['final'] = 'false';
+        final saved = await tools.saveItem(l.id, thingFields(next), was: item);
+        if (next['final'] == 'true') {
+          final now = tools.things.where((x) => x.id == l.id).firstOrNull;
+          for (final o in now?.items ?? const <ListItem>[]) {
+            if (o.id != saved &&
+                o.fields['options'] == next['options'] &&
+                o.fields['final'] == 'true') {
+              await tools.saveItem(
+                l.id,
+                thingFields({...o.fields, 'final': 'false'}),
+                was: o,
+              );
+            }
+          }
+        }
+      },
       onDelete: mayDelete ? () => tools.deleteItem(item) : null,
       deleteLabel: 'Delete item',
     );
@@ -542,6 +933,7 @@ class GroupToolFlows {
     String name = '',
     BigInt? total,
     ValueChanged<String>? onSaved,
+    bool asItem = false,
   }) => openDemoPage<void>(
     context,
     PlanSpendForm(
@@ -551,6 +943,7 @@ class GroupToolFlows {
       name: name,
       total: total,
       onSaved: onSaved,
+      asItem: asItem,
     ),
     'shared/editor',
     title: PlanSpendForm.title,
@@ -772,32 +1165,30 @@ class GroupToolFlows {
   }
 
   /// Planned spending: a line of the plan (Food, Venue): admins only.
-  Future<void> line(BuildContext context, GroupPlan p, {ListItem? line}) =>
-      showToolForm(
-        context,
-        title: line == null ? 'Add to planned spending' : 'Edit planned spending',
-        values: {
-          'name': line?.fields['name'] ?? '',
-          'amount': line?.fields['amount'] ?? '',
-          'position': line?.fields['position'] ?? '${p.lines.length}',
-        },
-        fields: const [
-          TextSpec(
-            'name',
-            'What it’s for',
-            required: true,
-            hint: 'Example: food',
-          ),
-          AmountSpec('amount', 'Planned amount'),
-        ],
-        onSave: (v) => tools.saveItem(p.id, {
-          'name': cleanName(v['name']!),
-          'amount': v['amount']!,
-          'position': v['position']!,
-        }, was: line),
-        onDelete: line == null ? null : () => tools.deleteItem(line),
-        deleteLabel: 'Delete',
-      );
+  Future<void> line(
+    BuildContext context,
+    GroupPlan p, {
+    ListItem? line,
+  }) => showToolForm(
+    context,
+    title: line == null ? 'Add to planned spending' : 'Edit planned spending',
+    values: {
+      'name': line?.fields['name'] ?? '',
+      'amount': line?.fields['amount'] ?? '',
+      'position': line?.fields['position'] ?? '${p.lines.length}',
+    },
+    fields: const [
+      TextSpec('name', 'What it’s for', required: true, hint: 'Example: food'),
+      AmountSpec('amount', 'Planned amount'),
+    ],
+    onSave: (v) => tools.saveItem(p.id, {
+      'name': cleanName(v['name']!),
+      'amount': v['amount']!,
+      'position': v['position']!,
+    }, was: line),
+    onDelete: line == null ? null : () => tools.deleteItem(line),
+    deleteLabel: 'Delete',
+  );
 
   /// Log a contribution: a payment between members, tagged to the plan.
   Future<void> contribution(BuildContext context, GroupPlan p) =>
@@ -930,12 +1321,7 @@ class GroupToolFlows {
 /// A plan's name, target and shares. Equal works the parts out to the
 /// centavo; Exact and Percentages ask for each person's.
 class _PlanForm extends StatefulWidget {
-  const _PlanForm({
-    super.key,
-    required this.flows,
-    this.plan,
-    this.figures,
-  });
+  const _PlanForm({super.key, required this.flows, this.plan, this.figures});
   final GroupToolFlows flows;
   final GroupPlan? plan;
   final PlanFigures? figures;
@@ -954,6 +1340,9 @@ class _PlanFormState extends State<_PlanForm> {
     text: widget.plan?.doc.fields['notes'] ?? '',
   );
   late ShareMode mode = widget.plan?.mode ?? ShareMode.equal;
+
+  /// Month 0 (R17): the plan's start, or this month for a new plan.
+  late String start = widget.plan?.start ?? PlanMonth.of(DateTime.now()).day;
   late final active = [
     for (final p in group.people.entries)
       if (p.value['active'] == true) p.key,
@@ -1031,9 +1420,7 @@ class _PlanFormState extends State<_PlanForm> {
           'Exact amounts need a target. Choose Equal or Percentages.';
       return null;
     }
-    final amounts = {
-      for (final k in ids) k: typedAmount(keeperParts[k]!.text),
-    };
+    final amounts = {for (final k in ids) k: typedAmount(keeperParts[k]!.text)};
     if (amounts.values.any((v) => v == null || v <= BigInt.zero) ||
         sumMinor(amounts.values.cast<BigInt>()) != t) {
       keepersError = 'The keepers’ amounts need to add up to the target.';
@@ -1109,6 +1496,10 @@ class _PlanFormState extends State<_PlanForm> {
         'notes': notes.text.trim(),
         'keepers': kept,
         'keeperMode': keeperIds.length < 2 ? 'equal' : keeperMode.name,
+        // Plans paid over time (R17): Month 0 and the budgets.
+        'start': start,
+        'budget': widget.plan?.doc.fields['budget'] ?? '',
+        'budgets': widget.plan?.doc.fields['budgets'] ?? '',
       }, was: widget.plan?.doc);
       return true;
     } on LocalRuleException catch (e) {
@@ -1155,6 +1546,14 @@ class _PlanFormState extends State<_PlanForm> {
             controller: notes,
             maxLines: 3,
             helper: 'Optional. What it’s for, where and when.',
+          ),
+          gap,
+          MonthYearField(
+            key: const ValueKey('plan-start'),
+            label: 'Starts in',
+            value: start,
+            helper: 'Month 0 of the monthly report, when things are paid over time.',
+            onChanged: (v) => setState(() => start = v),
           ),
           gap,
           AmountField(
@@ -1360,7 +1759,10 @@ class _NewListFormState extends State<_NewListForm> {
       if (kind == 'grocery') {
         await flows.tools.saveList(
           'grocery',
-          groceryListFields(name: cleanName(name.text), notes: notes.text.trim()),
+          groceryListFields(
+            name: cleanName(name.text),
+            notes: notes.text.trim(),
+          ),
         );
       } else {
         await flows.tools.saveList('groupList', {

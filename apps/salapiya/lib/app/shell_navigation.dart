@@ -106,6 +106,13 @@ class ShellNavigation extends ChangeNotifier {
       ?.notifier;
   static ShellNavigation of(BuildContext context) => maybeOf(context)!;
 
+  /// The same, for something that only acts on it (a tap that opens a
+  /// page): it doesn't rebuild the caller each time a page opens, which a
+  /// big plan's report showed as lag on Windows (16.5 review).
+  static ShellNavigation? read(BuildContext context) => context
+      .getInheritedWidgetOfExactType<ShellNavigationScope>()
+      ?.notifier;
+
   /// Sections call this from their tab control. Does nothing outside the
   /// shell, so screens still work on their own in tests.
   static void reportTab(BuildContext context, String tab) => context

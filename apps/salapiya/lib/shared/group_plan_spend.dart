@@ -5,6 +5,7 @@ import '../finance/debt_cards.dart' show civilDay;
 import '../finance/form_mechanics.dart';
 import '../local/finance_domain.dart';
 import 'group_plan_data.dart';
+import 'group_tools.dart';
 import 'shared_bill_form.dart';
 import 'shared_cards.dart' show SharedMoneyTable;
 import 'shared_data.dart';
@@ -26,12 +27,18 @@ class PlanSpendForm extends StatefulWidget {
     this.name = '',
     this.total,
     this.onSaved,
+    this.asItem = false,
   });
   final SharedHub hub;
   final SharedGroup group;
   final GroupPlan plan;
   final String name;
   final BigInt? total;
+
+  /// From Progress (16.5 review): what's bought also becomes an item on one
+  /// of the plan's lists, already Bought and linked to the expense, so its
+  /// line, store and phase count like any other item's.
+  final bool asItem;
 
   /// With the bill's id, once it's saved: list items mark themselves bought.
   final ValueChanged<String>? onSaved;
@@ -74,7 +81,53 @@ class _PlanSpendFormState extends State<PlanSpendForm>
     'total': widget.total == null ? '' : phpDecimal(widget.total!),
     'payer': payers.contains(me) ? me! : (payers.firstOrNull ?? ''),
     'date': source.today,
+    'list': lists.firstOrNull?.id ?? '',
+    'line': '',
+    'store': '',
+    'phase': '',
   };
+
+  GroupToolsSource get tools => hub.toolsFor(group);
+
+  /// The plan's open lists, for the item it becomes.
+  late final List<ThingsList> lists = [
+    for (final l in tools.things)
+      if (l.plan == widget.plan.id && !l.archived) l,
+  ];
+
+  /// The plan's Planned spending lines.
+  late final lines = [
+    for (final l in tools.items(widget.plan.id))
+      if (!l.deleted && !l.archived) l,
+  ];
+
+  String listName(String id) =>
+      lists.where((l) => l.id == id).firstOrNull?.name ?? 'A new list, Bought';
+
+  /// Adds the item, Bought and linked to [bill], making a list if the plan
+  /// has none.
+  Future<void> addItem(String bill) async {
+    final list = values['list']!.isNotEmpty
+        ? values['list']!
+        : await tools.saveList('groupList', {
+            'name': 'Bought',
+            'notes': '',
+            'plan': widget.plan.id,
+          });
+    await tools.saveItem(
+      list,
+      thingFields({
+        'name': answer('name'),
+        'price': phpDecimal(total!),
+        'status': 'bought',
+        'bill': bill,
+        'date': civilDate(values['date']!).substring(0, 10),
+        'line': values['line'] ?? '',
+        'store': answer('store'),
+        'phase': answer('phase'),
+      }),
+    );
+  }
 
   @override
   Map<String, dynamic> get draftData => {
@@ -126,6 +179,13 @@ class _PlanSpendFormState extends State<PlanSpendForm>
   @override
   Future<void> send() async {
     await super.send();
+    if (saved && widget.asItem) {
+      try {
+        await addItem(id);
+      } on LocalRuleException {
+        // The expense is saved; the item can be added on the list.
+      }
+    }
     if (saved) widget.onSaved?.call(id);
   }
 
@@ -149,6 +209,19 @@ class _PlanSpendFormState extends State<PlanSpendForm>
         required: true,
       ),
       dateInput('date', 'Date', required: true),
+      if (widget.asItem) ...[
+        pickInput('list', 'Goes on the list', {
+          for (final l in lists) l.id: l.name,
+          '': 'A new list, Bought',
+        }, helper: 'It\u2019s added there, already bought.'),
+        if (lines.isNotEmpty)
+          pickInput('line', 'Planned spending', {
+            '': 'Not on a line',
+            for (final l in lines) l.id: l.title,
+          }),
+        textInput('store', 'Store'),
+        textInput('phase', 'Phase'),
+      ],
       Padding(
         padding: gapAbove(),
         child: InlineNotice(
@@ -172,6 +245,15 @@ class _PlanSpendFormState extends State<PlanSpendForm>
         FactRow('Paid by', who(values['payer']!)),
         FactRow('Date', civilDay(values['date']!)),
         FactRow('Part of a plan', widget.plan.name),
+        if (widget.asItem) ...[
+          FactRow('Goes on the list', listName(values['list'] ?? '')),
+          if ((values['line'] ?? '').isNotEmpty)
+            FactRow(
+              'Planned spending',
+              lines.where((l) => l.id == values['line']).firstOrNull?.title ??
+                  '',
+            ),
+        ],
         SizedBox(height: CompactForm.fieldGap(context)),
         SharedMoneyTable(
           key: const ValueKey('plan-spend-parts'),

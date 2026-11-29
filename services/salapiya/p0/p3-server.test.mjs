@@ -422,7 +422,7 @@ async function list(user,p,group=t){
  const x=(await asUser(user,tx=>tx.query('SELECT public.p8_apply($1,$2) AS r',[randomUUID(),payload]))).rows[0].r;
  assert.equal(x.outcome,'accepted',x.reason);return x;
 }
-const planFields={name:'Renovation',target:'500000',shareMode:'equal',shares:'',notes:'',keepers:'',keeperMode:'equal'};
+const planFields={name:'Renovation',target:'500000',shareMode:'equal',shares:'',notes:'',keepers:'',keeperMode:'equal',start:'',budget:'',budgets:''};
 const rentFields={title:'Rent',amount:'18000',payer:pt,split:'equal',repeat:'monthly',day:'5',category:'',notes:'',start:'2026-11-01',shares:''};
 const cost=(paid,shares)=>({name:'Tiles',date:'2026-11-20',total:String(Object.values(paid).reduce((x,y)=>x+Number(y),0)),paid,shares,method:'exact'});
 let plan,rent;
@@ -509,6 +509,36 @@ test('a plan tag on bills and payments: only this group\'s open plan, kept on a 
  revision=(await space()).bills[bill].revisions.at(-1).id;
  await sure(tv,'correct',{bill,revision,reason:'Amount',...cost({[pu]:'1300'},{[pt]:'650',[pu]:'650'})});
  assert.equal((await space()).bills[bill].revisions.at(-1).plan,plan);
+});
+
+test('a keeper logs a contribution a registered member gave: confirmed at once, and only its sender may dispute it',async()=>{
+ await sure(tu,'role',{participant:pu,admin:false});
+ const plan2=randomUUID();await list(tu,{list:plan2,record:plan2,kind:'groupPlan',fields:planFields});
+ const pay=(sender,recipient,extra={})=>({sender,recipient,date:'2026-11-27',amount:'537777',mode:'custom',acknowledge:true,plan:plan2,...extra});
+ // Bunso (a member) got it from Ate and logs it: confirmed, and says who logged it.
+ const got=randomUUID();
+ await sure(tv,'report',pay(pt,pu),got);
+ let s=(await space()).settlements[got];
+ assert.equal(s.state,'confirmed');
+ assert.deepEqual([s.sender,s.recipient,s.plan],[pt,pu,plan2]);
+ assert.equal(s.events[0].loggedBy,'recipient');assert.equal(s.events[0].actor,tv);assert.equal(s.events.at(-1).state,'confirmed');
+ // Not the recipient and not an admin: refused. Not a contribution: refused.
+ await refused('Sender authority required',tv,'report',pay(pt,pv));
+ const untagged=pay(pt,pu);delete untagged.plan;
+ await refused('Sender authority required',tv,'report',untagged);
+ // The main admin logs one for Bunso to Lola: it waits for Lola's answer.
+ const forLola=randomUUID();
+ await sure(tu,'report',pay(pu,pv),forLola);
+ s=(await space()).settlements[forLola];
+ assert.equal(s.state,'pending');assert.equal(s.events[0].loggedBy,undefined);
+ // Ate, its sender, disputes the one Bunso logged; it leaves balances.
+ await refused('Required text: reason',tu,'resolve',{settlement:got,state:'disputed'});
+ await sure(tu,'resolve',{settlement:got,state:'disputed',reason:'I gave it in December'});
+ assert.equal((await space()).settlements[got].state,'disputed');
+ // A payment its sender logged can't be disputed by its sender.
+ const own=randomUUID();
+ await sure(tu,'report',pay(pt,pu),own);
+ await refused('Recipient authority required',tu,'resolve',{settlement:own,state:'disputed',reason:'Mine'});
 });
 
 test('a repeating bill\'s period takes one bill, and nothing adds itself',async()=>{

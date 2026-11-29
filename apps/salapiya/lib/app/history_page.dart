@@ -255,7 +255,7 @@ void showHistory(
   HistoryScope? scope,
   String query = '',
 }) =>
-    ShellNavigation.maybeOf(context)?.openHistory
+    ShellNavigation.read(context)?.openHistory
         ?.call(part?.label, scope?.label, query);
 
 /// "What did I do?": one list by day, every row labelled by its part, with

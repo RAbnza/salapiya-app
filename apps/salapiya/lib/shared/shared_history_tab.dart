@@ -284,6 +284,8 @@ Widget historyTable(
             if (reason.isNotEmpty) reason,
           ]),
           trailing: figure.isEmpty ? null : MoneyAmount(figure),
+          // Three lines on a phone (16.5 review).
+          amountBelow: true,
           onTap: opens && onRow != null ? tap : null,
         ),
       ),

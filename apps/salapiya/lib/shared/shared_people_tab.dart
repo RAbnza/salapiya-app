@@ -190,6 +190,8 @@ class PeopleCard extends StatelessWidget {
                       details(m),
                     ]),
                     trailing: MoneyAmount(stands(m)),
+                    // Three lines on a phone (16.5 review).
+                    amountBelow: true,
                     onTap: () => onPerson(m.person),
                   ),
                 ),

@@ -503,6 +503,7 @@ class ThingsListPage extends StatelessWidget {
             onAdd: title == 'To buy' && canBill && items.isNotEmpty
                 ? (picked) => flows.addAsExpense(context, l, picked)
                 : null,
+            inPlan: l.plan.isNotEmpty,
           );
       final add = rights.add && !l.archived
           ? OverviewCard(
@@ -819,6 +820,7 @@ class ThingsCard extends StatefulWidget {
     required this.items,
     this.onOpen,
     this.onAdd,
+    this.inPlan = false,
   });
   final String title, caption;
   final SharedGroup group;
@@ -827,6 +829,10 @@ class ThingsCard extends StatefulWidget {
   final List<ListItem> items;
   final ValueChanged<ListItem>? onOpen;
   final ValueChanged<List<ListItem>>? onAdd;
+
+  /// A plan's list (16.5 review): its buttons spend from the plan, and leave
+  /// out what isn't the plan's cash to spend.
+  final bool inPlan;
   @override
   State<ThingsCard> createState() => _ThingsCardState();
 }
@@ -944,11 +950,49 @@ class _ThingsCardState extends State<ThingsCard> {
                 ),
         ),
     ];
-    final chosen = [
+    // On a plan's list only the plan's own cash purchases are spent from
+    // here: an item paid on an account is ticked Paid month by month, an
+    // item for one person is theirs, and an option counts once chosen.
+    bool spendable(ListItem i) =>
+        !widget.inPlan ||
+        ((i.fields['account'] ?? '').isEmpty && thingCounts(i.fields));
+    final open = [
       for (final i in items)
+        if (spendable(i)) i,
+    ];
+    final chosen = [
+      for (final i in open)
         if (picked.contains(i.id)) i,
     ];
-    final buttons = !ticks
+    final onAccount = items
+        .where((i) => (i.fields['account'] ?? '').isNotEmpty)
+        .length;
+    final forOne = items
+        .where(
+          (i) =>
+              (i.fields['account'] ?? '').isEmpty &&
+              (i.fields['person'] ?? '').isNotEmpty,
+        )
+        .length;
+    final notChosen = items
+        .where(
+          (i) =>
+              (i.fields['account'] ?? '').isEmpty &&
+              (i.fields['person'] ?? '').isEmpty &&
+              !thingCounts(i.fields),
+        )
+        .length;
+    final leftOut = !widget.inPlan || !ticks
+        ? null
+        : [
+            if (onAccount > 0)
+              '$onAccount paid on an account (tick their months Paid instead)',
+            if (forOne > 0) '$forOne for one person',
+            if (notChosen > 0)
+              '$notChosen ${notChosen == 1 ? 'option' : 'options'} not chosen',
+          ];
+    final spend = widget.inPlan ? 'from the plan' : 'as a shared expense';
+    final buttons = !ticks || open.isEmpty
         ? null
         : Wrap(
             spacing: Space.sm,
@@ -956,15 +1000,17 @@ class _ThingsCardState extends State<ThingsCard> {
             children: [
               if (chosen.isNotEmpty)
                 AppButton(
-                  'Add ${chosen.length} as a shared expense',
+                  widget.inPlan
+                      ? 'Spend ${chosen.length} $spend'
+                      : 'Add ${chosen.length} $spend',
                   key: const ValueKey('things-add-picked'),
                   icon: Icons.receipt_long_outlined,
                   onPressed: () => onAdd(chosen),
                 ),
               AppButton.secondary(
-                'Add all as a shared expense',
+                widget.inPlan ? 'Spend all $spend' : 'Add all $spend',
                 key: const ValueKey('things-add-all'),
-                onPressed: () => onAdd(items),
+                onPressed: () => onAdd(open),
               ),
             ],
           );
@@ -975,17 +1021,31 @@ class _ThingsCardState extends State<ThingsCard> {
       stackBelow: rowBase * 2,
       child: items.isEmpty
           ? Text('Nothing here.', style: muted)
-          : AppTable(
-              key: ValueKey('things-table-${widget.title}'),
-              leadWidth: ticks ? Space.target : null,
-              columns: const [
-                (label: 'Item', flex: 4, width: null),
-                (label: 'Who\u2019s handling it', flex: 3, width: null),
-                (label: 'Priority', flex: 2, width: null),
-                (label: 'Amount', flex: 1, width: null),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppTable(
+                  key: ValueKey('things-table-${widget.title}'),
+                  leadWidth: ticks ? Space.target : null,
+                  columns: const [
+                    (label: 'Item', flex: 4, width: null),
+                    (label: 'Who\u2019s handling it', flex: 3, width: null),
+                    (label: 'Priority', flex: 2, width: null),
+                    (label: 'Amount', flex: 1, width: null),
+                  ],
+                  moneyColumns: const ['Estimate'],
+                  rows: rows,
+                ),
+                if (leftOut != null && leftOut.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.xs),
+                    child: Text(
+                      'Not spent from here: ${leftOut.join(', ')}.',
+                      key: const ValueKey('things-left-out'),
+                      style: muted,
+                    ),
+                  ),
               ],
-              moneyColumns: const ['Estimate'],
-              rows: rows,
             ),
     );
   }

@@ -527,6 +527,43 @@ void paymentListTests() {
 }
 
 void choiceTests() {
+  test('a payment its recipient logged for a member: that member may '
+      'dispute it, confirmed or not (16.5 review)', () {
+    final people = {
+      a: person('Ana', user: 'me'),
+      b: person('Ben', user: 'ben'),
+    };
+    PaymentChoices choices(String state, String me, {bool logged = true}) {
+      final s = payment(a, b, '537777', state);
+      final events = [
+        {
+          'state': 'pending',
+          'actor': 'ben',
+          'at': '2026-11-27 01:00:00+00',
+          if (logged) 'loggedBy': 'recipient',
+        },
+        if (state == 'confirmed')
+          {'state': 'confirmed', 'actor': 'ben', 'at': '2026-11-27 01:00:00+00'},
+      ];
+      final g = group(
+        people: people,
+        settlements: {'p': {...s, 'events': events}},
+      );
+      return paymentChoices(g, 'p', me);
+    }
+
+    expect(loggedByRecipient({'events': [{'loggedBy': 'recipient'}]}), isTrue);
+    expect(loggedByRecipient({'events': []}), isFalse);
+    // Ana gave it, Ben logged it: Ana may dispute it, even confirmed.
+    expect(choices('confirmed', a).dispute, isTrue);
+    expect(choices('pending', a).dispute, isTrue);
+    expect(choices('disputed', a).dispute, isFalse);
+    // A payment Ana logged herself isn't hers to dispute once confirmed.
+    expect(choices('confirmed', a, logged: false).dispute, isFalse);
+    // Ben, who got it, undoes rather than disputes a confirmed one.
+    expect(choices('confirmed', b).dispute, isFalse);
+  });
+
   test('what a payment offers matches the server, by role and state', () {
     final people = {
       a: person('Ana', user: 'me'),

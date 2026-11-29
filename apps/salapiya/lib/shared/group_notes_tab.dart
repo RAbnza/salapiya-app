@@ -142,12 +142,15 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                HelpTextField(
-                  key: const ValueKey('notes-search'),
-                  label: 'Search notes',
-                  controller: search,
-                  hintText: 'Example: wifi',
-                  onChanged: (_) => setState(() {}),
+                // The compact form scale, as Tasks' add row (16.5 review).
+                CompactForm(
+                  child: HelpTextField(
+                    key: const ValueKey('notes-search'),
+                    label: 'Search notes',
+                    controller: search,
+                    hintText: 'Example: wifi',
+                    onChanged: (_) => setState(() {}),
+                  ),
                 ),
                 if (rights.add) ...[
                   const SizedBox(height: Space.sm),

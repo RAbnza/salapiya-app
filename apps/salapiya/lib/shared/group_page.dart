@@ -14,12 +14,14 @@ class GroupPage extends StatelessWidget {
     this.status,
     this.actions = const [],
     this.maxWidth = Space.contentMaxWidth,
+    this.scroll = true,
   });
   final String title;
   final String? caption;
   final Widget? status;
   final List<Widget> actions;
   final double maxWidth;
+  final bool scroll;
   final Widget child;
 
   @override
@@ -30,6 +32,7 @@ class GroupPage extends StatelessWidget {
       status: status,
       actions: actions,
       maxWidth: maxWidth,
+      scroll: scroll,
       child: child,
     );
     return isDesktop(context) ? page : CompactButtons(child: page);

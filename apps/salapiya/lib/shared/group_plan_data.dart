@@ -1,7 +1,7 @@
 import '../life/groceries_data.dart' show Estimate, priceCentavos, pesoText;
 import '../lists/list_model.dart';
 import '../local/finance_domain.dart' show sumMinor;
-import 'group_tools.dart' show ThingsList;
+import 'group_tools.dart' show ThingsList, thingCounts;
 import 'shared_domain.dart';
 
 /// A group's plan (0.8, rule R9): a target, each person's planned share and
@@ -177,6 +177,19 @@ class GroupPlan {
   /// Shares not decided yet (R13).
   bool get undecided => mode == ShareMode.later;
 
+  /// Month 0 (R17): as set, or the month the plan was made.
+  String get start {
+    final s = doc.fields['start'] ?? '';
+    return s.isNotEmpty ? s : '${doc.createdAt.substring(0, 7)}-01';
+  }
+
+  /// Budgets (R17): Everyone's items, and each person's own.
+  BigInt? get budget => priceCentavos(doc.fields['budget'] ?? '');
+  Map<String, BigInt> get budgets => {
+    for (final e in parseShares(doc.fields['budgets'] ?? '').entries)
+      e.key: ?priceCentavos(e.value),
+  };
+
   /// Who keeps the plan's money (R13), in their saved order, with their
   /// weights: 1 each for Equal, amounts for Exact, percentages for
   /// Percentages.
@@ -257,7 +270,8 @@ PlanFigures planFigures(
   final still = Estimate.of([
     for (final l in lists)
       if (l.plan == plan.id && !l.archived)
-        for (final i in l.toBuy) i.fields,
+        for (final i in l.toBuy)
+          if (thingCounts(i.fields)) i.fields,
   ]);
   return PlanFigures(
     spent: spent,
@@ -363,7 +377,11 @@ Map<String, KeeperHolds> keeperHolds(
   }
   return {
     for (final k in plan.keepers)
-      k: KeeperHolds(received: received[k]!, paid: paid[k]!, waiting: waiting[k]!),
+      k: KeeperHolds(
+        received: received[k]!,
+        paid: paid[k]!,
+        waiting: waiting[k]!,
+      ),
   };
 }
 
@@ -391,8 +409,12 @@ List<(String plan, BigInt amount)> contributionsTo(
 
 /// A plan's progress as a fraction of its target, for a bar: spent, then
 /// spent and still planned.
-(double spent, double committed) planProgress(GroupPlan p, PlanFigures f) {
-  final t = p.target;
+(double spent, double committed) planProgress(GroupPlan p, PlanFigures f) =>
+    planProgressOf(p.target, f);
+
+/// The same against any whole: the target, or with a loan what comes in
+/// (R17).
+(double spent, double committed) planProgressOf(BigInt? t, PlanFigures f) {
   if (t == null || t == BigInt.zero) return (0, 0);
   double of(BigInt v) => (v * BigInt.from(10000) ~/ t).toInt() / 10000;
   return (of(f.spent), of(f.committed));
@@ -440,8 +462,9 @@ Map<String, BigInt> ownContributions(
 /// What each keeper should end up holding: their part of the target by the
 /// keepers' split (review 4). Null without a target, or when a saved split
 /// doesn't add up.
-Map<String, BigInt>? keeperShould(GroupPlan plan) {
-  final t = plan.target;
+Map<String, BigInt>? keeperShould(GroupPlan plan, {BigInt? whole}) {
+  // With a loan (R17) the keepers share what comes in, not the target.
+  final t = whole ?? plan.target;
   final keepers = plan.keepers;
   if (t == null || keepers.isEmpty) return null;
   if (keepers.length == 1) return {keepers.single: t};
@@ -454,7 +477,10 @@ Map<String, BigInt>? keeperShould(GroupPlan plan) {
         if (v == null) return null;
         out[k] = v;
       }
-      return sumMinor(out.values) == t ? out : null;
+      if (sumMinor(out.values) != (plan.target ?? t)) return null;
+      if (whole == null) return out;
+      // Exact parts of the target: the whole in the same proportion.
+      return contributionSplit(t, plan);
     }(),
     _ => equalPlanShares(t, keepers),
   };

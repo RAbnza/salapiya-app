@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'dashboard.dart' show RowEnd;
 import 'focus_ring.dart';
 
 /// A list row. One line is at least 48 tall (36 on Windows); two lines are
@@ -18,6 +19,7 @@ class ListRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.stackTrailing = false,
+    this.trailingStart = false,
     this.titleEnd,
     this.status,
     this.statusColor,
@@ -42,6 +44,10 @@ class ListRow extends StatelessWidget {
   /// Puts [trailing] under the text, end-aligned, for rows too narrow to
   /// hold both side by side (e.g. at 200% text). Amounts are never cut.
   final bool stackTrailing;
+
+  /// With [stackTrailing], the trailing sits at the text's start rather
+  /// than its end: a third line under the details (16.5 review).
+  final bool trailingStart;
 
   /// At the end of the title's first line, so the subtitle keeps the row's
   /// width. For a status pill in a narrow row.
@@ -73,6 +79,9 @@ class ListRow extends StatelessWidget {
     final compact = isDesktop(context);
     final muted = text.bodySmall?.copyWith(color: c.secondary);
     final iconSize = leadingSize(context);
+    // A phone row's ⋯ sits where the chevron would (16.5 review), its
+    // touch area reaching into the row's end padding.
+    final end = RowEnd.of(context);
     return MergeSemantics(
       child: Semantics(
         button: onTap != null,
@@ -145,7 +154,9 @@ class ListRow extends StatelessWidget {
                       if (stackTrailing && trailing != null) ...[
                         const SizedBox(height: Space.xs),
                         Align(
-                          alignment: AlignmentDirectional.centerEnd,
+                          alignment: trailingStart
+                              ? AlignmentDirectional.centerStart
+                              : AlignmentDirectional.centerEnd,
                           child: trailing,
                         ),
                       ],
@@ -156,7 +167,18 @@ class ListRow extends StatelessWidget {
                   const SizedBox(width: Space.lg),
                   trailing!,
                 ],
-                if (onTap != null) ...[
+                if (end != null) ...[
+                  const SizedBox(width: Space.sm),
+                  SizedBox(
+                    width: iconSize,
+                    height: iconSize,
+                    child: OverflowBox(
+                      maxWidth: Space.target,
+                      maxHeight: Space.target,
+                      child: end,
+                    ),
+                  ),
+                ] else if (onTap != null) ...[
                   const SizedBox(width: Space.sm),
                   Icon(Icons.chevron_right, size: iconSize, color: c.secondary),
                 ],

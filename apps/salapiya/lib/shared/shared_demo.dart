@@ -10,6 +10,7 @@ import '../profile/picture_data.dart' show ProfilePicture;
 import '../prototype/scenarios.dart';
 import 'group_files.dart';
 import 'group_polls_data.dart';
+import 'group_plan_money.dart';
 import 'group_tools.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -68,25 +69,22 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     'notes': 'From my November salary',
   }, by: user(_amihan));
   // A plan still being worked out: no target, shares not decided (R13).
-  m.seedList(
-    'groupPlan',
-    {
-      'name': 'House repairs',
-      'target': '',
-      'shareMode': 'later',
-      'shares': '',
-      'notes': 'The roof and the gate, before the rains.',
-      'keepers': '$_nico=1',
-      'keeperMode': 'equal',
-    },
-    by: user(_nico),
-  );
+  m.seedList('groupPlan', {
+    'name': 'House repairs',
+    'target': '',
+    'shareMode': 'later',
+    'shares': '',
+    'notes': 'The roof and the gate, before the rains.',
+    'keepers': '$_nico=1',
+    'keeperMode': 'equal',
+  }, by: user(_nico));
+  final lines = <String, String>{};
   for (final (i, (name, amount)) in const [
     ('Food', '6500'),
     ('Venue and chairs', '2000'),
     ('Decorations', '1500'),
   ].indexed) {
-    m.seedItem(demoPlanId, {
+    lines[name] = m.seedItem(demoPlanId, {
       'name': name,
       'amount': amount,
       'position': '$i',
@@ -97,12 +95,12 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     'notes': '',
     'plan': demoPlanId,
   }, by: user(_tala));
-  for (final (name, price, status, handler, priority) in const [
-    ('Cake', '1200', 'toBuy', _tala, 'high'),
-    ('Lechon', '3500', 'toBuy', _nico, 'normal'),
-    ('Balloons', '450', 'bought', _amihan, 'low'),
-    ('Chair rental', '800', 'notDoing', '', 'normal'),
-    ('Candles', '', 'toBuy', '', 'low'),
+  for (final (name, price, status, handler, priority, line) in const [
+    ('Cake', '1200', 'toBuy', _tala, 'high', 'Food'),
+    ('Lechon', '3500', 'toBuy', _nico, 'normal', 'Food'),
+    ('Balloons', '450', 'bought', _amihan, 'low', 'Decorations'),
+    ('Chair rental', '800', 'notDoing', '', 'normal', 'Venue and chairs'),
+    ('Candles', '', 'toBuy', '', 'low', 'Decorations'),
   ]) {
     m.seedItem(
       party,
@@ -114,6 +112,8 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
         'status': status,
         'handler': handler,
         'priority': priority,
+        // Its Planned spending line (16.5 review).
+        'line': lines[line]!,
       }),
       by: user(_tala),
     );
@@ -231,11 +231,7 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     optionFields('Tita Rosa’s house', 0, files: _venue.line),
     by: user(_nico),
   );
-  m.seedItem(
-    poll,
-    optionFields('A restaurant', 1),
-    by: user(_nico),
-  );
+  m.seedItem(poll, optionFields('A restaurant', 1), by: user(_nico));
   m.seedItem(poll, voteFields(rosa, '1'), by: user(_nico));
   m.seedItem(poll, voteFields(rosa, '1'), by: user(_tala));
   final ladder = m.seedList('groupQuestion', {
@@ -255,12 +251,10 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
   }, by: user(_tala));
   m.seedItem(
     ladder,
-    replyFields(
-      'It’s at Tita Rosa’s, behind the gate.',
-      files: _gate.line,
-    ),
+    replyFields('It’s at Tita Rosa’s, behind the gate.', files: _gate.line),
     by: user(_nico),
   );
+  _seedRenovation(m, today, user);
   m.seedList('billTemplate', {
     'title': 'Home internet',
     'amount': '1699',
@@ -274,6 +268,275 @@ MemoryGroupTools demoGroupTools(String groupId, String today) {
     'shares': '$_amihan=699.00,$_nico=500.00,$_tala=500.00',
   }, id: demoTemplateId);
   return m;
+}
+
+/// Plans paid over time (16.5, R17) in the demo: the renovation from my
+/// family's sheet, started two months before [today], with its accounts, the
+/// loan, items paid over months, each pledge and a few ticked months. No bill
+/// or payment is added, so every balance elsewhere stays as it was.
+void _seedRenovation(
+  MemoryGroupTools m,
+  String today,
+  String Function(String) user,
+) {
+  final start = (PlanMonth.parse(today) ?? const PlanMonth(2026, 11)).plus(-2);
+  String month(int n) => start.plus(n).day;
+  const stoves = '30000000-0000-4000-8000-0000000000a1';
+  final plan = m.seedList('groupPlan', {
+    'name': 'House renovation',
+    'target': '270000',
+    'shareMode': 'equal',
+    'shares': '$_amihan=90000.00,$_nico=90000.00,$_tala=90000.00',
+    'notes': 'Moving into the new house: the kitchen, the gate and what we need on moving day.',
+    'keepers': '$_amihan=1',
+    'keeperMode': 'equal',
+    'start': start.day,
+    'budget': '300000',
+    'budgets': '$_tala=20000.00',
+  }, by: user(_amihan));
+  String account(Map<String, String> f) => m.seedList(
+    'groupPlanAccount',
+    accountFields({'plan': plan, ...f}),
+    by: user(_amihan),
+  );
+  final card = account({
+    'type': 'card',
+    'name': 'Card paid in full',
+    'holder': _tala,
+    'budget': '10000',
+  });
+  final bnpl = account({
+    'type': 'later',
+    'name': 'Card buy now, pay later',
+    'holder': _nico,
+    'months': '3',
+    'budget': '50000',
+  });
+  final spay = account({
+    'type': 'later',
+    'name': 'SPayLater 12 months',
+    'holder': _amihan,
+    'months': '12',
+    'budget': '50000',
+  });
+  final loan = account({
+    'type': 'loan',
+    'name': 'Ready Cash Loan',
+    'holder': _tala,
+    'amount': '80000',
+    'received': month(0),
+    'first': month(1),
+    'months': '24',
+    'monthly': '4133.32',
+    'split': 'equal',
+    'keeper': _amihan,
+  });
+  account({'type': 'cash', 'name': 'Cash', 'budget': '200000'});
+  final kitchen = m.seedList('groupList', {
+    'name': 'Kitchen and the gate',
+    'notes': '',
+    'plan': plan,
+  }, by: user(_amihan));
+  final moving = m.seedList('groupList', {
+    'name': 'Moving day',
+    'notes': '',
+    'plan': plan,
+  }, by: user(_tala));
+  // Its Planned spending lines (16.5 review), each item on one.
+  final lines = <String, String>{};
+  for (final (i, (name, amount)) in const [
+    ('Kitchen and the gate', '200000'),
+    ('Furniture', '60000'),
+    ('Utilities and fees', '25000'),
+    ('Moving day', '20000'),
+  ].indexed) {
+    lines[name] = m.seedItem(plan, {
+      'name': name,
+      'amount': amount,
+      'position': '$i',
+    }, by: user(_amihan));
+  }
+  String lineOf(String name) => lines[switch (name) {
+    'Meralco' ||
+    'Association dues' ||
+    'Internet connection' ||
+    'Processing fee' => 'Utilities and fees',
+    'Dining set' ||
+    'Sofa bed' ||
+    'Living room cabinet' ||
+    'Kitchen mirror' ||
+    'Lamp stand' => 'Furniture',
+    'Aircon transfer' ||
+    'Trash can' ||
+    'Wall clock' ||
+    'Lalamove' ||
+    'Delivery fee' ||
+    'Toothbrush rack' ||
+    'Solignum' => 'Moving day',
+    _ => 'Kitchen and the gate',
+  }]!;
+  void item(String list, Map<String, String> f, {String status = 'toBuy'}) =>
+      m.seedItem(
+        list,
+        thingFields({
+          'status': status,
+          'date': month(0),
+          'line': lineOf(f['name']!),
+          ...f,
+        }),
+        by: user(_amihan),
+      );
+  for (final (name, price, phase) in const [
+    ('Kitchen renovation', '90000', 'Pre-move'),
+    ('Front gate renovation', '50000', 'Pre-move'),
+    ('Kitchen extension', '20000', 'Pre-move'),
+    ('Meralco', '10500', 'Pre-move'),
+    ('Association dues', '5785.31', 'Pre-move'),
+    ('Internet connection', '2800', 'Pre-move'),
+    ('Processing fee', '2500', 'Pre-move'),
+    ('Door hamba', '3000', 'Pre-move'),
+    ('Screen door', '8500', 'Pre-move'),
+    ('Miscellaneous', '7000', 'Pre-move'),
+  ]) {
+    item(kitchen, {
+      'name': name,
+      'price': price,
+      'phase': phase,
+      'store': 'Others',
+    });
+  }
+  for (final (name, price, store) in const [
+    ('Aircon transfer', '14000', 'Others'),
+    ('Dining set', '18000', 'Rosario Store 1'),
+    ('Trash can', '780', 'Emporium'),
+    ('Wall clock', '465', 'Emporium'),
+    ('Lalamove', '1198', 'Others'),
+    ('Delivery fee', '300', 'Rosario Store 1'),
+    ('Toothbrush rack', '218', 'Shopee'),
+    ('Solignum', '700', 'Shopee'),
+  ]) {
+    item(moving, {
+      'name': name,
+      'price': price,
+      'store': store,
+      'phase': 'Moving day',
+    });
+  }
+  for (final (name, price) in const [
+    ('Address plate', '1241'),
+    ('Gate lamp', '1152'),
+    ('Door bell', '742'),
+  ]) {
+    item(kitchen, {
+      'name': name,
+      'price': price,
+      'account': card,
+      'store': 'Shopee',
+      'phase': 'Pre-move',
+    });
+  }
+  for (final (name, price, monthly) in const [
+    ('Sofa bed', '14999', '4999.67'),
+    ('Living room cabinet', '8999', '2999.67'),
+    ('Kitchen mirror', '1596', '532'),
+  ]) {
+    item(moving, {
+      'name': name,
+      'price': price,
+      'account': bnpl,
+      'months': '3',
+      'monthly': monthly,
+      'first': month(3),
+      'store': 'IKEA',
+      'phase': 'Post-move essentials',
+    });
+  }
+  for (final (name, price, monthly) in const [
+    ('Shower heater', '4541.61', '512.16'),
+    ('Stove', '3150.55', '355.29'),
+    ('Dish rack', '2426.93', '273.69'),
+    ('CCTV', '2072.88', '233.76'),
+    ('Lamp stand', '1699', '191.60'),
+  ]) {
+    item(kitchen, {
+      'name': name,
+      'price': price,
+      'account': spay,
+      'months': '12',
+      'monthly': monthly,
+      'store': 'Shopee',
+      'phase': 'Pre-move',
+      if (name == 'Stove') 'options': stoves,
+      if (name == 'Stove') 'final': 'true',
+    });
+  }
+  // Two stoves compared, the Shopee one chosen; and Tala's own bed frame.
+  m.seedItem(
+    kitchen,
+    thingFields({
+      'name': 'Stove',
+      'price': '4100',
+      'store': 'Emporium',
+      'status': 'toBuy',
+      'phase': 'Pre-move',
+      'options': stoves,
+    }),
+    by: user(_amihan),
+  );
+  m.seedItem(
+    moving,
+    thingFields({
+      'name': 'Bed frame',
+      'price': '5999',
+      'store': 'IKEA',
+      'person': _tala,
+      'phase': 'Post-move essentials',
+      'status': 'toBuy',
+    }),
+    by: user(_tala),
+  );
+  // Each pledge: mine and Tala's typed, Nico's spread over months.
+  final pledges = m.seedList('groupPlanPledge', {
+    'plan': plan,
+  }, by: user(_amihan));
+  void pledge(String who, Map<PlanMonth, BigInt> months) => m.seedItem(
+    pledges,
+    {'person': who, 'schedule': writeSchedule(months)},
+    by: user(who),
+  );
+  BigInt pesos(int v) => BigInt.from(v) * BigInt.from(100);
+  pledge(_amihan, {
+    start: pesos(58000),
+    start.plus(1): pesos(20000),
+    start.plus(3): pesos(12000),
+  });
+  pledge(_nico, {
+    start: pesos(40000),
+    ...spreadEvenly(pesos(40000), start.plus(2), 10),
+    ...spreadEvenly(pesos(10000), start.plus(12), 5),
+  });
+  pledge(_tala, {
+    start: pesos(50000),
+    start.plus(2): pesos(30000),
+    start.plus(6): pesos(10000),
+  });
+  // What I've put in as its keeper, and the months already handed over.
+  final own = m.seedList('groupPlanOwn', {'plan': plan}, by: user(_amihan));
+  for (final (amount, n) in const [('58000', 0), ('21377.78', 1)]) {
+    m.seedItem(own, {
+      'amount': amount,
+      'date': addCivilDays(month(n), 3),
+      'notes': '',
+    }, by: user(_amihan));
+  }
+  for (final a in [spay, loan]) {
+    m.seedItem(
+      a,
+      {'month': month(1), 'bill': ''},
+      by: user(_amihan),
+      done: true,
+    );
+  }
 }
 
 const demoNewGroupId = '20000000-0000-4000-8000-000000000005';

@@ -142,10 +142,10 @@ MoneySource localMoneySource(
           controller: c,
           session: session,
           onImport: () =>
-              ShellNavigation.maybeOf(context)
+              ShellNavigation.read(context)
                   ?.select(AppDestination.money, tab: 'Import'),
           onFiles: () =>
-              ShellNavigation.maybeOf(context)
+              ShellNavigation.read(context)
                   ?.select(AppDestination.money, tab: 'Files'),
         ),
         'money/drafts',
