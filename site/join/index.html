@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Join a group on Salapiya</title>
+<!-- Invite links (0.8, milestone 16.6). The code is after the # in the
+     link, so it never reaches GitHub's servers or another site. No scripts
+     or fonts from elsewhere, and nothing is stored. -->
+<style>
+:root {
+  --canvas: #F4F4F7; --surface: #FFFFFF; --text: #1D1B22; --secondary: #5E5C68;
+  --divider: #E4E3EA; --primary: #6546A3; --on-primary: #FFFFFF; --selection: #EEE9F8;
+  --on-selection: #4A2F7E;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #131318; --surface: #1C1C23; --text: #F2F1F5; --secondary: #B9B7C3;
+    --divider: #35343E; --primary: #CABDFA; --on-primary: #1E1730; --selection: #30284A;
+    --on-selection: #DDD3FC;
+  }
+}
+@media (prefers-contrast: more) {
+  :root { --secondary: var(--text); --divider: var(--text); }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; background: var(--canvas); color: var(--text);
+  font: 16px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+}
+main {
+  width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--divider);
+  border-radius: 16px; padding: 24px;
+}
+.logo { height: 32px; display: block; margin-bottom: 24px; }
+.logo.dark { display: none; }
+@media (prefers-color-scheme: dark) { .logo.light { display: none; } .logo.dark { display: block; } }
+h1 { font-size: 22px; line-height: 28px; margin: 0 0 8px; font-weight: 600; }
+p { margin: 0 0 16px; color: var(--secondary); }
+.code {
+  font: 600 32px/40px ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 4px;
+  text-align: center; background: var(--selection); color: var(--on-selection);
+  border-radius: 12px; padding: 16px; margin: 0 0 16px; user-select: all;
+}
+.button {
+  display: block; text-align: center; text-decoration: none; font-weight: 600;
+  background: var(--primary); color: var(--on-primary); border-radius: 10px;
+  padding: 12px 16px; min-height: 48px; margin: 0 0 16px;
+}
+.button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+a { color: var(--primary); }
+hr { border: 0; border-top: 1px solid var(--divider); margin: 16px 0; }
+small { color: var(--secondary); display: block; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo light" src="../salapiya_horizontal_on_light.svg" alt="Salapiya">
+  <img class="logo dark" src="../salapiya_horizontal_on_dark.svg" alt="Salapiya">
+  <section id="invite" hidden>
+    <h1>You’re invited to a group</h1>
+    <p>Open Salapiya with this code filled in. Sign in, check the group’s name, then join.</p>
+    <div class="code" id="code" aria-label="Invite code"></div>
+    <a class="button" id="open" href="#">Open in Salapiya</a>
+    <p>The code lasts 7 days from when it was made, and an admin can turn it off sooner.</p>
+    <hr>
+    <p><strong>Don’t have Salapiya?</strong> Get it for Windows or Android from the
+      <a href="https://github.com/RAbnza/salapiya-app/releases/latest" rel="noopener noreferrer">latest release</a>.
+      Then open it, go to Groups › Join with a code, and type the code above.</p>
+  </section>
+  <section id="missing" hidden>
+    <h1>This link is missing its code</h1>
+    <p>Ask whoever sent it for the link again, or for the 7-letter code. In Salapiya, go to Groups › Join with a code and type it.</p>
+    <p><a href="https://github.com/RAbnza/salapiya-app/releases/latest" rel="noopener noreferrer">Get Salapiya</a></p>
+  </section>
+  <small>Salapiya tracks money that moves elsewhere. It never holds, sends or lends money.</small>
+</main>
+<script>
+(function () {
+  var alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  var raw = decodeURIComponent((location.hash || '').slice(1)).toUpperCase().replace(/[\s-]/g, '');
+  var ok = raw.length === 7 && raw.split('').every(function (c) { return alphabet.indexOf(c) >= 0; });
+  if (!ok) { document.getElementById('missing').hidden = false; return; }
+  document.getElementById('invite').hidden = false;
+  document.getElementById('code').textContent = raw.slice(0, 3) + ' ' + raw.slice(3);
+  var app = 'salapiya://join/' + raw;
+  var android = /Android/i.test(navigator.userAgent);
+  var open = document.getElementById('open');
+  // Android opens the app by its package, or the release page without it.
+  open.href = android
+    ? 'intent://join/' + raw + '#Intent;scheme=salapiya;package=dev.salapiya.salapiya;S.browser_fallback_url=' +
+      encodeURIComponent('https://github.com/RAbnza/salapiya-app/releases/latest') + ';end'
+    : app;
+  // On Windows, try the app once; the browser asks first, and nothing
+  // happens when Salapiya isn't installed.
+  if (!android && !/Firefox/i.test(navigator.userAgent)) {
+    setTimeout(function () { location.href = app; }, 300);
+  }
+})();
+</script>
+</body>
+</html>

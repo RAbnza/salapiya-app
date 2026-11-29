@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'package:salapiya/life/life_hub.dart' show lifeHubOf;
 import 'package:salapiya/features/finance/presentation/financial_editor.dart';
 import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
 import 'package:salapiya/prototype/scenarios.dart';
+import 'package:salapiya/shared/shared_demo.dart' show demoHouseholdId;
 
 import 'shell_journey.dart';
 
@@ -310,7 +312,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-money-Reports')));
     await tester.pumpAndSettle();
     expect(crumbs(tester), ['Money', 'Reports']);
-    // Pressing the current section again folds its tabs away.
+    // Pressing the current section away from its start goes there (16.6);
+    // pressed again at its start, it folds its tabs away.
+    await tester.tap(find.byKey(const ValueKey('nav-money')));
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Money', 'Accounts']);
+    expect(find.byKey(const ValueKey('nav-money-Reports')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-money')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav-money-Reports')), findsNothing);
@@ -345,6 +352,149 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('profile-menu-Profile')));
     await tester.pumpAndSettle();
     expect(crumbs(tester), ['Groups', 'Household', 'Payments', 'Profile']);
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
+  // Groups-only and the dock's re-tap (16.6, picked by default while I was
+  // away).
+  Future<PrototypeSession> pumpWith(
+    WidgetTester tester,
+    Size size, {
+    Set<String>? show,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = PrototypeSession()..show = show;
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        themeAnimationDuration: Duration.zero,
+        theme: SalapiyaTheme.build(
+          Brightness.light,
+          platform: defaultTargetPlatform,
+        ),
+        home: SalapiyaShell(settings: GallerySettings(), session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return session;
+  }
+
+  const groupsOnly = {'groups', 'hide:money', 'hide:debts', 'hide:life'};
+
+  testWidgets('Just groups on a phone: Groups, History and New, opening on '
+      'Groups; What to show brings Money back', (tester) async {
+    final session = await pumpWith(
+      tester,
+      const Size(412, 900),
+      show: groupsOnly,
+    );
+    final shell = shellOf(tester);
+    expect(shell.destination, AppDestination.shared);
+    expect(shell.shown, [AppDestination.shared, AppDestination.history]);
+    for (final key in ['nav-shared', 'nav-history', 'shell-new']) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+    }
+    for (final key in ['nav-money', 'nav-debts', 'nav-life']) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
+    // The dock keeps its usual width: three wide slots.
+    final dock = tester.getSize(
+      find.byKey(const ValueKey('floating-dock-surface')),
+    );
+    expect(dock.width, closeTo(412 - Space.md * 2, 0.5));
+    await tester.tap(find.byKey(const ValueKey('shell-new')));
+    await tester.pumpAndSettle();
+    expect(newItem('Add shared expense'), findsOneWidget);
+    expect(newItem('Log expense'), findsNothing);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    // Back has nowhere else to go: Groups is home.
+    expect(shell.home, AppDestination.shared);
+
+    session.setShow({'groups', 'hide:debts', 'hide:life'});
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-money')), findsOneWidget);
+    expect(shell.home, AppDestination.money);
+    expect(find.byKey(const ValueKey('nav-life')), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  testWidgets('Life only on a phone opens on Life: the first section '
+      'that’s on (16.6 review)', (tester) async {
+    await pumpWith(
+      tester,
+      const Size(412, 900),
+      show: {'hide:money', 'hide:debts', 'groceries', 'meals'},
+    );
+    final shell = shellOf(tester);
+    expect(shell.home, AppDestination.life);
+    expect(shell.destination, AppDestination.life);
+    expect(shell.shown, [
+      AppDestination.shared,
+      AppDestination.life,
+      AppDestination.history,
+    ]);
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  testWidgets('Just groups on Windows: Overview with the group cards, Groups '
+      'and History', (tester) async {
+    await pumpWith(tester, const Size(1440, 900), show: groupsOnly);
+    final shell = shellOf(tester);
+    expect(shell.destination, AppDestination.overview);
+    for (final key in ['nav-overview', 'nav-shared', 'nav-history']) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+    }
+    for (final key in ['nav-money', 'nav-debts', 'nav-life']) {
+      expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
+    }
+    expect(find.byKey(const ValueKey('overview-groups-list')), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview-tabs')), findsNothing);
+    expect(find.byKey(const ValueKey('overview-start')), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
+  testWidgets('Tapping the dock’s current section goes to its start: Groups '
+      'back to choosing a group, Life to its first tab', (tester) async {
+    await pumpWith(tester, const Size(412, 900));
+    final shell = shellOf(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('nav-shared')));
+    expect(find.byKey(const ValueKey('shared-chooser')), findsOneWidget);
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('group-card-$demoHouseholdId')),
+    );
+    expect(find.byKey(const ValueKey('shared-chooser')), findsNothing);
+    await shell.select(AppDestination.shared, tab: 'History');
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'History');
+    await tester.tap(find.byKey(const ValueKey('nav-shared')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shared-chooser')), findsOneWidget);
+    expect(shell.destination, AppDestination.shared);
+
+    await tapVisible(tester, find.byKey(const ValueKey('nav-life')));
+    await shell.select(AppDestination.life, tab: 'Tasks');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-life')));
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'Calendar');
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  testWidgets('Windows: clicking the current section away from its start '
+      'goes there', (tester) async {
+    await pumpWith(tester, const Size(1440, 900));
+    final shell = shellOf(tester);
+    await shell.select(AppDestination.money, tab: 'Activity');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-money')));
+    await tester.pumpAndSettle();
+    expect(shell.destination, AppDestination.money);
+    expect(shell.tab, 'Accounts');
     expect(tester.takeException(), isNull);
   }, variant: windows);
 

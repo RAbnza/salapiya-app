@@ -13,7 +13,10 @@ import 'package:salapiya/shared/shared_demo.dart';
 import 'package:salapiya/shared/shared_domain.dart';
 import 'package:salapiya/shared/shared_history_tab.dart';
 import 'package:salapiya/shared/shared_hub.dart';
+import 'package:salapiya/shared/join_codes.dart';
 import 'package:salapiya/shared/shared_people_data.dart';
+import 'package:salapiya/shared/shared_people_tab.dart'
+    show InviteCodesCard, TookPlaceCard;
 import 'package:salapiya/shared/shared_person_pages.dart';
 import 'package:salapiya/shared/shared_repository.dart';
 
@@ -1209,6 +1212,188 @@ void main() {
         expect(find.byKey(const ValueKey('people-invitations')), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       }
+    });
+
+    // Invite codes (16.6, picked by default while I was away).
+    testWidgets('Manage Group: Invite someone and Add a person are their own '
+        'cards on Windows, card-sized buttons on a phone', (tester) async {
+      for (final brightness in Brightness.values) {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        await tab(tester, session, 'Manage Group', brightness: brightness);
+        expect(find.byKey(const ValueKey('people-codes')), findsOneWidget);
+        expect(find.byKey(const ValueKey('people-add-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('people-make-code')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('people-invite-email')),
+          findsOneWidget,
+        );
+        expect(find.byType(ActionCardButton), findsNothing);
+        // Invite someone beside Add a person, at the top.
+        final invite = tester.getRect(
+          find.byKey(const ValueKey('people-codes')),
+        );
+        final add = tester.getRect(
+          find.byKey(const ValueKey('people-add-card')),
+        );
+        expect(invite.top, add.top);
+        expect(invite.left, lessThan(add.left));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        await tab(
+          tester,
+          session,
+          'Manage Group',
+          platform: android,
+          width: 412,
+          brightness: brightness,
+        );
+        expect(find.byType(ActionCardButton), findsNWidgets(2));
+        final a = tester.getRect(find.byKey(const ValueKey('people-invite')));
+        final b = tester.getRect(find.byKey(const ValueKey('people-add')));
+        expect(a.top, b.top);
+        expect(a.height, b.height);
+        expect(a.height, greaterThanOrEqualTo(Space.target * 2));
+        // No codes open: no codes card on a phone.
+        expect(find.byKey(const ValueKey('people-codes')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      // Members don't get them.
+      final member = PrototypeSession();
+      addTearDown(member.dispose);
+      await tab(tester, member, 'Manage Group', index: 1);
+      expect(find.byKey(const ValueKey('people-codes')), findsNothing);
+      expect(find.byKey(const ValueKey('people-add-card')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('open codes list who made them, when they end and who joined, '
+        'with Turn off', (tester) async {
+      final now = DateTime.now().toUtc();
+      String at(int days) => now.add(Duration(days: days)).toIso8601String();
+      final g = SharedGroup({
+        'id': 'g',
+        'name': 'Household',
+        'owner': 'ana',
+        'people': {
+          'ana': {
+            'user': 'u1',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Ana',
+          },
+          'cy': {
+            'user': 'u3',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Cy',
+          },
+        },
+        'codes': {
+          'c1': {
+            'by': 'ana',
+            'made': at(-1),
+            'expires': at(6),
+            'joined': ['cy'],
+          },
+          'c2': {'by': 'ana', 'made': at(-2), 'expires': at(5), 'off': at(-1)},
+        },
+      });
+      final off = <String>[];
+      await app(
+        tester,
+        Scaffold(
+          body: InviteCodesCard(
+            group: g,
+            codes: codesOf(g, open: true),
+            today: civilToday(),
+            onTurnOff: (c) => off.add(c.id),
+          ),
+        ),
+        platform: android,
+        width: 412,
+      );
+      expect(find.text('Open invite codes'), findsOneWidget);
+      expect(find.text('Code from Ana'), findsOneWidget);
+      expect(
+        find.textContaining('Cy joined', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('code-c2')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('code-off-c1')));
+      expect(off, ['c1']);
+    });
+
+    testWidgets('Took a place: the name they typed, their Google email from '
+        'the server, That\'s them and Undo', (tester) async {
+      final now = DateTime.now().toUtc();
+      String at(int days) => now.add(Duration(days: days)).toIso8601String();
+      final g = SharedGroup({
+        'id': 'g',
+        'name': 'Household',
+        'owner': 'ana',
+        'people': {
+          'ana': {
+            'user': 'me',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Ana',
+          },
+          'lola': {
+            'user': 'u2',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Lola',
+          },
+        },
+        'claims': {
+          'c1': {
+            'participant': 'lola',
+            'name': 'Lola Santos',
+            'at': at(0),
+            'until': at(7),
+          },
+        },
+      });
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final writer = FakeWriter()
+        ..claims = [
+          {'claim': 'c1', 'email': 'lola.s@gmail.com', 'name': 'Lola Santos'},
+        ];
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      final ok = <String>[], undo = <String>[];
+      for (final brightness in Brightness.values) {
+        await app(
+          tester,
+          Scaffold(
+            body: TookPlaceCard(
+              source: hub.source(),
+              group: g,
+              claims: openClaims(g),
+              onOk: (c) => ok.add(c.id),
+              onUndo: (c) => undo.add(c.id),
+            ),
+          ),
+          platform: android,
+          width: 412,
+          brightness: brightness,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Lola Santos took Lola’s place'), findsOneWidget);
+        expect(
+          find.textContaining('lola.s@gmail.com', findRichText: true),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byKey(const ValueKey('took-ok-c1')));
+      await tester.tap(find.byKey(const ValueKey('took-undo-c1')));
+      expect(ok, ['c1']);
+      expect(undo, ['c1']);
     });
 
     testWidgets('People: plain words, and no ids or JSON', (tester) async {

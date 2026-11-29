@@ -1,4 +1,7 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/demo_routes.dart' show openDemoPage;
 import '../design_system/kit/kit.dart';
@@ -141,7 +144,26 @@ class _PlanReportPageState extends State<PlanReportPage> {
   void dispose() {
     widget.hub.removeListener(_changed);
     _route?.removeStatusListener(_opened);
+    // Leaving the wide view gives the phone back its own rotation (16.6).
+    if (_turned) unawaited(SystemChrome.setPreferredOrientations(const []));
     super.dispose();
+  }
+
+  /// The wide view's orientation button (16.6, picked by default while I
+  /// was away): portrait or landscape, whichever the phone isn't in now.
+  bool _turned = false;
+  void _turn(Orientation now) {
+    _turned = true;
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        now == Orientation.portrait
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const [DeviceOrientation.portraitUp],
+      ),
+    );
   }
 
   @override
@@ -226,10 +248,22 @@ class _PlanReportPageState extends State<PlanReportPage> {
       } else {
         body = _phone(context, m, r, now);
       }
+      final orientation = MediaQuery.orientationOf(context);
       return GroupPage(
         title: 'Monthly report',
         caption: caption,
         scroll: !(widget.wide && _ready && f != null && !s.hidden),
+        actions: [
+          if (widget.wide)
+            AppIconButton(
+              key: const ValueKey('report-turn'),
+              icon: Icons.screen_rotation_outlined,
+              tooltip: orientation == Orientation.portrait
+                  ? 'Turn to landscape'
+                  : 'Turn to portrait',
+              onPressed: () => _turn(orientation),
+            ),
+        ],
         child: body,
       );
     },

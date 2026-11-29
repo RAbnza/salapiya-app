@@ -25,6 +25,21 @@ abstract class SharedWriter {
   });
   Future<void> retry(String id);
   Future<SharedJson> reviewInvitation(String code);
+
+  /// Invite codes (0.8, R18): what a code says about its group, and joining
+  /// with it. Both need a connection; a refusal is a [LocalRuleException].
+  Future<SharedJson> lookUpCode(String code);
+
+  /// Places taken with a code for one person that wait for an admin, with
+  /// the joiner's Google email (16.6 review). Admins only; needs a
+  /// connection.
+  Future<List<SharedJson>> placeClaims(String group);
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  });
   Future<void> draft(String id, String group, SharedJson values);
   Future<SharedJson?> readDraft(String id);
   Future<void> discardDraft(String id);
@@ -983,6 +998,10 @@ String intentTitle(SharedJson command, SharedGroup? g) {
     'invite' => 'An invitation',
     'revoke' => 'Revoke an invitation',
     'accept' => 'Join a group',
+    'code' => 'An invite code',
+    'codeoff' => 'Turn off an invite code',
+    'claimok' => 'Say who took a place',
+    'unclaim' => 'Undo a taken place',
     'leave' => 'Leave the group',
     'remove' => 'Remove a person',
     'transfer' => 'Change the main admin',
@@ -1020,7 +1039,14 @@ enum SharedTaskScope { bills, payments, people, group }
 
 SharedTaskScope _scopeOf(Object? op) => switch (op) {
   'report' || 'resolve' => SharedTaskScope.payments,
-  'manual' || 'invite' || 'revoke' || 'remove' => SharedTaskScope.people,
+  'manual' ||
+  'invite' ||
+  'revoke' ||
+  'code' ||
+  'codeoff' ||
+  'claimok' ||
+  'unclaim' ||
+  'remove' => SharedTaskScope.people,
   'leave' ||
   'transfer' ||
   'archive' ||
@@ -1160,6 +1186,20 @@ const sharedReasons = {
   'Invitation unavailable, changed, expired or wrong verified recipient': 'This invitation isn’t available. It may have expired or been meant for another account.',
   'Invitation unavailable': 'This invitation isn’t available. It may have expired or been meant for another account.',
   'Already an active member': 'You’re already in this group.',
+  // Invite codes (0.8, R18).
+  'Invite code unavailable':
+      'This code isn’t working. It may have ended or been turned off. Ask for a new one.',
+  'Too many tries':
+      'Too many codes that didn’t work. Wait an hour, then try again.',
+  'Five codes are open; turn one off first':
+      'This group has five codes open. Turn one off first.',
+  'Agree to what joining shares first':
+      'Join only if you’re happy to see the group’s records.',
+  'Invalid invite code': 'That code wasn’t made right. Make a new one.',
+  'Taken place unavailable':
+      'Someone already answered this, here or on another device.',
+  'This can no longer be undone':
+      'The 7 days are over, or they’ve left or changed role since. Remove them from the group instead.',
   'Owner required': 'Only the group’s main admin can do this.',
   'Owner required; participant limit 100':
       'Only an admin can add people, and a group holds up to 100.',

@@ -395,8 +395,15 @@ class ShellSidebar extends StatefulWidget {
     this.toggle,
     this.titleBar = false,
     this.quickCreate = const [],
+    this.awayFromStart,
+    this.toStart,
   });
   final ShellNavigation navigation;
+
+  /// The current section clicked again (16.6): away from its start it goes
+  /// there ([toStart]); at its start it folds its tabs, as before.
+  final bool Function(AppDestination)? awayFromStart;
+  final ValueChanged<AppDestination>? toStart;
   final bool expanded, hideAmounts;
   final String profileName;
   final ProfilePicture? profilePicture;
@@ -446,6 +453,12 @@ class _ShellSidebarState extends State<ShellSidebar> {
   bool get wide => widget.expanded;
 
   void press(AppDestination destination, bool expandable) {
+    if (navigation.destination == destination &&
+        widget.toStart != null &&
+        (widget.awayFromStart?.call(destination) ?? false)) {
+      widget.toStart!(destination);
+      return;
+    }
     if (navigation.destination == destination && expandable) {
       setState(() => folded = !folded);
       return;
@@ -495,7 +508,9 @@ class _ShellSidebarState extends State<ShellSidebar> {
                     compact: !wide,
                   ),
                   const SizedBox(height: Space.lg),
-                  for (final destination in AppDestination.values)
+                  // The sections on show (R19): Overview, Groups and History
+                  // in a groups-only setup.
+                  for (final destination in navigation.shown)
                     ...entries(context, destination),
                   if (wide)
                     ...(widget.titleBar
@@ -575,7 +590,7 @@ class _ShellSidebarState extends State<ShellSidebar> {
             badge: badge,
             tabs: tabs,
             tab: current ? navigation.tab : null,
-            onPressed: () => navigation.select(destination),
+            onPressed: () => press(destination, false),
             onTab: (tab) => navigation.select(destination, tab: tab),
           ),
         ),

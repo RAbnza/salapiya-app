@@ -5,6 +5,8 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../shared/join_codes.dart' show joinCodeFromLink;
+
 /// What a launcher shortcut asks for (0.8, S9): Android's long-press
 /// shortcuts and the Windows jump list's tasks. Each only opens a form or a
 /// tab; nothing is saved without me.
@@ -52,9 +54,12 @@ class LaunchActions extends ChangeNotifier {
             .then(arrive)
             .catchError((Object _) {}),
       );
-    } else if (Platform.isWindows) {
+    }
+    if (Platform.isAndroid || Platform.isWindows) {
       // The runner hands a second launch's argument to this window (the
-      // app_links plugin), so a jump list task reaches the open app.
+      // app_links plugin), so a jump list task reaches the open app. Invite
+      // links (16.6) come the same way on both: `salapiya://join/‹code›` and
+      // the web link. Anything else (the OAuth callback) isn't ours.
       final links = AppLinks();
       _links = links.uriLinkStream.listen(
         (uri) => arrive('$uri'),
@@ -72,8 +77,25 @@ class LaunchActions extends ChangeNotifier {
   LaunchAction? _last;
   DateTime? _lastAt;
 
+  String? _join, _lastJoin;
+  DateTime? _lastJoinAt;
+
   @visibleForTesting
   void arrive(String? raw, {DateTime? now}) {
+    final code = joinCodeFromLink(raw);
+    if (code != null) {
+      final at = now ?? DateTime.now();
+      if (code == _lastJoin &&
+          _lastJoinAt != null &&
+          at.difference(_lastJoinAt!) < const Duration(seconds: 2)) {
+        return;
+      }
+      _lastJoin = code;
+      _lastJoinAt = at;
+      _join = code;
+      notifyListeners();
+      return;
+    }
     final action = LaunchAction.parse(raw);
     if (action == null) return;
     // Windows can give the first launch's task twice, as the initial link
@@ -88,6 +110,14 @@ class LaunchActions extends ChangeNotifier {
     _lastAt = at;
     _pending = action;
     notifyListeners();
+  }
+
+  /// The invite link's code that's waiting (16.6), once; null when there's
+  /// none.
+  String? takeJoin() {
+    final code = _join;
+    _join = null;
+    return code;
   }
 
   /// The waiting shortcut, once; null when there's none.

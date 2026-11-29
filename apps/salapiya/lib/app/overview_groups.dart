@@ -21,13 +21,23 @@ import 'overview_home.dart';
 /// group's money to another's or to personal money (PRODUCT §13). It reads
 /// the hub the shell already holds, through `SharedHub.overview()`.
 class OverviewGroups {
-  OverviewGroups(this.context, this.hub, this.glance, {required this.onGroup});
+  OverviewGroups(
+    this.context,
+    this.hub,
+    this.glance, {
+    required this.onGroup,
+    this.onCreate,
+    this.onJoin,
+  });
   final BuildContext context;
   final SharedHub hub;
   final GroupsGlance glance;
 
   /// Opens a group's own Home.
   final ValueChanged<String> onGroup;
+
+  /// A groups-only setup's way in with no group yet (16.6).
+  final VoidCallback? onCreate, onJoin;
 
   bool get complete => glance.complete;
   String Function(BigInt) get amount => glance.source.amount;
@@ -38,10 +48,33 @@ class OverviewGroups {
       final none = OverviewCard(
         key: const ValueKey('overview-groups-none'),
         title: 'Your groups',
-        child: const EmptyState(
+        child: EmptyState(
           icon: Icons.groups_outlined,
           title: 'No groups yet',
           message: 'Groups you start or join show here, each on its own.',
+          action: onCreate == null && onJoin == null
+              ? null
+              : Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: Space.sm,
+                  runSpacing: Space.sm,
+                  children: [
+                    if (onCreate != null)
+                      AppButton(
+                        'Create a group',
+                        key: const ValueKey('overview-groups-create'),
+                        icon: Icons.group_add_outlined,
+                        onPressed: onCreate,
+                      ),
+                    if (onJoin != null)
+                      AppButton.secondary(
+                        'Join with a code',
+                        key: const ValueKey('overview-groups-join'),
+                        icon: Icons.link,
+                        onPressed: onJoin,
+                      ),
+                  ],
+                ),
         ),
       );
       return ([(none, 12, 12)], [none]);

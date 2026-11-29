@@ -1289,6 +1289,18 @@ class DemoSharedWriter implements SharedWriter {
   Future<SharedJson> reviewInvitation(String code) async =>
       reject('The demo can’t join a group. Try this in the real app.');
   @override
+  Future<SharedJson> lookUpCode(String code) async =>
+      reject('The demo can’t join a group. Try this in the real app.');
+  @override
+  Future<List<SharedJson>> placeClaims(String group) async => const [];
+  @override
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  }) async => reject('The demo can’t join a group. Try this in the real app.');
+  @override
   Future<void> draft(String id, String group, SharedJson values) async {}
   @override
   Future<SharedJson?> readDraft(String id) async => id == 'demo-draft'

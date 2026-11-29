@@ -198,7 +198,8 @@ void main() {
       addTearDown(session.dispose);
       await pump(tester, session);
       expect(find.text('What to show'), findsOneWidget);
-      expect(find.text('Always on'), findsNWidgets(2));
+      // Accounts and Activity, and the Groups and History sections (16.6).
+      expect(find.text('Always on'), findsNWidgets(4));
       for (final tab in ['Accounts', 'Activity']) {
         expect(row(tester, 'show-$tab').value, isTrue);
         expect(row(tester, 'show-$tab').onChanged, isNull);
@@ -271,7 +272,9 @@ void main() {
       try {
         session.show = {};
         await pump(tester, session);
-        expect(find.text('In use'), findsOneWidget);
+        // Cards, and Money as a section (16.6): it holds a record.
+        expect(find.text('In use'), findsNWidgets(2));
+        expect(row(tester, 'show-section-Money').note, 'In use');
         expect(row(tester, 'show-Cards').note, 'In use');
         expect(row(tester, 'show-Cards').value, isTrue);
         expect(row(tester, 'show-Cards').onChanged, isNull);
@@ -293,6 +296,37 @@ void main() {
       }
     });
 
+    // Sections (16.6, R19; picked by default while I was away).
+    testWidgets('Money, Debts and Life can be off; Groups and History '
+        'always show', (tester) async {
+      final session = PrototypeSession()
+        ..show = {'groups', ...groupsOnlyKeys};
+      addTearDown(session.dispose);
+      await pump(tester, session);
+      expect(find.text('SECTIONS'), findsOneWidget);
+      for (final label in ['Money', 'Debts', 'Life']) {
+        expect(row(tester, 'show-section-$label').value, isFalse);
+        expect(row(tester, 'show-section-$label').onChanged, isNotNull);
+      }
+      for (final label in ['Groups', 'History']) {
+        expect(row(tester, 'show-section-$label').value, isTrue);
+        expect(row(tester, 'show-section-$label').onChanged, isNull);
+      }
+      expect(sectionsOff(session), {
+        AppDestination.money,
+        AppDestination.debts,
+        AppDestination.life,
+      });
+      await flip(tester, 'show-section-Money');
+      expect(session.show, {'groups', hideDebts, hideLife});
+      expect(sectionsOff(session), {AppDestination.debts, AppDestination.life});
+      expect(row(tester, 'show-section-Money').value, isTrue);
+      // A profile that never chose keeps every section.
+      final before = PrototypeSession();
+      addTearDown(before.dispose);
+      expect(sectionsOff(before), isEmpty);
+    });
+
     testWidgets('a phone at 200% text stacks Money over Life, both themes', (
       tester,
     ) async {
@@ -312,11 +346,12 @@ void main() {
         final life = tester.getTopLeft(find.text('LIFE'));
         expect(money.dx, life.dx);
         expect(money.dy, lessThan(life.dy));
-        // Every switch is still there to reach (Groceries made it 15).
-        expect(find.byType(SwitchRow), findsNWidgets(15));
+        // Every switch is still there to reach: 7 Money tabs, 2 topics,
+        // 7 Life tabs and, since 16.6, 5 sections.
+        expect(find.byType(SwitchRow), findsNWidgets(21));
       }
       // A note keeps its row whole at 200%.
-      expect(find.text('Always on'), findsNWidgets(2));
+      expect(find.text('Always on'), findsNWidgets(4));
     });
   });
 }

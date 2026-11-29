@@ -6,20 +6,78 @@ import 'package:path/path.dart' as p;
 import '../local/local_profiles.dart';
 import '../profile/profile_data.dart' show pickerFellBack, pickerFellBackNote;
 
+/// First steps' presets (16.6 review, my picks): each sets the ticks;
+/// changing a tick afterwards makes the choices Custom.
+enum StartPreset {
+  moneyAndTasks('Money and tasks', 'Everyday spending, tasks and calendar'),
+  justGroups('Just groups', 'Shared bills, lists and plans'),
+  lifeOnly('Life only', 'Tasks, calendar, groceries and meals'),
+  everything('Everything', 'Every section and tab');
+
+  const StartPreset(this.label, this.line);
+  final String label, line;
+}
+
 /// What a new profile wants to keep track of: the question after the name.
-/// Everyday spending is always on, so it isn't a choice here.
+/// Since 16.6's review Money is a tick too. Debts and loans and Credit cards
+/// pay from accounts, so they need it and are off without it; Bills shared
+/// with others and Life's ticks don't.
 class StartChoices {
   const StartChoices({
-    this.debts = false,
-    this.cards = false,
+    this.money = true,
+    this.debtsTicked = false,
+    this.cardsTicked = false,
     this.groups = false,
     this.tasks = true,
     this.groceries = false,
     this.meals = false,
   });
-  final bool debts, cards, groups, tasks, groceries, meals;
+
+  /// A preset's ticks.
+  factory StartChoices.of(StartPreset preset) => switch (preset) {
+    StartPreset.moneyAndTasks => const StartChoices(),
+    StartPreset.justGroups => const StartChoices(
+      money: false,
+      groups: true,
+      tasks: false,
+    ),
+    StartPreset.lifeOnly => const StartChoices(
+      money: false,
+      groceries: true,
+      meals: true,
+    ),
+    StartPreset.everything => const StartChoices(
+      debtsTicked: true,
+      cardsTicked: true,
+      groups: true,
+      groceries: true,
+      meals: true,
+    ),
+  };
+
+  /// Money's section: everyday spending, accounts and planning.
+  final bool money;
+  /// What the Debts and Credit cards ticks hold; they count only with Money.
+  final bool debtsTicked, cardsTicked;
+  final bool groups, tasks, groceries, meals;
+
+  /// Off whenever Money is: both pay from accounts.
+  bool get debts => money && debtsTicked;
+  bool get cards => money && cardsTicked;
+
+  /// The preset these ticks match, or null for Custom.
+  StartPreset? get preset {
+    for (final p in StartPreset.values) {
+      if (StartChoices.of(p) == this) return p;
+    }
+    return null;
+  }
+
+  /// Nothing of Money, Debts or Life: what Just groups saves.
+  bool get lifeOff => !tasks && !groceries && !meals;
 
   StartChoices copyWith({
+    bool? money,
     bool? debts,
     bool? cards,
     bool? groups,
@@ -27,19 +85,38 @@ class StartChoices {
     bool? groceries,
     bool? meals,
   }) => StartChoices(
-    debts: debts ?? this.debts,
-    cards: cards ?? this.cards,
+    money: money ?? this.money,
+    debtsTicked: debts ?? debtsTicked,
+    cardsTicked: cards ?? cardsTicked,
     groups: groups ?? this.groups,
     tasks: tasks ?? this.tasks,
     groceries: groceries ?? this.groceries,
     meals: meals ?? this.meals,
   );
 
+  @override
+  bool operator ==(Object other) =>
+      other is StartChoices &&
+      other.money == money &&
+      other.debts == debts &&
+      other.cards == cards &&
+      other.groups == groups &&
+      other.tasks == tasks &&
+      other.groceries == groceries &&
+      other.meals == meals;
+
+  @override
+  int get hashCode =>
+      Object.hash(money, debts, cards, groups, tasks, groceries, meals);
+
   /// What to show's saved set: Money's optional tabs, the two topics and
   /// Life's Groceries (which `life:view` can't hold for 0.7). Everyday
-  /// spending brings Planning; Reports, Import and Files start off.
+  /// spending brings Planning; Reports, Import and Files start off. Without
+  /// Money, the section keys (R19): Money and Debts off, and Life off too
+  /// when nothing of Life is ticked.
   Set<String> get show => {
-    'Planning',
+    if (money) 'Planning' else ...{'hide:money', 'hide:debts'},
+    if (!money && lifeOff) 'hide:life',
     if (cards) 'Cards',
     if (debts) 'debts',
     if (groups) 'groups',
@@ -47,13 +124,16 @@ class StartChoices {
     if (meals) 'meals',
   };
 
-  /// Life's tabs as they'll show, in Life's own order.
-  List<String> get lifeShown => [
-    'Calendar',
-    if (tasks) 'Tasks',
-    if (groceries) 'Groceries',
-    if (meals) 'Meals',
-  ];
+  /// Life's tabs as they'll show, in Life's own order; none when Life is
+  /// off.
+  List<String> get lifeShown => !money && lifeOff
+      ? const []
+      : [
+          'Calendar',
+          if (tasks) 'Tasks',
+          if (groceries) 'Groceries',
+          if (meals) 'Meals',
+        ];
 
   /// Life's tabs. Calendar always shows; Learning, Books and Career start
   /// off.
@@ -65,13 +145,11 @@ class StartChoices {
     'Career': false,
   };
 
-  /// Money's tabs as they'll show, in Money's own order.
-  List<String> get moneyTabs => [
-    'Accounts',
-    'Activity',
-    if (cards) 'Cards',
-    'Planning',
-  ];
+  /// Money's tabs as they'll show, in Money's own order; none without
+  /// Money.
+  List<String> get moneyTabs => !money
+      ? const []
+      : ['Accounts', 'Activity', if (cards) 'Cards', 'Planning'];
 }
 
 /// What this installation holds before a profile is open. Read only: it

@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:flutter/gestures.dart';
@@ -54,10 +55,12 @@ import '../profile/picture_chooser.dart';
 import '../profile/picture_view.dart' show EditablePicture;
 import '../profile/profile_data.dart' show settingsTabs;
 import '../profile/profile_source.dart' show pictureSaver;
+import '../profile/what_to_show.dart' show sectionsOff;
 import '../shared/group_polls_tab.dart' show GroupPollFlows;
 import '../shared/group_tool_forms.dart' show GroupToolFlows;
 import '../shared/group_tools.dart'
     show GroupTool, groupTabGroups, groupTabs, groupTools;
+import '../shared/join_codes.dart' show openClaims;
 import '../shared/shared_hub.dart';
 import '../shared/shared_cards.dart' show confirmedForIcon;
 import '../shared/shared_data.dart' show personLabel;
@@ -183,21 +186,35 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   late final history = HistoryFeed(session, sharedHub);
 
   /// Android has no Overview (R11): its dock starts at Money, the app opens
-  /// there and Back lands there. Decided once, on the first build.
-  bool placed = false;
+  /// there and Back lands there. Since 16.6 (R19) What to show can turn
+  /// Money, Debts and Life off while they hold nothing; with Money off a
+  /// phone opens on the first section that's on: Groups when it was chosen,
+  /// then Life. Worked out on every build, so a section comes
+  /// back as soon as it's turned on or holds something.
+  void placeSections() {
+    final desktop = isDesktop(context);
+    final off = sectionsOff(session);
+    navigation
+      ..hidden = {if (!desktop) AppDestination.overview, ...off}
+      ..home = desktop
+          ? AppDestination.overview
+          : !off.contains(AppDestination.money)
+          ? AppDestination.money
+          // The first section that's on (16.6 review): Groups when chosen,
+          // then Life, then Groups.
+          : (session.show?.contains('groups') ?? false) ||
+                off.contains(AppDestination.life)
+          ? AppDestination.shared
+          : AppDestination.life;
+    if (navigation.hidden.contains(navigation.destination)) {
+      navigation.destination = navigation.home;
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (placed) return;
-    placed = true;
-    if (!isDesktop(context)) {
-      navigation
-        ..home = AppDestination.money
-        ..hidden = const {AppDestination.overview};
-      if (navigation.destination == AppDestination.overview) {
-        navigation.destination = AppDestination.money;
-      }
-    }
+    placeSections();
   }
 
   final scrolls = [for (final _ in AppDestination.values) ScrollController()];
@@ -216,6 +233,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     if (!mounted) return;
     NewItem? item(AppDestination d, String label) =>
         newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
+    // An invite link (16.6): Groups, then Join with a code filled in.
+    if (LaunchActions.instance.takeJoin() case final code?) {
+      navigation.select(AppDestination.shared);
+      SharedFlows(sharedHub).joinGroup(
+        navigation.navigatorKey.currentContext ?? context,
+        code: code,
+      );
+    }
     switch (LaunchActions.instance.take()) {
       case null:
         return;
@@ -251,6 +276,49 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   void select(AppDestination destination) => navigation.select(destination);
+
+  /// The current section chosen again (16.6): the dock on Android, the
+  /// sidebar's row on Windows. It goes straight to the section's start,
+  /// without asking: its first shown tab (History's All), Groups' chooser
+  /// when there are two or more groups, and the top of the page. Pages close
+  /// first, and one that refuses (an unsaved form's exit guard) keeps me
+  /// where I am.
+  Future<void> toStart(AppDestination destination) async {
+    if (navigation.hasPages && !await navigation.closePages()) return;
+    if (destination == AppDestination.shared &&
+        navigation.places[destination]?.call() != null &&
+        !sharedHub.choosing) {
+      sharedHub.showChooser();
+    }
+    await navigation.select(destination, tab: startOf(destination));
+    final scroll = scrolls[destination.index];
+    if (mounted && scroll.hasClients && scroll.offset > 0) {
+      final time = Motion.of(context, Motion.medium);
+      time == Duration.zero
+          ? scroll.jumpTo(0)
+          : await scroll.animateTo(0, duration: time, curve: Motion.enter);
+    }
+  }
+
+  /// Away from [destination]'s start: another tab, a group open among two or
+  /// more, a page open, or scrolled down.
+  bool awayFromStart(AppDestination destination) {
+    if (navigation.destination != destination) return false;
+    final start = startOf(destination);
+    final scroll = scrolls[destination.index];
+    return navigation.hasPages ||
+        (start != null && navigation.tab != null && navigation.tab != start) ||
+        (destination == AppDestination.shared &&
+            !sharedHub.choosing &&
+            navigation.places[destination]?.call() != null) ||
+        (scroll.hasClients && scroll.offset > 0);
+  }
+
+  /// The dock: the current section again goes to its start.
+  void dockSelect(AppDestination destination) =>
+      destination == navigation.destination
+      ? unawaited(toStart(destination))
+      : select(destination);
 
   /// [tab] if Life shows it on this device, or else the first tab it shows.
   String lifeTab(String tab) {
@@ -502,6 +570,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   /// Each section's tabs, mirroring the tab lists in the section screens.
   Map<AppDestination, List<String>> get sectionTabs {
+    // A section that's off (R19) lists no tabs, in Go to or anywhere.
+    return {
+      for (final e in _sectionTabs.entries)
+        if (!navigation.hidden.contains(e.key)) e.key: e.value,
+    };
+  }
+
+  Map<AppDestination, List<String>> get _sectionTabs {
     return {
       AppDestination.money: moneyShownTabs(session),
       // Debts' History tab became History › Debts (0.8); a phone has no
@@ -559,7 +635,28 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         : local.pendingCount + local.runtime.connected.sharedPendingCount;
     // Payments someone confirmed for me, until I open or answer them.
     final forMe = unopenedForMe(sharedHub);
+    // Places taken with a code for one person, in groups I'm an admin of
+    // (16.6 review).
+    final shared = sharedHub.source();
+    final took = [
+      for (final g in shared.groups)
+        if (g.administers(g.participant(shared.actor ?? '')))
+          for (final c in openClaims(g)) (g, c),
+    ];
     return [
+      if (took.isNotEmpty)
+        SidebarNotice(
+          took.length == 1
+              ? 'Someone took ${took.single.$1.personName(took.single.$2.person)}’s place'
+              : '${took.length} places taken with a code',
+          icon: Icons.how_to_reg_outlined,
+          tone: PillTone.warning,
+          detail: 'Groups › Manage Group',
+          onTap: () {
+            sharedHub.choose(took.first.$1.id);
+            navigation.select(AppDestination.shared, tab: 'Manage Group');
+          },
+        ),
       if (toConfirm > 0)
         SidebarNotice(
           toConfirm == 1
@@ -823,6 +920,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final money = moneyShownTabs(session);
     final life = lifeShownTabs(lifeHubOf(session));
     final debts = debtsShown(session);
+    // With Money off (R19), logging leaves New: a groups-only setup lists
+    // Groups' own actions there instead.
+    final off = sectionsOff(session);
+    final moneyOff = off.contains(AppDestination.money);
+    const groupItems = <NewItem>[
+      ('Split a bill', 'Split a bill', Icons.call_split),
+      ('Add shared expense', 'Add shared expense', Icons.people_outline),
+      ('Report payment', 'Log a payment between members', Icons.payments_outlined),
+    ];
     // The open group's tools (0.8): Add to a list and Add a task while on.
     final tools = groupTools(sharedHub.group(sharedHub.source()));
     // Log expense and Log income come first everywhere (0.8, F12), then the
@@ -835,6 +941,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ],
     );
     final List<NewGroup> groups = switch (destination) {
+      AppDestination.overview when moneyOff => [
+        (heading: null, items: groupItems),
+      ],
+      AppDestination.history when moneyOff => [
+        (heading: null, items: groupItems),
+      ],
       AppDestination.overview => [
         (
           heading: null,
@@ -917,7 +1029,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ],
       AppDestination.debts => [
-        log,
+        if (!moneyOff) log,
         (
           heading: 'Debts',
           items: [
@@ -932,7 +1044,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ],
       AppDestination.shared => [
-        log,
+        if (!moneyOff) log,
         (
           heading: 'Groups',
           items: [
@@ -956,7 +1068,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       ],
       AppDestination.life => [
-        log,
+        if (!moneyOff) log,
         (
           heading: 'Life',
           items: [
@@ -1840,6 +1952,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           ?updates,
         ]),
         builder: (context, _) {
+          // What to show can turn a section off or bring it back (R19).
+          placeSections();
           final desktop = isDesktop(context);
           final width = WidthClass.of(context);
           final titleBar = TitleBarScope.maybeOf(context) != null;
@@ -1918,6 +2032,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                 if (rail)
                                   ShellSidebar(
                                     navigation: navigation,
+                                    awayFromStart: awayFromStart,
+                                    toStart: (d) => unawaited(toStart(d)),
                                     expanded: isExpanded,
                                     profileName: session.profile.name,
                                     profilePicture: session.profile.picture,
@@ -2014,7 +2130,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                         navigation.shown,
                                                     selected:
                                                         navigation.destination,
-                                                    select: select,
+                                                    select: dockSelect,
                                                     onNew: showNewSheet,
                                                   ),
                                                 ),

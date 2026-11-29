@@ -556,4 +556,194 @@ test('a repeating bill\'s period takes one bill, and nothing adds itself',async(
  await sure(tu,'correct',{bill:first,revision,reason:'Water too',...cost({[pt]:'18500'},{[pt]:'9250',[pu]:'9250'})});
  assert.equal((await space()).bills[first].revisions.at(-1).template,november);
 });
+
+test('invite codes (R18): admins make and turn them off, anyone signed in joins at once, and guesses are limited',async()=>{
+ const g2=randomUUID();let v2=0;
+ const users=[];
+ for(let i=0;i<4;i++){
+   const id=randomUUID();users.push(id);
+   await db.query('INSERT INTO auth.users VALUES($1,$2,now(),NULL,NULL)',[id,id+'@example.test']);
+   await db.query('INSERT INTO auth.sessions VALUES($1,$1)',[id]);
+   await db.query('INSERT INTO p2_profile VALUES($1,$2,$3,0)',[randomUUID(),id,'Codes synthetic']);
+ }
+ const [main,joiner,guesser,late]=users;
+ const send=async(user,op,values={},id=randomUUID())=>{
+   const payload=JSON.stringify({contract:3,group:g2,op,version:v2,values});
+   const r=(await asUser(user,tx=>tx.query('SELECT p3_submit_command($1,$2) AS r',[id,payload]))).rows[0].r;
+   if(r.outcome==='accepted')v2=Math.max(v2,r.version);
+   return r;
+ };
+ const yes2=async(...x)=>{const r=await send(...x);assert.equal(r.outcome,'accepted',r.reason);return r;};
+ const no2=async(reason,...x)=>{const r=await send(...x);assert.equal(r.outcome,'rejected');assert.equal(r.reason,reason);return r;};
+ const look=async(user,code)=>(await asUser(user,tx=>tx.query('SELECT p3_review_join_code($1) AS r',[code]))).rows[0].r;
+ const join=async(user,code,{id=randomUUID(),participant=randomUUID(),consent=true,display='Joiner'}={})=>
+   (await asUser(user,tx=>tx.query('SELECT p3_join_with_code($1,$2,$3,$4,$5) AS r',[id,code,display,participant,consent]))).rows[0].r;
+ const space=async()=>(await db.query('SELECT document FROM salapiya_p3.groups WHERE id=$1',[g2])).rows[0].document;
+ const pmain=randomUUID();
+ await yes2(main,'create',{name:'Codes group',participant:pmain,display:'Main'});
+ // The device sends only the hash; the document never holds it.
+ const code='K7M2QXP',made=randomUUID();
+ await no2('Invalid invite code',main,'code',{hash:'abc'});
+ await no2('Unsupported group fields',main,'code',{hash:hash(code),code});
+ await yes2(main,'code',{hash:hash(code)},made);
+ let d=await space();
+ assert.equal(d.codes[made].by,pmain);assert.deepEqual(d.codes[made].joined,[]);assert.equal(d.codes[made].off,null);
+ assert.equal(JSON.stringify(d).includes(hash(code)),false,'No hash in the document');
+ assert.equal(d.activity.at(-1).op,'code');assert.equal(d.activity.at(-1).code,made);
+ // Typed loosely, it's found; the joiner sees the name and counts, no records.
+ const seen=await look(joiner,' k7m-2qxp ');
+ assert.equal(seen.outcome,'found');assert.equal(seen.name,'Codes group');assert.equal(seen.people,1);
+ assert.equal(seen.by,'Main');assert.equal(seen.member,false);assert.equal(seen.document,undefined);
+ // Consent first, then they're in at once, as a member.
+ const pj=randomUUID(),jid=randomUUID();
+ let r=await join(joiner,code,{participant:pj,consent:false});
+ assert.equal(r.reason,'Agree to what joining shares first');
+ r=await join(joiner,'K7M 2QXP',{id:jid,participant:pj});
+ assert.equal(r.outcome,'accepted',r.reason);assert.equal(r.group_id,g2);
+ // The same id again answers from the receipt, which keeps no code.
+ assert.deepEqual(await join(joiner,'k7m2qxp',{id:jid,participant:pj}),r);
+ const receipt=(await db.query('SELECT payload FROM salapiya_p3.receipt WHERE actor=$1 AND id=$2',[joiner,jid])).rows[0].payload;
+ assert.equal(JSON.stringify(receipt).includes(code),false);assert.equal(receipt.values.code,hash(code));
+ d=await space();v2=d.version;
+ assert.equal(d.people[pj].user,joiner);assert.equal(d.people[pj].kind,'registered');
+ assert.equal(d.people[pj].intervals.at(-1).role,'member');assert.equal(d.people[pj].intervals.at(-1).code,made);
+ assert.deepEqual(d.codes[made].joined,[pj]);
+ assert.deepEqual([d.activity.at(-1).op,d.activity.at(-1).participant,d.activity.at(-1).code],['join',pj,made]);
+ assert.equal((await db.query('SELECT uses FROM salapiya_p3.join_code WHERE id=$1',[made])).rows[0].uses,1);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM p3_group WHERE owner_id=$1 AND group_id=$2',[joiner,g2])).rows[0].n,1,'Their snapshot is there');
+ assert.equal((await join(joiner,code)).reason,'Already an active member');
+ assert.equal((await look(joiner,code)).member,true);
+ // `join` isn't a group command.
+ await no2('Unsupported group fields',late,'join',{code});
+ // A member can't make or turn off codes.
+ await no2('Admin required',joiner,'code',{hash:hash('ABCDEFG')});
+ await no2('Admin required',joiner,'codeoff',{code:made});
+ // A code never claims someone who isn't registered.
+ const pm2=randomUUID();
+ await yes2(main,'manual',{participant:pm2,name:'Not registered'});
+ assert.equal((await join(late,code,{participant:pm2})).reason,'Identity claim requires review');
+ // Turned off: the same answer as a code that never was.
+ await yes2(main,'codeoff',{code:made});
+ d=await space();assert.equal(d.codes[made].offBy,pmain);assert.ok(d.codes[made].off);assert.equal(d.activity.at(-1).op,'codeoff');
+ assert.equal((await look(late,code)).reason,'Invite code unavailable');
+ assert.equal((await join(late,code)).reason,'Invite code unavailable');
+ assert.equal((await look(late,'AAAA222')).reason,'Invite code unavailable');
+ await no2('Invite code unavailable',main,'codeoff',{code:made});
+ // Ended after 7 days: refused.
+ const old='ZZZZ222',oldId=randomUUID();
+ await yes2(main,'code',{hash:hash(old)},oldId);
+ const span=(await db.query("SELECT extract(epoch FROM expires-made)::int AS s FROM salapiya_p3.join_code WHERE id=$1",[oldId])).rows[0].s;
+ assert.equal(span,7*24*3600);
+ await db.query("UPDATE salapiya_p3.join_code SET made=now()-interval '8 days',expires=now()-interval '1 second' WHERE id=$1",[oldId]);
+ assert.equal((await join(late,old)).reason,'Invite code unavailable');
+ // An admin makes one; once they're no longer an admin, it stops working.
+ await yes2(main,'role',{participant:pj,admin:true});
+ const adminCode='HJKM345',adminId=randomUUID();
+ await yes2(joiner,'code',{hash:hash(adminCode)},adminId);
+ assert.equal((await look(late,adminCode)).outcome,'found');
+ await yes2(main,'role',{participant:pj,admin:false});
+ assert.equal((await look(late,adminCode)).reason,'Invite code unavailable');
+ // Five open codes at most.
+ for(const c of ['NPQR234','STUV234','WXYZ234','ABCD234'])await yes2(main,'code',{hash:hash(c)});
+ await no2('Five codes are open; turn one off first',main,'code',{hash:hash('EFGH234')});
+ // Guessing: 10 failed tries an hour, then not even the right code is looked up.
+ for(let i=0;i<10;i++)assert.equal((await look(guesser,`GUESS${String(i).padStart(2,'2').replace(/[01]/g,'3')}`)).reason,'Invite code unavailable');
+ assert.equal((await look(guesser,'NPQR234')).reason,'Too many tries');
+ assert.equal((await join(guesser,'NPQR234')).reason,'Too many tries');
+ // An hour later they can try again.
+ await db.query("UPDATE salapiya_p3.join_try SET at=at-interval '61 minutes' WHERE actor=$1",[guesser]);
+ assert.equal((await look(guesser,'NPQR234')).outcome,'found');
+ // An archived group's codes stop working.
+ await yes2(main,'archive',{archived:true,reason:'Done'});
+ assert.equal((await look(guesser,'NPQR234')).reason,'Invite code unavailable');
+});
+
+test('a code for one person (R18, my review): takes that place at once, once; admins see the email and can undo it for 7 days',async()=>{
+ const g3=randomUUID();let v3=0;
+ const users=[];
+ for(let i=0;i<4;i++){
+   const id=randomUUID();users.push(id);
+   await db.query('INSERT INTO auth.users VALUES($1,$2,now(),NULL,NULL)',[id,id+'@example.test']);
+   await db.query('INSERT INTO auth.sessions VALUES($1,$1)',[id]);
+   await db.query('INSERT INTO p2_profile VALUES($1,$2,$3,0)',[randomUUID(),id,'Place synthetic']);
+ }
+ const [main,lola,stranger,member]=users;
+ const send=async(user,op,values={},id=randomUUID())=>{
+   const payload=JSON.stringify({contract:3,group:g3,op,version:v3,values});
+   const r=(await asUser(user,tx=>tx.query('SELECT p3_submit_command($1,$2) AS r',[id,payload]))).rows[0].r;
+   if(r.outcome==='accepted')v3=Math.max(v3,r.version);
+   return r;
+ };
+ const yes3=async(...x)=>{const r=await send(...x);assert.equal(r.outcome,'accepted',r.reason);return r;};
+ const no3=async(reason,...x)=>{const r=await send(...x);assert.equal(r.outcome,'rejected');assert.equal(r.reason,reason);return r;};
+ const look=async(user,code)=>(await asUser(user,tx=>tx.query('SELECT p3_review_join_code($1) AS r',[code]))).rows[0].r;
+ const join=async(user,code,{id=randomUUID(),participant=randomUUID(),display='Joiner'}={})=>
+   (await asUser(user,tx=>tx.query('SELECT p3_join_with_code($1,$2,$3,$4,true) AS r',[id,code,display,participant]))).rows[0].r;
+ const claimsOf=async user=>(await asUser(user,tx=>tx.query('SELECT p3_review_place_claims($1) AS r',[g3]))).rows[0].r;
+ const space=async()=>(await db.query('SELECT document FROM salapiya_p3.groups WHERE id=$1',[g3])).rows[0].document;
+ const sync=async()=>{v3=(await space()).version;};
+ const pmain=randomUUID(),pl=randomUUID(),pm=randomUUID();
+ await yes3(main,'create',{name:'Place group',participant:pmain,display:'Main'});
+ await yes3(main,'manual',{participant:pl,name:'Lola'});
+ // A member joins the ordinary way, for later.
+ const open='MMMM234';await yes3(main,'code',{hash:hash(open)});
+ assert.equal((await join(member,open,{participant:pm,display:'Member'})).outcome,'accepted');await sync();
+ // Only someone who isn't registered can have a code made for them.
+ await no3('Nominate an unclaimed manual participant',main,'code',{hash:hash('PPPP234'),participant:pm});
+ await no3('Nominate an unclaimed manual participant',main,'code',{hash:hash('PPPP234'),participant:randomUUID()});
+ await no3('Admin required',member,'code',{hash:hash('PPPP234'),participant:pl});
+ const code='KKMM234',made=randomUUID();
+ await yes3(main,'code',{hash:hash(code),participant:pl},made);
+ assert.equal((await space()).codes[made].for,pl);
+ // The lookup says whose place it is and what taking it means.
+ const seen=await look(lola,code);
+ assert.equal(seen.place,'Lola');assert.match(seen.disclosure,/Google email/);
+ // In at once: the place keeps its name and becomes theirs.
+ const cid=randomUUID();
+ const r=await join(lola,code,{id:cid,display:'Lola Santos'});
+ assert.equal(r.outcome,'accepted',r.reason);assert.equal(r.place,'Lola');
+ let d=await space();await sync();
+ assert.deepEqual([d.people[pl].user,d.people[pl].kind,d.people[pl].name,d.people[pl].active],[lola,'registered','Lola',true]);
+ assert.equal(d.people[pl].intervals.at(-1).claim,cid);
+ assert.equal(d.claims[cid].participant,pl);assert.equal(d.claims[cid].name,'Lola Santos');
+ assert.equal(JSON.stringify(d).includes(lola+'@example.test'),false,'No email in the document');
+ assert.equal(d.activity.at(-1).op,'claim');
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM p3_group WHERE owner_id=$1 AND group_id=$2',[lola,g3])).rows[0].n,1);
+ // It works once.
+ assert.equal((await look(stranger,code)).reason,'Invite code unavailable');
+ // Admins see the email; members don't.
+ const pending=await claimsOf(main);
+ assert.deepEqual(pending.map(c=>[c.claim,c.email,c.name]),[[cid,lola+'@example.test','Lola Santos']]);
+ await assert.rejects(claimsOf(member),/Admin required/);
+ await no3('Admin required',member,'unclaim',{claim:cid});
+ // Undo: the place goes back to not registered, and the account loses the group.
+ await yes3(main,'unclaim',{claim:cid});
+ d=await space();
+ assert.deepEqual([d.people[pl].user,d.people[pl].kind,d.people[pl].name,d.people[pl].active],[null,'manual','Lola',true]);
+ assert.ok(d.claims[cid].undone);assert.equal(d.activity.at(-1).op,'unclaim');
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM p3_group WHERE owner_id=$1 AND group_id=$2',[lola,g3])).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM p8_member WHERE member_id=$1 AND group_id=$2',[lola,g3])).rows[0].n,0);
+ assert.deepEqual(await claimsOf(main),[]);
+ await no3('Taken place unavailable',main,'unclaim',{claim:cid});
+ // A new code for Lola; this time it's her, and an admin says so.
+ const again='KKMM345',cid2=randomUUID();
+ await yes3(main,'code',{hash:hash(again),participant:pl});
+ // The account that was undone has no place of its own, so it can try again.
+ assert.equal((await join(lola,again,{id:cid2,display:'Lola'})).outcome,'accepted');await sync();
+ await yes3(main,'claimok',{claim:cid2});
+ assert.ok((await space()).claims[cid2].checked);
+ await no3('Taken place unavailable',main,'unclaim',{claim:cid2});
+ // After 7 days an unanswered one can't be undone.
+ await yes3(main,'manual',{participant:randomUUID(),name:'Bunso'});
+ const bunso=Object.entries((await space()).people).find(([,p])=>p.name==='Bunso')[0];
+ const late='BUNS234',cid3=randomUUID();
+ await yes3(main,'code',{hash:hash(late),participant:bunso});
+ assert.equal((await join(stranger,late,{id:cid3})).outcome,'accepted');await sync();
+ await db.query("UPDATE salapiya_p3.place_claim SET at=now()-interval '8 days',until=now()-interval '1 day' WHERE id=$1",[cid3]);
+ await no3('This can no longer be undone',main,'unclaim',{claim:cid3});
+ // Someone already in the group can't take another place.
+ const pz=randomUUID();await yes3(main,'manual',{participant:pz,name:'Tito'});
+ const tito='TTTT234';await yes3(main,'code',{hash:hash(tito),participant:pz});
+ assert.equal((await join(member,tito)).reason,'Already an active member');
+});
 after(()=>db.close());

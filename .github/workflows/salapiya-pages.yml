@@ -1,0 +1,44 @@
+name: Salapiya link page
+# Invite links (0.8, milestone 16.6): publishes site/ (the join page) with
+# the brand's horizontal logos to GitHub Pages. Turn on Pages with Source
+# "GitHub Actions" first. The page holds no secrets; codes travel after the
+# # in each link.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/salapiya-pages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: salapiya-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Gather the page and the logos
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -R site/. "$RUNNER_TEMP/site/"
+          cp apps/salapiya/assets/branding/horizontal/salapiya_horizontal_on_light.svg "$RUNNER_TEMP/site/"
+          cp apps/salapiya/assets/branding/horizontal/salapiya_horizontal_on_dark.svg "$RUNNER_TEMP/site/"
+          touch "$RUNNER_TEMP/site/.nojekyll"
+      # Pin these to commit SHAs, as the Flutter workflow does, before turning this on.
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deploy
+        uses: actions/deploy-pages@v4

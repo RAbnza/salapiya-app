@@ -881,6 +881,26 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
       case 'accept':
         kind = HistoryKind.people;
         title = '${_labelOr(g, _personAt(g, 'joined', at), me, who)} joined';
+      // Invite codes (16.6, R18).
+      case 'code':
+        kind = HistoryKind.people;
+        title = '$who made an invite code';
+      case 'codeoff':
+        kind = HistoryKind.people;
+        title = '$who turned off an invite code';
+      case 'claim':
+        kind = HistoryKind.people;
+        title = 'Someone took ${named(e['participant'] as String?)}’s place with a code';
+      case 'claimok':
+        kind = HistoryKind.people;
+        title = '$who checked who took ${named(e['participant'] as String?)}’s place';
+      case 'unclaim':
+        kind = HistoryKind.people;
+        title = '$who undid taking ${named(e['participant'] as String?)}’s place';
+      case 'join':
+        kind = HistoryKind.people;
+        final person = e['participant'] as String?;
+        title = '${_labelOr(g, person, me, who)} joined with a code';
       case 'leave':
         kind = HistoryKind.people;
         title = '$who left';

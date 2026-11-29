@@ -66,6 +66,11 @@ Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0"; ValueType: string; Value
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0\DefaultIcon"; ValueType: string; ValueData: "{app}\salapiya.exe,0"
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0\shell\open\command"; ValueType: string; ValueData: """{app}\salapiya.exe"" ""%1"""
+; Invite links (0.8, 16.6): the link page's "Open in Salapiya" opens salapiya://join/<code>.
+Root: HKCU; Subkey: "Software\Classes\salapiya"; ValueType: string; ValueData: "URL:Salapiya invite link"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\salapiya"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\salapiya\DefaultIcon"; ValueType: string; ValueData: "{app}\salapiya.exe,0"
+Root: HKCU; Subkey: "Software\Classes\salapiya\shell\open\command"; ValueType: string; ValueData: """{app}\salapiya.exe"" ""%1"""
 
 [Code]
 // True when the app started this setup for an update (/RELAUNCH).

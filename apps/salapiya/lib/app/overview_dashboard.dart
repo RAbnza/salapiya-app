@@ -12,8 +12,10 @@ import '../features/finance/presentation/money_screen.dart' show groupsShown;
 import '../life/life_hub.dart' show lifeHubOf, lifeSource;
 import '../local/finance_domain.dart';
 import '../local/local_runtime.dart';
+import '../profile/what_to_show.dart' show sectionsOff;
 import '../prototype/scenarios.dart';
 import '../shared/group_lists_tab.dart' show openPlanPage;
+import '../shared/shared_pages.dart' show SharedFlows;
 import '../shared/group_tools.dart' show groupTasksShown;
 import '../shared/shared_hub.dart';
 import 'getting_started.dart';
@@ -888,6 +890,10 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     // The Life and Groups tabs (milestone 13), each only when it has
     // something I chose.
     final lifeView = OverviewLife(context, session, lifeNow);
+    // A groups-only setup (16.6, R19): Money is off, so the Overview is the
+    // group cards alone, with a way in when there are none yet.
+    final off = sectionsOff(session);
+    final moneyOff = off.contains(AppDestination.money);
     final groupsView = glance == null
         ? null
         : OverviewGroups(
@@ -898,17 +904,36 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
               groupsHub.choose(id);
               open(PreviewSource.group);
             },
+            onCreate: moneyOff
+                ? () => SharedFlows(groupsHub).createGroup(context)
+                : null,
+            onJoin: moneyOff
+                ? () => SharedFlows(groupsHub).joinGroup(context)
+                : null,
           );
-    final shownTabs = [
-      for (final t in OverviewTab.values)
-        if (switch (t) {
-          OverviewTab.life => lifeView.any,
-          OverviewTab.groups => groupsView != null,
-          _ => true,
-        })
-          t,
-    ];
-    final showing = shownTabs.contains(tab) ? tab : OverviewTab.summary;
+    // Without Money (R19), only the tabs that apply: Life when it holds
+    // something chosen, Groups when chosen or holding a group; with neither,
+    // Groups with its way in.
+    final groupsApply =
+        groupsView != null &&
+        ((session.show?.contains('groups') ?? false) ||
+            glance!.groups.isNotEmpty);
+    final lifeApplies = lifeView.any && !off.contains(AppDestination.life);
+    final shownTabs = moneyOff && groupsView != null
+        ? [
+            if (lifeApplies) OverviewTab.life,
+            if (groupsApply || !lifeApplies) OverviewTab.groups,
+          ]
+        : [
+            for (final t in OverviewTab.values)
+              if (switch (t) {
+                OverviewTab.life => lifeView.any,
+                OverviewTab.groups => groupsView != null,
+                _ => true,
+              })
+                t,
+          ];
+    final showing = shownTabs.contains(tab) ? tab : shownTabs.first;
 
     // Each card with its span on the 12-column grid when wide and when
     // medium, in reading order. Phones and narrow windows stack [stacked]
@@ -965,6 +990,26 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       ),
     };
 
+    final grid = DashboardGrid(
+      key: ValueKey(('overview-grid', showing)),
+      cards: android ? null : wide,
+      stacked: stacked,
+    );
+    // One tab needs no tab row.
+    if (shownTabs.length == 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          SizedBox(height: android ? Space.xs : Space.lg),
+          for (final n in notices) ...[
+            n,
+            SizedBox(height: Space.cardGapOf(context)),
+          ],
+          grid,
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -990,11 +1035,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
                   n,
                   SizedBox(height: Space.cardGapOf(context)),
                 ],
-                DashboardGrid(
-                  key: ValueKey(('overview-grid', showing)),
-                  cards: android ? null : wide,
-                  stacked: stacked,
-                ),
+                grid,
               ],
             ),
           ),

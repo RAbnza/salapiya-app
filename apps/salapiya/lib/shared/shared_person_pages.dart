@@ -987,12 +987,20 @@ class _PersonPage extends StatelessWidget {
             key: const ValueKey('person-actions'),
             tooltip: 'More',
             items: [
+              // A code for one person (16.6 review): first, as the quick way.
+              if (choices.claim)
+                MenuItemButton(
+                  key: const ValueKey('person-claim-code'),
+                  leadingIcon: const Icon(Icons.link),
+                  onPressed: () => flows.makeCode(context, g, person: person),
+                  child: const Text('Invite them with a code'),
+                ),
               if (choices.claim)
                 MenuItemButton(
                   key: const ValueKey('person-claim'),
                   leadingIcon: const Icon(Icons.mail_outline),
                   onPressed: () => flows.invite(context, g, person: person),
-                  child: const Text('Invite them to take this place'),
+                  child: const Text('Invite them by email'),
                 ),
               if (choices.rename)
                 MenuItemButton(

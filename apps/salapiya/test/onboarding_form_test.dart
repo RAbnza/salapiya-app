@@ -18,6 +18,9 @@ import 'package:salapiya/onboarding/onboarding_data.dart';
 import 'package:salapiya/onboarding/setup_page.dart';
 import 'package:salapiya/onboarding/start_page.dart';
 import 'package:salapiya/onboarding/welcome_page.dart';
+import 'package:salapiya/profile/what_to_show.dart'
+    show groupsOnlyKeys, sectionsOff;
+import 'package:salapiya/prototype/scenarios.dart' show AppDestination;
 
 import 'local_money_journey.dart' show localSettle, localTap, localWait;
 import 'local_test_support.dart';
@@ -124,14 +127,10 @@ void main() {
       await openSetup(tester);
       await enterName(tester, 'Amihan');
       await toQuestion(tester);
-      // Everyday spending can't be turned off.
+      // Money and tasks is the preset it starts on.
       expect(
-        tester
-            .widget<CheckboxListTile>(
-              find.byKey(const ValueKey('start-everyday')),
-            )
-            .onChanged,
-        isNull,
+        find.text('Everyday spending, tasks and calendar'),
+        findsOneWidget,
       );
       for (final key in ['start-debts', 'start-cards', 'start-tasks']) {
         await localTap(tester, find.byKey(ValueKey(key)));
@@ -153,6 +152,78 @@ void main() {
       final first = (jsonDecode(vault.value!) as Map)['preferences'] as Map;
       expect(first['show'], 'Planning,Cards,debts');
       expect(first['started'], 'open');
+    });
+  });
+
+  // Just groups (16.6, R19; picked by default while I was away).
+  CheckboxListTile tickOf(WidgetTester tester, String key) =>
+      tester.widget<CheckboxListTile>(find.byKey(ValueKey('start-$key')));
+
+  testWidgets('Just groups sets the ticks and turns Money, Debts and Life '
+      'off; Debts and Credit cards need Money', (tester) async {
+    await onDevice(tester, (runtime, vault) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await toQuestion(tester);
+      await localTap(
+        tester,
+        find.byKey(const ValueKey('start-preset-justGroups')),
+      );
+      expect(tickOf(tester, 'money').value, isFalse);
+      expect(tickOf(tester, 'groups').value, isTrue);
+      expect(tickOf(tester, 'tasks').value, isFalse);
+      // Without Money, Debts and Credit cards can't be ticked.
+      for (final key in ['debts', 'cards']) {
+        expect(tickOf(tester, key).onChanged, isNull, reason: key);
+      }
+      expect(find.text('Needs Money'), findsNWidgets(2));
+      // A tick changed by hand is Custom; the preset brings it back.
+      await localTap(tester, find.byKey(const ValueKey('start-tasks')));
+      expect(find.text('Custom: your own ticks'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('start-tasks')));
+      expect(find.text('Shared bills, lists and plans'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await opened(tester, runtime);
+      final session = runtime.session!;
+      expect(session.show, {'groups', ...groupsOnlyKeys});
+      expect(sectionsOff(session), {
+        AppDestination.money,
+        AppDestination.debts,
+        AppDestination.life,
+      });
+      final first = (jsonDecode(vault.value!) as Map)['preferences'] as Map;
+      expect((first['show'] as String).split(',').toSet(), {
+        'groups',
+        ...groupsOnlyKeys,
+      });
+    });
+  });
+
+  testWidgets('Life only: no Money or Debts, Life and its tabs on', (
+    tester,
+  ) async {
+    await onDevice(tester, (runtime, _) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await toQuestion(tester);
+      await localTap(
+        tester,
+        find.byKey(const ValueKey('start-preset-lifeOnly')),
+      );
+      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await opened(tester, runtime);
+      final session = runtime.session!;
+      expect(session.show, {'hide:money', 'hide:debts', 'groceries', 'meals'});
+      expect(sectionsOff(session), {
+        AppDestination.money,
+        AppDestination.debts,
+      });
+      expect(lifeShownTabs(lifeHubOf(session)), [
+        'Calendar',
+        'Tasks',
+        'Groceries',
+        'Meals',
+      ]);
     });
   });
 

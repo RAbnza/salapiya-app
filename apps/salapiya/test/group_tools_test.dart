@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/demo_routes.dart' show openDemoPage;
 import 'package:salapiya/design_system/kit/kit.dart';
@@ -81,6 +82,17 @@ class FakeWriter implements SharedWriter {
   Future<void> retry(String id) async {}
   @override
   Future<SharedJson> reviewInvitation(String code) async => {};
+  @override
+  Future<SharedJson> lookUpCode(String code) async => {};
+  @override
+  Future<List<SharedJson>> placeClaims(String group) async => const [];
+  @override
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  }) async => {};
   @override
   Future<void> draft(String id, String group, SharedJson values) async {}
   @override
@@ -1513,6 +1525,36 @@ void main() {
       expect(find.byKey(const ValueKey('plan-report-zoom')), findsOneWidget);
       expect(find.byKey(const ValueKey('plan-report-table')), findsOneWidget);
       expect(find.text('Total expense'), findsOneWidget);
+
+      // The orientation button (16.6): landscape, then the phone's own
+      // rotation again on leaving.
+      final calls = <List<Object?>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'SystemChrome.setPreferredOrientations') {
+            calls.add(List<Object?>.from(call.arguments as List));
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final turn = find.byKey(const ValueKey('report-turn'));
+      expect(turn, findsOneWidget);
+      expect(find.byTooltip('Turn to landscape'), findsOneWidget);
+      await tester.tap(turn);
+      await tester.pump();
+      expect(calls, [
+        ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+      ]);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(calls.last, isEmpty);
     });
 
     testWidgets('a pledge: Spread evenly fills its months, and each month '
