@@ -1066,5 +1066,5 @@ class _ActivityTabState extends State<ActivityTab> {
 
 /// Sends the shell to where dues are handled.
 void openDues(BuildContext context) =>
-    ShellNavigation.maybeOf(context)
+    ShellNavigation.read(context)
         ?.select(AppDestination.debts, tab: 'Schedule');

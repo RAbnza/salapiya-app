@@ -194,6 +194,95 @@ test('a group picture: only the main admin and admins set it, and every member r
  await no(a,ours({target:'item',list:look,record:randomUUID(),kind:'groupLook',fields:{}}),'invalid');
 });
 
+test('plans paid over time: accounts are admins\', a month is ticked Paid by an admin, a keeper or the holder, a pledge is its person\'s own, and how an item is paid is an admin\'s',async()=>{
+ const pc=randomUUID();
+ await join(c,pc,'Person C');
+ const plan=randomUUID();
+ await ok(a,ours({list:plan,record:plan,kind:'groupPlan',fields:{...valid('groupPlan','list'),keepers:`${pc}=1`}}));
+ // An account: admins only, naming a live plan of this group.
+ const acct=randomUUID(),loose=randomUUID();
+ const account={...valid('groupPlanAccount','list'),plan,holder:pb,keeper:pc};
+ await no(b,ours({list:acct,record:acct,kind:'groupPlanAccount',fields:account}),'access');
+ await no(a,ours({list:loose,record:loose,kind:'groupPlanAccount',fields:{...account,plan:randomUUID()}}),'invalid');
+ await ok(a,ours({list:acct,record:acct,kind:'groupPlanAccount',fields:account}));
+ // Paid ticks: the holder (b), a keeper (c) and an admin (a); one item a month.
+ const m1=randomUUID(),m2=randomUUID(),m3=randomUUID();
+ await ok(b,ours({target:'item',list:acct,record:m1,kind:'groupPlanAccount',fields:{month:'2026-12-01',bill:''}}));
+ await ok(b,ours({op:'tick',target:'item',list:acct,record:m1,kind:'groupPlanAccount',expectedVersion:0,done:true}));
+ await no(c,ours({target:'item',list:acct,record:m2,kind:'groupPlanAccount',fields:{month:'2026-12-01',bill:''}}),'invalid');
+ await ok(c,ours({target:'item',list:acct,record:m2,kind:'groupPlanAccount',fields:{month:'2027-01-01',bill:''}}));
+ await ok(a,ours({op:'tick',target:'item',list:acct,record:m2,kind:'groupPlanAccount',expectedVersion:0,done:true}));
+ assert.deepEqual((await db.query('SELECT done FROM p8_item WHERE id IN ($1,$2)',[m1,m2])).rows.map(r=>r.done),[true,true]);
+ // Someone who is neither: c stops keeping the money.
+ await ok(a,ours({list:plan,record:plan,kind:'groupPlan',expectedVersion:1,fields:valid('groupPlan','list')}));
+ await no(c,ours({target:'item',list:acct,record:m3,kind:'groupPlanAccount',fields:{month:'2027-02-01',bill:''}}),'access');
+ await no(c,ours({op:'tick',target:'item',list:acct,record:m2,kind:'groupPlanAccount',expectedVersion:0,done:false}),'access');
+ // A pledge: anyone's own, an admin anyone's; one per person.
+ const pledges=randomUUID(),pb1=randomUUID(),pc1=randomUUID();
+ await ok(b,ours({list:pledges,record:pledges,kind:'groupPlanPledge',fields:{plan}}));
+ const sched='2026-11=40000,2027-01=4000';
+ await ok(b,ours({target:'item',list:pledges,record:pb1,kind:'groupPlanPledge',fields:{person:pb,schedule:sched}}));
+ await no(b,ours({target:'item',list:pledges,record:pc1,kind:'groupPlanPledge',fields:{person:pc,schedule:sched}}),'access');
+ await no(c,ours({target:'item',list:pledges,record:pb1,kind:'groupPlanPledge',expectedVersion:1,fields:{person:pc,schedule:sched}}),'access');
+ await ok(a,ours({target:'item',list:pledges,record:pc1,kind:'groupPlanPledge',fields:{person:pc,schedule:sched}}));
+ await no(a,ours({target:'item',list:pledges,record:randomUUID(),kind:'groupPlanPledge',fields:{person:pb,schedule:''}}),'invalid');
+ await ok(c,ours({target:'item',list:pledges,record:pc1,kind:'groupPlanPledge',expectedVersion:1,fields:{person:pc,schedule:'2026-11=90000'}}));
+ await no(c,ours({op:'delete',target:'item',list:pledges,record:pb1,kind:'groupPlanPledge',expectedVersion:1}),'access');
+ await no(b,ours({target:'item',list:pledges,record:pb1,kind:'groupPlanPledge',expectedVersion:1,fields:{person:pb,schedule:'2026-12=1,2026-11=1'}}),'invalid');
+ // How an item is paid: a member adds and edits items, but only an admin
+ // sets or changes the account, first month, months and monthly amount.
+ const things=randomUUID(),thing=randomUUID();
+ await ok(b,ours({list:things,record:things,kind:'groupList',fields:{...valid('groupList','list'),plan}}));
+ const item=valid('groupList','item');
+ const paid={...item,account:acct,first:'2027-02-01',months:'3',monthly:'2999.67'};
+ await no(b,ours({target:'item',list:things,record:thing,kind:'groupList',fields:paid}),'access');
+ await ok(b,ours({target:'item',list:things,record:thing,kind:'groupList',fields:item}));
+ await ok(a,ours({target:'item',list:things,record:thing,kind:'groupList',expectedVersion:1,fields:paid}));
+ await ok(b,ours({target:'item',list:things,record:thing,kind:'groupList',expectedVersion:2,fields:{...paid,store:'Shopee',final:'true'}}));
+ await no(b,ours({target:'item',list:things,record:thing,kind:'groupList',expectedVersion:3,fields:{...paid,monthly:'3000'}}),'access');
+ // c leaves, so the later tests see the group as they did before.
+ await groupOp(a,'remove',{participant:pc,reason:'Test done'});
+});
+
+test('plans paid over time: rows written before the migration get the new keys with nothing in them',async()=>{
+ const fresh=new PGlite();
+ await fresh.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;
+  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT NULL::uuid$$;
+  CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$SELECT NULL::jsonb$$;
+  CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz,deleted_at timestamptz,banned_until timestamptz);
+  CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL);`);
+ const at=files.indexOf('20261127006000_p8_plan_over_time.sql');
+ assert.ok(at>0);
+ for(const file of files.slice(0,at)){
+  if(file==='20261107004500_p8_lists.sql')
+   await fresh.exec('CREATE PUBLICATION powersync FOR TABLE public.p0_profile,public.p0_accepted,public.p2_profile,public.p2_command,public.p3_group,public.p3_resource,public.p3_private_review,public.p5_command,public.p7_sync_session');
+  await fresh.exec(await readFile(new URL('supabase/migrations/'+file,import.meta.url),'utf8'));
+ }
+ const group=randomUUID(),plan=randomUUID(),list=randomUUID(),item=randomUUID(),now=new Date().toISOString();
+ const planFields={name:'Renovation',target:'',shareMode:'later',shares:'',notes:'',keepers:'',keeperMode:'equal'};
+ const itemFields={name:'Sofa',amount:'',unit:'',price:'14999',link:'',handler:'',status:'toBuy',priority:'normal',notes:'',bill:'',position:''};
+ await fresh.query(`INSERT INTO p8_list VALUES($1,'group',NULL,NULL,$2,'groupPlan',3,7,$3,false,false,NULL,$4,NULL,$4)`,[plan,group,planFields,now]);
+ await fresh.query(`INSERT INTO p8_list VALUES($1,'group',NULL,NULL,$2,'groupList',1,1,$3,false,false,NULL,$4,NULL,$4)`,[list,group,{name:'Furniture',notes:'',plan},now]);
+ await fresh.query(`INSERT INTO p8_item VALUES($1,$2,'group',NULL,NULL,$3,'groupList',2,5,$4,false,NULL,NULL,false,false,NULL,$5,NULL,$5)`,[item,list,group,itemFields,now]);
+ await fresh.exec(await readFile(new URL('supabase/migrations/20261127006000_p8_plan_over_time.sql',import.meta.url),'utf8'));
+ const p=(await fresh.query('SELECT fields,version,change_no FROM p8_list WHERE id=$1',[plan])).rows[0];
+ assert.deepEqual([p.fields.start,p.fields.budget,p.fields.budgets,p.version,p.change_no],['','','',3,8]);
+ const i=(await fresh.query('SELECT fields,version,change_no FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.deepEqual(i.fields,{...itemFields,store:'',phase:'',person:'',account:'',date:'',first:'',months:'',monthly:'',options:'',final:'false'});
+ assert.deepEqual([i.version,i.change_no],[2,6]);
+ await fresh.query("SELECT salapiya_p8.check_fields('groupList','item',$1)",[i.fields]);
+ await fresh.query("SELECT salapiya_p8.check_fields('groupPlan','list',$1)",[p.fields]);
+ // Lines as budgets (16.5 review) add one more key the same way.
+ await fresh.exec(await readFile(new URL('supabase/migrations/20261127006100_p8_plan_lines.sql',import.meta.url),'utf8'));
+ const lined=(await fresh.query('SELECT fields,version,change_no FROM p8_item WHERE id=$1',[item])).rows[0];
+ assert.deepEqual([lined.fields.line,lined.version,lined.change_no],['',2,7]);
+ await assert.rejects(fresh.exec(await readFile(new URL('supabase/migrations/20261127006100_p8_plan_lines.sql',import.meta.url),'utf8')),/already exists/);
+ await fresh.exec('ROLLBACK');
+ // It refuses to run twice.
+ await assert.rejects(fresh.exec(await readFile(new URL('supabase/migrations/20261127006000_p8_plan_over_time.sql',import.meta.url),'utf8')),/already exists/);
+ await fresh.close();
+});
+
 test('polls and questions: a vote is its voter\'s own, one choice means one vote, an edit that changes what a vote means starts a new round, and the server keeps the history',async()=>{
  const poll=randomUUID(),o1=randomUUID(),o2=randomUUID(),va=randomUUID(),vb=randomUUID();
  const pollFields=valid('groupPoll','list');

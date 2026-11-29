@@ -437,7 +437,7 @@ class SharedFlows {
     BuildContext context,
     Map<String, String> values,
   ) async {
-    final shell = ShellNavigation.maybeOf(context);
+    final shell = ShellNavigation.read(context);
     final key = values['sharedKey'], mode = values['sharedMode'];
     final g = source.groups
         .where((x) => x.id == values['sharedGroup'])
@@ -1322,7 +1322,7 @@ class SharedGroupPage extends StatelessWidget {
       final me = g.participant(source.actor ?? '');
       final flows = SharedFlows(hub);
       final left = !g.active(me);
-      final shell = ShellNavigation.maybeOf(context);
+      final shell = ShellNavigation.read(context);
       void tab(String name) => shell?.select(AppDestination.shared, tab: name);
       final activity = (g.data['activity'] as List).reversed
           .take(recentRows)
@@ -1709,8 +1709,19 @@ class _PaymentPage extends StatelessWidget {
     );
     // Someone confirmed this for me: say who and why, and let me answer.
     final behalf = p.behalf;
+    final raw = object(g.settlements[id]);
+    // Logged by the one who got it (16.5 review): say so, to both of them.
+    final logged = loggedByRecipient(raw)
+        ? InlineNotice(
+            key: const ValueKey('payment-logged-by-recipient'),
+            raw['sender'] == me
+                ? '${personLabel(g, raw['recipient'] as String, me)} logged this as money you gave them. If you didn\u2019t, dispute it.'
+                : 'Logged by ${personLabel(g, raw['recipient'] as String, me)}, who got it, so it counted at once. ${personLabel(g, raw['sender'] as String, me)} can dispute it.',
+            title: 'Logged by who got it',
+          )
+        : null;
     final notice = !choices.confirmMyself || behalf == null
-        ? null
+        ? logged
         : InlineNotice(
             key: const ValueKey('payment-for-you'),
             '${(behalf.note ?? '').isEmpty ? '' : '“${behalf.note}” '}Is that right? If it is, confirm it yourself. If not, it goes back to disputed.',

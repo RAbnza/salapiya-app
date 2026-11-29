@@ -183,6 +183,15 @@ class ToolRights {
 
   /// Edit, archive or delete a list, or delete an item, task or note.
   bool owns(String? createdBy) => member && (admin || mine(createdBy));
+
+  /// Tick a plan account's month Paid (R17): an admin, a keeper of the
+  /// plan, or the account's holder.
+  bool tick(List<String> keepers, String holder) =>
+      member &&
+      (admin || (me != null && (keepers.contains(me) || holder == me)));
+
+  /// Set a person's pledge months (R17): their own, or an admin anyone's.
+  bool pledge(String person) => member && (admin || person == me);
 }
 
 /// One task as the screens read it.
@@ -276,8 +285,12 @@ class ThingsList {
   /// To buy and bought: what the bar counts. Not doing is left out.
   int get counted => toBuy.length + bought.length;
 
-  /// What's still to buy, at its estimates.
-  Estimate get still => Estimate.of(toBuy.map((i) => i.fields));
+  /// What's still to buy, at its estimates: only an option that's final and
+  /// only Everyone's items (R17).
+  Estimate get still => Estimate.of([
+    for (final i in toBuy)
+      if (thingCounts(i.fields)) i.fields,
+  ]);
 }
 
 /// An item's status in words.
@@ -295,6 +308,13 @@ String priorityLabel(String p) => switch (p) {
   _ => 'Medium',
 };
 
+/// Whether an item counts toward a plan's figures (R17): an option counts
+/// only once it's the final one, and an item for one person counts toward
+/// their budget, never the group's totals.
+bool thingCounts(Map<String, String> f) =>
+    (f['person'] ?? '').isEmpty &&
+    ((f['options'] ?? '').isEmpty || f['final'] == 'true');
+
 /// Every field a `groupList` item holds, from what a form gives.
 Map<String, String> thingFields(Map<String, String> from) => {
   'name': from['name'] ?? '',
@@ -308,6 +328,18 @@ Map<String, String> thingFields(Map<String, String> from) => {
   'notes': from['notes'] ?? '',
   'bill': from['bill'] ?? '',
   'position': from['position'] ?? '',
+  // Plans paid over time (R17).
+  'store': from['store'] ?? '',
+  'phase': from['phase'] ?? '',
+  'person': from['person'] ?? '',
+  'account': from['account'] ?? '',
+  'date': from['date'] ?? '',
+  'first': from['first'] ?? '',
+  'months': from['months'] ?? '',
+  'monthly': from['monthly'] ?? '',
+  'options': from['options'] ?? '',
+  'final': from['final'] == 'true' ? 'true' : 'false',
+  'line': from['line'] ?? '',
 };
 
 Map<String, String> taskFields(Map<String, String> from) => {
@@ -392,6 +424,70 @@ abstract class GroupToolsSource extends ChangeNotifier {
     for (final d in docs('grocery', archived: true))
       GroceryList(d, items(d.id)),
   ];
+
+  /// A plan's payment accounts and loans (R17), oldest first.
+  List<ListDoc> planAccounts(String plan) => [
+    for (final d in docs('groupPlanAccount'))
+      if (d.fields['plan'] == plan) d,
+  ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+  /// Each person's pledge on a plan (R17): the newest item per person
+  /// across the plan's pledge lists.
+  Map<String, ListItem> pledges(String plan) {
+    final out = <String, ListItem>{};
+    for (final d in docs('groupPlanPledge', archived: true)) {
+      if (d.fields['plan'] != plan) continue;
+      for (final i in items(d.id)) {
+        if (i.deleted || i.archived) continue;
+        final p = i.fields['person'] ?? '';
+        if (p.isEmpty) continue;
+        final was = out[p];
+        if (was == null || was.updatedAt.compareTo(i.updatedAt) < 0) {
+          out[p] = i;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Sets a person's pledge month table, on the plan's pledge list (made
+  /// with the first pledge).
+  Future<void> savePledge(String plan, String person, String schedule) async {
+    final was = pledges(plan)[person];
+    final list =
+        was?.listId ??
+        docs(
+          'groupPlanPledge',
+          archived: true,
+        ).where((d) => d.fields['plan'] == plan).firstOrNull?.id ??
+        await writeList('groupPlanPledge', {'plan': plan});
+    await saveItem(list, {'person': person, 'schedule': schedule}, was: was);
+  }
+
+  /// Ticks an account's month Paid or not (R17), making its row the first
+  /// time; [bill] is the expense it was added as, if any.
+  Future<void> tickMonth(
+    ListDoc account,
+    String month, {
+    required bool paid,
+    String? bill,
+  }) async {
+    final was = [
+      for (final i in items(account.id))
+        if (!i.deleted && i.fields['month'] == month) i,
+    ].firstOrNull;
+    var id = was?.id;
+    if (was == null || (bill != null && was.fields['bill'] != bill)) {
+      id = await writeItem(
+        account.id,
+        {'month': month, 'bill': bill ?? was?.fields['bill'] ?? ''},
+        id: was?.id,
+        version: was?.version ?? 0,
+      );
+    }
+    await writeTick(id!, paid);
+    await load();
+  }
 
   /// Polls and questions, closed ones too (Simpler groups).
   List<ListDoc> get polls => docs('groupPoll', archived: true);
@@ -750,7 +846,13 @@ class MemoryGroupTools extends GroupToolsSource {
 
   /// What the server writes around a poll or question (Simpler groups): a
   /// change row, and a new round when an edit changes what a vote means.
-  void _changeRow(ListDoc l, String what, {String about = '', String before = '', String after = ''}) {
+  void _changeRow(
+    ListDoc l,
+    String what, {
+    String about = '',
+    String before = '',
+    String after = '',
+  }) {
     seedItem(l.id, {
       if (l.kind == 'groupPoll') ...{
         'type': 'change',
@@ -957,7 +1059,12 @@ class MemoryGroupTools extends GroupToolsSource {
         was != null &&
         !was.deleted) {
       if (fields == null) {
-        _changeRow(list, 'deleted', about: id, before: was.fields['text'] ?? '');
+        _changeRow(
+          list,
+          'deleted',
+          about: id,
+          before: was.fields['text'] ?? '',
+        );
       } else if (was.fields['text'] != fields['text']) {
         _changeRow(
           list,

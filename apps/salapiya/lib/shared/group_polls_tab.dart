@@ -200,11 +200,14 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                HelpTextField(
-                  key: const ValueKey('polls-ask-field'),
-                  label: 'What do you want to know?',
-                  controller: ask,
-                  hintText: 'Example: where do we hold the party?',
+                // The compact form scale, as Tasks' add row (16.5 review).
+                CompactForm(
+                  child: HelpTextField(
+                    key: const ValueKey('polls-ask-field'),
+                    label: 'What do you want to know?',
+                    controller: ask,
+                    hintText: 'Example: where do we hold the party?',
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
                 Row(

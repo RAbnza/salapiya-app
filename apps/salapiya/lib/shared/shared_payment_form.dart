@@ -60,13 +60,35 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   bool get admin => me != null && group.active(me) && group.administers(me);
 
   /// The rules let you log your own payment; an admin can log one for
-  /// someone who isn't registered.
+  /// someone who isn't registered. A contribution to a plan can also be
+  /// logged for a registered member by a keeper who got it or an admin
+  /// (16.5 review).
   List<String> get senders => [
     ?me,
     if (admin)
       for (final p in group.people.entries)
         if (p.key != me && p.value['kind'] != 'registered') p.key,
+    if (logsFor)
+      for (final p in group.people.entries)
+        if (p.key != me &&
+            p.value['kind'] == 'registered' &&
+            p.value['active'] == true)
+          p.key,
   ];
+
+  /// Logging a contribution for a registered member: an admin, or a keeper
+  /// of the plan (who then logs only what they got themselves).
+  bool get logsFor {
+    final id = widget.plan;
+    if (id == null || id.isEmpty || me == null) return false;
+    final p = plans.where((x) => x.id == id).firstOrNull;
+    return p != null && (admin || p.keepers.contains(me));
+  }
+
+  /// A registered member's contribution this keeper logs: it goes to them,
+  /// and it's confirmed at once.
+  bool get forMember =>
+      sender != me && group.people[sender]?['kind'] == 'registered';
 
   /// Current members, and anyone who left but is still owed.
   List<String> get recipients => [
@@ -121,7 +143,8 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   /// with them.
   List<String> keepers(GroupPlan p) => [
     for (final k in p.keepers)
-      if (k != sender && group.active(k)) k,
+      if (k != sender && group.active(k) && (!forMember || admin || k == me))
+        k,
   ];
 
   /// Whose hands it goes to (review 3): all the keepers, some of them, or
@@ -651,12 +674,20 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
           FactRow('To ${who(e.key)}', a(e.value!)),
         FactRow('Date paid', civilDay(values['date']!)),
         SizedBox(height: CompactForm.fieldGap(context)),
-        InlineNotice(
-          parts.length == 1
-              ? 'One payment, waiting for ${who(parts.keys.single)} to confirm.'
-              : '${parts.length} payments, one to each keeper. Each waits for its keeper to confirm.',
-          title: 'Waiting to be confirmed',
-        ),
+        if (forMember && parts.keys.contains(me))
+          InlineNotice(
+            parts.length == 1
+                ? 'You got it, so it counts at once. ${who(sender)} sees it and can dispute it if it\u2019s wrong.'
+                : 'Your part counts at once, since you got it; each other keeper confirms theirs. ${who(sender)} can dispute yours if it\u2019s wrong.',
+            title: 'Logged for ${who(sender)}',
+          )
+        else
+          InlineNotice(
+            parts.length == 1
+                ? 'One payment, waiting for ${who(parts.keys.single)} to confirm.'
+                : '${parts.length} payments, one to each keeper. Each waits for its keeper to confirm.',
+            title: 'Waiting to be confirmed',
+          ),
         SizedBox(height: CompactForm.fieldGap(context)),
         const InlineNotice(
           'This only records money given elsewhere. Your own accounts don\u2019t change.',

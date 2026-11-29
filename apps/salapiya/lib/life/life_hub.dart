@@ -511,7 +511,7 @@ void openLifeRow(BuildContext context, LocalSession session, LifeRow row) =>
       'Meals' => openMealPlan(context, session, row.sourceId),
       'Group tasks' => () {
         SharedScope.maybeOf(context)?.choose(row.sourceId);
-        ShellNavigation.maybeOf(context)
+        ShellNavigation.read(context)
             ?.select(AppDestination.shared, tab: 'Tasks');
       }(),
       'Cards' || 'Recurring' => localMoneySource(

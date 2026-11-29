@@ -28,3 +28,4 @@ export 'status.dart';
 export 'surfaces.dart';
 export 'swipe_tabs.dart';
 export 'tabs.dart';
+export 'wide_table.dart';

@@ -8,7 +8,11 @@ import '../lists/list_model.dart';
 import '../local/finance_domain.dart' show sumMinor;
 import 'group_home_tab.dart' show PlanProgressCard;
 import 'group_lists_tab.dart' show estimateText, openThingsList;
+import 'group_plan_accounts.dart';
 import 'group_plan_data.dart';
+import 'group_plan_money.dart';
+import 'group_plan_pledge.dart';
+import 'group_plan_report.dart';
 import 'group_tool_forms.dart';
 import 'group_tools.dart';
 import 'shared_data.dart';
@@ -69,6 +73,25 @@ class GroupPlanPage extends StatelessWidget {
       final shares = plan.shares;
       final description = doc.fields['notes'] ?? '';
       final edit = rights.admin && !plan.archived;
+      // Plans paid over time (R17): accounts, the loan and pledges.
+      final over = PlanMoney.of(
+        tools: tools,
+        group: g,
+        plan: plan,
+        me: me,
+        today: s.today,
+        figures: f,
+      );
+      final loans = [for (final a in over.loans) ?LoanFigures.of(a)];
+      final coming = moneyInWithLoans(plan.target, over.accounts);
+      final loanParts = over.loanParts;
+      BigInt loanOf(String p) =>
+          sumMinor((loanParts[p] ?? const <PlanMonth, BigInt>{}).values);
+      // Who keeps the money counts a loan as received by its keeper.
+      final kept = {...own};
+      for (final e in over.loanKept.entries) {
+        kept[e.key] = (kept[e.key] ?? BigInt.zero) + e.value;
+      }
 
       final progress = PlanProgressCard(
         key: const ValueKey('plan-progress'),
@@ -78,6 +101,10 @@ class GroupPlanPage extends StatelessWidget {
         hidden: s.hidden,
         accent: true,
         title: 'Progress',
+        whole: coming,
+        wholeNote: coming == null || s.hidden
+            ? null
+            : 'With the loan: ${amount(plan.target ?? BigInt.zero)} in shares + ${amount(sumMinor(loans.map((l) => l.amount)))} borrowed + ${amount(sumMinor(loans.map((l) => l.total)))} of its payments, which members put in month by month.',
         info: () => showFormulas(
           context,
           title: 'Progress',
@@ -114,7 +141,8 @@ class GroupPlanPage extends StatelessWidget {
                 key: const ValueKey('plan-spend'),
                 icon: Icons.shopping_bag_outlined,
                 expand: true,
-                onPressed: () => flows.spendFromPlan(context, plan),
+                onPressed: () =>
+                    flows.spendFromPlan(context, plan, asItem: true),
               ),
             if (plan.target == null && edit) ...[
               const SizedBox(height: Space.sm),
@@ -179,6 +207,7 @@ class GroupPlanPage extends StatelessWidget {
                 waiting: f?.waiting[p],
                 amount: amount,
                 hidden: s.hidden,
+                onTap: () => openPledgePage(context, hub, g, plan, p),
               ),
               const SizedBox(height: Space.sm),
             ],
@@ -256,11 +285,15 @@ class GroupPlanPage extends StatelessWidget {
                     _ShareRow(
                       key: ValueKey('plan-share-${e.key}'),
                       name: name(e.key),
-                      planned: e.value,
+                      planned: e.value + loanOf(e.key),
                       recorded: f?.recorded[e.key],
                       waiting: f?.waiting[e.key],
                       amount: amount,
                       hidden: s.hidden,
+                      detail: loans.isEmpty || s.hidden
+                          ? null
+                          : '${amount(e.value)} share + ${amount(loanOf(e.key))} for the loan',
+                      onTap: () => openPledgePage(context, hub, g, plan, e.key),
                     ),
                     const SizedBox(height: Space.sm),
                   ],
@@ -277,8 +310,8 @@ class GroupPlanPage extends StatelessWidget {
       // Who keeps the money (R13; review 4): what each keeper should end up
       // holding, what they've received (their own too), what's still to
       // come, what they've spent on the plan and what they have now.
-      final holds = whole ? keeperHolds(g, plan, own: own) : null;
-      final should = keeperShould(plan);
+      final holds = whole ? keeperHolds(g, plan, own: kept) : null;
+      final should = keeperShould(plan, whole: coming);
       // Each keeper's share of the money, from the plan's split.
       String share(String k) {
         final w = plan.keeperWeights[k] ?? '';
@@ -365,6 +398,17 @@ class GroupPlanPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (keepers.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Space.sm),
+                child: Text(
+                  over.loans.isEmpty
+                      ? 'The plan\u2019s cash: what members gave for it and the keepers\u2019 own, less what the keepers spent on it.'
+                      : 'The plan\u2019s cash: what members gave for it, the keepers\u2019 own and the loan, less what the keepers spent on it.',
+                  key: const ValueKey('plan-keepers-what'),
+                  style: text.bodyMedium,
+                ),
+              ),
             if (keepers.isEmpty)
               Text(
                 'Nobody yet. Contributions go to whoever each person chooses. Choose a keeper in Edit plan.',
@@ -396,9 +440,19 @@ class GroupPlanPage extends StatelessWidget {
                           ? -h.holds
                           : BigInt.zero;
                       final has = h.holds < BigInt.zero ? BigInt.zero : h.holds;
+                      // What Received is made of (16.5 review): from
+                      // members, their own, and the loan.
+                      final ownPart = own[k] ?? BigInt.zero;
+                      final loanPart = over.loanKept[k] ?? BigInt.zero;
+                      final fromMembers = h.received - ownPart - loanPart;
                       final notes = [
-                        if ((own[k] ?? BigInt.zero) > BigInt.zero && !s.hidden)
-                          '${amount(own[k]!)} of it their own',
+                        if ((ownPart > BigInt.zero || loanPart > BigInt.zero) &&
+                            !s.hidden)
+                          'Received: ${[
+                            '${amount(fromMembers)} from members',
+                            if (ownPart > BigInt.zero) '${amount(ownPart)} their own',
+                            if (loanPart > BigInt.zero) '${amount(loanPart)} the loan',
+                          ].join(' \u00b7 ')}',
                         if (ownMoney > BigInt.zero && !s.hidden)
                           'spent ${amount(ownMoney)} more than received',
                         if (h.waiting > BigInt.zero && !s.hidden)
@@ -496,8 +550,10 @@ class GroupPlanPage extends StatelessWidget {
                 padding: const EdgeInsets.only(top: Space.xs),
                 child: Text(
                   should == null
-                      ? 'Set a target to see what each keeper should hold. Has now is what they received less what they spent on the plan.'
-                      : 'Should hold is each keeper’s part of the target. Received counts what members gave them and their own. Has now is what they received less what they spent on the plan.',
+                      ? 'Set a target to see what each keeper should hold. Has now is the plan’s cash on hand: what they received less what they spent on the plan.'
+                      : over.loans.isEmpty
+                          ? 'Should hold is each keeper’s part of the target. Received counts what members gave them and their own. Has now is the plan’s cash on hand: what they received less what they spent on the plan.'
+                          : 'Should hold is each keeper’s part of what comes in, the loan included. Received counts what members gave them, their own and the loan. Has now is the plan’s cash on hand: what they received less what they spent on the plan.',
                   style: text.bodySmall?.copyWith(color: c.secondary),
                 ),
               ),
@@ -604,6 +660,26 @@ class GroupPlanPage extends StatelessWidget {
         ),
       );
 
+      // Each line against the chosen items on it (16.5 review).
+      final billed = {for (final i in over.items) i.bill};
+      final lineSpent = {
+        for (final b in budgetsByLine(
+          [
+            for (final l in plan.lines)
+              (
+                id: l.id,
+                name: l.title,
+                amount: priceCentavos(l.fields['amount'] ?? '') ?? BigInt.zero,
+              ),
+          ],
+          over.items,
+          unlinked: sumMinor([
+            for (final b in over.bills)
+              if (!billed.contains(b.id)) b.amount,
+          ]),
+        ))
+          b.id: b,
+      };
       final spending = OverviewCard(
         key: const ValueKey('plan-lines'),
         title: 'Planned spending',
@@ -636,6 +712,16 @@ class GroupPlanPage extends StatelessWidget {
                     AdaptiveRow(
                       key: ValueKey('plan-line-${l.id}'),
                       title: l.title,
+                      status: (lineSpent[l.id]?.left?.isNegative ?? false) &&
+                              !s.hidden
+                          ? 'Over by ${amount(-lineSpent[l.id]!.left!)}'
+                          : null,
+                      statusColor: c.tone(NoticeTone.error).$1,
+                      subtitle: s.hidden || lineSpent[l.id] == null
+                          ? null
+                          : (lineSpent[l.id]!.left?.isNegative ?? false)
+                          ? '${amount(lineSpent[l.id]!.spent)} spent'
+                          : '${amount(lineSpent[l.id]!.spent)} spent · ${amount(lineSpent[l.id]!.left!)} left',
                       trailing: MoneyAmount(
                         s.hidden
                             ? null
@@ -674,7 +760,15 @@ class GroupPlanPage extends StatelessWidget {
         plan: plan,
         lists: lists,
         figures: f,
+        money: over,
         onBill: (bill) => SharedFlows(hub).openBill(context, g, bill),
+      );
+      final accounts = PlanAccountsCard(flows: flows, money: over, source: s);
+      final budgets = PlanBudgetsCard(
+        key: const ValueKey('plan-budgets-card'),
+        flows: flows,
+        money: over,
+        source: s,
       );
 
       final notice = plan.archived
@@ -686,6 +780,12 @@ class GroupPlanPage extends StatelessWidget {
         title: plan.name,
         caption: plan.archived ? 'Finished plan · ${g.name}' : g.name,
         actions: [
+          AppButton.secondary(
+            'Monthly report',
+            key: const ValueKey('plan-report-open'),
+            icon: Icons.table_chart_outlined,
+            onPressed: () => openPlanReport(context, hub, g, plan),
+          ),
           if (rights.admin)
             AppButton.secondary(
               'Edit plan',
@@ -716,7 +816,9 @@ class GroupPlanPage extends StatelessWidget {
                   ? [
                       (progress, 8, 12),
                       (people, 4, 12),
+                      (accounts, 12, 12),
                       (keepersCard, 12, 12),
+                      (budgets, 12, 12),
                       (listsCard, 6, 12),
                       (spending, 6, 12),
                       (table, 12, 12),
@@ -725,7 +827,9 @@ class GroupPlanPage extends StatelessWidget {
               stacked: [
                 progress,
                 people,
+                accounts,
                 keepersCard,
+                budgets,
                 listsCard,
                 table,
                 spending,
@@ -760,6 +864,7 @@ class PlanTable extends StatefulWidget {
     required this.lists,
     required this.figures,
     required this.onBill,
+    this.money,
   });
   final SharedSource source;
   final SharedGroup group;
@@ -767,6 +872,9 @@ class PlanTable extends StatefulWidget {
   final List<ThingsList> lists;
   final PlanFigures? figures;
   final ValueChanged<String> onBill;
+
+  /// The plan's accounts (R17), to say how each item is paid.
+  final PlanMoney? money;
   @override
   State<PlanTable> createState() => _PlanTableState();
 }
@@ -806,16 +914,50 @@ class _PlanTableState extends State<PlanTable> {
 
     Widget heading(String label) =>
         Text(label, style: text.labelMedium?.copyWith(color: c.text));
+    // How it's paid, where it's from, its phase, who it's for and whether
+    // it's the chosen option (R17).
+    List<String> extras(ListItem i) {
+      final pi = PlanItem(i);
+      final m = widget.money;
+      final acct = m?.account(pi.account);
+      return [
+        if (acct != null && pi.overTime)
+          s.hidden
+              ? m!.title(acct)
+              : '${m!.title(acct)} · ${paidOverTimeLine(pi, s.amount)}',
+        if (pi.store.isNotEmpty) pi.store,
+        if (pi.phase.isNotEmpty) pi.phase,
+        if (!pi.everyone) 'For ${personLabel(g, pi.person, me)}',
+        if (pi.options.isNotEmpty)
+          pi.isFinal ? 'Chosen option' : 'Option, not chosen',
+      ];
+    }
+
     AppTableRow itemRow((ThingsList, ListItem) x, {bool status = false}) {
       final (l, i) = x;
       final st = thingStatus(i.fields['status'] ?? 'toBuy');
-      final counted = (i.fields['status'] ?? 'toBuy') == 'toBuy' && !l.archived;
+      final counted =
+          (i.fields['status'] ?? 'toBuy') == 'toBuy' &&
+          !l.archived &&
+          thingCounts(i.fields);
+      final more = extras(i);
       return AppTableRow(
         id: i.id,
         money: [counted ? est(i) : null],
-        spoken: '${i.title}, ${l.name}, ${handler(i)}, $st',
+        spoken: [i.title, l.name, handler(i), st, ...more].join(', '),
         cells: [
-          Text(i.title, style: text.titleSmall),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(i.title, style: text.titleSmall),
+              if (more.isNotEmpty)
+                Text(
+                  more.join(' · '),
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                ),
+            ],
+          ),
           Text(
             status ? '${l.name} · $st' : l.name,
             style: text.bodySmall?.copyWith(color: c.secondary),
@@ -827,7 +969,7 @@ class _PlanTableState extends State<PlanTable> {
           title: i.title,
           amountUp: true,
           status: status || !counted ? st : null,
-          subtitle: detailLine([l.name, handler(i)]),
+          subtitle: detailLine([l.name, handler(i), ...more]),
           trailing: counted ? MoneyAmount(est(i)) : null,
         ),
       );
@@ -996,8 +1138,16 @@ class _ShareRow extends StatelessWidget {
     required this.waiting,
     required this.amount,
     required this.hidden,
+    this.detail,
+    this.onTap,
   });
   final String name;
+
+  /// With a loan (R17): what the part is made of.
+  final String? detail;
+
+  /// Opens the person's pledge (R17).
+  final VoidCallback? onTap;
 
   /// Null while shares aren't decided: no bar, what's recorded only.
   final BigInt? planned;
@@ -1015,9 +1165,10 @@ class _ShareRow extends StatelessWidget {
         : planned == null
         ? '${amount(got)} recorded'
         : '${amount(got)} recorded of ${amount(planned)}';
-    return Semantics(
+    final body = Semantics(
       label:
-          '$name, $words${waiting == null || hidden ? '' : ', ${amount(waiting!)} waiting'}',
+          '$name, $words${detail == null ? '' : ', $detail'}${waiting == null || hidden ? '' : ', ${amount(waiting!)} waiting'}',
+      button: onTap != null,
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1025,9 +1176,21 @@ class _ShareRow extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(name, style: text.titleSmall)),
-              Text(words, style: text.bodySmall),
+              Flexible(
+                child: Text(
+                  words,
+                  style: text.bodySmall,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: Space.xs),
+                Icon(Icons.chevron_right, size: Space.lg, color: c.secondary),
+              ],
             ],
           ),
+          if (detail != null)
+            Text(detail!, style: text.bodySmall?.copyWith(color: c.secondary)),
           if (planned != null) ...[
             const SizedBox(height: Space.xxs),
             SlimBar(
@@ -1044,6 +1207,16 @@ class _ShareRow extends StatelessWidget {
         ],
       ),
     );
+    return onTap == null
+        ? body
+        : InkWell(
+            key: key == null
+                ? null
+                : ValueKey('${(key as ValueKey).value}-open'),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(Radii.control),
+            child: body,
+          );
   }
 }
 

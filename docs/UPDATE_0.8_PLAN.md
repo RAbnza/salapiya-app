@@ -116,6 +116,8 @@ The shared foundation for Groceries (3.4), Meals (3.5), group lists, tasks, note
 
 ### 3.2 More detailed notifications on Windows
 
+**Moved to the next version (27 November 2026).** It's built there, with the app lock; see milestone 18 below. This section stays as the record.
+
 **What I want.** The notifications on Windows should show much more detail.
 
 **What's there now.** Reminders show as Windows toasts (`lib/life/native_notifications.dart`), and the app has its own attention items and bell in the shell (`NotificationsButton` in `lib/app/shell_tools.dart`; `title_bar_tools.dart` holds the clock, not the bell).
@@ -564,6 +566,8 @@ I chose A on 3 November 2026. With A:
 
 ### 3.18 App lock
 
+**Moved to the next version (27 November 2026).** See milestone 17 below. This section stays as the record.
+
 **What I want.** I can turn on a PIN to lock the app, so it's more secure.
 
 **What I found.**
@@ -662,6 +666,34 @@ I chose A on 3 November 2026. With A:
 - **Package rule:** none needed. Downloads use `dart:io`, verifying uses `cryptography`, and installing uses the existing `FileProvider` and Inno setup.
 - **Rule change:** R7.
 
+### 3.20 Plans paid over time
+
+**What I want.** When we plan something big together, like renovating the house, most purchases come from the money we pool with the keeper. Some don't: they're bought with a credit card, a buy-now-pay-later account (SPayLater, Lazada PayLater, TikTok PayLater) or a card's installment plan, so they're paid over 1, 3, 6 or 12 months; and we also took a 24-month loan for more budget. The keeper hands each month's installment to whoever bought on their account, out of the pool. Not everyone can give their whole contribution at once, so some pay the keeper monthly on an agreed schedule (equal amounts, or a big first payment and then small ones), and the keeper covers a month that runs short. I keep all of this in a Google Sheet today; its monthly report is what I want in the app.
+
+**What I found** (the app on 27 November 2026, and my sheet).
+- A plan today assumes cash: contributions go to the keepers, "₱5,500.00 spent of ₱10,000.00" counts expenses paid in full, and Spend from the plan records one group expense split by the shares. Nothing knows about a purchase paid over months, a loan, or when a contribution is due.
+- On the personal side Money already knows card installments (DOMAIN_RULES V2 §20–21) and Debts knows schedules. In a group, a member's card stays private: the group only sees that they paid (Shared §42).
+- My sheet's monthly report has five parts, each a row per thing and a column per month from Month 0 (the plan's start) to the last payment, with a first total and a final total:
+  - **Spending by how it's paid:** a block per payment account (Cash; a card paid in full the next month; a card's buy-now-pay-later over 3 months; TikTok PayLater; SPayLater 3 months; SPayLater 12 months; the loan), each held by one person, its items under it, each item spread over its months. The 12-month items cost about a third more than their price; the app shows each item's monthly amount and the account's monthly total.
+  - **Money in:** each member's pledge on their own schedule, and the loan's amount counted as money in when it was received.
+  - **Each member's part per month:** their own money in plus their share of the loan's monthly payment, split equally.
+  - **Remaining balance:** money in minus spending, each month on its own, as a total and per member.
+  - **An item list** with store, phase (pre-move, moving day, post-move essentials, non-urgent), several options for one item with one marked final, and the installment plan; and **budgets** per payment account and per person.
+
+**Design** (one round of questions on 27 November; my picks).
+- **On the plan, not in balances.** The schedules live on the plan and are tracked there. Home's who owes whom doesn't change: no money rule changes and nothing counts twice. Contributions logged as today still count.
+- **Payment accounts.** A plan has accounts: Cash (the pool), and each member's card, buy-now-pay-later or installment account, named by its holder and provider ("SPayLater 12 months · ‹holder›"), with an optional budget (a limit, with spent and remaining).
+- **Items paid over time.** A plan item gets How it's paid: Cash (from the pool, in the month it's paid) or one of the accounts. Paid over time, it has its price, how many months, its first payment month (the month after it's bought unless changed), and its **monthly payment as the provider's app shows it**; its total is months × monthly, and the difference from the price shows as interest and fees. The account's monthly total adds up its items, so it can be checked against the app's own total. Interest is never worked out from a rate: it differs by account.
+- **The loan.** An account of its own: the amount borrowed, received in a month (it counts as money in then), the number of months and the monthly payment (its total and interest shown). Each month's payment is spending from the pool, and each member's share of it (equal, or by the plan's shares) joins their part for that month.
+- **Pledges are the shares.** Planned shares stay (Equal, Exact amounts, Percentages, Not decided yet); each member's share is their pledge. Each pledge gets a month table (Spread evenly from a month over N months fills it; any month can be typed). A logged contribution fills its month: paid, due or late.
+- **Marking what moved.** Contributions are logged as today (the keeper confirms). Each account's monthly installment gets a Paid tick (the keeper handed it over), by the keeper or the account holder.
+- **Months.** The plan has a start month, Month 0. The report runs to the last scheduled payment, pledge month or loan month, so a 24-month loan gives 25 columns.
+- **The monthly report** (its own page, from a Monthly report button on the plan): my sheet's parts as above, Total expense and Total expense less the loan's amount but with its interest, Money in, each member's part, and Remaining balance each month on its own (total and per member), then one quieter row, **Running balance**, with "Keeper covering" under a month where it's below zero. Wide and scrolling on Windows, with the first columns fixed; a month at a time with a month switcher on a phone.
+- **Items.** Store and phase on plan items, several options for one item with one marked final (only the final counts), budgets per payment account and per person.
+- **Who changes what.** The main admin and admins set up accounts, items and the loan, as they edit a plan today. Each member can set their own pledge's month table; admins can change anyone's.
+- **Only the group's items.** Someone's own purchases on the same account stay in their own Money, so the family doesn't see them.
+- **Rule change:** R17.
+
 ### Questions for me
 
 1. **Lists without per-change history.** Answered 3 November 2026: yes.
@@ -687,6 +719,7 @@ I approved the first ten on 3 November 2026 (R1 with the audit, R2–R10 with th
 | R8 | Sections | ARCHITECTURE D09, DESIGN_SYSTEM §2 and §7 | Shared Expenses is called Groups. Life gains Groceries and Meals. Reminders move to Settings. Five sections stay. |
 | R9 | Group tools | PRODUCT_AND_FEATURES §9.2, §9.5; DOMAIN_RULES Shared §3, §46 | Groups can have lists, tasks, notes, a plan and bill templates. Contributions are payments tagged to the plan. Former members lose access to the non-money tools and keep their money history. |
 | R10 | App lock | ARCHITECTURE §11 | Optional per-device PIN, hashed in OS secure storage, never synced or backed up. Fingerprint and Windows Hello are optional. A forgotten PIN is reset by fingerprint or Windows Hello, a fresh Google sign-in, or removing and restoring the profile. |
+| R17 | Plans paid over time (3.20; approved 27 November 2026 with the milestone's plan) | DOMAIN_RULES Shared §3, §42, Lists §4; PRODUCT_AND_FEATURES §9.2; DATABASE | A plan can name payment accounts (a member's card, buy-now-pay-later, installment plan or a loan) with their holder and provider, visible to everyone in the group, because the group chose to plan with them; everywhere else a member's funding stays private (§42). A plan's schedules (items paid over months, a loan's payments, pledge months, installment ticks) are planning records on the plan: they never post to the ledger, change a balance or create a bill. A logged contribution still does what it does today. Monthly amounts are typed as the provider shows them; interest is never inferred. |
 | R16 | A keeper's own contribution, and spending from a plan (Simpler groups, review 4, 25 November) | DOMAIN_RULES Shared §3, Lists §4; PRODUCT_AND_FEATURES §9.2; DATABASE | A keeper logs their own contribution to a plan: an amount and a date, a record on the plan, not a payment; it moves no balance and counts in what they've received and in their planned share. Only its keeper changes it; an admin may delete it. Each keeper should end up holding their part of the target by the keepers' split. Buying something for the plan is one expense paid by a keeper and split by the planned shares (equally while they aren't decided), so what members gave and their part of what's spent net out. |
 | R15 | A task's priority (Simpler groups, review 3, 25 November) | DOMAIN_RULES Lists §4; DATABASE | A group task has a priority, High, Medium or Low (stored `high`, `normal`, `low`, as a list item's), Medium by default. A list item's `normal` now reads Medium too; only the words changed. |
 | R14 | Group attachments: pictures and PDFs (Simpler groups, review 2, 25 November) | PRODUCT_AND_FEATURES §12; DOMAIN_RULES Shared §3, Lists §4; DATABASE; ARCHITECTURE | Notes (up to 10), polls and questions (up to 4), replies (up to 4) and poll options (1 picture) can hold pictures and PDFs, 5 MB each. Pictures are drawn again on the device as a PNG of at most 1280 px, so only pixels are uploaded; a PDF is checked by its first bytes and never opened inside the app, only saved as a copy, and every PDF says "Not scanned". The bytes live in a private bucket only the group's members read; adding needs a connection, and what's been seen is kept on the device. This is my deliberate exception to §12's rule that files wait for a validated scanner before the shared cloud, for groups only. |
@@ -701,6 +734,7 @@ I approved the first ten on 3 November 2026 (R1 with the audit, R2–R10 with th
 | Lists kind (foundation) | `list_doc`, `list_item`, `list_conflict`; schema 8 | Yes, own streams | `p8_*` tables, `p8_apply`, RLS, five streams, `p3` publish wrapper for `p8_member`, erasure and backup |
 | Recurring budgets (3.1) | New finance types, no tables | With money commands | `plan` wrapper: `budgetSeries`, `budgetPeriod`, span overlap |
 | Notifications (3.2) | Device preference | No | None |
+| Plans paid over time (3.20) | List rows for accounts, the loan, pledge months and ticks | Yes, with group lists | Likely new kinds or fields (16.5) |
 | Group admins (3.3) | None (group document) | With the group | `apply` wrapper: `role`, `rename`, admin `resolve`, recipient follow-ups |
 | Groceries (3.4), Meals (3.5) | Lists kind | Yes (personal) | None beyond the lists kind's kinds and fields |
 | Groups space (3.6) | Lists kind (group scope) | Yes (group) | `apply` wrapper: `tools`, `plan` tag on `bill`, `correct` and `report` |
@@ -779,7 +813,7 @@ Ideas that fit the goals in §1, from the audit, mostly where I asked for them: 
 
 ## 5. Milestones
 
-Nineteen milestones, each one working session, plus two that came from my reviews: 12.5 Simpler groups and 14.5 How it's worked out, everywhere. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
+Nineteen milestones, each one working session, plus three added later: 12.5 Simpler groups and 14.5 How it's worked out, everywhere from my reviews, and 16.5 Plans paid over time from how my family plans the house (27 November). App lock (17) and Notifications (18) moved to the next version on 27 November. Most are bigger sessions built in the stages their section names. A milestone that runs long can stop at the end of a stage: the app works after every stage, and the next session picks up at the next one. The order follows three ideas:
 - the shared pieces come first: where things live (sections, Settings, the + sheet, swiping) and the lists kind;
 - the risky server work comes early: lists, group admins and Google sign-in, before most features;
 - each feature comes after the pieces it stands on.
@@ -812,8 +846,10 @@ Four of the nineteen come from the frontend audit of 15 November 2026 (`docs-fro
 | 14.5 | How it's worked out, everywhere | The ⓘ "How it's worked out" on every card in the app that works a figure out: Money, Debts, Cards, Planning, Reports, Life and the Overview (S13, from my review of 12.5) | 12.5, 13, 14 | Done 26 November 2026 (approved on first look) |
 | 15 | Updates | Signed manifest and signing script, daily check, bell row and About card, Android installer hand-off, Windows silent setup and relaunch, arm64 APK (3.19, S10) | 1 | Done 26 November 2026 (approved after one review change; the test-build checks and the pre-release are mine) |
 | 16 | Profile picture | Initial, built-in pictures, photo with crop, sharing to groups (3.10) | 1, 3 | Built 26 November 2026; my review's changes built 27 November, with a group picture (its migration applied to the hosted project the same day) |
-| 17 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Not started |
-| 18 | Notifications | What may show, toast buttons, Coming up's newer sources (group tasks, meal prep, update notices); the panel itself came with 1 (3.2) | 1, 10, 12, 17 | Not started |
+| 17 | App lock | PIN, fingerprint and Windows Hello, lock screen (3.18) | 1 | Moved to the next version (27 November 2026) |
+| 18 | Notifications | What may show, toast buttons, Coming up's newer sources (group tasks, meal prep, update notices); the panel itself came with 1 (3.2) | 1, 10, 12, 17 | Moved to the next version (27 November 2026) |
+| 16.5 | Plans paid over time | Payment accounts, items paid over months, a loan, pledges with month tables, installment ticks, the monthly report; store, phase, options and budgets on plan items (3.20, R17) | 12, 12.5, 16 | Approved 29 November 2026, after five looks; three migrations applied |
+| 16.6 | Joining and groups-only | An invite code and link that join a group straight away; a groups-only setup; the wide view's orientation button; tapping the dock's current section goes to its start (R18, R19 for approval) | 16.5 | Not started; planned 29 November 2026 |
 | 19 | Releasing 0.8 | Version, docs, first signed release, plan archived | All | Not started |
 
 **Every milestone:**
@@ -1867,82 +1903,73 @@ Plus `design_system_kit_test.dart` (cropper keyboard and touch) and `profile_tab
 
 ### 17. App lock
 
-**Changed by the frontend audit (15 November 2026).** Security is Settings' fifth tab, which is fine on Windows. On a phone it's the moment to make Settings a list of rows that open pages (F18), if I want it; it isn't required.
-
-**Builds and why now.** Late, so it locks the finished app. Notifications (18) need it to hold What may show at Private.
-
-**Stages.**
-- **PIN:** set and change it; the PBKDF2 hash and attempt counter in `flutter_secure_storage`.
-- **Lock screen:** it covers the shell, keeps Windows' controls, and queues notification taps and sign-in links until unlock.
-- **When it locks:** on launch, after the background time, and from Lock now in the profile menu.
-- **Fingerprint and Windows Hello:** `local_auth`, with `MainActivity` becoming `FlutterFragmentActivity` and the open-file channel checked.
-- **App-switcher preview:** hidden on Android 13 and later; the secure flag on older versions, only while the lock is on.
-- **Forgot PIN:** biometrics, a fresh Google sign-in for connected profiles, or the remove-and-restore explanation.
-- **Security tab** in Settings.
-
-**Files.**
-- `pubspec.yaml` (`local_auth`), new `lib/app/app_lock.dart`, `lib/profile/security_tab.dart`.
-- `lib/app.dart`, `lib/app/shell.dart` (Lock now), `MainActivity.kt`.
-- `lib/p0/google_auth_proof.dart` (re-auth for reset).
-
-**Local data.** Secure storage only. Nothing in the database or backups.
-
-**Server.** None.
-
-**Rules written.** R10 into ARCHITECTURE §11. DESIGN_SYSTEM gets a Security section.
-
-**Tests.** New `app_lock_test.dart`:
-- the hash and salt, never the PIN, stored;
-- the wait after 5 wrong tries, doubling to an hour, surviving a restart;
-- locking after each background time;
-- links queued until unlock;
-- forgot-PIN paths, with fakes.
-
-Plus `profile_tabs_test.dart`.
-
-**Manual checks.**
-- Android phone: turn it on with fingerprint. Leave the app for 2 minutes: it's locked, and the recents preview is blank. A wrong PIN 5 times shows the wait. Fingerprint unlocks.
-- Windows: Windows Hello unlocks; Lock now works; the window can still be moved and closed while locked.
-- Tap a reminder while locked: the item opens after unlocking.
-- Forgot PIN on a connected profile signs in again and sets a new PIN.
-
-**Risks.**
-- The `FlutterFragmentActivity` change touching the file-opening channel and app links. The open-file and sign-in callback flows are checked by hand in the session.
-- A wrong lifecycle state could lock someone out mid-form. Locking keeps the page and its draft under the lock screen.
+**Moved to the next version (27 November 2026).** 0.8 ships without the app lock. Its stages, files, tests, checks and risks are in `docs/UPDATE_NEXT_PLAN.md` (a local file for the version after 0.8, 0.9 or 1.0, not decided yet), and the design stays in §3.18 here. Rule R10 waits with it. What already mentions it in 0.8 (launcher shortcuts unlocking first, Security joining Settings) stays as a note for then.
 
 ### 18. Notifications
 
-**Changed by the frontend audit (15 November 2026).** The bell's Coming up, the Needs you line on Android and Due and overdue on the Windows Overview read one list, so they can't disagree. "What may show" gets plain option names with an example of each.
+**Moved to the next version (27 November 2026),** with the app lock it defers to. Its plan is in `docs/UPDATE_NEXT_PLAN.md`, and the design stays in §3.2 here. Rule R4 waits with it. The bell's panel from milestone 1 and the update row from 15 stay as they are in 0.8.
 
-**Builds and why now.** Last among the features, because Coming up reads every source the others add (meal prep, group tasks) and What may show defers to the app lock.
+### 16.5 Plans paid over time
 
-**Stages.**
-- **What may show:** the three levels in Settings › Notifications, the text builder (no notes, contacts or companies at any level), and held at Private while the app lock is on.
-- **Toasts:** Windows buttons Open, Snooze 1 hour and Dismiss; Android actions Open and Snooze.
-- **The bell:** Needs attention and Coming up (at most six rows, then See all), on both platforms.
+**Builds and why now.** Added on 27 November 2026, after Profile picture, from how my family plans the house renovation (3.20). It's the last feature before Releasing 0.8, now that App lock and Notifications moved to the next version. One milestone.
 
-**Files.**
-- `lib/life/native_notifications.dart`, `device_reminders.dart`, `reminder_data.dart`.
-- `lib/app/shell_tools.dart`, `title_bar.dart` (the menu).
-- The Settings Notifications tab.
+**Stages** (to be checked against the code in the milestone's own plan):
+- **Accounts and the loan:** a plan's payment accounts (Cash, a member's card, buy-now-pay-later or installment account, a loan), holders, budgets.
+- **Items paid over time:** How it's paid, price, months, first month, monthly payment, total and interest shown; store, phase, options with one final.
+- **Pledges:** the shares as pledges, each with its month table, Spread evenly, and logged contributions filling their months.
+- **Installment ticks:** each account's month marked paid.
+- **The monthly report:** the page, on Windows and on a phone.
+- **Budgets:** per account and per person.
 
-**Local data.** The device preference in `life_device`.
+**Server.** Likely a migration: new list kinds or fields for accounts, the loan, pledge months and ticks, and new fields on plan items (store, phase, options, how it's paid). The milestone's plan says exactly what, and I deploy it.
 
-**Server.** None.
+**Rules written.** R17 into DOMAIN_RULES (Shared, Lists), PRODUCT_AND_FEATURES §9.2, DATABASE; DESIGN_SYSTEM's plan page and the report.
 
-**Rules written.** R4 into DESIGN_SYSTEM (Life: Reminders, now in Settings).
+**Tests.** New `group_plan_money_test.dart` (pure: an item's months and totals; an account's monthly total; the loan's split, the extra centavo included; pledge months; money in, spending and remaining balance each month and running; my sheet's figures as a fixture), plus the plan widget tests it touches. Server tests on PGlite for the migration.
 
-**Tests.**
-- New `notification_text_test.dart`: every level for every reminder type; Career never shows a company; amounts only at the third level; Private while locked.
-- `p5_reminders_test.dart`, `shell_parity_test.dart`, `title_bar_test.dart` (the panel).
+**Manual checks.** My renovation plan entered from the sheet: the report's totals match the sheet month by month; a logged contribution fills its month; ticking an installment; a short month shows Keeper covering; Windows and a phone.
 
-**Manual checks.**
-- Windows: set What it's about, with amounts. A debt due today shows a toast with both lines and three buttons. Snooze brings it back in an hour.
-- Android: the same, and the lock screen shows the private version with the app lock on.
-- The bell's Coming up lists a due card, a task and a meal prep day, nearest first, with See all.
-- Hide amounts hides the bell's amounts.
+**Risks.** A wide table on a phone (a month at a time). Rounding: the sheet's monthly amounts are rounded per item, so the app keeps the typed monthly amounts rather than dividing.
 
-**Risks.** Windows toast buttons in an unpackaged app need the existing AUMID and toast CLSID, which stay unchanged (OPERATIONS_AND_RELEASE). A missing button is the failure, not a crash.
+**As built** (27 November 2026, all six stages, from two rounds of questions with every recommended pick: the Paid tick also adds the month as spent; contributions fill the oldest month first; budgets per person mean items For one person; Planned shares measure pledge plus loan share; and the seven layouts in DESIGN_SYSTEM's decision log). R17 is approved in the wording now in DOMAIN_RULES Shared §3.
+- **What the code said differently.**
+  - "Plan items" are the items on a plan's Things lists (`groupList`), not Planned spending's lines, so How it's paid, store, phase, options and For went on `groupList` items. Planned spending stays as it was.
+  - `groupPlan` is admin-only as a kind, so a holder who isn't an admin couldn't tick. `groupPlanAccount` is open at kind level and its `apply` wrapper keeps the account admins'.
+  - The base `apply` lets a member edit only lists they made, so a pledge is an item (one per person) on the plan's pledge list.
+  - Every write names its kind's whole key set, so the plan form, the item form and `thingFields` now always carry the new keys. Earlier 0.8 builds' edits to a plan or a Things item are refused into Changes to check, as in 12, 12.5 and 16.
+  - `equalPlanShares` mishandles a negative amount, so the per-person Remaining balance uses a new sign-safe `splitBetween`.
+  - With a loan, Progress and Should hold measure against what comes in (pledges + the amount borrowed + the loan's payments), and Received counts the loan for its keeper.
+- **My sheet as a fixture** (`group_plan_money_test.dart`). Every month of Total expense, Money in, Remaining balance and Running balance matches the Pleasant Field Report to the centavo. The differences all come from the sheet's hidden fractions and are named in the test:
+  - CC (BNPL) is 3 × ₱8,930.67 = ₱26,792.01, so Total expense totals ₱420,453.49 (the sum of the sheet's own month columns; the sheet shows ₱420,453.48), and "less the loan" is ₱0.01 over the sheet in months 3–5;
+  - the loan's ₱4,133.32 a month gives Rency ₱1,377.78 and the others ₱1,377.77 (§49); the sheet shows ₱1,377.77 each;
+  - the ₱80,000.00 borrowed is ₱3,333.33 a month with the 8 centavos on months 17–24, which are ₱0.01 under the sheet in "less the loan";
+  - the per-person Remaining balance gives the extra centavo to the first in canonical order; the sheet rounds total ÷ 3.
+- **Server** (`20261127006000_p8_plan_over_time.sql`): formats `term` and `schedule`; three `groupPlan` fields and ten `groupList` fields, existing rows filled with empty values (`change_no` moves, `version` stays); kinds `groupPlanAccount` and `groupPlanPledge`; a new `salapiya_p8.apply` with the rights. No table, stream or policy change; no `deploy-powersync`. Applied to the hosted project on 27 November 2026 (the dry run listed only it; `inspect-health` clean).
+- **My review (27 November, two rounds of questions, every recommended pick; built the same day).** A plan's list spends from the plan and leaves out items on an account, for one person or not chosen; month fields are Month and Year with the plan's month number under them; Who keeps the money says what the money is and what Received is made of; Planned spending lines are budgets (an item picks its line; Budgets gains By line; each line says spent and left or over), one migration, `20261127006100_p8_plan_lines.sql`, applied the same day; the report counts what's logged for someone without a pledge table, puts Total right after the last month, has one Money in row and no Price outside spending. Not from this milestone but asked for with it: a phone's rows with a ⋯ (Money's Recent and Activity, the Overview's Recent, History) put it where the chevron was, so the amount stays beside the text. The demo's Lola's birthday and House renovation items sit on their lines.
+- **Second look (27 November).** Spend from the plan in Progress also adds what was bought to one of the plan's lists (or a new list, Bought), Bought and linked to the expense, with its line, store and phase. The report lagged on opening and on every click on Windows. There's nothing to download (it's all on the device), so the fix is in the drawing: the table measures only the longest few values and keeps each row's widgets while they show the same, the report is worked out once per change in the group's data, and the table draws once the page has opened. In a timing test of a 60 × 25 table, a fold went from about 130 ms to about 85 ms (debug test mode; release is several times faster).
+- **Third look (29 November).** A keeper or an admin logs a contribution a registered member gave (one migration, `20261127006200_p3_keeper_logs.sql`, applied to the hosted project on 29 November after a dry run); "pledge" reads "share" on screen; a phone's report swipes between months by distance; the Windows report, profiled in profile mode, spent its time laying out 1,500+ cell widgets, so its months are now painted from figures laid out once: a fold went from 81–148 ms to 4–10 ms a frame.
+- **Fourth look (29 November).** The Windows report still lagged on the demo's House renovation. Profiled for real this time, in profile mode on the demo itself: every figure was formatted through the hub's source, which the demo rebuilds on each call, so a fold took 6–30 seconds a frame. Fixed by taking the formatter and the source once per change; a fold is now 14–17 ms. The report shows a progress card while it lays out every figure, folds included, so clicks need no loader. Opening a page also redrew the plan page, Plans and History behind it, through the shell's navigation; those reads no longer depend on it (`ShellNavigation.read`), and the tap's frames went from up to 296 ms to 17–30 ms.
+- **Fifth look (29 November).** On a phone, People and a group's History rows are three lines (name, details, then the amount at the text's start: `AdaptiveRow(amountBelow:)`); the report has **Wide view**, the Windows table in a zoomable view (pinch, drag, folds) after its progress card (`SectionPage(scroll: false)`, `WideTable(scroll: false)`); Polls & Questions' Ask the group and Notes' search use the compact form scale, as Tasks' add row. Invite codes and a groups-only setup became 16.6.
+- **Demo.** The Household gains House renovation, from my sheet and dated around today: Month 0 two months back and below zero (Keeper covering), a card, a buy-now-pay-later account, SPayLater 12 months, the loan, the three pledges, my own contributions, two months ticked, two stoves as options and an item For Tala. Its items are To buy, so History stays readable. No bill or payment was added, so no figure elsewhere changes.
+- **Not done:** the expense a ticked month adds splits by the plan's shares as every Spend from the plan does, so a loan split equally under unequal shares isn't mirrored in that expense; `WideTable` isn't in the component gallery.
+- **Files:** new `lib/shared/group_plan_money.dart`, `group_plan_accounts.dart`, `group_plan_pledge.dart`, `group_plan_report.dart`, `lib/design_system/kit/wide_table.dart`, `test/group_plan_money_test.dart`, the migration; changed `lib/lists/list_kinds.dart`, `lib/shared/group_tools.dart`, `group_plan_data.dart`, `group_plan_tab.dart`, `group_tool_forms.dart`, `group_home_tab.dart`, `group_formulas.dart`, `lib/design_system/kit/kit.dart`, `contracts/salapiya/p8_lists.json`, `services/salapiya/p0/p8-lists-server.test.mjs`, `p3-server.test.mjs`, `test/group_tools_test.dart`. New route names `shared/pledge` and `shared/plan-report`; no class, field, table or route name changed.
+- **Tests:** `group_plan_money_test` 20/20; `group_tools_test`, `group_plan_data_test` and `group_plan_money_test` 69/69 in one run (four new widget tests: the accounts card, the loan's keeper, a tick and the report; Spread evenly; an item's total and interest; Budgets); `lists_store_test` with the new kinds against `p8_lists.json`; `consistency_sweep_test` 14/14; `node --test p8-lists-server.test.mjs` 19/19 and `p3-server.test.mjs` 18/18 on PGlite. Analyze clean on every changed path.
+
+### 16.6 Joining and groups-only
+
+**Builds and why now.** Added on 29 November 2026 at my look at 16.5, before approving it. Both change approved rules, so they're their own milestone before Releasing 0.8, with their own plan and review.
+
+**What I want** (my picks from the banner that day, all the recommended ones):
+- **Invite by code or link.** An admin makes a 7-character code (letters and numbers, no look-alikes) and a link. Anyone signed in who enters the code or opens the link joins the group straight away. A code lasts 7 days unless an admin turns it off sooner; admins see who joined with it in History and can remove anyone, as today. This replaces "invited by the Google account's email" as the way in; the milestone's plan says what happens to email invitations.
+- **The link** is a web link to a small page on the public `salapiya-app` GitHub Pages: it opens Salapiya if it's installed (Windows and Android both registered for it) and otherwise shows the code to type and where to get the app.
+- **Add a person and Invite someone** get buttons sized like the cards on Android, and their own cards in Manage Group on Windows.
+- **Turning a phone's wide view.** A small icon button on the monthly report's Wide view chooses the orientation, portrait or landscape (added 29 November when I approved 16.5).
+- **Tapping the section I'm in.** On Android, tapping the dock's current section again takes me to that section's start: inside Groups › Household › Renovation, a tap on Groups goes back to choosing a group (added 29 November; the milestone's plan asks whether it asks first).
+- **A groups-only setup.** First steps asks what I'll use Salapiya for; "Just groups" hides Money, Debts and Life and opens on Groups. Windows' sidebar: Overview (group cards), Groups, History. Android's dock keeps its size with three: Groups, History, New. Settings › What to show can bring any section back; a section that holds records never hides.
+
+**Rules for approval.** R18 (invite codes and links: who makes them, how long they last, joining at once, removal) changes DOMAIN_RULES Shared §5 and §50 and PRODUCT_AND_FEATURES §9.3. R19 (a groups-only setup) changes R8 and R11's "five sections stay" and "nothing with records is hidden" (ARCHITECTURE D09, DESIGN_SYSTEM §2).
+
+**Server.** A migration for codes (stored hashed, expiry, turned off, uses) and joining by code; the link page and the app's link registration on Windows (the installer) and Android (an intent filter). The milestone's plan says exactly what.
 
 ### 19. Releasing 0.8
 
@@ -1956,7 +1983,7 @@ Plus `profile_tabs_test.dart`.
   - the README badge and roadmap;
   - an OPERATIONS_AND_RELEASE release history entry;
   - DEVELOPMENT_HISTORY;
-  - a check that every approved rule (R1–R10) is in its doc.
+  - a check that every approved rule in 0.8 is in its doc (R1–R10 but R4 and R10, which moved with Notifications and App lock).
 - **Builds:** the Windows installer and both APKs (signed by me). Before the APKs: an Android OAuth client in Google Cloud with the release key's SHA-1, added to Supabase's Google Client IDs, or the release build signs in through the browser (OPERATIONS_AND_RELEASE, "Google sign-in on Android (0.8)").
 - **Signing:** `SHA256SUMS.txt`, then `salapiya-release.json` signed with the release key.
 - **GitHub:** the release with every asset uploaded before it's marked latest.
@@ -2069,3 +2096,8 @@ Plus `profile_tabs_test.dart`.
 | 2026-11-26 | My look at Updates: Check for updates now spans About's full width. Approved the milestone with that change, and the help question in Sync, and committed it. |
 | 2026-11-26 | Profile picture (16), my picks from the banner: one chooser modal (Initial · Built-in · Photo), the grid then six colours, the crop step with small previews, the picture beside the name on This profile, the phone's profile sheet picture opening the chooser, and members' pictures on People and History. It's chosen on Profile, uses the six series colours, and needed no migration. |
 | 2026-11-27 | My look at Profile picture (16): the picture opens its own chooser and Change picture moves beside Edit name; Choose a photo spans the sheet on Android; a group picture, set by admins, shared through a new `groupLook` kind (one migration), at 64 on a phone's group header. Fixed a phone's History rows. |
+| 2026-11-27 | App lock (17) and Notifications (18) move to the next version (0.9 or 1.0, undecided), with their rules R10 and R4; their plan is in the local `docs/UPDATE_NEXT_PLAN.md`. A new group milestone comes before Releasing 0.8: paying for a plan's purchases with cards, buy now pay later and installments. |
+| 2026-11-27 | Plans paid over time (3.20, R17), my picks from three rounds of questions after sharing my renovation sheet: on the plan with balances untouched; monthly amounts typed as the provider shows them, per item; pledges as the shares with month tables; the loan as money in, its payments split monthly; contributions logged and installments ticked; cash items as plan items; the sheet's Remaining balance plus one Running balance row; store, phase, options and budgets; admins edit, members their own pledge; a report page from the plan; months from a start month to the last payment. It's milestone 16.5, before Releasing 0.8. |
+| 2026-11-27 | Plans paid over time (16.5), the milestone's plan approved with R17's wording and every recommended pick: the Paid tick also adds the month as spent from the plan; contributions fill the oldest month first; per-person budgets mean items For one person; Planned shares measure pledge plus loan share; the seven layouts in DESIGN_SYSTEM's decision log. Built the same day, all six stages; one migration for me to apply. Waiting for my review. |
+| 2026-11-29 | My look at 16.5 before approving it: three-line rows for People and a group's History on a phone, a wide view of the monthly report on Android (pinch and drag), and the compact text boxes in Polls & Questions and Notes, built in 16.5. Invite codes and links (joining at once, 7 days, a web link that opens the app) and a groups-only setup I can undo become milestone 16.6, before Releasing 0.8, with rules R18 and R19 for approval. |
+| 2026-11-29 | Approved Plans paid over time (16.5) after five looks, and committed it. Added to 16.6: an orientation button on the phone report's Wide view, and tapping the dock's current section again goes to the section's start. |

@@ -284,7 +284,10 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Choose who keeps a plan's money, and leave shares not decided yet (0.8, R13) | The main admin or an admin, as the rest of a plan |
 | Log my own contribution to a plan (0.8, R16) | A keeper of that plan; only they change it, and an admin may delete it |
 | Spend from a plan (0.8, review 4) | Active members, as Add shared expense |
-| Log a contribution to a plan's keepers (0.8, R13) | Whoever may log that payment between members |
+| Log a contribution to a plan's keepers (0.8, R13) | Whoever may log that payment between members; since 16.5's review also the keeper who got it, or an admin, for a registered member (counted at once when its recipient logs it; the member may dispute it) |
+| Add or change a plan's payment accounts and loan, its budgets, and how an item is paid (0.8, R17) | The main admin or an admin |
+| Set a share's months (0.8, R17; "pledge" until 16.5's review) | The person it belongs to, or the main admin or an admin for anyone |
+| Tick an account's or loan's month Paid (0.8, R17) | The main admin or an admin, a keeper of the plan, or the account's holder |
 | Start a poll or ask a question; vote; reply (0.8, R12) | Active registered members; a vote and a reply are their author's own |
 | Edit, close, reopen or delete a poll or question, and change a poll's options (0.8, R12) | The one who started it, or the main admin or an admin |
 | Tag a bill to a plan, or a payment as a contribution (0.8) | Whoever may add the bill or log the payment; the tag must be one of this group's open plans |
@@ -294,6 +297,8 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 The service checks bills submitted offline automatically; there's no new owner approval queue for every ordinary bill.
 
 Since 0.8 (rule R9) a group can also be a shared space: Lists, Tasks, a Plan and Notes are tools it turns on, and bills can repeat. They're the lists kind in the group's scope, so nothing in them is money: a plan is planned shares and the group's own records, a contribution is an ordinary payment between members tagged to the plan, and balances need no new rule. DOMAIN_RULES Shared §3 and §46 and Lists §4 have the rules.
+
+Since 0.8 (rule R17) a plan can also be paid over time. It names the accounts its purchases go on (a member's card, buy-now-pay-later or installment account) and a loan the group took, each with its holder; each item on its lists can be paid on one of them, with its months, first payment and monthly amount as the provider's app shows it. Each person's pledge has a month table that their logged contributions fill, oldest month first, and each account's month gets a Paid tick, which can also add it as spent from the plan. A Monthly report on the plan's page adds it all up the way my family's renovation sheet does: spending by how it's paid, money in, each member's part, the remaining balance each month and a running balance, with "Keeper covering" under a month below zero. Items have a store, a phase, options with one chosen, and who they're for; budgets are per account and per person. It's all planning on the plan: balances don't change, and nothing counts twice.
 
 Since 0.8 (rule R3) the owner is called the main admin on screen, and can make other registered members admins. The full table of who does what is DOMAIN_RULES Shared Expenses §50; confirming for someone is §30.
 
