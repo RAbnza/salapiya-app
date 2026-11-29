@@ -6,11 +6,46 @@ import '../features/finance/presentation/money_screen.dart';
 import '../features/life/presentation/life_screen.dart'
     show lifeShownTabs, lifeTabs;
 import '../life/life_hub.dart';
+import '../local/local_finance_controller.dart' show LocalFinancialController;
 import '../prototype/scenarios.dart';
 
 /// Everything What to show can turn on outside Life: Money's optional tabs
 /// and the two topics. A profile that never chose starts from all of them.
 const showEverything = {...moneyOptionalTabs, 'debts', 'groups'};
+
+/// What to show's section keys (0.8, 16.6, R19). Money, Debts and Life can
+/// be turned off, and First steps' Just groups turns all three off; Groups,
+/// History and Windows' Overview always show. They're keys that hide, so a
+/// profile from before keeps every section, and 0.7 ignores them.
+const hideMoney = 'hide:money', hideDebts = 'hide:debts', hideLife = 'hide:life';
+
+/// The three keys of a groups-only setup.
+const groupsOnlyKeys = {hideMoney, hideDebts, hideLife};
+
+/// Whether Money holds a record, so it shows whatever was chosen. While the
+/// first download is unfinished nothing can be counted.
+bool moneyHoldsRecords(PrototypeSession session) {
+  final finance = session.finance;
+  return finance is LocalFinancialController &&
+      session.complete &&
+      finance.snapshot.current.isNotEmpty;
+}
+
+/// Whether Life holds a record.
+bool lifeHoldsRecords(PrototypeSession session) =>
+    lifeHubOf(session).tabsInUse.isNotEmpty;
+
+/// The sections turned off that hold nothing: a section with records never
+/// hides (R19).
+Set<AppDestination> sectionsOff(PrototypeSession session) {
+  final show = session.show;
+  if (show == null || !show.any(groupsOnlyKeys.contains)) return const {};
+  return {
+    if (show.contains(hideMoney) && !moneyHoldsRecords(session)) AppDestination.money,
+    if (show.contains(hideDebts) && !debtsInUse(session)) AppDestination.debts,
+    if (show.contains(hideLife) && !lifeHoldsRecords(session)) AppDestination.life,
+  };
+}
 
 /// Settings › General › What to show: a switch per tab. A tab shows when
 /// it's on or has something in it, so one that holds records is on and
@@ -78,6 +113,37 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
         final debtsUsed = debtsInUse(session);
         // Signed in with Google, the profile can be in a group.
         final groupsUsed = !session.local;
+        // Sections (16.6, R19): Money, Debts and Life can be off while they
+        // hold nothing; Groups and History always show.
+        final show = session.show ?? showEverything;
+        Widget section(String label, String key, bool used) => SwitchRow(
+          label: label,
+          note: used ? 'In use' : null,
+          switchKey: ValueKey('show-section-$label'),
+          value: used || !show.contains(key),
+          onChanged: used ? null : (on) => setMoney(key, !on),
+        );
+        final sectionsOn = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            section('Money', hideMoney, moneyHoldsRecords(session)),
+            section('Debts', hideDebts, debtsUsed),
+            section('Life', hideLife, lifeHoldsRecords(session)),
+          ],
+        );
+        final sectionsAlways = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final label in ['Groups', 'History'])
+              SwitchRow(
+                label: label,
+                note: 'Always on',
+                switchKey: ValueKey('show-section-$label'),
+                value: true,
+                onChanged: null,
+              ),
+          ],
+        );
         final moneyRows = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -155,20 +221,31 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
                 const SizedBox(height: Space.sm),
               ],
               LayoutBuilder(
-                builder: (context, box) =>
-                    narrowAt(context, box.maxWidth, Space.xxxl * 11)
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [moneyRows, lifeRows],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: moneyRows),
-                          const SizedBox(width: Space.xl),
-                          Expanded(child: lifeRows),
-                        ],
-                      ),
+                builder: (context, box) {
+                  Widget pair(Widget a, Widget b) =>
+                      narrowAt(context, box.maxWidth, Space.xxxl * 11)
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [a, b],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: a),
+                            const SizedBox(width: Space.xl),
+                            Expanded(child: b),
+                          ],
+                        );
+                  // Sections first (16.6, R19), then Money beside Life.
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      heading(context, 'Sections'),
+                      pair(sectionsOn, sectionsAlways),
+                      pair(moneyRows, lifeRows),
+                    ],
+                  );
+                },
               ),
             ],
           ),

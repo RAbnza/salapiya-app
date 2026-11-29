@@ -277,6 +277,8 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Confirm for the recipient (0.8) | An admin any time, their own payments included; the sender once it has been pending three days by server time. A note and a tick each time; recorded and shown as that person's confirmation for the recipient, who can confirm it themselves or dispute it |
 | Manual recipient confirmation | The main admin or an admin, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
 | Invite, revoke, add or rename people who aren't registered, rename the group | The main admin or an admin, online, with current permission |
+| Make an invite code or turn one off (0.8, R18) | The main admin or an admin, online; at most 5 open codes a group |
+| Join with an invite code or link (0.8, R18) | Anyone signed in, online, after seeing the group's name and saying yes; joins at once as a member |
 | Remove members, archive, make or remove admins, hand over the main admin role | The main admin, online, with current permission and a reviewed action |
 | Turn the group's tools on or off (0.8) | The main admin or an admin, online; a tool that holds something stays on |
 | Add and edit list items, tasks and notes; add a list or a repeating bill; tick (0.8) | Active members, people who aren't registered only named in them; the one who added it or an admin deletes it or edits a list |
@@ -307,6 +309,12 @@ Since 0.8 (rule R3) the owner is called the main admin on screen, and can make o
 Invitation tokens stay short-lived, single-use and revocable, stored only as hashes, and accepting one means explicitly accepting what history you'll see. Seven days is the starting lifetime I inherited, and it only changes through a deliberate policy change. Ideally a token is tied to a verified target identity or email that comes from signing in; just having an invitation URL must never quietly claim an existing participant. No searchable public user directory.
 
 Links have to work through the installed app's callback, or through a clear manual invite-code path, including when the app wasn't installed at the first click. Deep-link routing is part of platform acceptance. No automatic invitation email service is needed; copying or sharing securely is enough at first.
+
+Since 0.8 (R18, built and approved 29 November 2026) the usual way in is an invite code and its link. An admin taps Invite someone and gets a 7-character code (letters and numbers, no look-alikes) and a link, `https://rabnza.github.io/salapiya-app/join/#‹code›`. The link's page opens Salapiya if it's installed (Windows and Android both registered for it) and otherwise shows the code to type and where to get the app. Anyone signed in with the code joins at once, as a member: they see the group's name, how many are in it, who made the code and what joining shares, then Join group. A code lasts 7 days unless an admin turns it off; only its hash is stored; 10 wrong codes an hour per account are refused. Admins see who joined with which code in History and remove anyone, as before. DOMAIN_RULES Shared §5 has the rules.
+
+Email invitations stay beside codes: one Google account per invitation.
+
+A code can also be made for one person who isn't registered (my review; R18, approved 29 November 2026): from their page, Invite them with a code. It works once; whoever joins with it takes that place at once, and admins see their Google email in Manage Group and the bell, with That's them and Undo for 7 days. This changes the line below that an invitation URL never claims an existing participant: a code for one person does, with the admin's nomination when it's made and the admin's check afterwards in place of the email match.
 
 Manual participants stay. Claiming one takes a nomination an admin approves explicitly, plus the recipient signing in and accepting or reviewing it. Never match by name automatically. Old manual-confirmation labels stay after a real person claims that participant.
 

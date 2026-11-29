@@ -1280,12 +1280,13 @@ void main() {
           .value!;
       expect(
         [
-          for (final k in ['everyday', 'debts', 'cards', 'groups', 'tasks'])
+          for (final k in ['money', 'debts', 'cards', 'groups', 'tasks'])
             ticked(k),
         ],
         [true, false, false, false, true],
       );
-      expect(find.text('Always on'), findsOneWidget);
+      // Money and tasks is the preset it starts on (16.6 review).
+      expect(find.text('Everyday spending, tasks and calendar'), findsOneWidget);
       await press(tester, 'start-cards');
       await press(tester, 'start-groups');
       await press(tester, 'start-tasks');

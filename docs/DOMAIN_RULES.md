@@ -468,6 +468,18 @@ A group can hold registered users, people who aren't registered and are recorded
 
 A manual participant is never quietly matched to a newly registered user on display name alone. Linking or claiming one needs a verified identity, consent, and a review of the balance and history.
 
+**Invite codes and links (0.8, R18; built and approved 29 November 2026).** The main admin or an admin can make an invite code: 7 letters and numbers with no look-alikes (no 0, O, 1, I or L), and a link that carries it. Anyone signed in who enters the code or opens the link joins at once, as a member, after seeing the group's name, how many are in it, who made the code and what joining shares, and saying yes. No admin approves each join; admins see who joined with which code in History, and can remove anyone, as today.
+- A code lasts 7 days by server time. The main admin or any admin can turn it off sooner, and it stops at once.
+- A code works only while the one who made it is still the main admin or an admin, and while the group is open (not archived).
+- A group has at most 5 open codes.
+- Only the code's SHA-256 hash is stored, on the server and in the app; the code shows once, when it's made. The group's record of a code says who made it, when, when it ends, when it was turned off and who joined with it, never the code or its hash.
+- 10 codes that didn't work in an hour, per account, and the next tries are refused for that hour. A code that doesn't exist, has ended, was turned off or whose maker is no longer an admin all get the same answer.
+- An ordinary code never claims a person who isn't registered.
+- **A code for one person** (my review; approved 29 November 2026). From the page of someone who isn't registered, an admin makes a code for them. It works once, for 7 days. Whoever joins with it takes that place at once: its name, bills, balance and history become theirs. The joiner is told first that admins will see their Google email. For 7 days the main admin or an admin sees the name they typed and their Google email, and either says it's them (That's them) or undoes it (Undo): the place goes back to someone who isn't registered, and the account no longer sees the group. Undo isn't offered once an admin said it's them, after the 7 days, or once the account left, became the main admin or changed place. Bills and payments added in between stay on the place. An account that already has a place in the group, even one it left, can't take another.
+- The email invitation to one Google account stays the other way to take someone's place, with its review (below).
+- Someone who left can come back with a code, in their old place, as a member.
+- Email invitations stay as they were, beside codes.
+
 ### 6. Privacy boundary
 
 Being in a group only gives access to records the group owns. It gives no access to another participant's bank accounts, wallet balances, card balances, debts, salary, Career records, private notes, unrelated transactions or private workspace. The accounts someone picks privately are only visible to them. Group owners aren't admins of anyone else's private workspace.
@@ -1110,6 +1122,8 @@ Roles since 0.8 (R3), all checked by the server:
 | --- | --- | --- | --- |
 | Everything members can do (bills, payments, lists, tasks, notes) | Yes | Yes | Yes |
 | Invite, revoke invitations, add or rename people who aren't registered, log or record their payments | Yes | Yes | No |
+| Make an invite code or turn one off (0.8, R18) | Yes | Yes | No |
+| Join with an invite code (0.8, R18) | — | — | Anyone signed in who has a code joins as a member |
 | Rename the group | Yes | Yes | No |
 | Confirm a payment for its recipient (§30) | Yes, any time | Yes, any time | Only one they sent, after 3 days pending |
 | Remove members, archive, make or remove admins, hand over the main admin role | Yes | No | No |

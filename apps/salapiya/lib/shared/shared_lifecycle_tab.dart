@@ -6,12 +6,19 @@ import '../finance/debt_cards.dart' show civilDay;
 import '../profile/picture_data.dart' show ProfilePicture;
 import 'group_tool_forms.dart' show GroupToolFlows;
 import 'group_tools.dart';
+import 'join_codes.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 import 'shared_header.dart' show GroupInitial;
 import 'shared_people_data.dart';
-import 'shared_people_tab.dart' show InvitationsCard, PeopleCard, RolesCard;
+import 'shared_people_tab.dart'
+    show
+        InvitationsCard,
+        InviteCodesCard,
+        PeopleCard,
+        RolesCard,
+        TookPlaceCard;
 import 'shared_person_pages.dart' show memberPill;
 
 /// Manage Group (People merged in by Simpler groups, picked 25 November): "who's
@@ -35,6 +42,10 @@ class SharedLifecycleTab extends StatelessWidget {
     this.onAdd,
     this.onInvite,
     this.onRevoke,
+    this.onInviteEmail,
+    this.onTurnOff,
+    this.onPlaceOk,
+    this.onUndoPlace,
     this.onDismiss,
     this.tools,
     this.onPicture,
@@ -46,6 +57,15 @@ class SharedLifecycleTab extends StatelessWidget {
   final VoidCallback? onRename, onMakeAdmin, onAdd, onInvite;
   final ValueChanged<String>? onRemoveAdmin, onPerson;
   final ValueChanged<OpenInvitation>? onRevoke;
+
+  /// Invite codes (16.6): [onInvite] makes one, [onInviteEmail] sends an
+  /// email invitation as before, and [onTurnOff] stops a code.
+  final VoidCallback? onInviteEmail;
+  final ValueChanged<OpenCode>? onTurnOff;
+
+  /// A place taken with a code for one person (16.6 review): That's them,
+  /// and Undo.
+  final ValueChanged<PlaceClaim>? onPlaceOk, onUndoPlace;
 
   /// Changes the group's picture: the main admin's and admins' (Profile
   /// picture review 1).
@@ -163,28 +183,86 @@ class SharedLifecycleTab extends StatelessWidget {
     final invitations = choices.addPeople && onRevoke != null
         ? InvitationsCard(
             rows: openInvitations(g, source.intents, source.today),
-            onInvite: onInvite ?? () {},
+            onInvite: onInviteEmail ?? onInvite ?? () {},
             onRevoke: onRevoke!,
           )
         : null;
-    // Add a person and Invite someone are this tab's own actions: buttons,
-    // never text links (picked 25 November).
-    final buttons = choices.addPeople && onAdd != null && onInvite != null
-        ? Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
+    // Invite someone and Add a person are this tab's own actions (16.6,
+    // picked by default while I was away): their own cards on Windows,
+    // card-sized buttons on a phone; never text links.
+    final inviting = choices.addPeople && onAdd != null && onInvite != null;
+    final codes = inviting
+        ? codesOf(g, open: true)
+        : const <OpenCode>[];
+    final claims = inviting ? openClaims(g) : const <PlaceClaim>[];
+    final took = claims.isEmpty || onPlaceOk == null || onUndoPlace == null
+        ? null
+        : TookPlaceCard(
+            source: source,
+            group: g,
+            claims: claims,
+            onOk: onPlaceOk!,
+            onUndo: onUndoPlace!,
+          );
+    final inviteCard = inviting
+        ? InviteCodesCard(
+            group: g,
+            codes: codes,
+            today: source.today,
+            onMake: android ? null : onInvite,
+            onEmail: onInviteEmail,
+            onTurnOff: onTurnOff,
+          )
+        : null;
+    final addCard = inviting && !android
+        ? OverviewCard(
+            key: const ValueKey('people-add-card'),
+            title: 'Add a person',
+            caption: 'Someone who isn’t registered',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'They won’t sign in. You log and answer payments for them, and they can take their place later with an email invitation.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: Space.md),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: AppButton.secondary(
+                    'Add a person',
+                    key: const ValueKey('people-add'),
+                    icon: Icons.person_add_alt_outlined,
+                    onPressed: onAdd,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+    final buttons = inviting && android
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppButton(
-                'Invite someone',
-                key: const ValueKey('people-invite'),
-                icon: Icons.mail_outline,
-                onPressed: onInvite,
+              Expanded(
+                child: ActionCardButton(
+                  key: const ValueKey('people-invite'),
+                  icon: Icons.link,
+                  label: 'Invite someone',
+                  line: 'A code and a link',
+                  primary: true,
+                  onPressed: onInvite!,
+                ),
               ),
-              AppButton.secondary(
-                'Add a person',
-                key: const ValueKey('people-add'),
-                icon: Icons.person_add_alt_outlined,
-                onPressed: onAdd,
+              SizedBox(width: Space.cardGapOf(context)),
+              Expanded(
+                child: ActionCardButton(
+                  key: const ValueKey('people-add'),
+                  icon: Icons.person_add_alt_outlined,
+                  label: 'Add a person',
+                  line: 'Someone not registered',
+                  onPressed: onAdd!,
+                ),
               ),
             ],
           )
@@ -194,7 +272,7 @@ class SharedLifecycleTab extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (buttons != null) ...[
-          buttons,
+          IntrinsicHeight(child: buttons),
           SizedBox(height: Space.cardGapOf(context)),
         ],
         DashboardGrid(
@@ -202,7 +280,12 @@ class SharedLifecycleTab extends StatelessWidget {
           cards: android
               ? null
               : [
+                  ?(took == null ? null : (took, 12, 12)),
                   ?(work == null ? null : (work, 12, 12)),
+                  if (inviteCard != null && addCard != null) ...[
+                    (inviteCard, 7, 12),
+                    (addCard, 5, 12),
+                  ],
                   (people, 8, 12),
                   (side, 4, 12),
                   (roles, 12, 12),
@@ -214,7 +297,9 @@ class SharedLifecycleTab extends StatelessWidget {
                   ?(invitations == null ? null : (invitations, 12, 12)),
                 ],
           stacked: [
+            ?took,
             ?work,
+            if (codes.isNotEmpty) ?inviteCard,
             people,
             roles,
             ?invitations,

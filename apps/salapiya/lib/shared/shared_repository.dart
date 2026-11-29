@@ -253,6 +253,62 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
     );
   }
 
+  /// Invite codes (0.8, R18). The server counts a code that didn't work, so
+  /// these go straight to it; nothing is queued and the code isn't kept.
+  @override
+  Future<SharedJson> lookUpCode(String code) async {
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = object(
+      await runtime.connected.flow!.client.rpc(
+        'p3_review_join_code',
+        params: {'code': code},
+      ),
+    );
+    if (r['outcome'] != 'found') {
+      reject(r['reason'] as String? ?? 'Invite code unavailable');
+    }
+    return r;
+  }
+
+  @override
+  Future<List<SharedJson>> placeClaims(String group) async {
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = await runtime.connected.flow!.client.rpc(
+      'p3_review_place_claims',
+      params: {'group_id': group},
+    );
+    return [for (final c in (r as List?) ?? const []) object(c)];
+  }
+
+  @override
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  }) async {
+    if (actor == null) {
+      reject('Connect this profile with Google to use shared groups.');
+    }
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = object(
+      await runtime.connected.flow!.client.rpc(
+        'p3_join_with_code',
+        params: {
+          'command_id': id,
+          'code': code,
+          'display_name': display,
+          'participant_id': participant,
+          'consent': true,
+        },
+      ),
+    );
+    if (r['outcome'] != 'accepted') {
+      reject(r['reason'] as String? ?? 'Invite code unavailable');
+    }
+    return r;
+  }
+
   static String invitationToken() => List.generate(
     32,
     (_) => Random.secure().nextInt(256),

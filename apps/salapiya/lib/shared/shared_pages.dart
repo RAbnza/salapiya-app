@@ -12,6 +12,7 @@ import '../finance/money_data.dart' show lastMonthEnd;
 import '../local/finance_domain.dart';
 import '../local/local_runtime.dart' show LocalSession;
 import '../prototype/scenarios.dart' show AppDestination;
+import 'join_codes.dart' show OpenCode, PlaceClaim;
 import 'shared_balances_tab.dart' show balancesUnavailable;
 import 'shared_bill_form.dart';
 import 'shared_cards.dart';
@@ -103,11 +104,25 @@ class SharedFlows {
     }
   }
 
-  Future<void> joinGroup(BuildContext context) async {
+  /// [code] comes from an invite link (16.6).
+  Future<void> joinGroup(BuildContext context, {String? code}) async {
     if (await _online(context) && context.mounted) {
-      await showJoinGroup(context, hub);
+      await showJoinGroup(context, hub, code: code);
     }
   }
+
+  /// Invite someone with a code and a link (16.6, R18).
+  void makeCode(BuildContext context, SharedGroup g, {String? person}) =>
+      change(context, () => showMakeCode(context, hub, g, person: person));
+
+  /// A place someone took with a code for one person: an admin says it's
+  /// them, or undoes it (16.6 review).
+  void placeOk(BuildContext context, SharedGroup g, PlaceClaim c) =>
+      change(context, () => showPlaceOk(context, hub, g, c));
+  void undoPlace(BuildContext context, SharedGroup g, PlaceClaim c) =>
+      change(context, () => showUndoPlace(context, hub, g, c));
+  void turnOffCode(BuildContext context, SharedGroup g, OpenCode code) =>
+      change(context, () => showTurnOffCode(context, hub, g, code));
 
   /// Opens a group change, or says it needs a connection.
   Future<void> change(
@@ -1294,6 +1309,12 @@ String activityLabel(String? op) => switch (op) {
   'invite' => 'Invitation sent',
   'revoke' => 'Invitation revoked',
   'accept' => 'Someone joined',
+  'join' => 'Someone joined with a code',
+  'code' => 'Invite code made',
+  'codeoff' => 'Invite code turned off',
+  'claim' => 'Someone took a place with a code',
+  'claimok' => 'A taken place was checked',
+  'unclaim' => 'A taken place was undone',
   'leave' => 'Someone left',
   'remove' => 'Someone removed',
   'transfer' => 'Main admin changed',

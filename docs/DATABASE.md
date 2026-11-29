@@ -9,6 +9,7 @@
 - [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
 - [Updates: notes on this device](#updates-notes-on-this-device) (0.8)
 - [Profile picture: local schema 9 and shared pictures](#profile-picture-local-schema-9-and-shared-pictures) (0.8)
+- [Invite codes](#invite-codes) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1439,6 +1440,52 @@ A backup has an optional `picture` section, `{contract: 1, png}`, with the photo
 - **Reading.** `groupPictures()` reads `p8_avatar` by Google account; a group member's `user` id finds theirs. A copy that isn't a 96 × 96 PNG of at most 32 KB, or a built-in id this build knows, shows the member's initial.
 - **A group's picture** (27 November, my review). `20261127005900_p8_group_look.sql` adds the kind `groupLook` (group scope, no items, admins only) with two list fields: `picture` (`label`: `icon:<name>:<n>` or empty) and `files` (`files`: empty, or one `<uuid>.png|<bytes>|<name>` line for a 256 × 256 PNG in the private `group-files` bucket). It only inserts rows into `salapiya_p8.kind` and `salapiya_p8.field`, and refuses to run twice. No table, function, stream or policy changes; group lists already reach every active member. The app reads the newest one per group (`groupLooks()`); with none, or both fields empty, the group's initial shows. Replacing a photo removes the old file when this device uploaded it. Every device needs the build that knows the kind. `list_kinds.dart` and `p8_lists.json` match it; `p8-lists-server.test.mjs` checks that only admins set it. **Applied to the hosted project on 27 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
 - **Server** for my own picture. Nothing new: `salapiya_p8.apply_avatar`, `salapiya_p8.avatar`, `public.p8_avatar`, its RLS and stream as in [Lists](#lists-the-p8-tables-and-local-schema-8). The later `apply` wrappers (polls, a keeper's own contribution) pass `avatar` through to it. No `deploy-powersync`.
+
+## Invite codes
+
+I built this in Joining and groups-only (0.8, milestone 16.6, rule R18, approved 29 November 2026). One migration, `20261129006300_p3_join_codes.sql`. **Applied to the hosted project on 29 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
+### Tables
+
+Neither is replicated, and neither has a grant for `anon` or `authenticated`.
+
+| Table | Holds |
+| --- | --- |
+| `salapiya_p3.join_code` | `id` (the `code` command's id), `group_id`, `maker` (their participant id in the group, never an account id), `code_hash` (SHA-256 hex of the 7-character code, unique), `made`, `expires` (made + 7 days, server time), `off` and `off_by` (both or neither), `uses` |
+| `salapiya_p3.join_try` | `actor`, `at`, `worked`: tries at a code by an account, kept a day, for the limit of 10 failed tries an hour |
+
+### Commands and RPCs
+
+- **`code`** (values `hash`) and **`codeoff`** (values `code`) go through `p3_submit_command`. A new `salapiya_p3.apply` sends them to `salapiya_p3.apply_codes` and everything else to the earlier apply, renamed `apply_codes_base`. `apply_codes` repeats the base frame (shape and key checks, the group lock, membership, archive and version checks; then the version, the activity entry, publish and the 10 MiB bound) and checks the main admin or an admin. `code` refuses a hash that isn't 64 hex characters ("Invalid invite code") and a sixth open code ("Five codes are open; turn one off first"). `codeoff` refuses a code that's already off or isn't this group's ("Invite code unavailable").
+- **`p3_review_join_code(code)`** returns the group's name, how many active people are in it, the maker's name, when the code ends, whether I'm already in, and what joining shares. Never the group's records.
+- **`p3_join_with_code(command_id, code, display_name, participant_id, consent)`** joins through `salapiya_p3.apply_join`, which rechecks the code under the group lock, needs `consent` true, refuses someone already active, a participant id already in the group (so a code never claims someone who isn't registered) and the 101st person, and adds a member interval with the code's id. A former member comes back in their old place. Its receipt is in `salapiya_p3.receipt` under the same actor lock as `p3_submit_command`, with the code's hash in place of the code, so a lost answer asks again with the same id and gets the same result.
+- Both RPCs normalise the code (upper case, spaces and dashes out; null unless it's 7 characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`), refuse with "Too many tries" after 10 failed tries in the last hour, and give one answer, "Invite code unavailable", for a code that doesn't exist, ended, was turned off, belongs to an archived group, or whose maker is no longer the main admin or an admin. They sit outside `p3_submit_command` because a refused command there rolls back, and a wrong guess has to be counted.
+
+### The group document
+
+- `codes`: `{‹id›: {by, made, expires, off, offBy, joined: [‹participant›]}}`. No code and no hash.
+- Activity entries `code` (with `code` and `expires`), `codeoff` (with `code`) and `join` (with `participant` and `code`). The joiner's new interval has `code`.
+- 0.7 and earlier 0.8 builds ignore `codes`, read the new entries as "The group changed", and treat someone who joined with a code as any member.
+
+### A code for one person (`20261129006400_p3_place_codes.sql`)
+
+My review of 16.6, 29 November 2026. **Applied to the hosted project on 29 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and no lag.
+
+- `join_code.participant`: the place a code is for, someone who isn't registered and is still in the group. `code` takes it as an optional `participant`. Such a code is open only while `uses` is 0 and the place is still not registered (`code_open`, replaced). It counts toward the 5 open codes until it's used.
+- `salapiya_p3.place_claim` (not replicated, no grants): `id` (the join's id), `group_id`, `participant`, `code_id`, `actor`, `name` (what the joiner typed), `email` (their Google email, lower case), `at`, `until` (at + 7 days), `checked_at`, `undone_at` (never both).
+- Joining with it (`apply_join`, replaced) refuses an account that already has a place in the group, sets the place's `user`, `kind` registered and a member interval with `claim`, keeps the place's name, writes the claim row and `claims.‹id›` in the document (`participant`, `name`, `code`, `at`, `until`, `checked`, `undone`; no email), and logs `claim`. Its answer has `place`, the place's name. `p3_review_join_code` (replaced) adds `place` and the matching disclosure.
+- `claimok` and `unclaim` (values `claim`) go to `apply_codes` (replaced), admins only, on a claim nobody answered. `unclaim` also needs it within `until`, the account still in that place and active, and not the main admin; it sets the place back to `kind` manual with no `user`, takes it off `admins`, logs an `unclaimed` interval and deletes the account's `p3_group` row (its `p8_member` row goes at the publish).
+- `p3_review_place_claims(group_id)` lists unanswered claims within their 7 days, with the email, for the main admin and admins only.
+- Erasure: `purge_deleted_account` wrapped again (`purge_deleted_account_places_base`) deletes the account's claim rows.
+- `p3-server.test.mjs`: making one only for someone not registered, by an admin; the lookup's place; taking the place at once with its name kept; no email in the document; once only; admins see the email, members can't; Undo returns the place and removes the account's snapshot and member row; a second code and That's them; no undo after 7 days; an account in the group can't take another place.
+
+### Erasure
+
+`purge_deleted_account` is wrapped again (`purge_deleted_account_codes_base`) to delete the account's `join_try` rows. Codes name their maker by participant id, so they stay with the group.
+
+### Tests
+
+`p3-server.test.mjs` on PGlite: making, the document without the hash, a loose lookup, consent, joining at once, the receipt without the code, refusing a second join, members can't make or turn off codes, no claiming a person who isn't registered, turned off and ended codes refused alike, a demoted admin's code stops, five open codes at most, 10 failed tries then nothing, an hour later again, an archived group's codes stop. `p8-lists-server.test.mjs` passes unchanged (its erasure test runs through the new wrapper).
 
 ## V1 CSV export contract
 

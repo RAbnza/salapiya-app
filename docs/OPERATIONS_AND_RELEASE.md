@@ -465,6 +465,10 @@ Salapiya profile. The script still refuses an account where Salapiya is
 installed, so I run it in the spare Windows account. `salapiya.iss` has the
 `[Run]` entry for `/RELAUNCH`, and `CloseApplications=yes` stays as the backstop
 if the app hasn't closed yet.
+Since 16.6 `salapiya.iss` also registers `salapiya:` for the current user (invite
+links, [below](#invite-links-the-link-page-and-opening-the-app-08)), removed on
+uninstall like `dev.salapiya.p0`. `test-windows-installer.ps1` doesn't back that key
+up yet; that's for Releasing 0.8.
 
 ### Android signing and updates
 
@@ -562,6 +566,79 @@ It hashes and sizes the files it finds, writes the manifest, asks for the passph
 - Windows: `package-windows.ps1 -Test -TestVersion 0.7.80 -TestBuild 10`, which names the output `…-TEST-…`; without `-Test` it refuses a build that reads a test feed. Installed only in a spare Windows account;
 - Android: debug-signed APKs, installed only on the `Medium_Phone_API_37.0` emulator;
 - delete the pre-release afterwards.
+
+### Invite links: the link page and opening the app (0.8)
+
+Built in 16.6 (R18, approved 29 November 2026). An invite link is
+`https://rabnza.github.io/salapiya-app/join/#‹code›`. The code is after the `#`,
+so browsers never send it to GitHub or in a referrer. Nothing in the page is
+secret: without the code it says the link is missing its code.
+
+**The page** is `site/join/index.html`: the code in large type, Open in Salapiya,
+and where to get the app. No scripts, fonts or images from elsewhere; it uses the
+app's colours for light, dark and high contrast. Open in Salapiya opens
+`salapiya://join/‹code›`; on Android it's an `intent:` link to
+`dev.salapiya.salapiya` that falls back to the latest release page. On Windows
+(not Firefox) the page tries the app once on load; the browser asks first, and
+nothing happens if Salapiya isn't installed.
+
+**Publishing it** (mine; nothing was published for me):
+1. Pin the three Pages actions in `.github/workflows/salapiya-pages.yml` to commit
+   SHAs, as the Flutter workflow does.
+2. Repository Settings › Pages › Source: GitHub Actions.
+3. Merge to `main`, or run the workflow by hand. It copies `site/` and the two
+   horizontal logos from `apps/salapiya/assets/branding/horizontal/` and adds
+   `.nojekyll`.
+4. Open `https://rabnza.github.io/salapiya-app/join/#K7M2QXP` and check the code
+   shows and Open in Salapiya opens the app.
+
+**Windows.** The installer registers `salapiya:` (HKCU, like the OAuth callback).
+The runner already hands a second launch's argument to the open window
+(`SendAppLinkToInstance`, the app_links plugin), so a link never opens a second
+window. For a review build that isn't installed:
+
+```powershell
+# Repository root, after building build/windows/x64/runner/Release:
+.\scripts\salapiya\join-protocol.ps1            # point salapiya:// at the Release build
+.\scripts\salapiya\join-protocol.ps1 -Remove    # undo it
+```
+
+It refuses to touch a `salapiya:` key that points anywhere else.
+
+**Android.** `AndroidManifest.xml` has two filters on `MainActivity`:
+`salapiya://join` (works on every phone, from the page's button) and an App Links
+filter with `autoVerify` for `https://rabnza.github.io/salapiya-app/join`. App
+Links are verified against `/.well-known/assetlinks.json` at the root of the
+host, and for a project site that root is my user site, not this repository. So
+the https link opens the page until I add, in a repository `RAbnza/RAbnza.github.io`
+with Pages on:
+
+```text
+.nojekyll
+.well-known/assetlinks.json
+```
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "dev.salapiya.salapiya",
+    "sha256_cert_fingerprints": ["‹release key SHA-256›", "‹debug key SHA-256›"]
+  }
+}]
+```
+
+The fingerprints come from `keytool -list -v -keystore ‹keystore›` (the release
+key) and `~/.android/debug.keystore` (the debug key). After installing, `adb shell
+pm get-app-links dev.salapiya.salapiya` should say `verified` for
+`rabnza.github.io`. Until then nothing breaks: the page and its button do the job.
+
+**In the app.** `LaunchActions` reads `salapiya://join/‹code›` and the web link on
+both platforms (app_links, already a dependency); anything else, the OAuth
+callback included, isn't a join link. A link waits until a profile's shell is
+open, then opens Groups and Join with a code with the code filled in; Continue
+looks it up.
 
 ### Local profile, device and account lifecycle
 

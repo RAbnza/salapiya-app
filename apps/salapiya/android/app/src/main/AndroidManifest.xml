@@ -48,6 +48,23 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dev.salapiya.p0" android:host="auth" android:path="/callback" />
             </intent-filter>
+            <!-- Invite links (0.8, 16.6): the app's own link, which the web
+                 page's button opens, works on every phone. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="salapiya" android:host="join" />
+            </intent-filter>
+            <!-- The web link opens the app directly once
+                 https://rabnza.github.io/.well-known/assetlinks.json lists this
+                 app's signing keys; until then it opens the page. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="rabnza.github.io" android:pathPrefix="/salapiya-app/join" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -20,6 +20,7 @@ import '../shared/shared_domain.dart' show SharedGroup;
 import '../shared/group_tools.dart' show groupTools, toolHistoryRows;
 import '../shared/shared_hub.dart';
 import '../shared/shared_pages.dart' show SharedFlows;
+import '../profile/what_to_show.dart' show sectionsOff;
 import 'history_data.dart';
 import 'overview_dashboard.dart' show overviewLongDate;
 import 'shell_navigation.dart';
@@ -27,12 +28,17 @@ import 'shell_navigation.dart';
 /// The parts History offers a chip for (What to show): Money and Life
 /// always, Debts and Groups while they're on. Rows of every part still list
 /// under All, since a part that holds records is on (R11).
-List<HistoryPart> historyParts(PrototypeSession session) => [
-  HistoryPart.money,
-  if (debtsShown(session)) HistoryPart.debts,
-  if (groupsShown(session)) HistoryPart.groups,
-  HistoryPart.life,
-];
+List<HistoryPart> historyParts(PrototypeSession session) {
+  // A section that's off holds nothing, so its chip goes too (R19).
+  final off = sectionsOff(session);
+  return [
+    if (!off.contains(AppDestination.money)) HistoryPart.money,
+    if (debtsShown(session) && !off.contains(AppDestination.debts))
+      HistoryPart.debts,
+    if (groupsShown(session)) HistoryPart.groups,
+    if (!off.contains(AppDestination.life)) HistoryPart.life,
+  ];
+}
 
 /// What History reads and how it opens a row, kept by the shell so the
 /// section, the Windows Overview's Recent and search share one index.
