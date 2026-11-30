@@ -1258,13 +1258,13 @@ class _RecipeIngredientsState extends State<_RecipeIngredients> {
                     ],
                   )
                 : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(flex: 3, child: nameField),
                       const SizedBox(width: Space.md),
                       Expanded(flex: 3, child: qty),
                       const SizedBox(width: Space.md),
-                      button,
+                      BesideFields(child: button),
                     ],
                   ),
           ),

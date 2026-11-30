@@ -22,9 +22,10 @@ List<FormulaLine> availableFormulas(
 }) => [
   FormulaLine(
     name: 'Available money',
-    formula:
-        'Every cash and bank balance added up; card credit isn’t counted',
-    worked: balances == null ? 'every account’s balance' : sumWords(a, balances),
+    formula: 'Every cash and bank balance added up; card credit isn’t counted',
+    worked: balances == null
+        ? 'every account’s balance'
+        : sumWords(a, balances),
     result: a(total),
     why: 'What your wallets and accounts hold today, archived ones too. A card’s balance isn’t money you have, so card debt and card credit stay out.',
   ),
@@ -126,7 +127,7 @@ List<FormulaLine> accountsFormulas(
       ),
     if (cards case (final debt, final credit)?)
       FormulaLine(
-        name: 'Card debt',
+        name: 'Credit debt',
         formula: 'What you owe on your cards, kept apart',
         worked: credit > BigInt.zero
             ? '${a(credit)} of card credit left out'
@@ -215,7 +216,8 @@ List<FormulaLine> activityFormulas(
               formula: 'Starting balance + Money in − Money out',
               worked: '${a(starting)} + ${a(moneyIn)} − ${a(moneyOut)}',
               result: a(closing),
-              why: 'The balance before the first day, then each record in turn.',
+              why:
+                  'The balance before the first day, then each record in turn.',
             )
           : FormulaLine(
               name: 'Closing balance',
@@ -270,7 +272,7 @@ List<FormulaLine> cardDebtFormulas(
   String? since,
 }) => [
   FormulaLine(
-    name: 'Card debt',
+    name: 'Credit debt',
     formula: 'The sum of what you owe on each card',
     worked: sumWords(a, owed),
     result: a(total),
@@ -303,7 +305,13 @@ List<FormulaLine> stillDueFormulas(
     why: 'An older unpaid statement stays listed but isn’t added in, because a newer one usually includes it.',
   ),
   for (final (card, balance, paid, still) in newest.take(3))
-    statementFormula(a, name: '$card’s statement', balance: balance, paid: paid, still: still),
+    statementFormula(
+      a,
+      name: '$card’s statement',
+      balance: balance,
+      paid: paid,
+      still: still,
+    ),
 ];
 
 /// One statement: its balance less the payments matched to it.
@@ -338,14 +346,16 @@ FormulaLine compareFormula(
 /// Available credit and credit used, across cards with a limit.
 List<FormulaLine> creditFormulas(
   Money a, {
-  required List<(String card, BigInt limit, BigInt owed, BigInt available)> limited,
+  required List<(String card, BigInt limit, BigInt owed, BigInt available)>
+  limited,
   required BigInt available,
   int? usedBasisPoints,
   BigInt? credit,
 }) => [
   FormulaLine(
     name: 'Available credit',
-    formula: 'The sum of each card’s limit − what you owe on it, never below zero',
+    formula:
+        'The sum of each card’s limit − what you owe on it, never below zero',
     worked: sumWords(a, limited.map((c) => c.$4)),
     result: a(available),
     why: 'It isn’t money you have: it’s how much more a card would take. A card with no limit recorded is left out.',

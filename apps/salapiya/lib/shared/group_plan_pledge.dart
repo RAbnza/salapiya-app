@@ -451,6 +451,7 @@ class _SpreadCardState extends State<_SpreadCard> {
               gap,
             ],
             MonthYearField(
+              helper: 'The first month to fill.',
               key: const ValueKey('pledge-spread-from'),
               label: 'From',
               value: from,
@@ -459,6 +460,7 @@ class _SpreadCardState extends State<_SpreadCard> {
             ),
             gap,
             HelpTextField(
+              helper: 'How many months to spread it over.',
               key: const ValueKey('pledge-spread-months'),
               label: 'Months',
               controller: months,

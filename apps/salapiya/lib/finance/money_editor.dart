@@ -12,8 +12,11 @@ import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
 import '../p0/exact_money.dart';
 import '../shared/shared_screen.dart' show sharePrivatePurchase;
-import 'card_data.dart' show pendingCharges;
+import '../shared/group_tool_forms.dart' show MonthYearField;
+import 'card_data.dart' show cardRecord, pendingCharges;
+import 'credit_data.dart';
 import 'form_mechanics.dart';
+import 'months_offered.dart' show MonthsChoice;
 import 'money_data.dart';
 
 /// The Money forms a real profile opens (§2 Money). Everything else
@@ -258,9 +261,10 @@ class _MoneyEditorState extends State<MoneyEditor>
     if (amount <= BigInt.zero || account == null) return null;
     final category = c.categoryChoices(kind!)[values['category']];
     final date = answer('date'), today = civilToday();
-    final yesterday = DateTime.parse(
-      today,
-    ).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+    final yesterday = DateTime.parse(today)
+        .subtract(const Duration(days: 1))
+        .toIso8601String()
+        .substring(0, 10);
     final when = date == today
         ? 'today'
         : date == yesterday
@@ -298,6 +302,7 @@ class _MoneyEditorState extends State<MoneyEditor>
     String label, {
     String key = 'account',
     bool required = true,
+    String? helper,
   }) {
     final accounts = accountsFor(key);
     return Column(
@@ -308,6 +313,7 @@ class _MoneyEditorState extends State<MoneyEditor>
           label,
           accounts,
           required: required,
+          helper: helper,
           descriptions: balanceLines(accounts, key),
           onChanged: (_) => setState(() {}),
         ),
@@ -316,8 +322,18 @@ class _MoneyEditorState extends State<MoneyEditor>
     );
   }
 
-  Widget categoryInput(String key, String label, String classification) =>
-      pickInput(key, label, c.categoryChoices(classification), required: true);
+  Widget categoryInput(
+    String key,
+    String label,
+    String classification, {
+    String? helper,
+  }) => pickInput(
+    key,
+    label,
+    c.categoryChoices(classification),
+    required: true,
+    helper: helper,
+  );
 
   /// The fields of an expense or income, which a correction shows too.
   /// The chosen card's pending charges no purchase has used yet.
@@ -332,7 +348,7 @@ class _MoneyEditorState extends State<MoneyEditor>
       for (final r in local.current.where(
         (r) => financeType(r) == 'creditCard',
       ))
-        r.actionId: r.title,
+        r.actionId: isPayLater(r) ? '${r.title} · Pay later' : r.title,
     };
     final card = answer('funding') == 'card';
     return [
@@ -346,18 +362,24 @@ class _MoneyEditorState extends State<MoneyEditor>
       ?suggestion(kind),
       if (kind == 'expense') ...[
         if (cards.isNotEmpty)
-          pickInput('funding', 'Paid with', const {
-            'cash': 'Cash, bank or wallet',
-            'card': 'Credit card',
-          }, onChanged: (_) => setState(() {})),
+          // How it's paid first (16.7 review, picked 30 November): my
+          // money, or Credit & Installments, and the fields below follow.
+          pickInput(
+            'funding',
+            'How it’s paid',
+            const {'cash': 'My money', 'card': 'Credit & Installments'},
+            style: PickerStyle.segmented,
+            onChanged: (_) => setState(() {}),
+          ),
         if (card) ...[
           pickInput(
             'card',
-            'Credit card',
+            'Account',
             cards,
             required: true,
             onChanged: (_) => setState(() => values['authorization'] = ''),
           ),
+          ...monthsFields(),
           dateInput(
             'postingDate',
             'Date it posted',
@@ -389,6 +411,163 @@ class _MoneyEditorState extends State<MoneyEditor>
         }),
       ...extra,
     ];
+  }
+
+  /// The card or pay-later account the purchase is on.
+  LocalRevision? get chosenCard => cardRecord(c.snapshot, answer('card'));
+
+  /// The purchase's months (16.7, R20): null for a card purchase in full.
+  int? get purchaseMonths {
+    if (action != FinancialAction.expense || answer('funding') != 'card') {
+      return null;
+    }
+    return int.tryParse(answer('months'));
+  }
+
+  /// Months × monthly for the answers so far, and its interest and fees.
+  ({BigInt total, BigInt extra})? get overMonths {
+    final n = purchaseMonths;
+    return n == null
+        ? null
+        : monthsTotal(answer('amount'), '$n', answer('monthly'));
+  }
+
+  /// How the purchase is paid (picked 29 November): a Months dropdown with
+  /// the account's terms, In full first for a card (Custom is in the
+  /// account's details since my review, 1 December);
+  /// then the monthly payment as the provider shows it, the first month and
+  /// what it all comes to. Interest is never worked out from a rate.
+  List<Widget> monthsFields() {
+    final account = chosenCard;
+    final later = isPayLater(account);
+    final terms = offeredTerms(account);
+    // Only the account's own lengths: another is added in its details
+    // (my review, 1 December). A purchase saved with one it no longer
+    // offers keeps it, so an edit never loses its months.
+    final kept = int.tryParse(values['months'] ?? '');
+    final options = {
+      if (!later) '': 'In full',
+      for (final t in {
+        ...terms,
+        if (kept != null && kept >= 1 && kept <= 120) kept,
+      }.toList()..sort())
+        '$t': termLabel(t),
+    };
+    if (!options.containsKey(values['months'])) {
+      values['months'] = later ? '${terms.first}' : '';
+    }
+    final over = answer('months').isNotEmpty;
+    final sum = overMonths;
+    final text = Theme.of(context).textTheme;
+    return [
+      // Chips, as everywhere a purchase picks its months (my review, 1
+      // December).
+      Padding(
+        key: anchor('months'),
+        padding: gapAbove(),
+        child: MonthsChoice(
+          keyPrefix: 'native-months',
+          label: 'Months',
+          options: options,
+          value: values['months'],
+          helper: later
+              ? 'One of the months it offers. Add others in its details.'
+              : 'In full, or one of the months its installment plan offers.',
+          errorText: problemFor('months'),
+          onChanged: (v) => setState(() => changed('months', v)),
+        ),
+      ),
+      if (over) ...[
+        amountInput(
+          'monthly',
+          'Monthly payment',
+          required: true,
+          helper: 'As the provider’s app shows it.',
+        ),
+        Padding(
+          key: anchor('first'),
+          padding: gapAbove(),
+          child: MonthYearField(
+            helper:
+                'The month of the first installment; empty is the month after.',
+            key: const ValueKey('money-first'),
+            label: 'First payment',
+            value: values['first'] ?? '',
+            none: 'The month after it’s bought',
+            onChanged: (v) => setState(() => changed('first', v)),
+          ),
+        ),
+        if (sum != null)
+          Padding(
+            key: const ValueKey('money-months-total'),
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              c.amountsHidden
+                  ? 'The total shows here.'
+                  : [
+                      'Total ${c.amount(sum.total)}',
+                      sum.extra == BigInt.zero
+                          ? 'No interest'
+                          : 'Interest and fees ${c.amount(sum.extra)}, logged as its own charge',
+                    ].join(' · '),
+              style: text.bodySmall?.copyWith(
+                color: CraftTheme.of(context).secondary,
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  /// What's sent: a purchase over months names its months, monthly and
+  /// first month; anything else leaves them out.
+  Map<String, String> get commandValues {
+    final v = Map.of(values);
+    final n = purchaseMonths;
+    if (n != null) {
+      v['months'] = '$n';
+      v['monthly'] = answer('monthly');
+      v['first'] = values['first'] ?? '';
+    } else {
+      v
+        ..remove('months')
+        ..remove('monthly')
+        ..remove('first');
+    }
+    return v;
+  }
+
+  /// The interest-and-fees charge's own command id, kept across retries.
+  late final String interestId = newLocalId();
+
+  /// Logs a purchase's interest and fees (R20): its own charge on the same
+  /// account, dated the purchase day, naming the purchase.
+  Future<void> saveInterest() async {
+    final extra = overMonths?.extra;
+    if (extra == null || extra <= BigInt.zero) return;
+    if (await c.store.hasReceipt(interestId)) return;
+    await c.reload();
+    await c.store.commit(
+      LocalCommand(
+        id: interestId,
+        owner: c.store.owner,
+        expectedVersion: c.snapshot.version,
+        kind: 'cardInterest',
+        values: {
+          'name': 'Interest and fees · ${answer('name')}',
+          'amount': phpDecimal(extra),
+          'card': values['card'] ?? '',
+          'category': 'category-fees',
+          'date': answer('date'),
+          'postingDate': answer('postingDate'),
+          'chargeFor': id,
+          'reference': '',
+          'notes': '',
+          'acknowledge': 'false',
+        },
+      ),
+    );
+    await c.reload();
   }
 
   /// Logging suggestions (0.8, S2): one chip under the title for the newest
@@ -457,6 +636,16 @@ class _MoneyEditorState extends State<MoneyEditor>
       key: ValueKey('native-$key'),
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+      // Every field's helper line (§6, 30 November).
+      subtitle: switch (formHelp(key, label)) {
+        final help? => Text(
+          help,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: CraftTheme.of(context).secondary,
+          ),
+        ),
+        null => null,
+      },
       value: values[key] == 'true',
       controlAffinity: ListTileControlAffinity.leading,
       onChanged: (x) => setState(() => changed(key, '$x')),
@@ -483,8 +672,17 @@ class _MoneyEditorState extends State<MoneyEditor>
       if (values['split'] == 'true') ...[
         amountInput('splitAmount', 'First category amount', required: true),
         for (var i = 2; i < count; i++) ...[
-          amountInput('split${i}Amount', 'Category ${i + 1} amount'),
-          categoryInput('split${i}Category', 'Category ${i + 1}', 'expense'),
+          amountInput(
+            helper: 'How much of the total goes to this category.',
+            'split${i}Amount',
+            'Category ${i + 1} amount',
+          ),
+          categoryInput(
+            helper: 'Where this part counts in Reports and budgets.',
+            'split${i}Category',
+            'Category ${i + 1}',
+            'expense',
+          ),
         ],
         categoryInput('splitCategory', 'Category for the rest', 'expense'),
         formLink(
@@ -525,22 +723,40 @@ class _MoneyEditorState extends State<MoneyEditor>
         helper: 'Leave this empty to use the transfer date.',
       ),
       for (var i = 1; i < count; i++) ...[
-        textInput('extraFee${i}Label', 'Fee ${i + 1} name'),
-        amountInput('extraFee${i}Amount', 'Fee ${i + 1} amount'),
+        textInput(
+          helper: 'Optional. Like "Service fee".',
+          'extraFee${i}Label',
+          'Fee ${i + 1} name',
+        ),
+        amountInput(
+          helper: 'What this fee cost, in pesos.',
+          'extraFee${i}Amount',
+          'Fee ${i + 1} amount',
+        ),
         pickInput(
+          helper: 'Taken from the amount, or paid on top of it.',
           'extraFee${i}Treatment',
           'How fee ${i + 1} was paid',
           feeTreatments,
           onChanged: (_) => setState(() {}),
         ),
         if (values['extraFee${i}Treatment'] == 'separate')
-          accountInput('Fee ${i + 1} paid from', key: 'extraFee${i}Account'),
+          accountInput(
+            helper: 'The account this fee came from.',
+            'Fee ${i + 1} paid from',
+            key: 'extraFee${i}Account',
+          ),
         categoryInput(
+          helper: 'Where this fee counts in Reports.',
           'extraFee${i}Category',
           'Fee ${i + 1} category',
           'expense',
         ),
-        dateInput('extraFee${i}Date', 'Fee ${i + 1} date'),
+        dateInput(
+          helper: 'The day this fee was charged.',
+          'extraFee${i}Date',
+          'Fee ${i + 1} date',
+        ),
       ],
       formLink(
         'Add transfer fee',
@@ -601,7 +817,11 @@ class _MoneyEditorState extends State<MoneyEditor>
           amountInput('refundFirstAmount', 'First portion refund'),
           for (var i = 1; i < count; i++) ...[
             portionInput('refund${i}Posting'),
-            amountInput('refund${i}Amount', 'Portion ${i + 1} refund'),
+            amountInput(
+              helper: 'How much of that part of the purchase came back.',
+              'refund${i}Amount',
+              'Portion ${i + 1} refund',
+            ),
           ],
           formLink(
             'Add refund portion',
@@ -791,8 +1011,12 @@ class _MoneyEditorState extends State<MoneyEditor>
       case 'transfer':
         return [
           amountInput('amount', 'Amount received', required: true),
-          accountInput('From'),
-          accountInput('To', key: 'destination'),
+          accountInput(helper: 'The account the money left.', 'From'),
+          accountInput(
+            helper: 'The account the money went into.',
+            'To',
+            key: 'destination',
+          ),
           dateInput('date', 'Date', required: true),
           amountInput('fee', 'Transfer fee'),
           more([
@@ -881,8 +1105,15 @@ class _MoneyEditorState extends State<MoneyEditor>
         amount('amount', money);
         need('name', 'Enter a description.');
         if (answer('funding') == 'card' && kind == 'expense') {
-          need('card', 'Choose a credit card.');
+          need('card', 'Choose a card or pay-later account.');
           need('postingDate', 'Choose the date it posted.');
+          if (answer('months').isNotEmpty) {
+            final n = purchaseMonths;
+            if (n == null || n < 1 || n > 120) {
+              reject('Enter how many months, from 1 to 120.', field: 'months');
+            }
+            amount('monthly', 'Enter the monthly payment, like 1100.00.');
+          }
         } else {
           need('account', 'Choose an account.');
         }
@@ -1021,7 +1252,7 @@ class _MoneyEditorState extends State<MoneyEditor>
         final direct = oneStep;
         check();
         await c.reload();
-        reviewed = c.command(action, Map.of(values), id, c.snapshot.version);
+        reviewed = c.command(action, commandValues, id, c.snapshot.version);
         reviewSnapshot = c.snapshot;
         plan = planLocal(reviewSnapshot!, reviewed!);
         // One step (F33): the rules found nothing to stop on, so it saves
@@ -1040,6 +1271,11 @@ class _MoneyEditorState extends State<MoneyEditor>
         // Log again has no draft; an unsent one of this form stays.
         if (!widget.again) await c.discardDraft(operation);
         saved = true;
+        try {
+          await saveInterest();
+        } catch (_) {
+          error = 'The purchase is saved, but its interest and fees weren’t. Log them from the account’s page with Log card interest.';
+        }
       }
     } catch (e) {
       // Stays on Review with everything kept, ready to try again.
@@ -1130,6 +1366,15 @@ class _MoneyEditorState extends State<MoneyEditor>
       ('reason', 'Reason'),
     ])
       if (answer(key).isNotEmpty) label: answer(key),
+    if (purchaseMonths case final n?) ...{
+      'Months': c.amountsHidden
+          ? termLabel(n)
+          : '${termLabel(n)} · ${c.amount(parsePhp(answer('monthly')))} a month',
+      if (overMonths case final sum? when sum.extra > BigInt.zero)
+        'Interest and fees': c.amountsHidden
+            ? 'Logged as its own charge'
+            : '${c.amount(sum.extra)}, logged as its own charge on the purchase day',
+    },
   };
 
   String get savedTitle => switch (action) {

@@ -7,6 +7,7 @@ import 'package:salapiya/app/overview_controls.dart';
 import 'package:salapiya/app/overview_dashboard.dart';
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/finance/card_data.dart';
+import 'package:salapiya/finance/credit_data.dart' show isPayLater;
 import 'package:salapiya/finance/planning_cards.dart';
 import 'package:salapiya/finance/planning_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
@@ -973,7 +974,9 @@ void main() {
         expect(progress.map((p) => p.statusLabel), contains('Overdue'));
         expect(activeBudgets(s, day), hasLength(6));
         final cards = CardsSummary(cardRows(s, day));
-        expect(cards.cards, hasLength(3));
+        // Three cards and, since 16.7, two pay-later accounts.
+        expect(cards.cards, hasLength(5));
+        expect(cards.cards.where((c) => isPayLater(c.card)), hasLength(2));
         expect(cards.cards.any((c) => c.over > BigInt.zero), isTrue);
         expect(cards.credit, BigInt.from(30000));
         expect(cardDues(s, day).any((d) => d.statement), isTrue);

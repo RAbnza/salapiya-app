@@ -84,8 +84,8 @@ Future<void> financialJourney(WidgetTester tester) async {
   expect(session.finance.liquid, BigInt.from(2911525));
   await financialTap(tester, find.byKey(const ValueKey('nav-money')));
   expect(find.text('Money'), findsWidgets);
-  await financialTap(tester, find.text('Cards').first);
-  expect(find.text('Your cards'), findsOneWidget);
+  await financialTap(tester, find.byKey(const ValueKey('Cards')).first);
+  expect(find.text('Your credit'), findsOneWidget);
   await financialTap(tester, find.byKey(const ValueKey('nav-debts')));
   expect(find.text('Your debts'), findsOneWidget);
   await financialTap(tester, find.byKey(const ValueKey('shell-new')));

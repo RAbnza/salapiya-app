@@ -178,19 +178,28 @@ class _ImportTabState extends State<ImportTab> {
           : Pressable(
               key: const ValueKey('import-last-open'),
               onTap: () => unawaited(source.actions.openImport(b.id)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // The pill beside both lines, centred on them; under them only
+              // when both don't fit (my review, 1 Dec; it sat on its own
+              // line above).
+              child: OverflowBar(
+                spacing: Space.sm,
+                overflowSpacing: Space.xs,
                 children: [
-                  importPill(b.status),
-                  const SizedBox(height: Space.sm),
-                  Text(importedLine(b), style: text.titleSmall),
-                  Text(
-                    detailLine([
-                      civilLabel(b.date),
-                      if (b.leftOut > 0) '${b.leftOut} left out',
-                    ]),
-                    style: muted,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(importedLine(b), style: text.titleSmall),
+                      Text(
+                        detailLine([
+                          civilLabel(b.date),
+                          if (b.leftOut > 0) '${b.leftOut} left out',
+                        ]),
+                        style: muted,
+                      ),
+                    ],
                   ),
+                  importPill(b.status),
                 ],
               ),
             ),

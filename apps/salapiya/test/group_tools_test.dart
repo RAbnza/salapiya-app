@@ -9,7 +9,11 @@ import 'package:salapiya/lists/list_model.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/group_lists_tab.dart';
-import 'package:salapiya/shared/group_plan_money.dart' show accountFields;
+import 'package:salapiya/finance/credit_data.dart' show payLaterProviders;
+import 'package:salapiya/shared/group_plan_accounts.dart' show PlanMoney;
+import 'package:salapiya/shared/group_plan_data.dart' show GroupPlan;
+import 'package:salapiya/shared/group_plan_money.dart'
+    show PlanAccount, PlanMonth, accountBase, accountFields;
 import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
 import 'package:salapiya/shared/group_tool_forms.dart' show GroupToolFlows;
 import 'package:salapiya/shared/group_polls_data.dart';
@@ -1387,6 +1391,483 @@ void main() {
       expect(find.text('Running balance'), findsOneWidget);
       // Month 0 to the loan's last payment: Nov 2026 to Nov 2028.
       expect(find.text('Month 24'), findsOneWidget);
+    });
+
+    testWidgets('Merge (16.7): two per-term accounts that look like one are '
+        'suggested; merging keeps each item\'s months and its ticked month, and '
+        'the report adds up the same', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final short = await tools.saveList(
+        'groupPlanAccount',
+        accountFields({
+          'plan': ids.plan,
+          'type': 'later',
+          'name': 'SPayLater 3 months',
+          'holder': a,
+          'months': '3',
+        }),
+      );
+      await tools.saveItem(
+        ids.list,
+        thingFields({
+          'name': 'Fan',
+          'price': '2999',
+          'account': short,
+          'months': '3',
+          'monthly': '999.67',
+          'first': '2026-12-01',
+        }),
+      );
+      await tools.tickMonth(tools.doc(short)!, '2026-12-01', paid: true);
+      List<BigInt?> totals() {
+        final doc = tools.doc(ids.plan)!;
+        final m = PlanMoney.of(
+          tools: tools,
+          group: hub.g,
+          plan: GroupPlan(doc, tools.items(doc.id)),
+          me: null,
+          today: '2026-11-29',
+        );
+        return m.report.totalExpense.months;
+      }
+
+      final before = totals();
+      expect(accountBase('SPayLater 12 months'), 'SPayLater');
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final merge = find.byKey(ValueKey('plan-merge-open-${ids.card}'));
+      await tester.ensureVisible(merge);
+      await tester.tap(merge);
+      await tester.pumpAndSettle();
+      expect(find.text('Merge accounts'), findsWidgets);
+      expect(find.textContaining('The report stays the same'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Merge accounts'));
+      await tester.pumpAndSettle();
+      // The older account stays, named for its provider and offering both.
+      final kept = PlanAccount(tools.doc(ids.card)!, tools.items(ids.card));
+      expect(kept.name, 'SPayLater');
+      expect(kept.terms, [3, 12]);
+      expect(tools.doc(short)!.archived, isTrue);
+      final fan = tools.things
+          .firstWhere((l) => l.id == ids.list)
+          .items
+          .firstWhere((i) => i.fields['name'] == 'Fan');
+      expect(fan.fields['account'], ids.card);
+      expect(fan.fields['months'], '3');
+      expect(kept.paid(kept.ticks.keys.single), isTrue);
+      expect(totals(), before);
+      expect(find.byKey(ValueKey('plan-merge-open-${ids.card}')), findsNothing);
+    });
+
+    testWidgets('Spend from the plan asks How it\'s paid (16.7 review): on '
+        'an account it becomes an item with its months and spends nothing '
+        'yet', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final spend = find.byKey(const ValueKey('plan-spend'));
+      await tester.ensureVisible(spend);
+      await tester.tap(spend);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('native-name')), 'Fan');
+      await tester.enterText(
+        find.byKey(const ValueKey('native-total')),
+        '2999',
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<OptionPicker<String>>(
+            find.byKey(const ValueKey('native-select-paidWith')),
+          )
+          .onChanged!('account');
+      await tester.pumpAndSettle();
+      tester
+          .widget<OptionPicker<String>>(
+            find.byKey(const ValueKey('native-select-account')),
+          )
+          .onChanged!(ids.card);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('native-select-payer')), findsNothing);
+      await tester.ensureVisible(find.byKey(ValueKey('plan-spend-months-3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('plan-spend-months-3')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('native-monthly')),
+        '999.67',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('plan-spend-total')), findsOneWidget);
+      final submit = find.byKey(const ValueKey('shared-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing is spent yet'), findsWidgets);
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(hub.writer.sent, isEmpty);
+      final fan = tools.things
+          .expand((l) => l.items)
+          .firstWhere((i) => i.fields['name'] == 'Fan');
+      expect(fan.fields['account'], ids.card);
+      expect(fan.fields['months'], '3');
+      expect(fan.fields['monthly'], '999.67');
+      expect(fan.fields['status'], 'bought');
+      expect(fan.fields['bill'], '');
+    });
+
+    for (final mode in const ['each', 'all']) {
+      testWidgets('Spend all on an account (16.7 review, $mode): each item '
+          'becomes the account\'s with its months, nothing spent', (
+        tester,
+      ) async {
+        final (hub, tools) = await pumpScreen(
+          tester,
+          platform: TargetPlatform.windows,
+          width: 1440,
+        );
+        final ids = await overTime(tools);
+        final sink = await tools.saveItem(
+          ids.list,
+          thingFields({'name': 'Sink', 'price': '2998'}),
+        );
+        final tap = await tools.saveItem(
+          ids.list,
+          thingFields({'name': 'Tap', 'price': '1200'}),
+        );
+        final l = tools.things.firstWhere((x) => x.id == ids.list);
+        final items = [
+          for (final i in l.items)
+            if (i.id == sink || i.id == tap) i,
+        ];
+        final context = tester.element(find.byType(SharedScreen));
+        GroupToolFlows(hub, hub.g).addAsExpense(context, l, items);
+        await tester.pumpAndSettle();
+        tester
+            .widget<OptionPicker<String>>(
+              find.byKey(const ValueKey('native-select-paidWith')),
+            )
+            .onChanged!('account');
+        await tester.pumpAndSettle();
+        tester
+            .widget<OptionPicker<String>>(
+              find.byKey(const ValueKey('native-select-account')),
+            )
+            .onChanged!(ids.card);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('native-total')), findsNothing);
+        if (mode == 'all') {
+          tester
+              .widget<OptionPicker<String>>(
+                find.byKey(const ValueKey('native-select-monthsMode')),
+              )
+              .onChanged!('all');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(
+            find.byKey(ValueKey('plan-spend-months-3')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('plan-spend-months-3')));
+        } else {
+          await tester.ensureVisible(
+            find.byKey(ValueKey('plan-spend-months-$sink-3')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('plan-spend-months-$sink-3')));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(
+            find.byKey(ValueKey('plan-spend-months-$tap-6')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('plan-spend-months-$tap-6')));
+        }
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(ValueKey('native-monthly-$sink')),
+          '999.34',
+        );
+        await tester.enterText(
+          find.byKey(ValueKey('native-monthly-$tap')),
+          mode == 'all' ? '400' : '200',
+        );
+        await tester.pumpAndSettle();
+        final submit = find.byKey(const ValueKey('shared-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Nothing is spent yet'), findsWidgets);
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(hub.writer.sent, isEmpty);
+        final now = tools.things.firstWhere((x) => x.id == ids.list).items;
+        final s2 = now.firstWhere((i) => i.id == sink);
+        final t2 = now.firstWhere((i) => i.id == tap);
+        expect(s2.fields['account'], ids.card);
+        expect(t2.fields['account'], ids.card);
+        expect(s2.fields['months'], '3');
+        expect(t2.fields['months'], mode == 'all' ? '3' : '6');
+        expect(s2.fields['status'], 'bought');
+        expect(t2.fields['monthly'], mode == 'all' ? '400' : '200');
+      });
+    }
+
+    testWidgets('the plan report folds an account to its terms, then items '
+        '(16.7 review)', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final doc = tools.doc(ids.plan)!;
+      final m = PlanMoney.of(
+        tools: tools,
+        group: hub.g,
+        plan: GroupPlan(doc, tools.items(doc.id)),
+        me: null,
+        today: '2026-11-29',
+      );
+      final account = m.report.spending.firstWhere(
+        (r) => r.id == 'account-${ids.card}',
+      );
+      expect([for (final t in account.children) t.label], ['12 months']);
+      expect(account.children.single.children.single.label, 'Stove');
+    });
+
+    testWidgets('Spend from the plan, Spend all and an item\'s form offer '
+        'only the account\'s months; no Custom (my review, 1 December)', (
+      tester,
+    ) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      final flows = GroupToolFlows(hub, hub.g);
+      Future<void> pick(String key, String value) async {
+        tester
+            .widget<OptionPicker<String>>(find.byKey(ValueKey(key)))
+            .onChanged!(value);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> chip(String key) async {
+        await tester.ensureVisible(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<void> submit() async {
+        final s = find.byKey(const ValueKey('shared-submit'));
+        await tester.ensureVisible(s);
+        await tester.tap(s);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(s);
+        await tester.tap(s);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      // One purchase, from Progress.
+      final doc = tools.doc(ids.plan)!;
+      flows.spendFromPlan(
+        context,
+        GroupPlan(doc, tools.items(doc.id)),
+        asItem: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('native-name')), 'Fan');
+      await tester.enterText(find.byKey(const ValueKey('native-total')), '700');
+      await pick('native-select-paidWith', 'account');
+      await pick('native-select-account', ids.card);
+      expect(find.text('Custom'), findsNothing);
+      // The account's lengths as chips, as in Log expense: the quick ones
+      // and its older 12 (my review, 1 December).
+      for (final t in [1, 3, 6, 12, 24]) {
+        expect(find.byKey(ValueKey('plan-spend-months-$t')), findsOneWidget);
+      }
+      await chip('plan-spend-months-6');
+      await tester.enterText(
+        find.byKey(const ValueKey('native-monthly')),
+        '100',
+      );
+      await tester.pumpAndSettle();
+      await submit();
+      final fan = tools.things
+          .expand((l) => l.items)
+          .firstWhere((i) => i.fields['name'] == 'Fan');
+      expect(fan.fields['months'], '6');
+
+      // Spend all, a row per item, once the saved form is closed.
+      Navigator.of(tester.element(find.text('Added to the plan').first)).pop();
+      await tester.pumpAndSettle();
+      final sink = await tools.saveItem(
+        ids.list,
+        thingFields({'name': 'Sink', 'price': '2998'}),
+      );
+      final l = tools.things.firstWhere((x) => x.id == ids.list);
+      flows.addAsExpense(context, l, [l.items.firstWhere((i) => i.id == sink)]);
+      await tester.pumpAndSettle();
+      await pick('native-select-paidWith', 'account');
+      await pick('native-select-account', ids.card);
+      await chip('plan-spend-months-$sink-24');
+      await tester.enterText(
+        find.byKey(ValueKey('native-monthly-$sink')),
+        '400',
+      );
+      await tester.pumpAndSettle();
+      await submit();
+      expect(
+        tools.things
+            .firstWhere((x) => x.id == ids.list)
+            .items
+            .firstWhere((i) => i.id == sink)
+            .fields['months'],
+        '24',
+      );
+
+      // An item's own form.
+      Navigator.of(tester.element(find.text('Added to the plan').first)).pop();
+      await tester.pumpAndSettle();
+      final l2 = tools.things.firstWhere((x) => x.id == ids.list);
+      flows.thing(context, l2);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('tool-name')),
+          matching: find.byType(EditableText),
+        ),
+        'Lamp',
+      );
+      await pick('tool-account-paid', 'account');
+      await pick('tool-account', ids.card);
+      // Months, Monthly payment, First payment, as in Log expense.
+      final order = [
+        for (final k in ['tool-months', 'tool-monthly', 'tool-first'])
+          tester.getTopLeft(find.byKey(ValueKey(k))).dy,
+      ];
+      expect(order, [...order]..sort());
+      await chip('tool-months-3');
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('tool-monthly')),
+          matching: find.byType(EditableText),
+        ),
+        '100',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Add item'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final lamp = tools.things
+          .expand((x) => x.items)
+          .firstWhere((i) => i.fields['name'] == 'Lamp');
+      expect(lamp.fields['months'], '3');
+    });
+
+    testWidgets('Add an account offers its months as toggles (16.7)', (
+      tester,
+    ) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      final ids = await overTime(tools);
+      final context = tester.element(find.byType(SharedScreen));
+      openDemoPage<void>(
+        context,
+        GroupPlanPage(hub: hub, group: hub.g, id: ids.plan),
+        'shared/plan',
+        title: 'Renovation',
+      );
+      await tester.pumpAndSettle();
+      final add = find.byKey(const ValueKey('plan-account-add'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      for (final t in [1, 3, 6, 12, 24]) {
+        expect(find.byKey(ValueKey('tool-terms-$t')), findsOneWidget);
+      }
+      // Buy now, pay later picks its provider from the same list as Add a
+      // pay-later account, in a dropdown (my review, 1 December); Another
+      // provider… opens the name's field.
+      final provider = find.byKey(const ValueKey('tool-name-pick'));
+      expect(
+        [
+          for (final o in tester.widget<OptionPicker<String>>(provider).options)
+            o.value,
+        ],
+        [...payLaterProviders, 'other'],
+      );
+      expect(find.byKey(const ValueKey('tool-name')), findsNothing);
+      tester.widget<OptionPicker<String>>(provider).onChanged!('other');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tool-name')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('tool-terms-24')));
+      // Custom adds a length the account offers (my review, 1 December).
+      await tester.tap(find.byKey(const ValueKey('tool-terms-custom')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('tool-terms-custom-number')),
+          matching: find.byType(EditableText),
+        ),
+        '9',
+      );
+      await tester.tap(find.byKey(const ValueKey('tool-terms-custom-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tool-terms-9')), findsOneWidget);
+      tester.widget<OptionPicker<String>>(provider).onChanged!(
+        'Lazada PayLater',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tool-name')), findsNothing);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('tool-billDay')),
+          matching: find.byType(EditableText),
+        ),
+        '5',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Add account'));
+      await tester.pumpAndSettle();
+      final made = tools
+          .planAccounts(ids.plan)
+          .firstWhere((d) => d.fields['name'] == 'Lazada PayLater');
+      expect(made.fields['terms'], '1,3,6,9,12');
+      expect(made.fields['billDay'], '5');
+      expect(
+        PlanAccount(made, const []).dueOn(PlanMonth(2027, 2)),
+        '2027-02-05',
+      );
     });
 
     testWidgets('a plan’s list spends from the plan, leaving out what’s paid '

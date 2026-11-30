@@ -301,7 +301,7 @@ class _ForecastPageState extends State<ForecastPage> {
           );
         }
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(flex: 2, child: date),
             const SizedBox(width: Space.md),
@@ -309,9 +309,9 @@ class _ForecastPageState extends State<ForecastPage> {
             const SizedBox(width: Space.md),
             Expanded(flex: 3, child: name),
             const SizedBox(width: Space.md),
-            direction,
+            BesideFields(child: direction),
             const SizedBox(width: Space.xs),
-            remove,
+            BesideFields(child: remove),
           ],
         );
       },

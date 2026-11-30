@@ -36,6 +36,7 @@ import '../features/life/presentation/life_screen.dart';
 import '../features/life/application/life_controller.dart';
 import '../local/local_runtime.dart';
 import '../local/local_finance_controller.dart';
+import '../finance/demo_book.dart';
 import '../finance/debt_screen.dart' show debtsTabsShown;
 import '../finance/finance_screen.dart';
 import '../finance/money_editor.dart';
@@ -86,6 +87,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   @override
   void initState() {
     super.initState();
+    // The demo build's own book (16.7), opened at launch so its forms are
+    // the real ones by the time they're tapped.
+    if (const bool.fromEnvironment('SALAPIYA_DEMO') && !session.production) {
+      DemoBook.ensure(session);
+    }
     final life = lifeHubOf(session);
     life.openTab = (tab) =>
         navigation.select(AppDestination.life, tab: lifeTab(tab));
@@ -747,7 +753,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final MapEntry(key: destination, value: tabs) in sectionTabs.entries)
         for (final tab in tabs)
           GoToEntry(
-            tab,
+            tabLabel(tab),
             where: destination.label,
             icon: destinationIcon(destination),
             group: 'Tabs',
@@ -927,7 +933,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     const groupItems = <NewItem>[
       ('Split a bill', 'Split a bill', Icons.call_split),
       ('Add shared expense', 'Add shared expense', Icons.people_outline),
-      ('Report payment', 'Log a payment between members', Icons.payments_outlined),
+      (
+        'Report payment',
+        'Log a payment between members',
+        Icons.payments_outlined,
+      ),
     ];
     // The open group's tools (0.8): Add to a list and Add a task while on.
     final tools = groupTools(sharedHub.group(sharedHub.source()));
@@ -999,12 +1009,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         (
           heading: 'Cards and accounts',
           items: [
-            if (money.contains('Cards'))
+            if (money.contains('Cards')) ...[
               (
                 'creditCard',
                 formTitles['creditCard']!,
                 Icons.add_card_outlined,
               ),
+              (
+                'payLater',
+                formTitles['payLater']!,
+                Icons.shopping_bag_outlined,
+              ),
+            ],
             ('account', 'Add account', Icons.account_balance_wallet_outlined),
           ],
         ),
@@ -1142,6 +1158,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     'savingsGoal',
     'recurrence',
     'creditCard',
+    'payLater',
   };
 
   /// These open no form until the first download has finished, so they
@@ -1372,7 +1389,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   Widget actionPage(String key, String label) {
-    if (session.production &&
+    // The demo build's book once it's open (16.7): the real forms.
+    final live = session.production || session.empty
+        ? null
+        : DemoBook.controller;
+    if ((session.production || live != null) &&
         [
           'Record payment',
           'Record debt payment',
@@ -1381,7 +1402,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           'Pay credit card',
         ].contains(key)) {
       return NativeFinanceEditor(
-        controller: session.finance as LocalFinancialController,
+        controller: live ?? session.finance as LocalFinancialController,
         operation: switch (key) {
           'Add existing debt' => 'debtImport',
           'Record borrowing' => 'borrowing',
@@ -1412,7 +1433,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       );
     }
-    final finance = session.finance;
+    final finance = live ?? session.finance;
     return finance is LocalFinancialController &&
             moneyFormActions.contains(action)
         ? MoneyEditor(controller: finance, action: action)
@@ -1444,18 +1465,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Android's ← and the system gesture with no page open: the section's
   /// start, then Money's.
   void stepBack() => atStart
-      ? navigation.select(
-          navigation.home,
-          tab: startOf(navigation.home),
-        )
+      ? navigation.select(navigation.home, tab: startOf(navigation.home))
       : navigation.select(
           navigation.destination,
           tab: startOf(navigation.destination),
         );
 
   /// Whether Android's Back has somewhere to go before leaving the app.
-  bool get canStepBack =>
-      !atStart || navigation.destination != navigation.home;
+  bool get canStepBack => !atStart || navigation.destination != navigation.home;
 
   /// A section's own create actions, without the Log expense and Log income
   /// every New lists first: what a section's Windows header shows.

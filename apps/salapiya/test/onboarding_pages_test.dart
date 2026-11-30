@@ -1321,7 +1321,7 @@ void main() {
       await press(tester, 'start-debts');
       await press(tester, 'start-tasks');
       expect(
-        find.text('Accounts · Activity · Cards · Planning'),
+        find.text('Accounts · Activity · Credit & Installments · Planning'),
         findsOneWidget,
       );
       expect(find.text('Calendar'), findsOneWidget);

@@ -149,7 +149,7 @@ void main() {
       expect(shellOf(tester).tab, 'Debts');
     });
 
-    windowsTest('Card history opens History on Money with a Cards pill', (
+    windowsTest('Card history opens History on Money with a Credit pill', (
       tester,
     ) async {
       await pumpDemo(tester, size: wide);
@@ -158,7 +158,7 @@ void main() {
       await tapKey(tester, 'cards-menu');
       await tapKey(tester, 'cards-history');
       expect(shellOf(tester).tab, 'Money');
-      expect(find.text('History · Money · Cards'), findsOneWidget);
+      expect(find.text('History · Money · Credit'), findsOneWidget);
       await tapKey(tester, 'history-scope');
       expect(find.text('History · Money'), findsOneWidget);
     });
@@ -473,7 +473,7 @@ void main() {
     expect(feed.heading(null), 'History');
     expect(feed.heading(HistoryPart.debts), 'History · Debts');
     feed.show(scope: HistoryScope.cards);
-    expect(feed.heading(HistoryPart.money), 'History · Money · Cards');
+    expect(feed.heading(HistoryPart.money), 'History · Money · Credit');
     // A scope is only Money's.
     expect(feed.heading(HistoryPart.life), 'History · Life');
   });

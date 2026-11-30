@@ -23,6 +23,15 @@ IconData destinationIcon(AppDestination destination) => switch (destination) {
 /// Expenses is called Groups.
 String dockLabel(AppDestination destination) => destination.label;
 
+/// A tab's name on screen. Tabs keep their keys (What to show, routes and
+/// tests read them); only what's shown changes. Money's Cards became Credit
+/// & Installments in 0.8 (16.7, R20), Credit where it's short (a phone's
+/// pills).
+String tabLabel(String tab, {bool short = false}) => switch (tab) {
+  'Cards' => short ? 'Credit' : 'Credit & Installments',
+  _ => tab,
+};
+
 /// One page open over a destination, as the breadcrumb names it.
 @immutable
 class ShellPage {
@@ -109,9 +118,8 @@ class ShellNavigation extends ChangeNotifier {
   /// The same, for something that only acts on it (a tap that opens a
   /// page): it doesn't rebuild the caller each time a page opens, which a
   /// big plan's report showed as lag on Windows (16.5 review).
-  static ShellNavigation? read(BuildContext context) => context
-      .getInheritedWidgetOfExactType<ShellNavigationScope>()
-      ?.notifier;
+  static ShellNavigation? read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ShellNavigationScope>()?.notifier;
 
   /// Sections call this from their tab control. Does nothing outside the
   /// shell, so screens still work on their own in tests.
@@ -618,7 +626,7 @@ class _ShellSidebarState extends State<ShellSidebar> {
             const _TabBreak(),
           _TabRow(
             key: ValueKey('nav-${destination.name}-$tab'),
-            label: tab,
+            label: tabLabel(tab),
             last: i == tabs.length - 1,
             selected: navigation.tab == tab,
             onPressed: () => navigation.select(destination, tab: tab),
@@ -1143,7 +1151,7 @@ class _RailItemState extends State<_RailItem> {
               for (final (i, t) in widget.tabs.indexed)
                 _TabRow(
                   key: ValueKey('nav-${destination.name}-$t'),
-                  label: t,
+                  label: tabLabel(t),
                   last: i == widget.tabs.length - 1,
                   selected: widget.selected && t == widget.tab,
                   inset: Space.xs,

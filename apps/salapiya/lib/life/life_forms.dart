@@ -433,6 +433,7 @@ mixin LifeTimeInputs<T extends StatefulWidget>
     padding: gapAbove(),
     child: SwitchRow(
       label: 'All day',
+      note: 'No start or end time.',
       switchKey: const ValueKey('life-field-allDay'),
       value: allDay,
       onChanged: (on) {

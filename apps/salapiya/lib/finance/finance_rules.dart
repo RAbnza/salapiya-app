@@ -41,6 +41,13 @@ const recordDetailKeys = {
   'category': ['name'],
 };
 
+/// Labels a details change may name but needn't (16.7, R20): a card's or a
+/// pay-later account's months offered and bill day. Left out, they stay as
+/// they were, so a details change from an earlier 0.8 build still works.
+const optionalDetailKeys = {
+  'card': ['terms', 'billDay'],
+};
+
 /// The last details change on a record, in force or not.
 LocalRevision? recordDetailsOf(LocalSnapshot s, String kind, String record) => s
     .stored
@@ -83,6 +90,8 @@ Map<String, String>? storedRecordLabels(
           : {
               for (final k in recordDetailKeys[kind]!)
                 k: k == 'name' ? r.title : r.values[k] ?? '',
+              for (final k in optionalDetailKeys[kind] ?? const <String>[])
+                k: r.values[k] ?? '',
             };
     default:
       return null;
@@ -102,7 +111,28 @@ Map<String, String>? recordLabels(LocalSnapshot s, String kind, String record) {
     );
     if (s.revisions.indexOf(current) > s.revisions.indexOf(d)) return own;
   }
-  return {for (final k in recordDetailKeys[kind]!) k: d.values[k] ?? ''};
+  return {
+    for (final k in recordDetailKeys[kind]!) k: d.values[k] ?? '',
+    for (final k in optionalDetailKeys[kind] ?? const <String>[])
+      k: namedDetail(s, kind, record, k) ?? own[k] ?? '',
+  };
+}
+
+/// An optional label (16.7) as the last details change that named it set
+/// it, earlier versions of the change included; null when none did.
+String? namedDetail(LocalSnapshot s, String kind, String record, String key) {
+  s = s.stored;
+  return s.revisions
+      .where(
+        (r) =>
+            financeType(r) == 'recordDetails' &&
+            r.change != 'reverse' &&
+            r.values['recordKind'] == kind &&
+            r.values['record'] == record &&
+            r.values.containsKey(key),
+      )
+      .lastOrNull
+      ?.values[key];
 }
 
 /// Whether another card, account or category shows [name] now, or was
@@ -141,8 +171,11 @@ LocalPlan planRecordDetails(LocalSnapshot s, LocalCommand command) {
     reject('This record’s details can’t be changed here.');
   }
   const own = {'date', 'record', 'recordKind', 'version', 'reason'};
+  final optional = optionalDetailKeys[kind] ?? const <String>[];
   if (!keys.every(v.containsKey) ||
-      v.keys.any((k) => !keys.contains(k) && !own.contains(k))) {
+      v.keys.any(
+        (k) => !keys.contains(k) && !own.contains(k) && !optional.contains(k),
+      )) {
     reject(
       'Only a record’s name and details change here. Amounts and dates are changed from the record’s own actions.',
     );
@@ -170,7 +203,10 @@ LocalPlan planRecordDetails(LocalSnapshot s, LocalCommand command) {
   if (raw('version') != '${last?.number ?? 0}') {
     reject('These details changed. Open them again.');
   }
-  if (keys.every((k) => raw(k).trim() == now[k]!.trim())) {
+  if ([
+    ...keys,
+    ...optional.where(v.containsKey),
+  ].every((k) => raw(k).trim() == (now[k] ?? '').trim())) {
     reject('Nothing changed. Edit a detail, or go back.');
   }
   final name = raw('name').trim();
@@ -199,6 +235,14 @@ LocalPlan planRecordDetails(LocalSnapshot s, LocalCommand command) {
     final issuer = raw('issuer').trim();
     if (issuer.isEmpty || issuer.length > 200) {
       reject('Enter the issuer, up to 200 characters.', field: 'issuer');
+    }
+    if (!RegExp(
+      r'^$|^([1-9][0-9]?|1[01][0-9]|120)(,([1-9][0-9]?|1[01][0-9]|120)){0,11}$',
+    ).hasMatch(raw('terms'))) {
+      reject('Choose the months it offers again.', field: 'terms');
+    }
+    if (!RegExp(r'^$|^([1-9]|[12][0-9]|3[01])$').hasMatch(raw('billDay'))) {
+      reject('Enter a day from 1 to 31.', field: 'billDay');
     }
   }
   if (kind != 'debt' && recordNameTaken(s, kind, name, except: record)) {
@@ -276,6 +320,9 @@ bool financeDependsOn(LocalRevision r, LocalRevision source) =>
       'authorization',
       'chargeSource',
     ].any((k) => r.values[k] == source.id) ||
+    // A purchase's interest and fees (16.7, R20) are reversed first.
+    (r.change != 'reverse' &&
+        (r.values['chargeFor'] ?? '') == source.actionId) ||
     (r.values['debtComponentContract'] == '1' &&
         [
           'debtPayment',

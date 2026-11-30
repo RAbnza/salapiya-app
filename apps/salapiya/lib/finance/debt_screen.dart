@@ -16,11 +16,15 @@ import '../local/local_finance_controller.dart';
 import '../local/local_runtime.dart';
 import '../p0/exact_money.dart';
 import '../prototype/scenarios.dart';
+import 'card_cards.dart' show payMonth;
+import 'card_data.dart' show cardDebtByMonth;
+import 'credit_data.dart';
 import 'debt_cards.dart';
 import 'debt_data.dart';
 import 'debt_formulas.dart';
 import 'finance_screen.dart';
 import 'form_mechanics.dart';
+import 'money_details.dart' show localMoneySource;
 
 /// The pill for one debt, as everywhere in Debts.
 class DebtStatusBadge extends StatelessWidget {
@@ -122,6 +126,13 @@ DebtsSource localDebtsSource(
         title: d.debt.title,
       ),
       openRecord: (id) => openFinanceDetail(context, c, id),
+      openCredit: (id) =>
+          localMoneySource(context, c, session).actions.openItem(id),
+      payCredit: (a) => payMonth(
+        localMoneySource(context, c, session).actions,
+        a,
+        civilToday(),
+      ),
     ),
   );
 }
@@ -222,7 +233,47 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         ? overviewDebtProgress(s, today)
         : const <DebtProgress>[];
     final summary = DebtsSummary(debts, today);
-    final owed = debtBalanceByMonth(s, today);
+    // Credit & Installments in Debts (16.7 review, picked 30 November): read
+    // from the same records, so it's never stored twice and paying on either
+    // side shows on both.
+    final credit = CreditInDebts(
+      complete ? creditAccounts(s, today) : const [],
+      today,
+    );
+    final debtOwed = debtBalanceByMonth(s, today);
+    final cardOwed = cardDebtByMonth(s, today);
+    final owed = [
+      for (var i = 0; i < debtOwed.length; i++)
+        (
+          debtOwed[i].$1,
+          debtOwed[i].$2 +
+              (i < cardOwed.length ? cardOwed[i].$2 : BigInt.zero),
+        ),
+    ];
+    final owedTotal = summary.owed + credit.owed;
+    final overdueCount = summary.overdue.length + credit.overdue.length;
+    final overdueTotal =
+        summary.overdueTotal + sumMinor(credit.overdue.map((d) => d.left));
+    // The earliest upcoming date across debts and credit, and what's on it.
+    final nextDate = [
+      if (summary.next.isNotEmpty) summary.next.first.date,
+      if (credit.upcoming.isNotEmpty) credit.upcoming.first.date,
+    ].fold<String?>(null, (a, b) => a == null || b.compareTo(a) < 0 ? b : a);
+    final nextDebts = [
+      for (final p in summary.next)
+        if (p.date == nextDate) p,
+    ];
+    final nextCredit = [
+      for (final d in credit.upcoming)
+        if (d.date == nextDate) d,
+    ];
+    final nextTotal =
+        sumMinor(nextDebts.map((p) => p.left)) +
+        sumMinor(nextCredit.map((d) => d.left));
+    final nextCount = nextDebts.length + nextCredit.length;
+    final monthTotal =
+        summary.thisMonthTotal + sumMinor(credit.thisMonth.map((d) => d.left));
+    final monthCount = summary.thisMonth.length + credit.thisMonth.length;
     final scoped = complete
         ? [
             for (final r in overviewDueSources(s, today))
@@ -259,12 +310,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
 
     // Android: one compact row, the date and, at the end, a pill for what is
     // overdue or due this week, which opens Schedule.
-    final dueCount = summary.overdue.isNotEmpty
-        ? summary.overdue.length
-        : debtWeek.upcoming.length;
+    final dueCount = overdueCount > 0 ? overdueCount : debtWeek.upcoming.length;
     final duePill = !complete || dueCount == 0
         ? null
-        : summary.overdue.isNotEmpty
+        : overdueCount > 0
         ? StatusPill(
             '$dueCount overdue',
             icon: Icons.error_outline,
@@ -278,7 +327,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     final title = PageHeader(
       'Debts',
       caption: complete
-          ? 'As of ${overviewLongDate(today)} · ${debts.length} ${debts.length == 1 ? 'debt' : 'debts'}'
+          ? 'As of ${overviewLongDate(today)} · ${debts.length} ${debts.length == 1 ? 'debt' : 'debts'}${credit.accounts.isEmpty ? '' : ' · ${credit.accounts.length} from Credit'}'
           : 'As of ${overviewLongDate(today)}',
     );
     final dateLine = ConstrainedBox(
@@ -401,7 +450,6 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       'Next payment',
       'Due this month',
     ];
-    final next = summary.next;
     final overdue = summary.overdue;
     void explain(
       String title,
@@ -425,7 +473,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.account_balance_outlined,
         label: 'What you owe',
         value: MoneyAmount(
-          known(summary.owed),
+          known(owedTotal),
           kind: MoneyKind.owed,
           size: MoneySize.tile,
           textAlign: TextAlign.start,
@@ -442,18 +490,22 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         // A phone says what's late and what's next in one line, which opens
         // Schedule, and what the figure counts behind ⓘ (F10, F29).
         caption: !android
-            ? 'Debts through today · cards are separate'
+            ? (credit.owed == BigInt.zero
+                  ? 'Debts through today · no card or pay-later debt'
+                  : hidden || !complete
+                  ? 'Debts and Credit & Installments'
+                  : 'Debts ${amount(summary.owed)} · Credit ${amount(credit.owed)}')
             : !complete
             ? null
             : [
-                if (overdue.isNotEmpty) '${overdue.length} overdue',
-                if (next.isEmpty)
+                if (overdueCount > 0) '$overdueCount overdue',
+                if (nextDate == null)
                   'Nothing scheduled'
                 else
                   [
-                    overdue.isEmpty ? 'Next' : 'next',
-                    if (!hidden) amount(summary.nextTotal),
-                    civilLabel(next.first.date),
+                    overdueCount == 0 ? 'Next' : 'next',
+                    if (!hidden) amount(nextTotal),
+                    civilLabel(nextDate),
                   ].join(' '),
               ].join(' · '),
         // What the figure counts is the popup's first line (F29, 14.5).
@@ -462,7 +514,11 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           owedFormulas(
             amount,
             debts: [for (final d in debts) d.outstanding],
-            total: summary.owed,
+            credit: [
+              for (final a in credit.accounts)
+                if (a.row.owed > BigInt.zero) a.row.owed,
+            ],
+            total: owedTotal,
             now: owed.last.$2,
             before: owed[owed.length - 2].$2,
             since: civilLabel(owed[owed.length - 2].$1),
@@ -476,18 +532,21 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.error_outline,
         label: 'Overdue',
         value: MoneyAmount(
-          known(summary.overdueTotal),
+          known(overdueTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : overdue.isEmpty
+            : overdueCount == 0
             ? 'Nothing overdue'
-            : '${overdue.length} ${overdue.length == 1 ? 'payment' : 'payments'} · oldest ${summary.oldestOverdueDays} ${summary.oldestOverdueDays == 1 ? 'day' : 'days'}',
+            : '$overdueCount ${overdueCount == 1 ? 'payment' : 'payments'} · oldest ${oldestDays(summary, credit)} ${oldestDays(summary, credit) == 1 ? 'day' : 'days'}',
         formulas: () => explain(
           'Overdue',
-          overdueFormulas(amount, lefts(overdue)),
+          overdueFormulas(amount, [
+            ...lefts(overdue),
+            for (final d in credit.overdue) d.left,
+          ]),
           seeAll: openList,
         ),
         onTap: () => select(DebtsTab.schedule),
@@ -499,30 +558,32 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         label: 'Next payment',
         // With nothing scheduled there is no next payment, not one of ₱0.00.
         value: MoneyAmount(
-          complete && next.isEmpty ? 'None' : known(summary.nextTotal),
+          complete && nextDate == null ? 'None' : known(nextTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : next.isEmpty
+            : nextDate == null
             ? 'No upcoming payments'
             : [
-                next.length == 1
-                    ? next.single.debt.debt.title
-                    : '${next.length} payments',
-                civilLabel(next.first.date),
-                dueWhen(next.first.days),
+                nextCount == 1
+                    ? (nextDebts.isNotEmpty
+                          ? nextDebts.single.debt.debt.title
+                          : nextCredit.single.name)
+                    : '$nextCount payments',
+                civilLabel(nextDate),
+                dueWhen(civilDaysBetween(today, nextDate)),
               ].join(' · '),
         // "None" isn't worked out.
-        formulas: complete && next.isEmpty
+        formulas: complete && nextDate == null
             ? null
             : () => explain(
                 'Next payment',
                 nextFormulas(
                   amount,
-                  lefts(next),
-                  next.isEmpty ? 'the next date' : civilLabel(next.first.date),
+                  [...lefts(nextDebts), for (final d in nextCredit) d.left],
+                  nextDate == null ? 'the next date' : civilLabel(nextDate),
                 ),
                 seeAll: openList,
               ),
@@ -534,18 +595,21 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.date_range_outlined,
         label: 'Due this month',
         value: MoneyAmount(
-          known(summary.thisMonthTotal),
+          known(monthTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : summary.thisMonth.isEmpty
+            : monthCount == 0
             ? 'Nothing left this month'
-            : '${summary.thisMonth.length} ${summary.thisMonth.length == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
+            : '$monthCount ${monthCount == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
         formulas: () => explain(
           'Due this month',
-          thisMonthFormulas(amount, lefts(summary.thisMonth)),
+          thisMonthFormulas(amount, [
+            ...lefts(summary.thisMonth),
+            for (final d in credit.thisMonth) d.left,
+          ]),
           seeAll: openList,
         ),
         onTap: () => select(DebtsTab.schedule),
@@ -555,6 +619,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     Widget yourDebts() => YourDebtsCard(
       key: const ValueKey('debts-yours'),
       debts: debts,
+      credit: credit.rows,
+      onOpenCredit: actions.openCredit,
+      onPayCredit: actions.payCredit,
       amount: amount,
       available: complete,
       hidden: hidden,
@@ -582,6 +649,8 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     Widget dueNext() => DueNextCard(
       key: const ValueKey('debts-due-next'),
       summary: summary,
+      credit: credit,
+      onPayCredit: actions.payCredit,
       amount: amount,
       available: complete,
       onLog: (p) => actions.logPayment(p.debt, p),
@@ -600,7 +669,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     (List<GridCard>, List<Widget>) summaryTab() {
       // No debts: one card and its one action, not four ₱0.00 tiles and a
       // column of empty cards.
-      if (complete && debts.isEmpty) {
+      if (complete && debts.isEmpty && credit.accounts.isEmpty) {
         final empty = SurfaceCard(
           key: const ValueKey('debts-empty'),
           child: EmptyState(
@@ -1469,4 +1538,10 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
       ),
     );
   }
+}
+
+/// Days past due of the oldest overdue payment, debts and credit together.
+int oldestDays(DebtsSummary summary, CreditInDebts credit) {
+  final credits = [for (final d in credit.overdue) -d.days];
+  return [summary.oldestOverdueDays, ...credits].fold(0, (a, b) => b > a ? b : a);
 }

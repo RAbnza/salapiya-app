@@ -295,6 +295,19 @@ except newly recognized interest/fees
 
 Scheduled amounts don't create financial postings by themselves.
 
+### 21a. Pay-later accounts and purchases over months (0.8, rule R20)
+
+I approved this on 29 November 2026 with milestone 16.7, Credit & Installments.
+
+- **A pay-later account works like a credit card.** SPayLater, Lazada PayLater, TikTok PayLater, GGives, Home Credit, Atome, BillEase or any provider I type. It's set up once with its provider, an optional limit, the months it offers and the day its bills are due. Underneath it's a `creditCard` with `cardKind` `later`, `terms` ("1,3,6,12,24") and `billDay`; a credit card can have `terms` and `billDay` too. Edit details can change the months it offers and its bill day (Details changes §2).
+- **A purchase over months is spending once, on the day,** and raises what I owe, as every card purchase does (§7). It's paid over one of the lengths its account offers, with the monthly payment typed as the provider shows it. An account offers 1, 3, 6, 12 and 24 months unless I untick some, and any other length up to 120 I add with Custom when I set it up or edit its details; a purchase can't name a length its account doesn't offer, except one it was already saved with (my review, 1 December 2026). The data still takes any number from 1 to 120, so purchases from earlier builds keep syncing. The `cardPurchase` holds `months`, `monthly` and `first` (its first payment month, the month after by default). Monthly amounts that come to less than the price leave the rest on the last month, so the payments never add up to less than what I bought.
+- **Interest is never inferred.** Months × monthly less the price is the interest and fees. It's a charge on the same account (`cardInterest`, category Fees), dated the purchase day and naming the purchase (`chargeFor`), and counts as spending then. So what I owe matches the provider's total. The purchase can't be corrected or reversed while that charge stands; I reverse the charge first.
+- **Paying a month** (Pay ‹month›) is one card payment (§14) from one of my accounts, for the month's total or whatever I change it to, tagged with its month (`month`, "2026-12"). It lowers that account and what I owe, and is never spending again. A month is paid when its payments add up to its total; a short payment leaves the rest. A payment with no month still lowers what I owe.
+- **A card month with a statement** counts the statement's still-due, not its installments again: the statement already includes them. Months with no statement yet count the purchases over months and the older installment plans (§20).
+- **The monthly report** adds what's due each month on cards, pay-later accounts and Debts' schedules, a column per month from the oldest month with something left. It posts nothing. A debt stays a debt: my SPayLater purchases logged in Debts before 0.8 show as their own rows, labelled From Debts.
+- **In Debts** (my review, 1 December 2026). Debts shows each card's and pay-later account's months to pay beside the debts' payments, and What you owe adds what's owed on them, named apart ("Debts · Credit"). It reads Credit & Installments' records, never a copy, so a payment logged on either side is the same card payment and shows on both, and nothing is counted twice. A card or pay-later account isn't a `debt` record and never becomes one.
+- **Nothing new underneath.** These are values on records that already exist, which the card planners on the device and on the service pass through unchanged, so 0.7 and earlier 0.8 builds read a pay-later account as a card, a purchase over months as a purchase, its interest as a card charge and Pay ‹month› as a card payment.
+
 ### 22. Integration with ordinary expense history
 
 Card purchases show up in the ordinary expense, history and reporting views next to every other purchase, with filters where they help: payment source, card, category, transaction date, and posting date where appropriate. Nobody should have to open the Cards page to find out what they bought.
@@ -448,6 +461,7 @@ Since 0.8 (rule R9) a group can be a shared space for a household or a project. 
   - Monthly amounts are typed as the provider shows them. An item's total is months × monthly, and interest and fees are the total less the price, never worked out from a rate; a difference under a centavo a month reads as rounding. An item on an account with no months is one payment of its price, the month after it's bought.
   - A loan counts as money in the month it's received, and as received by the keeper who has its money. Each month's payment is spending, split between the plan's people equally or by the planned shares (§49). Each person's part is their pledge plus their share of the loan's payments, and Planned shares measure what they've recorded against that part.
   - Splits over time (Spread evenly, a loan's amount by month for "less the loan") put the extra centavos on the last months; splits between people follow §49, sign and all.
+  - **An account set up once** (rule R20, 29 November 2026). An account lists the months it offers (`terms`; Custom adds any other length up to 120 when it's set up), and each item on it picks its own months from those, never a length the account doesn't offer (my review, 1 December 2026). Accounts made per term before ("SPayLater 3 months", "SPayLater 12 months") keep working, their months still filled in for their items. An admin can **merge** accounts of the same holder and type: the items move to the kept account with their own months, its ticked months move with them, and the others are archived, not deleted, so their ticks still say which expenses an account already counts. A month ticked Paid on one and not on another refuses the merge until it matches. The plan's figures don't change. An account can name the day of the month its installments are due (`billDay`); a month not ticked is late after that day, or after the month ends without one. Spend from the plan, one purchase or a list's Spend all, can put what's bought on an account instead of the plan's cash: the items become Bought on that account with their own months, and nothing is spent until a month's Paid tick adds it.
   - Only the chosen option of several counts. An item can be for one person: it counts toward their budget and stays out of the group's totals.
   - An item can name the Planned spending line it counts toward. A line's spent is its chosen, Everyone's items' prices; the plan's expenses that aren't an item's, and items on no line, are "Not on a line", so the lines add up to what's spent.
   - On a plan's list, Spend from the plan takes only what the plan's cash pays for: never an item paid on an account (its months are ticked Paid), an item for one person or an option not chosen.
@@ -1551,7 +1565,7 @@ It moves no money, has no amount and no postings, and isn't activity.
 | Record | Labels a details change holds | Stays as it is |
 | --- | --- | --- |
 | Debt | Name, lender, type, notes | Amounts, dates, the schedule (Edit schedule), payments |
-| Card | Name, issuer, notes | The credit limit and statement facts |
+| Card or pay-later account | Name, issuer (its provider), notes; and, if it names them, the months it offers and its bill day (R20) | The credit limit and statement facts |
 | Account | Name, institution, notes | Type and the day its balance starts |
 | Category | Name | Income or expense |
 | Group | Name (main admin and admins) | — |
@@ -1563,7 +1577,7 @@ It moves no money, has no amount and no postings, and isn't activity.
 
 ### 3. Rules
 
-- A details change holds every label of its kind, and nothing else. Any other key is refused.
+- A details change holds every label of its kind, and nothing else. Any other key is refused. A card's months offered (`terms`) and bill day (`billDay`, 1 to 31) are the exception (R20): a change may leave them out, and then they stay as the last change that named them set them, so a details change from an earlier 0.8 build still works.
 - It names the version of the record's details it started from (`0` for the first). A stale one is refused.
 - At least one label has to change.
 - Names keep the limits they had: up to 200 characters for accounts and categories, 2,000 for debts and cards. A debt keeps a lender (up to 200) and one of the four debt types; a card keeps an issuer (up to 200).
@@ -1573,7 +1587,7 @@ It moves no money, has no amount and no postings, and isn't activity.
 
 ### 4. Where the checks are
 
-- `planRecordDetails`, `recordLabels` and `recordNameTaken` in `lib/finance/finance_rules.dart`, and the same in `20261115004800_p8_record_details.sql` (`salapiya_p2.p8_details`, `p8_name_taken`, the `plan` wrapper). Both are tested against `contracts/salapiya/p8_record_details.json`.
+- `planRecordDetails`, `recordLabels` and `recordNameTaken` in `lib/finance/finance_rules.dart`, and the same in `20261115004800_p8_record_details.sql` (`salapiya_p2.p8_details`, `p8_name_taken`, the `plan` wrapper). Both are tested against `contracts/salapiya/p8_record_details.json`. The optional months offered and bill day are in `20261129006500_p8_credit_terms.sql`, which rewrites three lines of that planner, and in the same fixture.
 - **The rules always plan on the records as saved** (`LocalSnapshot.stored`), and screens read `LocalSnapshot.labelled`. A balance check's title, for one, includes the account's name; it's part of the record, so it keeps the name the account was created with, on the device and on the service. Only what I read, the review's effect lines and messages, uses the new names.
 - On a connected profile a details change saves offline and syncs later. If another device changed the same details first, or took the name, the service refuses mine and it waits under Needs review.
 

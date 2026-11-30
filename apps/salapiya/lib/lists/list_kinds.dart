@@ -253,6 +253,11 @@ const listKinds = <String, ListKind>{
       'monthly': 'peso',
       'split': 'enum:equal|shares',
       'keeper': 'ref',
+      // Credit & Installments (16.7, R20): the months the account offers;
+      // each item still picks its own.
+      'terms': 'terms',
+      // The day of the month its installments are due (16.7 review).
+      'billDay': 'dayOfPeriod',
     },
     item: {'month': 'date', 'bill': 'ref'},
   ),
@@ -356,6 +361,9 @@ final _share = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}=(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$',
 );
 final _term = RegExp(r'^([1-9]|[1-9][0-9]|1[01][0-9]|120)$');
+final _terms = RegExp(
+  r'^([1-9][0-9]?|1[01][0-9]|120)(,([1-9][0-9]?|1[01][0-9]|120)){0,11}$',
+);
 final _scheduleEntry = RegExp(
   r'^([0-9]{4})-(0[1-9]|1[0-2])=((0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?)$',
 );
@@ -425,6 +433,8 @@ bool listValueOk(String format, String x) {
       return filesValueOk(x);
     case 'term':
       return x.isEmpty || _term.hasMatch(x);
+    case 'terms':
+      return x.isEmpty || _terms.hasMatch(x);
     case 'schedule':
       return scheduleValueOk(x);
     case 'urls' || 'tags' || 'days' || 'meals' || 'shares':

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/shell_navigation.dart' show tabLabel;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../design_system/welcome_frame.dart';
@@ -85,7 +86,7 @@ class StartQuestion extends StatelessWidget {
         ),
         tick(
           'cards',
-          'Credit cards',
+          'Credit & Installments',
           choices.cards,
           choices.money ? (on) => choices.copyWith(cards: on) : null,
           note: needsMoney,
@@ -337,7 +338,7 @@ class _Sample extends StatelessWidget {
             ].join(' · '),
           ),
           FactRow('Opens on', opens),
-          if (ch.money) FactRow('Money', ch.moneyTabs.join(' · ')),
+          if (ch.money) FactRow('Money', ch.moneyTabs.map(tabLabel).join(' · ')),
           if (life) FactRow('Life', ch.lifeShown.join(' · ')),
           FactRow(
             'New',

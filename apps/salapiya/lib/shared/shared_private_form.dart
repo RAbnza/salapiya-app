@@ -442,6 +442,7 @@ class _SharedPrivateFormState extends State<SharedPrivateForm>
     key: anchor('acknowledgeFunding'),
     padding: gapAbove(),
     child: OptionPicker<String>(
+      helper: 'Say yes only if what you paid really changed.',
       key: const ValueKey('native-select-acknowledgeFunding'),
       label: 'This changes what you paid',
       style: PickerStyle.radio,

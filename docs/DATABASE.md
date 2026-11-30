@@ -10,6 +10,7 @@
 - [Updates: notes on this device](#updates-notes-on-this-device) (0.8)
 - [Profile picture: local schema 9 and shared pictures](#profile-picture-local-schema-9-and-shared-pictures) (0.8)
 - [Invite codes](#invite-codes) (0.8)
+- [Credit & Installments](#credit--installments-08-167-r20) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1258,7 +1259,7 @@ Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, 
 | `groupNotes` | group | name | title, text, links, pinned, files |
 | `groupPlan` | group, admins only | name, target (may be empty), shareMode (equal/exact/percent/later), shares, notes, keepers, keeperMode (equal/exact/percent); since 16.5: start (`day`), budget (`peso`), budgets (`shares`) | name, amount, position |
 | `groupPlanOwn` | group | plan | amount, date, notes |
-| `groupPlanAccount` | group, tick | plan, type (cash/card/later/installment/loan), name, holder, months (`term`), budget, amount, received (`day`), first (`day`), monthly, split (equal/shares), keeper | month (`date`), bill |
+| `groupPlanAccount` | group, tick | plan, type (cash/card/later/installment/loan), name, holder, months (`term`), budget, amount, received (`day`), first (`day`), monthly, split (equal/shares), keeper, terms (`terms`, since 16.7), billDay (`dayOfPeriod`, since 16.7's review) | month (`date`), bill |
 | `groupPlanPledge` | group | plan | person, schedule (`schedule`) |
 | `groupPoll` | group | name, details, multi, shown, closes, round (the server's), files | type (option/vote/change), name, option, round, what, before, after, position, files |
 | `groupQuestion` | group | name, details, answer, files | type (reply/change), text, about, what, before, after, files |
@@ -1486,6 +1487,44 @@ My review of 16.6, 29 November 2026. **Applied to the hosted project on 29 Novem
 ### Tests
 
 `p3-server.test.mjs` on PGlite: making, the document without the hash, a loose lookup, consent, joining at once, the receipt without the code, refusing a second join, members can't make or turn off codes, no claiming a person who isn't registered, turned off and ended codes refused alike, a demoted admin's code stops, five open codes at most, 10 failed tries then nothing, an hour later again, an archived group's codes stop. `p8-lists-server.test.mjs` passes unchanged (its erasure test runs through the new wrapper).
+
+## Credit & Installments (0.8, 16.7, R20)
+
+Pay-later accounts, purchases over months and Pay ‹month› are values on money records that already exist. The card planner on the device (`planCard`) and on the service (`20261026002100_p4_card_authority.sql`) passes values it doesn't check straight into the plan, so none of these need a table, a new record type or a planner change. The rules are in [DOMAIN_RULES V2 Credit Cards §21a](DOMAIN_RULES.md#21a-pay-later-accounts-and-purchases-over-months-08-rule-r20).
+
+| Record | New values |
+| --- | --- |
+| `creditCard` | `cardKind` (`later` for a pay-later account; missing for a credit card), `terms` (the months it offers, "1,3,6,12,24"), `billDay` (1 to 31) |
+| `cardPurchase` (Log expense paid with a card or pay later) | `months` (1 to 120), `monthly` (as the provider shows it), `first` (the first payment month's first day, or empty for the month after) |
+| `cardInterest` | `chargeFor` (the purchase's id): the interest and fees logged with a purchase over months, dated its day |
+| `cardPayment` | `month` ("2026-12"): Pay ‹month› |
+| `recordDetails` (card) | `terms` and `billDay`, both optional |
+
+The schedule is worked out on the device (`purchaseSchedule` in `planning_queries.dart`), never stored. A card month with a statement is the statement's.
+
+### The migration (`20261129006500_p8_credit_terms.sql`)
+
+Applied to the hosted project on 30 November 2026, after a dry run that listed only it; `inspect-health` clean.
+
+- **Lists.** A format `terms` (empty, or up to 12 lengths of 1 to 120, comma-separated), and `groupPlanAccount` lists gain `terms`. Rows written before get `""`; `change_no` moves and `version` stays.
+- **Details changes.** The details planner (the current `salapiya_p2.plan`) accepts `terms` and `billDay` on a card's details change as optional keys, checks their format, and compares them only when they're given. Three of its lines are replaced in place, each found by its exact text, so a different body stops the migration.
+- No table, stream or policy changes; no `deploy-powersync`.
+
+### A plan account's bill day (`20261130006600_p8_plan_bill_day.sql`)
+
+Applied to the hosted project on 1 December 2026, after a dry run that listed only it; `inspect-health` clean.
+
+My review on 30 November: `groupPlanAccount` lists gain `billDay` (format `dayOfPeriod`: empty or 1 to 31), rows written before get `""` with `change_no` moved and `version` kept. No table, function, stream or policy changes. Plan-account saves from builds before it leave out `billDay` and are refused into Changes to check until they update. Tested in `p8-lists-server.test.mjs` with two new cases in `p8_lists.json`.
+
+### How earlier builds read it
+
+- 0.7 and earlier 0.8 builds replay the new values unchanged: a pay-later account is a card, a purchase over months a purchase, its interest a card charge, Pay ‹month› a card payment. They keep syncing.
+- A details change that names `terms` or `billDay` is refused by earlier 0.8 builds' replay, which then asks to update Salapiya to keep syncing (0.7 already can't read details changes).
+- Earlier 0.8 builds' edits to a plan account leave out `terms` and are refused into Changes to check, as in 16.5. A merged-away account is archived; earlier builds no longer list it, and their report counts its ticked months' expenses as Cash until they update.
+
+### Tests
+
+`record-details.test.mjs` (the fixture `contracts/salapiya/p8_record_details.json` now holds a pay-later account, a purchase over months, its interest, Pay ‹month›, a details change naming the months offered and one leaving them out, and a refusal for a length past 120) and `p8-lists-server.test.mjs` (the `terms` cases in `contracts/salapiya/p8_lists.json`), both on PGlite.
 
 ## V1 CSV export contract
 
