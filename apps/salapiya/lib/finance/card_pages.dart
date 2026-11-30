@@ -9,6 +9,7 @@ import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import 'card_cards.dart';
 import 'card_data.dart';
+import 'credit_data.dart';
 import 'debt_cards.dart' show civilDay;
 import 'finance_screen.dart' show detailsInitial, formTitles;
 import 'money_cards.dart';
@@ -33,7 +34,7 @@ Widget _missing(String title) => SectionPage(
     child: EmptyState(
       icon: Icons.history,
       title: 'This is no longer here',
-      message: 'Go back to Cards to see the others.',
+      message: 'Go back to Credit & Installments to see the others.',
     ),
   ),
 );
@@ -108,6 +109,14 @@ class CardDetailView extends StatelessWidget {
       final actions = source.actions;
       final card = cardRows(s, today).where((c) => c.id == id).firstOrNull;
       if (card == null) return _missing('Card details');
+      final credit = creditAccounts(
+        s,
+        today,
+      ).where((a) => a.id == id).firstOrNull;
+      final later = isPayLater(card.card);
+      final next = credit?.next;
+      final terms = parseTermsOrNull(card.card.values['terms']);
+      final day = billDay(card.card);
       final android = !isDesktop(context);
       final before = lastMonthEnd(today);
       final activity = moneyActivity(
@@ -197,7 +206,14 @@ class CardDetailView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (card.issuer.isNotEmpty) FactRow('Card issuer', card.issuer),
+            FactRow('Kind', later ? 'Pay later' : 'Credit card'),
+            if (card.issuer.isNotEmpty)
+              FactRow(later ? 'Provider' : 'Card issuer', card.issuer),
+            FactRow(
+              'Months it offers',
+              terms == null ? 'Any' : terms.map(termLabel).join(', '),
+            ),
+            if (day != null) FactRow('Bills due on day', '$day'),
             FactRow('Balance as of', civilDay(card.card.date)),
             FactRow('Statements', '${card.statements.length}'),
             FactRow('Installment plans', '${card.plans.length}'),
@@ -241,6 +257,44 @@ class CardDetailView extends StatelessWidget {
                 ],
               ),
       );
+      // Purchases over months (16.7, R20): each one's months, as typed.
+      final over = credit == null || credit.purchases.isEmpty
+          ? null
+          : OverviewCard(
+              key: const ValueKey('card-over-months'),
+              title: 'Paid over months',
+              caption: next == null
+                  ? 'Everything is paid'
+                  : '${monthName(next.month, today)} is next · not new spending',
+              child: ListGroup(
+                children: [
+                  for (final p in credit.purchases)
+                    () {
+                      final done = p.schedule
+                          .where((e) => credit.at(e.$1)?.done ?? false)
+                          .length;
+                      final left = sumMinor(
+                        p.schedule
+                            .where((e) => !(credit.at(e.$1)?.done ?? false))
+                            .map((e) => e.$2),
+                      );
+                      return AdaptiveRow(
+                        key: ValueKey('over-${p.id}'),
+                        title: p.title,
+                        subtitle: detailLine([
+                          '$done of ${p.months} paid',
+                          if (!hidden) '${amount(p.monthly)} a month',
+                          'to ${p.last.label}',
+                          if (!hidden && p.extra > BigInt.zero)
+                            'interest and fees ${amount(p.extra)}',
+                        ]),
+                        trailing: MoneyAmount(amount(left), caption: 'Left'),
+                        onTap: () => actions.openRecord(p.purchase.id),
+                      );
+                    }(),
+                ],
+              ),
+            );
       final plans = card.plans.isEmpty
           ? null
           : OverviewCard(
@@ -314,14 +368,25 @@ class CardDetailView extends StatelessWidget {
             ? duePill(card.newest!.status)
             : null,
         actions: [
-          CompactForm(
-            child: AppButton(
-              'Log a card payment',
-              key: const ValueKey('card-log-payment'),
-              icon: Icons.add,
-              onPressed: () => logCardPayment(actions, s, id),
+          // Pay ‹month› first when a month is due (16.7, R20).
+          if (next != null && credit != null)
+            CompactForm(
+              child: AppButton(
+                payLabel(next.month, today),
+                key: const ValueKey('card-pay-month'),
+                icon: Icons.payments_outlined,
+                onPressed: () => payMonth(actions, credit, today),
+              ),
+            )
+          else
+            CompactForm(
+              child: AppButton(
+                'Log a card payment',
+                key: const ValueKey('card-log-payment'),
+                icon: Icons.add,
+                onPressed: () => logCardPayment(actions, s, id),
+              ),
             ),
-          ),
           more(source, card.card),
         ],
         child: DashboardGrid(
@@ -331,12 +396,13 @@ class CardDetailView extends StatelessWidget {
               : [
                   (overview, 8, 12),
                   (about, 4, 12),
+                  ?(over == null ? null : (over, 12, 12)),
                   (statements, 12, 12),
                   ?(plans == null ? null : (plans, 12, 12)),
                   ?(held == null ? null : (held, 12, 12)),
                   (recent, 12, 12),
                 ],
-          stacked: [overview, statements, ?plans, ?held, recent, about],
+          stacked: [overview, ?over, statements, ?plans, ?held, recent, about],
         ),
       );
     },

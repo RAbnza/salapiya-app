@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../app/shell_navigation.dart' show tabLabel;
 import '../features/finance/presentation/money_screen.dart';
 import '../features/life/presentation/life_screen.dart'
     show lifeShownTabs, lifeTabs;
@@ -151,7 +152,7 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
             for (final tab in moneyTabs)
               if (!moneyOptionalTabs.contains(tab))
                 SwitchRow(
-                  label: tab,
+                  label: tabLabel(tab),
                   note: 'Always on',
                   switchKey: ValueKey('show-$tab'),
                   value: true,
@@ -159,7 +160,7 @@ class _WhatToShowCardState extends State<WhatToShowCard> {
                 )
               else
                 SwitchRow(
-                  label: tab,
+                  label: tabLabel(tab),
                   note: moneyInUse.contains(tab) ? 'In use' : null,
                   switchKey: ValueKey('show-$tab'),
                   value: money.contains(tab),

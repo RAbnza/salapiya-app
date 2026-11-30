@@ -1050,7 +1050,7 @@ class _SharedBillFormState extends State<SharedBillForm>
           ),
         if (exact)
           for (final p in included)
-            amountInput('share:$p', '${personLabel(group, p, me)}’s part'),
+            amountInput(helper: 'This person’s share of the bill.', 'share:$p', '${personLabel(group, p, me)}’s part'),
         if (exact)
           FormRunningTotal(label: 'Parts', sum: sum, total: total, amount: a),
         if (extra.isNotEmpty)

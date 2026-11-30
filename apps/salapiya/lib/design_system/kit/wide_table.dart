@@ -39,8 +39,16 @@ class WideRow {
     this.notes = const {},
     this.expanded,
     this.onToggle,
+    this.depth,
   });
   final String id, label, sub;
+
+  /// How far in its label sits, a step each: a child is one step in unless
+  /// this says otherwise (16.7: an account, its terms, their items).
+  final int? depth;
+
+  double get indent =>
+      (depth ?? (kind == WideRowKind.child ? 1 : 0)) * Space.lg;
 
   /// The first figure (fixed, after the label) and the last (the total).
   final String? lead, trail;
@@ -290,7 +298,7 @@ class _WideTableState extends State<WideTable> {
               _measure(context, r.label, labelStyle(r.kind)),
               _measure(context, r.sub, text.bodySmall),
             ) +
-            (r.kind == WideRowKind.child ? Space.lg : 0) +
+            r.indent +
             (r.expanded != null ? Space.lg + Space.xs : 0),
       );
     }
@@ -354,7 +362,7 @@ class _WideTableState extends State<WideTable> {
     );
 
     Widget leftRow(WideRow r) {
-      final indent = r.kind == WideRowKind.child ? Space.lg : 0.0;
+      final indent = r.indent;
       final title = Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,

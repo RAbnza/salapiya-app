@@ -628,6 +628,58 @@ void main() {
       'issuer': 'Bank A',
       'notes': '',
     });
+    // Credit & Installments (16.7, R20): a pay-later account is a card with
+    // values the planners pass through; so are a purchase's months, its
+    // interest and fees, and Pay <month>.
+    final later = await post('creditCard', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'amount': '0.00',
+      'limit': '25000.00',
+      'cardKind': 'later',
+      'terms': '1,3,6,12',
+      'billDay': '5',
+    });
+    final fryer = await post('expense', {
+      'name': 'Air fryer',
+      'amount': '3000.00',
+      'funding': 'card',
+      'card': later,
+      'category': hobbies,
+      'postingDate': '2026-10-21',
+      'months': '3',
+      'monthly': '1100.00',
+      'first': '2026-11-01',
+    });
+    await post('cardInterest', {
+      'name': 'Interest and fees · Air fryer',
+      'amount': '300.00',
+      'card': later,
+      'category': 'category-fees',
+      'postingDate': '2026-10-21',
+      'chargeFor': fryer,
+    });
+    await post('cardPayment', {
+      'name': 'Pay November · SPayLater',
+      'amount': '1100.00',
+      'card': later,
+      'account': wallet,
+      'month': '2026-11',
+    });
+    await change('card', later, '0', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'notes': '',
+      'terms': '3,6,12',
+      'billDay': '15',
+    });
+    // A change that leaves them out, as an earlier 0.8 build sends it,
+    // keeps the months offered and the bill day.
+    await change('card', later, '1', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'notes': 'Shopee',
+    });
     await change('account', wallet, '0', {
       'name': 'Cash wallet',
       'institution': 'At home',
@@ -672,6 +724,13 @@ void main() {
     expect(s.revision(debt).values['notes'], 'Paid on the 5th');
     expect(s.revision(blue).title, 'Everyday card');
     expect(s.revision(red).title, 'Red card');
+    // The months offered and the bill day stay through a change that
+    // doesn't name them; the card underneath keeps its own.
+    expect(s.revision(later).values['terms'], '3,6,12');
+    expect(s.revision(later).values['billDay'], '15');
+    expect(s.revision(later).values['notes'], 'Shopee');
+    expect(stored.revision(later).values['terms'], '1,3,6,12');
+    expect(recordLabels(stored, 'card', later)!['terms'], '3,6,12');
     // Amounts, dates and everything on the debt are as they were.
     expect(s.revision(debt).amount, stored.revision(debt).amount);
     expect(s.revision(debt).postings, stored.revision(debt).postings);
@@ -816,6 +875,16 @@ void main() {
       'a debt without a lender',
       await details('debt', debt, '2', {...debtNow, 'lender': ' '}),
       'Enter the lender',
+    );
+    await refuse(
+      'months offered past 120',
+      await details('card', later, '2', {
+        'name': 'SPayLater',
+        'issuer': 'SPayLater',
+        'notes': 'Shopee',
+        'terms': '3,121',
+      }),
+      'Choose the months it offers',
     );
     await refuse(
       'a record that is not there',

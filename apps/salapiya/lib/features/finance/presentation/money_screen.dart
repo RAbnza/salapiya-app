@@ -209,7 +209,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
     return switch (tab) {
       'Accounts' ||
       'Activity' => of(s.accounts.where((a) => !a.archived).length, 'account'),
-      'Cards' => of(count('creditCard'), 'card'),
+      'Cards' => of(count('creditCard'), 'account'),
       'Planning' =>
         '${of(count('budget') + count('budgetSeries'), 'budget')} · ${of(count('savingsGoal'), 'goal')}',
       'Reports' when report.problem(money.today) == null => periodHeading(
@@ -231,10 +231,16 @@ class _MoneyScreenState extends State<MoneyScreen> {
     );
     return switch (tab) {
       'Accounts' || 'Activity' => widget.actions,
+      // Credit & Installments (picked 29 November): the report first.
       'Cards' => [
+        (
+          label: 'Monthly report',
+          icon: Icons.table_chart_outlined,
+          onSelected: money.actions.openCreditReport,
+        ),
         form('cardPayment', Icons.payments_outlined),
-        form('statement', Icons.receipt_long_outlined),
         form('creditCard', Icons.add_card_outlined),
+        form('payLater', Icons.shopping_bag_outlined),
       ],
       'Planning' => [
         form('budget', Icons.pie_chart_outline),
@@ -316,7 +322,10 @@ class _MoneyScreenState extends State<MoneyScreen> {
           PinnedTabs(
             tabs: AppTabs<String>(
               key: const ValueKey('money-tabs'),
-              tabs: [for (final t in shown) (t, t)],
+              tabs: [
+                for (final t in shown)
+                  (t, tabLabel(t, short: !isDesktop(context))),
+              ],
               selected: tab,
               onSelected: select,
             ),

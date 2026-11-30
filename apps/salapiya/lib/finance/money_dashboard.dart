@@ -11,6 +11,7 @@ import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart' show AppDestination;
+import 'credit_data.dart' show CreditInDebts, creditAccounts;
 import 'debt_data.dart' show DebtsSummary;
 import 'money_cards.dart';
 import 'money_data.dart';
@@ -171,7 +172,14 @@ class AccountsTab extends StatelessWidget {
     final debts = android && onDebts != null && complete
         ? overviewDebtProgress(s, today)
         : const <DebtProgress>[];
-    final owed = debts.isEmpty ? null : DebtsSummary(debts, today).owed;
+    // Debts' tile adds cards and pay later since 16.7's review, so this
+    // line does too.
+    final credit = android && onDebts != null && complete
+        ? CreditInDebts(creditAccounts(s, today), today).owed
+        : BigInt.zero;
+    final owed = debts.isEmpty && credit == BigInt.zero
+        ? null
+        : DebtsSummary(debts, today).owed + credit;
     final needs = !android || needsYou == null || onNeedsYou == null
         ? null
         : SurfaceCard(
@@ -266,7 +274,9 @@ class AccountsTab extends StatelessWidget {
           availableFormulas(
             amount,
             total: total,
-            balances: [for (final r in [...active, ...archived]) r.balance],
+            balances: [
+              for (final r in [...active, ...archived]) r.balance,
+            ],
             before: beforeTotal,
             since: civilLabel(before),
           ),
@@ -542,7 +552,7 @@ class AccountsTab extends StatelessWidget {
                           moneyColumnWidth(context, [amount(debt)]);
                       return ListRow(
                         leading: Icons.credit_card_outlined,
-                        title: 'Card debt',
+                        title: 'Credit debt',
                         subtitle: credit > BigInt.zero && !hidden
                             ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
                             : 'Not counted in Available money',

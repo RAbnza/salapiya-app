@@ -6,6 +6,7 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
+import 'credit_data.dart';
 import 'debt_data.dart';
 import 'debt_formulas.dart';
 
@@ -89,12 +90,21 @@ class YourDebtsCard extends StatefulWidget {
     this.available = true,
     this.hidden = false,
     this.corner,
+    this.credit = const [],
+    this.onOpenCredit,
+    this.onPayCredit,
   });
   final List<DebtProgress> debts;
   final Amount amount;
   final ValueChanged<DebtProgress> onOpen, onLog;
   final VoidCallback onAdd;
   final bool available, hidden;
+
+  /// Credit & Installments' accounts with a month to pay (16.7 review): a
+  /// row each, its earliest month, read from the same records as Credit.
+  final List<CreditDue> credit;
+  final ValueChanged<String>? onOpenCredit;
+  final ValueChanged<CreditAccount>? onPayCredit;
 
   /// The card's menu: History, which opens History on Debts.
   final Widget? corner;
@@ -281,15 +291,123 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
     );
   }
 
+  bool showsCredit(CreditDue d) => switch (filter) {
+    DebtFilter.all => true,
+    DebtFilter.overdue => d.days < 0,
+    DebtFilter.upcoming => d.days >= 0,
+    _ => false,
+  };
+
+  /// A card's or pay-later account's row: its earliest month to pay, its
+  /// lengths, what's owed on it, and Pay, which logs that month's payment.
+  AppTableRow creditRow(CreditDue d) {
+    final text = Theme.of(context).textTheme;
+    final c = CraftTheme.of(context);
+    final a = d.account;
+    final muted = text.bodySmall?.copyWith(color: c.secondary);
+    final late = d.days < 0;
+    final when = widget.hidden
+        ? '${d.month.month.label} · due ${civilLabel(d.date)}'
+        : '${d.month.month.label} ${widget.amount(d.left)} · due ${civilLabel(d.date)}';
+    final open = widget.onOpenCredit == null
+        ? null
+        : () => widget.onOpenCredit!(a.id);
+    final pay = widget.onPayCredit == null
+        ? null
+        : () => widget.onPayCredit!(a);
+    final spoken = [
+      a.name,
+      'From Credit',
+      d.status.label,
+      when,
+      d.terms,
+      'What you owe ${widget.amount(a.row.owed)}',
+    ].where((s) => s.isNotEmpty).join(', ');
+    return AppTableRow(
+      id: 'credit-${a.id}',
+      spoken: spoken,
+      onTap: open,
+      money: [widget.amount(a.row.owed)],
+      action: pay == null
+          ? null
+          : CardLink('Pay', key: ValueKey('debts-credit-pay-${a.id}'), onPressed: pay),
+      cells: [
+        OverflowBar(
+          spacing: Space.sm,
+          overflowSpacing: Space.xs,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(a.name, style: text.titleSmall),
+                Text('From Credit · ${a.kind}', style: muted),
+              ],
+            ),
+            duePill(d.status),
+          ],
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(when, style: text.bodySmall),
+            if (d.terms.isNotEmpty) Text(d.terms, style: muted),
+          ],
+        ),
+      ],
+      narrow: KeyedSubtree(
+        key: ValueKey('row-credit-${a.id}'),
+        child: RowWithMenu(
+          row: AdaptiveRow(
+            amountUp: true,
+            title: a.name,
+            status: late ? 'Overdue ${_plural(-d.days, 'day')}' : d.status.label,
+            statusColor: late ? c.overdue.$1 : null,
+            subtitle: [
+              'From Credit · ${a.kind}',
+              detailLine([when, d.terms]),
+            ].join('\n'),
+            trailing: MoneyAmount(
+              widget.amount(a.row.owed),
+              kind: MoneyKind.owed,
+            ),
+            onTap: open,
+          ),
+          menu: pay == null
+              ? null
+              : RowMenu(
+                  key: ValueKey('debts-credit-menu-${a.id}'),
+                  items: [
+                    MenuItemButton(
+                      key: ValueKey('debts-credit-pay-menu-${a.id}'),
+                      leadingIcon: const Icon(Icons.payments_outlined),
+                      onPressed: pay,
+                      child: Text('Pay ${d.month.month.label}'),
+                    ),
+                    if (open != null)
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.open_in_new),
+                        onPressed: open,
+                        child: const Text('Open'),
+                      ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final shown = widget.debts.where(filter.shows).toList();
+    final shownCredit = widget.credit.where(showsCredit).toList();
     return OverviewCard(
       title: 'Your debts',
       caption: 'Most urgent first · one bar step per payment',
       stackBelow: Space.xxxl * 15,
       corner: widget.corner,
-      trailing: widget.debts.isEmpty
+      trailing: widget.debts.isEmpty && widget.credit.isEmpty
           ? null
           : MiniSegmented<DebtFilter>(
               key: const ValueKey('debts-filter'),
@@ -307,7 +425,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             ? const NotAvailable(
                 'Debts show once your first download is complete.',
               )
-            : widget.debts.isEmpty
+            : widget.debts.isEmpty && widget.credit.isEmpty
             ? EmptyState(
                 icon: Icons.account_balance_outlined,
                 title: 'No debts yet',
@@ -317,7 +435,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                   onPressed: widget.onAdd,
                 ),
               )
-            : shown.isEmpty
+            : shown.isEmpty && shownCredit.isEmpty
             ? const EmptyState(
                 icon: Icons.filter_alt_off_outlined,
                 title: 'No debts match this filter',
@@ -331,7 +449,10 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                 ],
                 moneyColumns: const ['What you owe'],
                 actionLabel: _logLabel,
-                rows: [for (final d in shown) row(d)],
+                rows: [
+                  for (final d in shown) row(d),
+                  for (final d in shownCredit) creditRow(d),
+                ],
               ),
       ),
     );
@@ -348,8 +469,14 @@ class DueNextCard extends StatelessWidget {
     required this.onSchedule,
     this.available = true,
     this.shown = 5,
+    this.credit,
+    this.onPayCredit,
   });
   final DebtsSummary summary;
+
+  /// Credit & Installments' months to pay (16.7 review), beside the debts'.
+  final CreditInDebts? credit;
+  final ValueChanged<CreditAccount>? onPayCredit;
   final Amount amount;
   final ValueChanged<OpenPayment> onLog;
   final VoidCallback onSchedule;
@@ -370,11 +497,39 @@ class DueNextCard extends StatelessWidget {
     ),
   );
 
+  Widget creditRow(CreditDue d) => AdaptiveRow(
+    key: ValueKey('due-next-credit-${d.account.id}-${d.month.month.key}'),
+    title: '${d.name} · From Credit',
+    subtitle: '${civilLabel(d.date)} · ${dueWhen(d.days)}',
+    trailing: onPayCredit == null
+        ? MoneyAmount(amount(d.left))
+        : AmountWithLink(
+            amount: MoneyAmount(amount(d.left)),
+            link: CardLink(
+              'Pay',
+              key: ValueKey('due-next-credit-pay-${d.account.id}'),
+              chevron: false,
+              alignment: AlignmentDirectional.topEnd,
+              onPressed: () => onPayCredit!(d.account),
+            ),
+          ),
+  );
+
+  /// Debts' payments and credit months in date order, [shown] at most.
+  List<Widget> merged(List<OpenPayment> rows, List<CreditDue> credits) {
+    final all = <(String, Widget)>[
+      for (final p in rows) (p.date, row(p)),
+      for (final d in credits) (d.date, creditRow(d)),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final e in all.take(shown)) e.$2];
+  }
+
   Widget group(
     BuildContext context,
     String label,
     List<OpenPayment> rows, {
     bool overdue = false,
+    List<CreditDue> credits = const [],
   }) {
     final c = CraftTheme.of(context);
     return Column(
@@ -391,7 +546,7 @@ class DueNextCard extends StatelessWidget {
                 ?.copyWith(color: overdue ? c.overdue.$1 : c.secondary),
           ),
         ),
-        ListGroup(children: [for (final p in rows.take(shown)) row(p)]),
+        ListGroup(children: merged(rows, credits)),
       ],
     );
   }
@@ -399,20 +554,30 @@ class DueNextCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final overdue = summary.overdue, upcoming = summary.upcoming;
-    int beyond(List<OpenPayment> rows) =>
-        rows.length > shown ? rows.length - shown : 0;
-    final more = beyond(overdue) + beyond(upcoming);
+    final lateCredit = credit?.overdue ?? const <CreditDue>[];
+    final nextCredit = credit?.upcoming ?? const <CreditDue>[];
+    int beyond(int n) => n > shown ? n - shown : 0;
+    final more =
+        beyond(overdue.length + lateCredit.length) +
+        beyond(upcoming.length + nextCredit.length);
+    final none =
+        overdue.isEmpty &&
+        upcoming.isEmpty &&
+        lateCredit.isEmpty &&
+        nextCredit.isEmpty;
     return OverviewCard(
       title: 'Due next',
-      caption: 'Your debts only',
-      trailing: overdue.isEmpty && upcoming.isEmpty
+      caption: credit == null || credit!.accounts.isEmpty
+          ? 'Your debts only'
+          : 'Your debts and Credit & Installments',
+      trailing: none
           ? null
           : CardLink('View schedule', onPressed: onSchedule),
       child: !available
           ? const NotAvailable(
               'Dues show once your first download is complete.',
             )
-          : overdue.isEmpty && upcoming.isEmpty
+          : none
           ? const EmptyState(
               icon: Icons.event_available_outlined,
               title: 'Nothing due',
@@ -421,11 +586,19 @@ class DueNextCard extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (overdue.isNotEmpty)
-                  group(context, 'Overdue', overdue, overdue: true),
-                if (overdue.isNotEmpty && upcoming.isNotEmpty)
+                if (overdue.isNotEmpty || lateCredit.isNotEmpty)
+                  group(
+                    context,
+                    'Overdue',
+                    overdue,
+                    overdue: true,
+                    credits: lateCredit,
+                  ),
+                if ((overdue.isNotEmpty || lateCredit.isNotEmpty) &&
+                    (upcoming.isNotEmpty || nextCredit.isNotEmpty))
                   const SizedBox(height: Space.sm),
-                if (upcoming.isNotEmpty) group(context, 'Next', upcoming),
+                if (upcoming.isNotEmpty || nextCredit.isNotEmpty)
+                  group(context, 'Next', upcoming, credits: nextCredit),
                 ListEnd(
                   key: const ValueKey('due-next-end'),
                   onPressed: more == 0 ? null : onSchedule,
@@ -596,7 +769,9 @@ class BreakdownsCard extends StatelessWidget {
             title: 'Payments to break down',
             hidden: hidden,
             unavailable: !available,
-            lines: [breakdownsFormula(amount, [for (final p in rows) p.left])],
+            lines: [
+              breakdownsFormula(amount, [for (final p in rows) p.left]),
+            ],
           ),
     child: !available
         ? const NotAvailable(
@@ -1160,11 +1335,16 @@ class InstallmentsCard extends StatelessWidget {
           key: ValueKey('row-installment-$id'),
           title: id,
           subtitle: [when, ?overdueBy, r.statusLabel].join(' · '),
-          trailing: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [MoneyAmount(amount(r.settled ? r.paid : r.left)), ?log],
-          ),
+          trailing: log == null
+              ? MoneyAmount(amount(r.settled ? r.paid : r.left))
+              : AmountWithLink(
+                  amount: MoneyAmount(amount(r.settled ? r.paid : r.left)),
+                  link: logPaymentLink(
+                    '${debt.debt.actionId}-$id-row',
+                    () => onLog(OpenPayment(debt, r.row, r.left, today)),
+                    underRow: true,
+                  ),
+                ),
         ),
       );
     }

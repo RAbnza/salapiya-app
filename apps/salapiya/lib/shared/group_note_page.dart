@@ -236,6 +236,7 @@ class _NotePageState extends State<NotePage> {
       purpose: ModalPurpose.choice,
       body: StatefulBuilder(
         builder: (context, set) => HelpTextField(
+          helper: 'A web address, starting with https://.',
           key: const ValueKey('note-link-field'),
           label: 'Link',
           controller: url,

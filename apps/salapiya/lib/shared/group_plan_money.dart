@@ -233,12 +233,57 @@ class PlanAccount {
   bool get byShares => doc.fields['split'] == 'shares';
   String get keeper => doc.fields['keeper'] ?? '';
 
+  /// The months it offers (16.7, R20), each item picking its own; null
+  /// when none were set.
+  List<int>? get terms {
+    final raw = doc.fields['terms'] ?? '';
+    if (raw.isEmpty) return null;
+    final out = {
+      for (final p in raw.split(','))
+        if (int.tryParse(p) case final n? when n >= 1 && n <= 120) n,
+    }.toList()..sort();
+    return out.isEmpty ? null : out;
+  }
+
+  /// The day of the month its installments are due (16.7 review), if set.
+  int? get billDay {
+    final n = int.tryParse(doc.fields['billDay'] ?? '');
+    return n != null && n >= 1 && n <= 31 ? n : null;
+  }
+
+  /// When [m]'s installment is due: its bill day (the month's last day when
+  /// the month is shorter), or the month's last day without one.
+  String dueOn(PlanMonth m) {
+    final last = DateTime.utc(m.year, m.month + 1, 0).day;
+    final d = billDay == null || billDay! > last ? last : billDay!;
+    return '${m.key}-${d.toString().padLeft(2, '0')}';
+  }
+
+  /// What an item's Months offers: its terms, or the quick ones, with the
+  /// months an older per-term account gave its items.
+  List<int> get choices => ({
+    ...terms ?? const [1, 3, 6, 12, 24],
+    ?months,
+  }.toList()..sort());
+
   /// Whether [m] is ticked Paid.
   bool paid(PlanMonth m) => ticks[m]?.done ?? false;
 
   /// The expense a ticked month was added as, if any.
   String bill(PlanMonth m) => ticks[m]?.fields['bill'] ?? '';
 }
+
+/// An account's name without its months: "SPayLater" for "SPayLater 12
+/// months", so two per-term accounts read as one provider (16.7, Merge).
+String accountBase(String name) => name
+    .replaceAll(
+      RegExp(
+        r'\s*[·,(-]?\s*\d+\s*(months?|mos?\.?|m)\)?\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    )
+    .trim();
 
 /// Every field a `groupPlanAccount` list holds, from what a form gives.
 Map<String, String> accountFields(Map<String, String> from) => {
@@ -254,6 +299,8 @@ Map<String, String> accountFields(Map<String, String> from) => {
   'monthly': from['monthly'] ?? '',
   'split': from['split'] == 'shares' ? 'shares' : 'equal',
   'keeper': from['keeper'] ?? '',
+  'terms': from['terms'] ?? '',
+  'billDay': from['billDay'] ?? '',
 };
 
 /// A loan's figures (R17): its payments, their total and the interest and
@@ -728,34 +775,51 @@ MonthlyReport monthlyReport(PlanMoneyInput input) {
 
   String holderName(PlanAccount a) =>
       a.holder.isEmpty ? '' : (input.names[a.holder] ?? '');
+  // Each account folds to a row per term, and each term to its items (16.7
+  // review, as Credit & Installments' report does).
   final accountRows = <ReportRow>[
     for (final a in accounts)
       () {
-        final items = [
-          for (final i in group)
-            if (i.account == a.id && i.overTime)
-              () {
-                final row = blank();
-                for (final e in i.schedule.entries) {
-                  add(row, e.key, e.value);
-                }
-                return ReportRow(
-                  id: 'item-${i.id}',
-                  label: i.name,
-                  kind: ReportKind.item,
-                  price: i.price,
-                  months: row,
-                );
-              }(),
+        final byTerm = <int, List<ReportRow>>{};
+        for (final i in group) {
+          if (i.account != a.id || !i.overTime) continue;
+          final row = blank();
+          for (final e in i.schedule.entries) {
+            add(row, e.key, e.value);
+          }
+          (byTerm[i.term] ??= []).add(
+            ReportRow(
+              id: 'item-${i.id}',
+              label: i.name,
+              kind: ReportKind.item,
+              price: i.price,
+              months: row,
+            ),
+          );
+        }
+        final items = [for (final rows in byTerm.values) ...rows];
+        final terms = [
+          for (final t in byTerm.keys.toList()..sort())
+            ReportRow(
+              id: 'term-${a.id}-$t',
+              label: t == 1 ? '1 month' : '$t months',
+              kind: ReportKind.item,
+              price: sumPrices(byTerm[t]!) ?? BigInt.zero,
+              months: sumRows(byTerm[t]!),
+              children: byTerm[t]!,
+            ),
         ];
         return ReportRow(
           id: 'account-${a.id}',
           label: a.name.isEmpty ? a.type.label : a.name,
-          sub: holderName(a),
+          sub: [
+            holderName(a),
+            if (a.billDay != null) 'due on day ${a.billDay}',
+          ].where((x) => x.isNotEmpty).join(' · '),
           kind: ReportKind.account,
           price: sumPrices(items) ?? BigInt.zero,
           months: sumRows(items),
-          children: items,
+          children: terms,
         );
       }(),
   ];

@@ -37,6 +37,38 @@ LocalSnapshot demoOverviewSnapshot(String today, {bool empty = false}) {
   ]);
 }
 
+/// Every command the sample profile is replayed from, in order (16.7): the
+/// demo build saves them into its own throwaway book, so its Money forms
+/// save through the real rules.
+List<LocalCommand> demoCommands(String today) {
+  final out = <LocalCommand>[];
+  _recording = null;
+  final probe = BigInt.from(100000000);
+  final measured = _replay(today, [for (final _ in demoAccounts) probe]);
+  _recording = out;
+  try {
+    _replay(today, [
+      for (final (i, a) in measured.accounts.take(demoAccounts.length).indexed)
+        BigInt.parse(demoAccounts[i].$2) -
+            (measured.balance(a.id, through: today) - probe),
+    ]);
+  } finally {
+    _recording = null;
+  }
+  return out;
+}
+
+List<LocalCommand>? _recording;
+
+/// The demo build's own book, when it's open: its records, as they change
+/// with what's saved in the demo. Set by `DemoBook`.
+LocalSnapshot? Function()? demoLiveSnapshot;
+
+LocalSnapshot _apply(LocalSnapshot s, LocalCommand command) {
+  _recording?.add(command);
+  return applyFinancialPlan(s, planLocal(s, command));
+}
+
 LocalSnapshot _replay(String today, List<BigInt> openings) {
   var s = LocalSnapshot(
     owner: _owner,
@@ -62,7 +94,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
       kind: kind,
       values: {'acknowledge': 'false', ...values},
     );
-    s = applyFinancialPlan(s, planLocal(s, command));
+    s = _apply(s, command);
     return id;
   }
 
@@ -430,27 +462,24 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
   });
   // Renamed, with a new type, after payments were logged on it (rule R5).
   // Only its labels changed, and Edit history keeps the first ones.
-  s = applyFinancialPlan(
+  s = _apply(
     s,
-    planLocal(
-      s,
-      LocalCommand(
-        id: '00000000-0000-4000-8000-${(++n).toRadixString(16).padLeft(12, '0')}',
-        owner: _owner,
-        expectedVersion: s.version,
-        kind: 'recordDetails',
-        values: {
-          'date': day(-3),
-          'recordKind': 'debt',
-          'record': appliance,
-          'version': '0',
-          'name': 'Appliance plan',
-          'lender': 'Sample lender',
-          'debtType': 'bnpl',
-          'notes': '',
-          'reason': 'The store calls it a plan',
-        },
-      ),
+    LocalCommand(
+      id: '00000000-0000-4000-8000-${(++n).toRadixString(16).padLeft(12, '0')}',
+      owner: _owner,
+      expectedVersion: s.version,
+      kind: 'recordDetails',
+      values: {
+        'date': day(-3),
+        'recordKind': 'debt',
+        'record': appliance,
+        'version': '0',
+        'name': 'Appliance plan',
+        'lender': 'Sample lender',
+        'debtType': 'bnpl',
+        'notes': '',
+        'reason': 'The store calls it a plan',
+      },
     ),
   );
 
@@ -539,6 +568,93 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     'amount': '1000.00',
     'verified': 'true',
   });
+
+  // Credit & Installments (16.7, R20): two pay-later accounts, purchases
+  // over 3, 6 and 12 months with their interest and fees, and one month
+  // already logged from the wallet.
+  final spaylater = post('creditCard', {
+    'date': day(-68),
+    'name': 'SPayLater',
+    'issuer': 'SPayLater',
+    'amount': '0.00',
+    'limit': '25000.00',
+    'cardKind': 'later',
+    'terms': '1,3,6,12',
+    'billDay': '5',
+  });
+  String overMonths(
+    String card,
+    int offset,
+    String name,
+    String price,
+    int months,
+    String monthly, {
+    String extra = '',
+  }) {
+    final id = post('cardPurchase', {
+      'date': day(offset),
+      'name': name,
+      'card': card,
+      'amount': price,
+      'postingDate': day(offset),
+      'category': 'category-other',
+      'months': '$months',
+      'monthly': monthly,
+      'first': '',
+    });
+    if (extra.isNotEmpty) {
+      post('cardInterest', {
+        'date': day(offset),
+        'name': 'Interest and fees · $name',
+        'card': card,
+        'amount': extra,
+        'postingDate': day(offset),
+        'category': 'category-fees',
+        'chargeFor': id,
+      });
+    }
+    return id;
+  }
+
+  overMonths(
+    spaylater,
+    -40,
+    'Air fryer',
+    '3000.00',
+    3,
+    '1100.00',
+    extra: '300.00',
+  );
+  overMonths(spaylater, -20, 'Office chair', '5100.00', 6, '850.00');
+  overMonths(
+    spaylater,
+    -8,
+    'Standing desk',
+    '13500.00',
+    12,
+    '1350.00',
+    extra: '2700.00',
+  );
+  final firstMonth = addCivilMonths(day(-40).substring(0, 7), 1);
+  post('cardPayment', {
+    'date': day(-2),
+    'name': 'Payment · SPayLater',
+    'card': spaylater,
+    'account': wallet,
+    'amount': '1100.00',
+    'month': firstMonth,
+  });
+  final lazada = post('creditCard', {
+    'date': day(-68),
+    'name': 'Lazada PayLater',
+    'issuer': 'Lazada PayLater',
+    'amount': '0.00',
+    'limit': '15000.00',
+    'cardKind': 'later',
+    'terms': '3,6',
+    'billDay': '15',
+  });
+  overMonths(lazada, -15, 'Blender', '3750.00', 3, '1250.00');
 
   // A card over its limit, with an installment plan on a statement that
   // differs from the records.
@@ -955,7 +1071,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     values: s.revisions.last.values,
   );
   for (final child in cashImportChildren(s, process)) {
-    s = applyFinancialPlan(s, planLocal(s, child));
+    s = _apply(s, child);
   }
   // One waiting for review, with a row to fix and a possible duplicate.
   stage('bank-export-october.csv', 'e5f60718', [
@@ -982,8 +1098,10 @@ const _importHeader = [
 
 final _cache = <String, LocalSnapshot>{};
 
-/// The sample profile for [today], built once a day.
+/// The sample profile for [today], built once a day; the demo build's own
+/// book once it's open, so what's saved there shows everywhere.
 LocalSnapshot demoSample(String today, {bool empty = false}) =>
+    (empty ? null : demoLiveSnapshot?.call()) ??
     _cache.putIfAbsent(
       '$today:$empty',
       // Under its latest labels, as a real profile's screens read it.

@@ -58,6 +58,7 @@ const reasons={
  'an empty name':/invalid name/,
  'an unknown debt type':/invalid lender or debt type/,
  'a debt without a lender':/invalid lender or debt type/,
+ 'months offered past 120':/invalid months or bill day/,
  'a record that is not there':/unavailable|required/,
  'an unknown kind of record':/unsupported record kind/,
  'a details change can’t be corrected':/replaced by a new one/,

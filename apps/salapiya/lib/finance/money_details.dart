@@ -24,6 +24,7 @@ import 'card_pages.dart';
 import 'file_access.dart';
 import 'file_pages.dart';
 import 'debt_cards.dart' show civilDay;
+import 'credit_report.dart' show openCreditReport;
 import 'finance_screen.dart';
 import 'forecast_page.dart';
 import 'import_flow.dart';
@@ -187,10 +188,16 @@ MoneySource localMoneySource(
               openNativeFinance(
                 context,
                 c,
-                replacing == null ? op : 'financeCorrection',
+                replacing != null
+                    ? 'financeCorrection'
+                    : op == 'payLater'
+                    ? 'creditCard'
+                    : op,
                 title,
                 replacing: replacing,
-                initial: initial,
+                initial: op == 'payLater'
+                    ? {...payLaterInitial, ...initial}
+                    : initial,
                 overrides: overrides,
               ),
       openItem: (id) => openMoneyItem(
@@ -218,6 +225,11 @@ MoneySource localMoneySource(
         ),
         'money/card-dues',
         title: 'Due on your cards',
+      ),
+      openCreditReport: () => openCreditReport(
+        context,
+        listenable: _listening(c, session),
+        source: (context) => localMoneySource(context, c, session),
       ),
       exportCsv: (from, to, account, category) => _exportCsv(
         context,

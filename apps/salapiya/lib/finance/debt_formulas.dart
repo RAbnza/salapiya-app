@@ -17,17 +17,21 @@ List<FormulaLine> owedFormulas(
   Money a, {
   required List<BigInt> debts,
   required BigInt total,
+  List<BigInt> credit = const [],
   BigInt? now,
   BigInt? before,
   String? since,
 }) => [
   FormulaLine(
     name: 'What you owe',
-    formula:
-        'The sum of each debt’s balance through today; cards are separate',
-    worked: sumWords(a, debts),
+    formula: credit.isEmpty
+        ? 'The sum of each debt’s balance through today; cards are separate'
+        : 'Each debt’s balance, plus what you owe on each card and pay-later account',
+    worked: sumWords(a, [...debts, ...credit]),
     result: a(total),
-    why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it, through today. Card debt is on Cards, not here.',
+    why: credit.isEmpty
+        ? 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it, through today. Credit debt is on Credit & Installments, not here.'
+        : 'A debt’s balance is what you borrowed and any charges you logged, less your payments. A card’s or pay-later account’s is its purchases, interest and fees less its payments, as Credit & Installments shows it; it counts once.',
   ),
   if (now != null && before != null && before != BigInt.zero)
     changeFormula(

@@ -166,7 +166,16 @@ class LocalSnapshot {
     if (unlabelled != null) return this;
     final old = superseded;
     final latest = <(String, String), (int, LocalRevision)>{};
+    // An optional label (16.7) is the last change that named it, earlier
+    // versions of the change included.
+    final named = <(String, String, String), (int, String)>{};
     for (final (i, r) in revisions.indexed) {
+      if (financeType(r) == 'recordDetails' && r.change != 'reverse') {
+        final kind = r.values['recordKind']!, record = r.values['record']!;
+        for (final k in optionalDetailKeys[kind] ?? const <String>[]) {
+          if (r.values[k] case final v?) named[(kind, record, k)] = (i, v);
+        }
+      }
       if (financeType(r) == 'recordDetails' &&
           !old.contains(r.id) &&
           r.change != 'reverse') {
@@ -225,6 +234,13 @@ class LocalSnapshot {
                 values: Map.unmodifiable({
                   ...r.values,
                   for (final k in recordDetailKeys[kind]!) k: d.values[k] ?? '',
+                  // Months offered and the bill day (16.7, R20) only when
+                  // the change names them: a details change from an
+                  // earlier build leaves them as they were.
+                  for (final k in optionalDetailKeys[kind] ?? const <String>[])
+                    if (named[(kind, r.actionId, k)] case (final at, final v)
+                        when at > i)
+                      k: v,
                 }),
                 postings: r.postings,
                 number: r.number,

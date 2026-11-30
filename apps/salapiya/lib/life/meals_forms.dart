@@ -206,6 +206,7 @@ class _NumbersFormState extends State<_NumbersForm> {
       _notice(problem),
       if (widget.food == null) ...[
         HelpTextField(
+          helper: 'What it is, like "Chicken thigh".',
           key: const ValueKey('meals-food-name'),
           label: 'Ingredient',
           required: true,
@@ -248,6 +249,7 @@ class _NumbersFormState extends State<_NumbersForm> {
       ],
       _gap(context),
       HelpTextField(
+        helper: 'For the amount above.',
         key: const ValueKey('meals-food-calories'),
         label: 'Calories (kcal)',
         controller: numbers['calories'],
@@ -261,6 +263,7 @@ class _NumbersFormState extends State<_NumbersForm> {
           for (final k in figures.skip(1)) ...[
             _gap(context),
             HelpTextField(
+              helper: 'Optional. For the amount above.',
               key: ValueKey('meals-food-$k'),
               label: '${figureLabels[k]} (g)',
               controller: numbers[k],
@@ -274,6 +277,7 @@ class _NumbersFormState extends State<_NumbersForm> {
           if (widget.food != null) ...[
             _gap(context),
             HelpTextField(
+              helper: 'What you’ll see it as.',
               key: const ValueKey('meals-food-name'),
               label: 'Name',
               controller: name,
@@ -323,6 +327,7 @@ Future<String?> openNewRecipe(
               _Redraw(setState, (x) => redraw = x),
               _notice(problem),
               HelpTextField(
+                helper: 'Its name, like "Chicken adobo".',
                 key: const ValueKey('meals-recipe-name'),
                 label: 'Recipe',
                 required: true,
@@ -333,6 +338,7 @@ Future<String?> openNewRecipe(
               ),
               _gap(context),
               HelpTextField(
+                helper: 'How many servings the whole recipe makes.',
                 key: const ValueKey('meals-recipe-servings'),
                 label: 'Servings it makes',
                 controller: s,
@@ -523,6 +529,7 @@ class _DetailsFormState extends State<_DetailsForm> {
     children: [
       _notice(problem),
       HelpTextField(
+        helper: 'Its name, like "Chicken adobo".',
         key: const ValueKey('meals-recipe-name'),
         label: 'Recipe',
         required: true,
@@ -532,6 +539,7 @@ class _DetailsFormState extends State<_DetailsForm> {
       ),
       _gap(context),
       HelpTextField(
+        helper: 'How many servings the whole recipe makes.',
         key: const ValueKey('meals-recipe-servings'),
         label: 'Servings it makes',
         required: true,
@@ -604,6 +612,7 @@ class _DetailsFormState extends State<_DetailsForm> {
       ],
       _gap(context),
       HelpTextField(
+        helper: 'Optional. Anything you want to remember about it.',
         key: const ValueKey('meals-recipe-notes'),
         label: 'Notes',
         controller: notes,
@@ -612,6 +621,7 @@ class _DetailsFormState extends State<_DetailsForm> {
       ),
       _gap(context),
       HelpTextField(
+        helper: 'Optional. Like "breakfast" or "quick", separated by commas.',
         key: const ValueKey('meals-recipe-tags'),
         label: 'Tags',
         controller: tags,
@@ -854,6 +864,7 @@ class _WhatDidYouEatState extends State<WhatDidYouEat> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         HelpTextField(
+          helper: 'A recipe, an ingredient, or anything you type.',
           key: const ValueKey('meals-what-did-you-eat'),
           label: 'What did you eat?',
           controller: text,
@@ -1230,6 +1241,7 @@ class _LogFormState extends State<_LogForm> {
         _gap(context),
         if (p.type == 'dish') ...[
           HelpTextField(
+            helper: 'How many servings you had.',
             key: const ValueKey('meals-log-servings'),
             label: 'How many servings',
             controller: servings,
@@ -1269,6 +1281,7 @@ class _LogFormState extends State<_LogForm> {
             ),
         ] else ...[
           HelpTextField(
+            helper: 'Optional. Leave it blank to work it out.',
             key: const ValueKey('meals-log-calories'),
             label: 'Calories (kcal)',
             required: true,
@@ -1283,6 +1296,7 @@ class _LogFormState extends State<_LogForm> {
               for (final k in figures.skip(1)) ...[
                 _gap(context),
                 HelpTextField(
+                  helper: 'Optional. For what you ate.',
                   key: ValueKey('meals-log-$k'),
                   label: '${figureLabels[k]} (g)',
                   controller: numbers[k],
@@ -1310,6 +1324,7 @@ class _LogFormState extends State<_LogForm> {
         ),
         _gap(context),
         DateField(
+          helper: 'The day you ate it.',
           key: const ValueKey('meals-log-day'),
           label: 'Day',
           value: DateTime.parse(day),
@@ -1356,6 +1371,7 @@ Future<void> openTargetForm(
               for (final k in figures) ...[
                 _gap(context),
                 HelpTextField(
+                  helper: 'Your daily goal.',
                   key: ValueKey('meals-target-$k'),
                   label: k == 'calories'
                       ? 'Calories (kcal)'
@@ -1426,6 +1442,7 @@ Future<String?> openNewPlan(
             _Redraw(setState, (s) => redraw = s),
             _notice(problem),
             OptionPicker<String>(
+              helper: 'The days you’re cooking for.',
               key: const ValueKey('meals-plan-week'),
               label: 'Which dates?',
               style: PickerStyle.radio,
@@ -1452,6 +1469,7 @@ Future<String?> openNewPlan(
             if (pick == 'custom') ...[
               _gap(context),
               DateField(
+                helper: 'The first day it covers.',
                 key: const ValueKey('meals-plan-from'),
                 label: 'From',
                 value: DateTime.parse(from),
@@ -1641,6 +1659,7 @@ Future<void> openSlot(
                         : 'Same for ${_weekday(weekdaysInPlan.first)}–'
                               '${_weekday(weekdaysInPlan.last)}',
                     switchKey: const ValueKey('meals-slot-weekdays'),
+                    note: 'One choice fills each of these days.',
                     value: weekdays,
                     onChanged: (v) => setState(() => weekdays = v),
                   ),
@@ -1764,6 +1783,7 @@ Future<void> openPlanDetails(
             children: [
               _Redraw(setState, (x) => redraw = x),
               HelpTextField(
+                helper: 'What you’ll see it as.',
                 key: const ValueKey('meals-plan-name'),
                 label: 'Name',
                 controller: name,
@@ -2043,6 +2063,7 @@ class _AddToListState extends State<_AddToList> {
           if (pick.isEmpty) ...[
             _gap(context),
             HelpTextField(
+              helper: 'What you’ll see it as, like "Weekly groceries".',
               key: const ValueKey('meals-add-new-name'),
               label: 'New list’s name',
               controller: newName,

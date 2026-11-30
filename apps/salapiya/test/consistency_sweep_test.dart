@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/design_system/kit/form_help.dart';
 import 'package:salapiya/app/overview_dashboard.dart' show OverviewTab;
 import 'package:salapiya/features/finance/presentation/money_screen.dart'
     show moneyTabs;
@@ -194,6 +195,10 @@ void main() {
   });
 
   group('source', () {
+    test('every form field has a helper line (§6, since 30 November)', () {
+      expect(fieldsWithoutHelp(), isEmpty);
+    });
+
     test(
       'real-use code takes sizes, spacing, radii and colors from tokens',
       () {
@@ -381,4 +386,170 @@ void main() {
       }, isEmpty);
     }, variant: TargetPlatformVariant.only(platform));
   }
+}
+
+/// Screens whose fields filter or search and save nothing, and Settings'
+/// switches: not forms, so no helper line (DESIGN_SYSTEM §6).
+const notForms = {
+  'lib/finance/forecast_page.dart',
+  'lib/finance/report_tab.dart',
+  'lib/finance/money_dashboard.dart',
+  'lib/finance/import_review.dart',
+  'lib/life/life_settings.dart',
+  'lib/life/reminders_tab.dart',
+  'lib/life/meals_tab.dart',
+  'lib/life/groceries_tab.dart',
+  'lib/profile/help_tab.dart',
+  'lib/profile/profile_demo.dart',
+  'lib/profile/profile_tab.dart',
+  'lib/profile/what_to_show.dart',
+  'lib/shared/shared_header.dart',
+  'lib/shared/group_notes_tab.dart',
+  'lib/app/history_page.dart',
+  'lib/finance/form_mechanics.dart',
+};
+
+/// Every form field in real-use code with no helper line (§6, since 30
+/// November 2026), as "file:line: label". A field passes its own helper, or
+/// goes through a form helper that falls back to `formHelp` with a key and
+/// label it knows. A call that forwards its key and label from its caller is
+/// checked at the caller.
+List<String> fieldsWithoutHelp() {
+  const fallback = {
+    'textInput',
+    'amountInput',
+    'pickInput',
+    'dateInput',
+    'accountInput',
+    'categoryInput',
+    'reasonInput',
+    'FinanceInput',
+    'TextSpec',
+    'AmountSpec',
+    'PickSpec',
+    'DateSpec',
+    'MonthSpec',
+    'TermSpec',
+    'TermsSpec',
+    'SwitchSpec',
+  };
+  const raw = {
+    'HelpTextField',
+    'AmountField',
+    'OptionPicker',
+    'DateField',
+    'MonthYearField',
+  };
+  final call = RegExp(
+    r'(?<![\w.])(' + [...fallback, ...raw].join('|') + r')(<[^>(]*>)?\(',
+  );
+  final literal = RegExp(r"^\s*'((?:[^'\\]|\\.)*)'");
+  final explicit = RegExp(r'\b(helper|help|helperText|note)\s*:');
+  final found = <String>[];
+  for (final f in realUseFiles()) {
+    final path = _path(f);
+    if (path.startsWith('lib/design_system/') || notForms.contains(path)) {
+      continue;
+    }
+    final source = f.readAsStringSync();
+    for (final m in call.allMatches(source)) {
+      final before = source.substring(m.start < 40 ? 0 : m.start - 40, m.start);
+      // A helper's own definition, not a field.
+      if (RegExp(r'(Widget|class|extends|ToolField|=>)\s*$').hasMatch(before) &&
+          !before.trimRight().endsWith('=>')) {
+        continue;
+      }
+      var depth = 1, i = m.end;
+      while (i < source.length && depth > 0) {
+        final c = source[i];
+        if (c == "'") {
+          i++;
+          while (i < source.length && source[i] != "'") {
+            if (source[i] == '\\') i++;
+            i++;
+          }
+        } else if (c == '(' || c == '[' || c == '{') {
+          depth++;
+        } else if (c == ')' || c == ']' || c == '}') {
+          depth--;
+        }
+        i++;
+      }
+      final body = source.substring(m.end, i - 1);
+      final trimmed = body.trimLeft();
+      if (trimmed.startsWith('super.') ||
+          trimmed.startsWith('this.') ||
+          trimmed.startsWith('{')) {
+        continue;
+      }
+      if (explicit.hasMatch(body)) continue;
+      // A switch arm matching a field type, a read-only fact, and the Month
+      // and Year halves of `MonthYearField` (its line sits under both).
+      if (trimmed.isEmpty ||
+          body.contains('final ') ||
+          body.contains('readOnly: true') ||
+          body.contains('chosenLine: false')) {
+        continue;
+      }
+      final name = m[1]!;
+      final line = source.substring(0, m.start).split('\n').length;
+      String? at(int n) {
+        // The n-th top-level positional argument, if it's a plain literal.
+        final args = <String>[];
+        var d = 0, start = 0;
+        for (var j = 0; j < body.length; j++) {
+          final c = body[j];
+          if (c == "'") {
+            j++;
+            while (j < body.length && body[j] != "'") {
+              if (body[j] == '\\') j++;
+              j++;
+            }
+          } else if ('([{'.contains(c)) {
+            d++;
+          } else if (')]}'.contains(c)) {
+            d--;
+          } else if (c == ',' && d == 0) {
+            args.add(body.substring(start, j));
+            start = j + 1;
+          }
+        }
+        args.add(body.substring(start));
+        if (n >= args.length) return null;
+        final lm = literal.firstMatch(args[n]);
+        if (lm == null || args[n].trim().length != lm[0]!.trim().length) {
+          return args[n].trim().isEmpty ? null : '\u0000';
+        }
+        return lm[1]!.contains(r'$') ? '\u0001' : lm[1];
+      }
+
+      if (raw.contains(name)) {
+        final label = RegExp(r"label:\s*'((?:[^'\\]|\\.)*)'").firstMatch(body);
+        found.add('$path:$line: $name ${label?[1] ?? '(no label)'}');
+        continue;
+      }
+      String? key, label;
+      switch (name) {
+        case 'reasonInput':
+          key = 'reason';
+          label = at(0) ?? 'Why you’re changing this';
+        case 'accountInput':
+          key = RegExp(r"key:\s*'([^']*)'").firstMatch(body)?[1] ?? 'account';
+          label = at(0);
+        default:
+          key = at(0);
+          label = at(1);
+      }
+      // Forwarded from a caller, which is checked where it's written.
+      if (key == '\u0000' || label == '\u0000') continue;
+      if (key == null ||
+          label == null ||
+          key == '\u0001' ||
+          label == '\u0001' ||
+          formHelp(key, label) == null) {
+        found.add('$path:$line: $name $key · $label');
+      }
+    }
+  }
+  return found;
 }

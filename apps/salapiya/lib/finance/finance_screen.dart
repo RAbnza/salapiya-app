@@ -16,12 +16,19 @@ import '../app/overview_data.dart'
         monthStart,
         overviewDebtProgress;
 import 'card_data.dart';
+import 'credit_data.dart';
+import 'months_offered.dart';
+import '../shared/group_plan_money.dart' show PlanMonth;
 import 'debt_data.dart' show debtPaymentRows;
 import 'form_mechanics.dart';
 import 'money_details.dart' show openMoneyRecord;
 import '../design_system/kit/kit.dart'
     show
+        formHelp,
+        AdaptiveRow,
+        MoneyAmount,
         AmountField,
+        BesideFields,
         AppIconButton,
         AppIconButtonVariant,
         CardLink,
@@ -247,6 +254,9 @@ Map<String, String> financeChoices(LocalSnapshot s, Set<String> types) => {
 /// Each form's title, where Money, Saved drafts and the pages open it.
 const formTitles = {
   'creditCard': 'Add a card',
+  // A pay-later account is a card underneath (16.7, R20); `payLater` opens
+  // Add a card's form as it.
+  'payLater': 'Add a pay-later account',
   'cardPayment': 'Log a card payment',
   'cardFee': 'Log a card fee',
   'cardInterest': 'Log card interest',
@@ -270,6 +280,10 @@ const formTitles = {
   'recurrenceUnlink': 'Remove a link',
   'fileDetach': 'Archive file link',
 };
+
+/// What `payLater` opens Add a card's form with: a pay-later account
+/// offering every quick choice of months until some are unticked.
+const payLaterInitial = {'cardKind': 'later', 'terms': '1,3,6,12,24'};
 
 /// The saved state's title, per form: the record in the past tense, as
 /// Money's forms say it (§7).
@@ -342,10 +356,28 @@ Map<String, String> detailsInitial(
   'date': civilToday(),
   for (final e in (recordLabels(s, kind, record) ?? const {}).entries)
     e.key: e.value.trim(),
+  if (kind == 'card' && isPayLater(cardRecord(s, record))) 'cardKind': 'later',
 };
 
+/// A card's or a pay-later account's months offered and bill day (16.7,
+/// R20): in Add a pay-later account and in Edit details.
+const creditTermInputs = [
+  FinanceInput(
+    'terms',
+    'Months it offers',
+    help:
+        'Untick the ones it doesn’t offer, or add another with Custom. Each '
+        'purchase on it picks one of these.',
+  ),
+  FinanceInput(
+    'billDay',
+    'Bills due on day',
+    help: 'The day of the month. Leave it blank if it changes.',
+  ),
+];
+
 /// The Edit details form: only the labels this kind of record has.
-List<FinanceInput> detailsInputs(String kind) => [
+List<FinanceInput> detailsInputs(String kind, {bool later = false}) => [
   FinanceInput('name', switch (kind) {
     'debt' => 'Debt name',
     'card' => 'Card name',
@@ -361,7 +393,10 @@ List<FinanceInput> detailsInputs(String kind) => [
       options: debtTypeLabels,
     ),
   ],
-  if (kind == 'card') const FinanceInput('issuer', 'Issuer', required: true),
+  if (kind == 'card') ...[
+    FinanceInput('issuer', later ? 'Provider' : 'Issuer', required: true),
+    ...creditTermInputs,
+  ],
   if (kind == 'account') const FinanceInput('institution', 'Bank or provider'),
   if (kind != 'category') const FinanceInput('notes', 'Notes', lines: 3),
   const FinanceInput(
@@ -376,8 +411,9 @@ List<FinanceInput> financeInputs(
   String op, {
   bool editing = false,
   String recordKind = '',
+  bool later = false,
 }) {
-  if (op == 'recordDetails') return detailsInputs(recordKind);
+  if (op == 'recordDetails') return detailsInputs(recordKind, later: later);
   FinanceInput ref(
     String key,
     String label,
@@ -977,6 +1013,30 @@ List<FinanceInput> financeInputs(
       const FinanceInput('reason', 'What your lender said'),
       lenderConfirmed,
     ],
+    'creditCard' when later => [
+      const FinanceInput(
+        'issuer',
+        'Provider',
+        required: true,
+        help: 'Pick it, or Another provider… to type its name.',
+      ),
+      const FinanceInput(
+        'limit',
+        'Credit limit',
+        money: true,
+        help: 'Leave this blank if you don’t know it.',
+      ),
+      ...creditTermInputs,
+      const FinanceInput(
+        'amount',
+        'What you owe on it now',
+        value: '0.00',
+        required: true,
+        money: true,
+        signed: true,
+        help: 'Everything still to pay on it today, or 0.00.',
+      ),
+    ],
     'creditCard' => [
       const FinanceInput('issuer', 'Card issuer', required: true),
       const FinanceInput(
@@ -1135,17 +1195,21 @@ List<FinanceInput> financeInputs(
       switch (op) {
         'debtImport' => 'Debt name',
         'borrowing' => 'Loan name',
+        'creditCard' when later => 'Name',
         'creditCard' => 'Card name',
         'budget' || 'budgetSeries' => 'Budget name',
         'savingsGoal' => 'Goal name',
         'recurrence' => 'Name',
         _ => 'Description',
       },
-      required: namedForms.contains(op),
+      required: namedForms.contains(op) && !later,
       more:
+          later ||
           const {'debtClassification', 'debtPayoff'}.contains(op) ||
           (!debtOp && !namedForms.contains(op)),
-      help: !debtOp && !namedForms.contains(op)
+      help: later
+          ? 'Leave this blank to use the provider’s name. A second account with the same provider needs its own.'
+          : !debtOp && !namedForms.contains(op)
           ? 'Leave this blank to name it for you.'
           : null,
     ),
@@ -1243,6 +1307,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         : financeType(widget.replacing!),
     editing: widget.replacing != null,
     recordKind: widget.initial['recordKind'] ?? '',
+    later:
+        widget.initial['cardKind'] == 'later' ||
+        widget.replacing?.values['cardKind'] == 'later',
   );
   @override
   late final values = {
@@ -1682,8 +1749,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'frequency' when inputs.any((i) => i.key == 'payBack') =>
         values['payBack'] == 'several',
       'firstDue' => (values['frequency'] ?? '').isNotEmpty,
-      'installmentCount' ||
-      'splitMode' =>
+      'installmentCount' || 'splitMode' =>
         (values['frequency'] ?? '').isNotEmpty && !oneSchedulePayment,
       // Shown under the account it's about, once the rules ask.
       'acknowledge' => false,
@@ -1914,6 +1980,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   /// Fields that take one kind of value, besides dates and money.
   static const wholeNumberKeys = {
+    'billDay',
     'installmentCount',
     'intervalDays',
     'interval',
@@ -2270,6 +2337,132 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     setState(() {});
   }
 
+  /// The months an account offers (16.7, picked 29 November): a toggle per
+  /// length, and Custom for another (`MonthsOffered`; my review, 1 December:
+  /// Custom is set up here, a purchase only picks one of these).
+  Widget termsInput(FinanceInput input) {
+    List<int> chosen;
+    try {
+      chosen = parseTerms(answer('terms')) ?? const [];
+    } on FormatException {
+      chosen = const [];
+    }
+    return Padding(
+      key: anchor('terms'),
+      padding: gapAbove(),
+      child: MonthsOffered(
+        keyPrefix: 'native-term',
+        label: input.label,
+        chosen: chosen,
+        helper: input.help,
+        errorText: problemFor('terms'),
+        onChanged: (next) => setState(() => changed('terms', writeTerms(next))),
+      ),
+    );
+  }
+
+  /// Pay ‹month› (16.7, picked 29 November): the month's payments folded
+  /// under the amount, so the total can be checked against the provider's.
+  Widget monthItems() {
+    final month = PlanMonth.parse(values['month'] ?? '');
+    final account = creditAccounts(c.snapshot, civilToday())
+        .where((a) => a.card.id == values['card'] || a.id == values['card'])
+        .firstOrNull;
+    final m = month == null ? null : account?.at(month);
+    if (m == null || account == null) return const SizedBox.shrink();
+    final shown = c.amountsHidden ? null : c.amount;
+    final name = monthName(m.month, civilToday());
+    final lines = [
+      for (final st in m.statements)
+        ('Statement due ${civilLabel(st.due)}', 'Still due', st.stillDue),
+      for (final i in m.items)
+        (
+          i.title,
+          '${i.number} of ${i.term}${m.byStatement ? ' · on the statement' : ''}',
+          i.amount,
+        ),
+    ];
+    final text = Theme.of(context).textTheme;
+    final cc = CraftTheme.of(context);
+    return Padding(
+      key: const ValueKey('native-month-items'),
+      padding: gapAbove(),
+      child: FormMoreDetails(
+        label: m.byStatement
+            ? '$name’s statement'
+            : '$name’s ${m.items.length} ${m.items.length == 1 ? 'item' : 'items'}',
+        children: [
+          for (final (title, detail, amount) in lines)
+            AdaptiveRow(
+              title: title,
+              subtitle: detail,
+              trailing: MoneyAmount(shown?.call(amount)),
+            ),
+          if (m.paid > BigInt.zero)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                c.amountsHidden
+                    ? 'Part of it is paid already.'
+                    : '${c.amount(m.paid)} of ${c.amount(m.total)} is paid already.',
+                style: text.bodySmall?.copyWith(color: cc.secondary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Whether a pay-later account's provider is typed after Another provider….
+  bool otherProvider = false;
+
+  /// A pay-later account's provider (my review, 1 December: a dropdown, not
+  /// chips): the usual ones, then Another provider…, which opens a field for
+  /// its name. One anchor: the dropdown's, or the name's once it shows.
+  Widget providerInput(FinanceInput input) {
+    final now = answer('issuer');
+    final listed = payLaterProviders.contains(now);
+    final other = otherProvider || (now.isNotEmpty && !listed);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          key: other ? null : anchor('issuer'),
+          padding: gapAbove(),
+          child: OptionPicker<String>(
+            key: const ValueKey('native-provider'),
+            label: input.label,
+            style: PickerStyle.dropdown,
+            required: input.required,
+            helper:
+                input.help ?? 'Pick it, or Another provider… to type its name.',
+            errorText: other ? null : problemFor('issuer'),
+            value: other ? 'other' : (listed ? now : null),
+            options: [
+              for (final p in payLaterProviders)
+                PickerOption(value: p, label: p),
+              const PickerOption(value: 'other', label: 'Another provider…'),
+            ],
+            onChanged: (v) => setState(() {
+              otherProvider = v == 'other';
+              final name = otherProvider ? (listed ? '' : now) : v;
+              controllerFor('issuer').text = name;
+              changed('issuer', name);
+            }),
+          ),
+        ),
+        if (other)
+          textInput(
+            'issuer',
+            'Provider’s name',
+            required: input.required,
+            helper: 'As it shows in its app.',
+          ),
+      ],
+    );
+  }
+
   /// One toggle per weekday, stored as ISO numbers, Monday first.
   Widget weekdayInput() {
     const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -2284,6 +2477,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         children: [
           Text('On these days', style: text.labelMedium),
           const SizedBox(height: Space.xs),
+          if (problem == null) ...[
+            Text(
+              formHelp('weekdays', 'On these days')!,
+              style: text.bodySmall?.copyWith(
+                color: CraftTheme.of(context).secondary,
+              ),
+            ),
+            const SizedBox(height: Space.xs),
+          ],
           Wrap(
             spacing: Space.xs,
             runSpacing: Space.xs,
@@ -2324,6 +2526,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final key = input.key, label = input.label;
     if (key == 'acknowledge') return consentInput();
     if (key == 'weekdays') return weekdayInput();
+    if (key == 'terms') return termsInput(input);
+    if (key == 'issuer' && values['cardKind'] == 'later') {
+      return providerInput(input);
+    }
     if (key == 'from' && recordType == 'budgetSeries') {
       final choices = fromChoices;
       // A new pattern leaves only the next period to choose.
@@ -2432,6 +2638,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ]),
       for (final input in shown.where((i) => !i.more)) ...[
         fieldFor(input),
+        if (input.key == 'amount' &&
+            recordType == 'cardPayment' &&
+            (values['month'] ?? '').isNotEmpty)
+          monthItems(),
         if (input.key == 'end' && firstPeriod != null)
           Padding(
             key: const ValueKey('native-first-period'),
@@ -2514,7 +2724,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         Padding(
           padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: OptionPicker<String>(
@@ -2546,20 +2756,22 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                   ]),
                 ),
               ),
-              AppIconButton(
-                icon: Icons.close,
-                tooltip: 'Remove this due date',
-                variant: AppIconButtonVariant.destructive,
-                onPressed: () {
-                  final next = [
-                    for (final (n, row) in extras.indexed)
-                      if (n != i) row,
-                  ];
-                  for (final (n, row) in next.indexed) {
-                    controllerFor('extra-$n').text = row.$2;
-                  }
-                  setExtraRows(next);
-                },
+              BesideFields(
+                child: AppIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Remove this due date',
+                  variant: AppIconButtonVariant.destructive,
+                  onPressed: () {
+                    final next = [
+                      for (final (n, row) in extras.indexed)
+                        if (n != i) row,
+                    ];
+                    for (final (n, row) in next.indexed) {
+                      controllerFor('extra-$n').text = row.$2;
+                    }
+                    setExtraRows(next);
+                  },
+                ),
               ),
             ],
           ),
@@ -2636,6 +2848,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         key: anchor('certainty'),
         padding: gapAbove(info: true),
         child: OptionPicker<String>(
+          helper: 'Pick the first only if your lender confirmed it.',
           key: const ValueKey('native-select-certainty'),
           label: 'What does this payment cover?',
           style: PickerStyle.radio,
@@ -2991,6 +3204,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'date': civilToday(),
         for (final key in recordDetailKeys[values['recordKind']] ?? const [])
           key: answer(key),
+        for (final key in optionalDetailKeys[values['recordKind']] ?? const [])
+          key: answer(key),
         if (answer('reason').isNotEmpty) 'reason': answer('reason'),
       };
     }
@@ -3005,6 +3220,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (widget.replacing == null && answer('name').isEmpty) {
       final name = automaticName;
       if (name != null) v['name'] = name;
+    }
+    if (recordType == 'creditCard' &&
+        values['cardKind'] == 'later' &&
+        answer('name').isEmpty) {
+      v['name'] = answer('issuer');
     }
     if (widget.replacing == null &&
         answer('reference').isEmpty &&

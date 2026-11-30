@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../app/overview_cards.dart' show duePill;
 import '../design_system/kit/kit.dart';
+import '../finance/credit_data.dart' show payLaterProviders;
+import '../finance/debt_cards.dart' show civilDay;
 import '../design_system/theme.dart';
 import '../life/groceries_data.dart' show priceCentavos;
 import '../lists/list_model.dart';
-import '../local/finance_domain.dart' show LocalRuleException, sumMinor;
+import '../local/finance_domain.dart'
+    show DebtDueStatus, LocalRuleException, debtDueStatus, phpDecimal, sumMinor;
 import 'group_formulas.dart';
 import 'group_plan_data.dart';
 import 'group_plan_money.dart';
@@ -72,10 +76,14 @@ class PlanMoney {
     };
     // Tagged expenses: a ticked month's is counted by its account, so it's
     // left out of Cash; the rest are spent in cash in their month.
+    // An account merged into another (16.7) is archived with its ticks,
+    // which still say their expenses are counted by an account.
     final ticked = {
-      for (final a in all)
-        for (final t in a.ticks.values)
-          if ((t.fields['bill'] ?? '').isNotEmpty) t.fields['bill']!,
+      for (final d in tools.docs('groupPlanAccount', archived: true))
+        if (d.fields['plan'] == plan.id)
+          for (final t in tools.items(d.id))
+            if (!t.deleted && (t.fields['bill'] ?? '').isNotEmpty)
+              t.fields['bill']!,
     };
     final bills = <({String id, String name, PlanMonth month, BigInt amount})>[
       for (final id in figures?.spentBills ?? const <String>[])
@@ -107,7 +115,11 @@ class PlanMoney {
 
     for (final s in group.settlements.values) {
       if (s['plan'] != plan.id || s['state'] != 'confirmed') continue;
-      log(s['sender'] as String, s['date'] as String? ?? '', sharedMinor(s['amount']));
+      log(
+        s['sender'] as String,
+        s['date'] as String? ?? '',
+        sharedMinor(s['amount']),
+      );
     }
     for (final d in tools.docs('groupPlanOwn', archived: true)) {
       if (d.fields['plan'] != plan.id) continue;
@@ -319,6 +331,7 @@ class PlanAccountsCard extends StatelessWidget {
                 ? 'Not set up yet'
                 : '${loan.months} months from ${loan.first.label}')
           : '${m.itemsOn(a)} ${m.itemsOn(a) == 1 ? 'item' : 'items'}';
+      // Late by its bill day (16.7 review), not only once the month is over.
       final late = [
         for (final x in m.monthsOf(a))
           if (x < now && !a.paid(x)) x,
@@ -327,6 +340,11 @@ class PlanAccountsCard extends StatelessWidget {
         if (late.isNotEmpty)
           '${late.length} earlier ${late.length == 1 ? 'month' : 'months'} not ticked',
       ];
+      final dueNow = due > BigInt.zero && !a.paid(now) ? a.dueOn(now) : null;
+      final dueLine = dueNow == null
+          ? null
+          : '${now.label.substring(0, 3)} · due ${civilDay(dueNow)}';
+      final dueStatus = dueNow == null ? null : debtDueStatus(dueNow, s.today);
       void open() => showAccountMonths(context, flows, m, a);
       return AppTableRow(
         id: 'account-${a.id}',
@@ -357,7 +375,18 @@ class PlanAccountsCard extends StatelessWidget {
             ],
           ),
           Text(m.holder(a), style: text.bodyMedium),
-          Text(detail, style: text.bodySmall?.copyWith(color: c.secondary)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(detail, style: text.bodySmall?.copyWith(color: c.secondary)),
+              if (dueLine != null) Text(dueLine, style: text.bodySmall),
+              if (dueStatus != null) ...[
+                const SizedBox(height: Space.xxs),
+                duePill(dueStatus),
+              ],
+            ],
+          ),
         ],
         narrow: CheckRow(
           key: ValueKey('plan-account-${a.id}'),
@@ -374,6 +403,9 @@ class PlanAccountsCard extends StatelessWidget {
           subtitle: detailLine([
             if (m.holder(a).isNotEmpty) m.holder(a),
             detail,
+            ?dueLine,
+            if (dueStatus != null && dueStatus != DebtDueStatus.upcoming)
+              dueStatus.label,
             ...notes,
           ]),
           trailing: MoneyAmount(shown(due)),
@@ -468,6 +500,20 @@ class PlanAccountsCard extends StatelessWidget {
                 style: text.bodySmall?.copyWith(color: c.secondary),
               ),
             ),
+          // Per-term accounts that look like one (16.7, picked 29 November).
+          if (edit)
+            for (final g in mergeGroups(m)) ...[
+              const SizedBox(height: Space.sm),
+              InlineNotice(
+                key: ValueKey('plan-merge-${g.first.id}'),
+                '${_names([for (final a in g) m.title(a)])} look like one account.',
+                action: AppButton.secondary(
+                  'Merge',
+                  key: ValueKey('plan-merge-open-${g.first.id}'),
+                  onPressed: () => mergeForm(context, flows, m, g),
+                ),
+              ),
+            ],
           if (edit) ...[
             const SizedBox(height: Space.sm),
             AppButton.secondary(
@@ -506,23 +552,47 @@ Future<void> accountForm(
   context,
   title: a == null ? 'Add an account' : 'Edit account',
   saveLabel: a == null ? 'Add account' : 'Save account',
-  values: {'type': a?.type.name ?? AccountType.later.name, ...?a?.doc.fields},
+  values: {
+    'type': a?.type.name ?? AccountType.later.name,
+    if (a == null) 'terms': '1,3,6,12,24',
+    ...?a?.doc.fields,
+  },
   fields: [
     PickSpec('type', 'Type', {
       for (final t in AccountType.accounts) t.name: t.label,
     }),
-    const TextSpec(
+    TextSpec(
       'name',
       'Provider',
       required: true,
-      hint: 'Example: SPayLater 12 months',
+      hint: 'Example: SPayLater',
+      // The same providers as Add a pay-later account, in a dropdown (my
+      // review, 1 December), for a Buy now, pay later account.
+      suggestions: (v) =>
+          v['type'] == AccountType.later.name ? payLaterProviders : const [],
     ),
     PickSpec('holder', 'Who holds it', planPeople(flows, 'Nobody yet')),
-    const TermSpec(
-      'months',
-      'Months for its items',
-      helper: 'Optional. Filled in for each item on it; an item can differ.',
+    // When in the month it's due (16.7 review): SPayLater on the 5th.
+    const TextSpec(
+      'billDay',
+      'Bills due on day',
+      hint: 'Example: 5',
+      helper: 'The day of the month. Leave it blank if it changes.',
     ),
+    // Set up once with the months it offers; each item picks its own
+    // (16.7, picked 29 November).
+    const TermsSpec(
+      'terms',
+      'Months it offers',
+      helper: 'Each item on it picks one. Custom adds another length.',
+    ),
+    // An account from before keeps its months as its items' default.
+    if (a?.months != null)
+      const TermSpec(
+        'months',
+        'Months for its items',
+        helper: 'From before months were picked per item. Empty it, or merge.',
+      ),
     const AmountSpec(
       'budget',
       'Budget',
@@ -530,9 +600,16 @@ Future<void> accountForm(
     ),
   ],
   onSave: (v) async {
+    final day = (v['billDay'] ?? '').trim();
+    final n = int.tryParse(day);
+    if (day.isNotEmpty && (n == null || n < 1 || n > 31 || '$n' != day)) {
+      throw const LocalRuleException(
+        'Enter a day from 1 to 31, or leave it blank.',
+      );
+    }
     await flows.tools.saveList(
       'groupPlanAccount',
-      accountFields({...v, 'plan': m.plan.id}),
+      accountFields({...v, 'billDay': day, 'plan': m.plan.id}),
       was: a?.doc,
     );
   },
@@ -718,8 +795,11 @@ Future<void> showAccountMonths(
                     checkLabel: '${x.label} paid',
                     subtitle: detailLine([
                       monthNumber(x, m.start),
+                      if (!fresh.loan) 'due ${civilDay(fresh.dueOn(x))}',
                       if (fresh.paid(x)) 'Paid',
-                      if (!fresh.paid(x) && x < m.today) 'Not ticked',
+                      if (!fresh.paid(x) &&
+                          fresh.dueOn(x).compareTo(s.today) < 0)
+                        'Not ticked',
                       if (fresh.bill(x).isNotEmpty) 'added as spent',
                     ]),
                     trailing: MoneyAmount(
@@ -731,6 +811,21 @@ Future<void> showAccountMonths(
                   ),
               ],
             ),
+          if (flows.rights.admin &&
+              !m.plan.archived &&
+              mergeable(m, fresh).isNotEmpty) ...[
+            const SizedBox(height: Space.sm),
+            AppButton.secondary(
+              'Merge with another account',
+              key: const ValueKey('plan-account-merge'),
+              icon: Icons.merge_type,
+              expand: true,
+              onPressed: () {
+                Navigator.of(context).pop();
+                mergeForm(context, flows, m, [fresh], pick: true);
+              },
+            ),
+          ],
           if (flows.rights.admin && !m.plan.archived) ...[
             const SizedBox(height: Space.sm),
             AppButton.secondary(
@@ -753,6 +848,166 @@ Future<void> showAccountMonths(
   primary: null,
   secondary: const ModalAction.cancel(label: 'Close'),
 );
+
+String _names(List<String> names) => names.length < 2
+    ? names.join()
+    : '${names.take(names.length - 1).join(', ')} and ${names.last}';
+
+/// Accounts that look like one (16.7, Merge): the same holder and type, and
+/// the same provider once their months are left off ("SPayLater 3 months",
+/// "SPayLater 12 months"). Loans don't merge.
+List<List<PlanAccount>> mergeGroups(PlanMoney m) {
+  final groups = <String, List<PlanAccount>>{};
+  for (final a in m.paying) {
+    final base = accountBase(m.title(a)).toLowerCase();
+    if (base.isEmpty) continue;
+    (groups['${a.type.name}|${a.holder}|$base'] ??= []).add(a);
+  }
+  return [
+    for (final g in groups.values)
+      if (g.length > 1) g,
+  ];
+}
+
+/// What [a] can merge with: another account of the same holder and type.
+List<PlanAccount> mergeable(PlanMoney m, PlanAccount a) => [
+  for (final b in m.paying)
+    if (b.id != a.id && b.type == a.type && b.holder == a.holder) b,
+];
+
+/// Merge (16.7, picked 29 November): one account kept under the name
+/// typed, offering the months typed; the others' items move to it with their
+/// own months, their ticked months with them, and they're archived, so the
+/// report adds up the same. With [pick], the first account is merged with
+/// one chosen in the form.
+Future<void> mergeForm(
+  BuildContext context,
+  GroupToolFlows flows,
+  PlanMoney m,
+  List<PlanAccount> group, {
+  bool pick = false,
+}) {
+  final first = group.first;
+  final others = pick ? mergeable(m, first) : group.skip(1).toList();
+  List<PlanAccount> chosen(Map<String, String> v) => pick
+      ? [first, ?others.where((b) => b.id == v['with']).firstOrNull]
+      : group;
+  String months(List<PlanAccount> g) => ({
+    for (final a in g) ...?a.terms,
+    for (final a in g) ?a.months,
+  }.toList()..sort()).join(',');
+  return showToolForm(
+    context,
+    title: 'Merge accounts',
+    saveLabel: 'Merge accounts',
+    values: {
+      'name': accountBase(m.title(first)),
+      if (pick) 'with': others.first.id,
+      'terms': months(pick ? [first, others.first] : group),
+    },
+    fields: [
+      if (pick)
+        PickSpec('with', 'Merge with', {
+          for (final b in others) b.id: m.title(b),
+        }),
+      const TextSpec('name', 'Keep as', required: true),
+      const TermsSpec(
+        'terms',
+        'Months it offers',
+        helper: 'Each item keeps its own months.',
+      ),
+      LiveSpec(watch: const [], (v) {
+        final g = chosen(v);
+        final rest = g.skip(1).map((b) => b.id).toSet();
+        final items = m.items.where((i) => rest.contains(i.account)).length;
+        final ticked = [
+          for (final b in g.skip(1))
+            for (final t in b.ticks.values)
+              if (t.done) t,
+        ].length;
+        return '${m.title(g.first)} stays. Moves ${g.length - 1 == 1 ? 'one account’s' : '${g.length - 1} accounts’'} $items ${items == 1 ? 'item' : 'items'} and $ticked ticked ${ticked == 1 ? 'month' : 'months'}. The report stays the same.';
+      }),
+    ],
+    // A refusal shows in the form, so nothing closes on it.
+    onSave: (v) => mergeAccounts(
+      flows.tools,
+      m,
+      chosen(v),
+      name: v['name']!.trim(),
+      terms: v['terms'] ?? '',
+    ),
+  );
+}
+
+/// Merges [accounts] into the first (16.7): every write is one an admin
+/// makes anyway, so a merge that stops halfway leaves accounts that still
+/// work, and merging again finishes it. Refused while a month is ticked Paid
+/// on one and not on another: one month can't be both.
+Future<void> mergeAccounts(
+  GroupToolsSource tools,
+  PlanMoney m,
+  List<PlanAccount> accounts, {
+  required String name,
+  required String terms,
+}) async {
+  if (accounts.length < 2) return;
+  final keep = accounts.first, rest = accounts.skip(1).toList();
+  if (rest.any((b) => b.type != keep.type || b.holder != keep.holder)) {
+    throw const LocalRuleException(
+      'Only accounts of the same kind, held by the same person, merge.',
+    );
+  }
+  final months = {for (final a in accounts) ...a.ticks.keys};
+  for (final mo in months) {
+    final states = {
+      for (final a in accounts)
+        if (a.ticks[mo] case final t?) t.done,
+    };
+    if (states.length > 1) {
+      throw LocalRuleException(
+        '${mo.label} is ticked Paid on one of these accounts and not on another. Tick or untick it on each first.',
+      );
+    }
+  }
+  final taken = {...keep.ticks.keys};
+  for (final b in rest) {
+    // Each item keeps its own months; only the account it's on changes.
+    for (final i in m.items.where((i) => i.account == b.id)) {
+      await tools.saveItem(
+        i.item.listId,
+        thingFields({...i.f, 'account': keep.id}),
+        was: i.item,
+      );
+    }
+    for (final e in b.ticks.entries) {
+      if (!taken.add(e.key)) continue;
+      final bill = e.value.fields['bill'] ?? '';
+      await tools.tickMonth(
+        tools.doc(keep.id) ?? keep.doc,
+        e.value.fields['month']!,
+        paid: e.value.done,
+        bill: bill.isEmpty ? null : bill,
+      );
+    }
+  }
+  final budgets = [for (final a in accounts) ?a.budget];
+  await tools.saveList(
+    'groupPlanAccount',
+    accountFields({
+      ...keep.doc.fields,
+      'name': name,
+      'terms': terms,
+      'months': '',
+      'budget': budgets.isEmpty ? '' : phpDecimal(sumMinor(budgets)),
+    }),
+    was: tools.doc(keep.id) ?? keep.doc,
+  );
+  // Archived, not deleted: their ticks still say which expenses an account
+  // counts, so Cash doesn't count them again.
+  for (final b in rest) {
+    await tools.archive(tools.doc(b.id) ?? b.doc, true);
+  }
+}
 
 /// Ticks a month Paid or not (R17). Ticking it Paid asks whether to add it
 /// as spent from the plan too: one expense paid by a keeper, so Who keeps
@@ -891,8 +1146,7 @@ class _PlanBudgetsCardState extends State<PlanBudgetsCard> {
     void open(BudgetLine l) {
       if (!edit) return;
       if (view == BudgetView.line) {
-        if (m.plan.lines.where((x) => x.id == l.id).firstOrNull
-            case final x?) {
+        if (m.plan.lines.where((x) => x.id == l.id).firstOrNull case final x?) {
           flows.line(context, m.plan, line: x);
         }
       } else if (view == BudgetView.person) {
@@ -990,8 +1244,7 @@ class _PlanBudgetsCardState extends State<PlanBudgetsCard> {
         BudgetView.account =>
           'What’s been put on each, at the chosen items’ prices',
         BudgetView.person => 'Everyone’s items, and each person’s own',
-        BudgetView.line =>
-          'Planned spending against the chosen items’ prices',
+        BudgetView.line => 'Planned spending against the chosen items’ prices',
       },
       stackBelow: rowBase * 2,
       trailing: MiniSegmented<BudgetView>(

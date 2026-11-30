@@ -580,6 +580,7 @@ class _ItemFormState extends State<_ItemForm> {
           SizedBox(height: CompactForm.fieldGap(context)),
         ],
         HelpTextField(
+          helper: 'What to buy.',
           key: const ValueKey('grocery-item-name'),
           label: 'Name',
           required: true,
@@ -659,6 +660,7 @@ class _ItemFormState extends State<_ItemForm> {
             ],
             SizedBox(height: CompactForm.fieldGap(context)),
             HelpTextField(
+              helper: 'Optional. A brand or size, say.',
               key: const ValueKey('grocery-item-notes'),
               label: 'Note',
               controller: notes,
@@ -791,6 +793,7 @@ class _ListFormState extends State<_ListForm> {
           SizedBox(height: CompactForm.fieldGap(context)),
         ],
         HelpTextField(
+          helper: 'What you’ll see it as, like "Weekly groceries".',
           key: const ValueKey('grocery-list-name'),
           label: 'Name',
           required: true,
@@ -804,6 +807,7 @@ class _ListFormState extends State<_ListForm> {
           children: [
             SizedBox(height: CompactForm.fieldGap(context)),
             HelpTextField(
+              helper: 'Optional. Where you shop.',
               key: const ValueKey('grocery-list-store'),
               label: 'Store',
               controller: store,
@@ -827,6 +831,7 @@ class _ListFormState extends State<_ListForm> {
             if (l != null) ...[
               SizedBox(height: CompactForm.fieldGap(context)),
               HelpTextField(
+                helper: 'Optional. Anything you want to remember about it.',
                 key: const ValueKey('grocery-list-notes'),
                 label: 'Notes',
                 controller: notes,
@@ -838,6 +843,7 @@ class _ListFormState extends State<_ListForm> {
         if (l == null) ...[
           SizedBox(height: CompactForm.groupGap(context)),
           OptionPicker<StartWith>(
+            helper: 'An empty list, or one filled from your usual items.',
             key: const ValueKey('grocery-start-with'),
             label: 'Start with',
             style: PickerStyle.radio,
@@ -1120,6 +1126,7 @@ Future<void> openAddToGroceries(
     body: StatefulBuilder(
       builder: (context, setSheet) => CompactForm(
         child: HelpTextField(
+          helper: 'What to buy.',
           key: const ValueKey('add-to-groceries-field'),
           label: next == null
               ? 'Makes a list called Groceries.'

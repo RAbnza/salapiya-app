@@ -551,7 +551,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             formula:
                 'Every debt’s balance through today, added up; cards are separate',
             words: 'each debt’s balance',
-            why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Card debt is on Cards, not here.',
+            why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
             total: owed.last.$2,
             before: owed[owed.length - 2].$2,
             since: _dayMonth(owed[owed.length - 2].$1),
@@ -818,8 +818,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         AccountMiniCard(
           key: const ValueKey('overview-card-debt'),
           icon: Icons.credit_card_outlined,
-          name: 'Card debt',
-          kind: 'Credit cards',
+          name: 'Credit debt',
+          kind: 'Cards and pay later',
           balance: amount(source.cards!.$1),
           caption:
               'Available credit ${amount(source.cards!.$2)}, not money you have',
@@ -876,7 +876,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       chosen: [
         ('Everyday spending', true),
         ('Debts and loans', starting.debtStep),
-        ('Credit cards', show == null || show.contains('Cards')),
+        ('Credit & Installments', show == null || show.contains('Cards')),
         ('Bills shared with others', show == null || show.contains('groups')),
         ('Tasks and calendar', life.tabShown('Tasks')),
       ],

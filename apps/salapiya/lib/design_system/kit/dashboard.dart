@@ -54,6 +54,49 @@ class TouchArea extends StatelessWidget {
         );
 }
 
+/// An amount with a small link under it, at a row's end (16.7 review): on a
+/// phone the link's 48 touch area leaves spare height below its words, so
+/// the same height goes above the amount and the pair sits centred on the
+/// row, not high. [between] goes under the amount (a pill, say).
+class AmountWithLink extends StatelessWidget {
+  const AmountWithLink({
+    super.key,
+    required this.amount,
+    required this.link,
+    this.between,
+  });
+  final Widget amount, link;
+  final Widget? between;
+  @override
+  Widget build(BuildContext context) {
+    var spare = 0.0;
+    if (!isDesktop(context)) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: 'Log',
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      spare = (Space.target - painter.height - Space.xs * 2) / 2;
+      painter.dispose();
+      if (spare < 0) spare = 0;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(height: spare),
+        amount,
+        ?between,
+        link,
+      ],
+    );
+  }
+}
+
 /// A switch at the compact scale: 20 tall on Windows and 24 on Android, in
 /// step with the fields and buttons around it. On Android it keeps a 48 hit
 /// area. Give it a [label] when no text beside it says what it does.
@@ -676,9 +719,8 @@ class KpiTile extends StatelessWidget with PairCard {
               // Measured as if every tile had the chevron and the ⓘ, so all
               // tiles in the set reserve the same height.
               final mark =
-                  Theme.of(context).iconButtonTheme.style?.iconSize?.resolve(
-                    const {},
-                  ) ??
+                  Theme.of(context).iconButtonTheme.style?.iconSize
+                      ?.resolve(const {}) ??
                   Space.lg + Space.sm;
               final width =
                   box.maxWidth -

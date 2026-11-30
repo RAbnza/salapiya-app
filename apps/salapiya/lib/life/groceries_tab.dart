@@ -138,10 +138,8 @@ class _AddItemFieldState extends State<_AddItemField> {
 
   @override
   Widget build(BuildContext context) => CompactForm(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(child: field()),
+    child: field(
+      beside: [
         const SizedBox(width: Space.sm),
         if (isDesktop(context))
           AppButton.secondary(
@@ -160,7 +158,7 @@ class _AddItemFieldState extends State<_AddItemField> {
     ),
   );
 
-  Widget field() => HelpTextField(
+  Widget field({List<Widget> beside = const []}) => HelpTextField(
     key: const ValueKey('grocery-add-item'),
     label: widget.label,
     controller: text,
@@ -176,6 +174,7 @@ class _AddItemFieldState extends State<_AddItemField> {
       tooltip: 'Add',
       onPressed: add,
     ),
+    beside: beside,
   );
 }
 

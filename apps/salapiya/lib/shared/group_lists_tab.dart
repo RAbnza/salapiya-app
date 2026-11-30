@@ -662,7 +662,8 @@ class _AddThingState extends State<_AddThing> {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final flows = widget.flows;
-    final nameField = HelpTextField(
+    HelpTextField nameField({List<Widget> beside = const []}) => HelpTextField(
+      helper: 'What it is.',
       key: const ValueKey('thing-add-name'),
       label: 'Item',
       required: true,
@@ -671,6 +672,7 @@ class _AddThingState extends State<_AddThing> {
       hintText: 'Example: refrigerator',
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => add(),
+      beside: beside,
     );
     final note = error == null
         ? null
@@ -682,10 +684,8 @@ class _AddThingState extends State<_AddThing> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(child: nameField),
+          nameField(
+            beside: [
               const SizedBox(width: Space.xs),
               AppIconButton(
                 key: const ValueKey('thing-add'),
@@ -710,13 +710,14 @@ class _AddThingState extends State<_AddThing> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(flex: 4, child: nameField),
+            Expanded(flex: 4, child: nameField()),
             const SizedBox(width: Space.sm),
             Expanded(
               flex: 2,
               child: HelpTextField(
+                helper: 'Optional. How many.',
                 key: const ValueKey('thing-add-amount'),
                 label: 'Amount',
                 controller: amount,
@@ -730,6 +731,7 @@ class _AddThingState extends State<_AddThing> {
             Expanded(
               flex: 3,
               child: OptionPicker<String>(
+                helper: 'High ones show first.',
                 key: const ValueKey('thing-add-priority'),
                 label: 'Priority',
                 style: PickerStyle.dropdown,
@@ -746,6 +748,7 @@ class _AddThingState extends State<_AddThing> {
             Expanded(
               flex: 3,
               child: HelpTextField(
+                helper: 'Optional. About how much for one, an estimate.',
                 key: const ValueKey('thing-add-price'),
                 label: 'Estimated price',
                 controller: price,
@@ -772,11 +775,13 @@ class _AddThingState extends State<_AddThing> {
               ),
             ),
             const SizedBox(width: Space.sm),
-            AppButton(
-              'Add',
-              key: const ValueKey('thing-add'),
-              icon: Icons.add,
-              onPressed: add,
+            BesideFields(
+              child: AppButton(
+                'Add',
+                key: const ValueKey('thing-add'),
+                icon: Icons.add,
+                onPressed: add,
+              ),
             ),
           ],
         ),

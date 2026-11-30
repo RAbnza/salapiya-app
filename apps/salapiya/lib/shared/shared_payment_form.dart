@@ -517,6 +517,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       key: anchor('acknowledge'),
       padding: gapAbove(),
       child: OptionPicker<String>(
+        helper: 'Say yes only if it really is right.',
         key: const ValueKey('native-select-acknowledge'),
         label: extra > BigInt.zero
             ? 'That’s ${a(extra)} more than what’s owed'

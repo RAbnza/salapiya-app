@@ -66,7 +66,7 @@ class FinancialReview extends StatelessWidget {
     'cash': 'Cash movement',
     'expense': 'Spending',
     'income': 'Income',
-    'card_liability': 'Card debt',
+    'card_liability': 'Credit debt',
     'debt_liability': 'What you owe',
     'receivable': 'Owed to you',
     'shared_receivable': 'Owed to you in a group',

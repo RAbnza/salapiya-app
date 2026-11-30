@@ -19,7 +19,7 @@ enum ActivityType {
   moneyOut('Money out'),
   moneyIn('Money in'),
   transfers('Transfers'),
-  cards('Cards'),
+  cards('Credit'),
   debts('Debts'),
   adjustments('Adjustments');
 
@@ -862,7 +862,7 @@ List<RecordEffect> recordEffects(
     'cash': 'Cash movement',
     'expense': 'Spending',
     'income': 'Income',
-    'card_liability': 'Card debt',
+    'card_liability': 'Credit debt',
     'debt_liability': 'What you owe',
     'receivable': 'Owed to you',
     'shared_receivable': 'Owed to you in a group',
@@ -939,8 +939,9 @@ Map<String, String> logAgainValues(LocalSnapshot s, LocalRevision r) {
   return {
     for (final e in v.entries)
       if (keep.contains(e.key) ||
-          RegExp(r'^(split\d+(Amount|Category)|extraFee\d+(Label|Amount|Treatment))$')
-              .hasMatch(e.key))
+          RegExp(
+            r'^(split\d+(Amount|Category)|extraFee\d+(Label|Amount|Treatment))$',
+          ).hasMatch(e.key))
         e.key: e.value,
     'amount': v['amount'] ?? phpDecimal(latest.amount.abs()),
     if (financeType(latest) == 'cardPurchase') 'funding': 'card',
@@ -1001,6 +1002,7 @@ class MoneyActions {
     required this.openItem,
     required this.openForecast,
     required this.openCardDues,
+    required this.openCreditReport,
     required this.exportCsv,
     required this.importFile,
     required this.continueImport,
@@ -1031,6 +1033,9 @@ class MoneyActions {
 
   /// Every open statement and installment.
   final void Function() openCardDues;
+
+  /// Credit & Installments' monthly report (16.7, R20).
+  final void Function() openCreditReport;
 
   /// Saves a report's postings: [from] through [to], narrowed by ids.
   final void Function(String from, String to, String? account, String? category)

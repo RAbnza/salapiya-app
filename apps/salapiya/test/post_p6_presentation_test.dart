@@ -173,7 +173,7 @@ Future<void> polishFormJourney(WidgetTester tester) async {
       find.byKey(const ValueKey('review-fold-What changes')),
     );
     expect(
-      find.text('Card debt'),
+      find.text('Credit debt'),
       findsOneWidget,
       reason: tester
           .widgetList<FormStatus>(find.byType(FormStatus))

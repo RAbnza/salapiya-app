@@ -323,7 +323,7 @@ class _AccountsCardState extends State<AccountsCard> {
                           key: const ValueKey('accounts-card-debt'),
                           onTap: widget.onCards,
                           child: line(
-                            'Card debt',
+                            'Credit debt',
                             amount(debt),
                             caption: credit > BigInt.zero
                                 ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'

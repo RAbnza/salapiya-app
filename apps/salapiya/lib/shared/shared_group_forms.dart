@@ -112,6 +112,7 @@ class _CreateGroupState extends State<_CreateGroup> {
           SizedBox(height: CompactForm.fieldGap(context)),
         ],
         HelpTextField(
+          helper: 'What everyone in it will see, like "Household".',
           key: const ValueKey('group-name'),
           label: 'Group name',
           controller: name,
@@ -123,6 +124,7 @@ class _CreateGroupState extends State<_CreateGroup> {
         ),
         SizedBox(height: CompactForm.fieldGap(context)),
         HelpTextField(
+          helper: 'How the others will see you here.',
           key: const ValueKey('group-display'),
           label: 'Your name in this group',
           controller: display,
@@ -390,6 +392,7 @@ class _JoinGroupState extends State<_JoinGroup> {
         ),
         SizedBox(height: CompactForm.fieldGap(context)),
         HelpTextField(
+          helper: 'How the others will see you here.',
           key: const ValueKey('group-display'),
           label: 'Your name in this group',
           controller: display,

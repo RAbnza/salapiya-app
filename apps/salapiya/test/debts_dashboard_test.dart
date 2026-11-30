@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/finance/credit_data.dart'
+    show CreditInDebts, creditAccounts;
 import 'package:salapiya/app/overview_cards.dart';
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
@@ -250,9 +252,12 @@ void main() {
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440, height: 900);
       final s = demoSample(civilToday());
-      final total = sumMinor(
-        overviewDebtProgress(s, civilToday()).map((d) => d.outstanding),
-      );
+      // Debts and, since 16.7's review, what's owed on cards and pay later.
+      final total =
+          sumMinor(
+            overviewDebtProgress(s, civilToday()).map((d) => d.outstanding),
+          ) +
+          CreditInDebts(creditAccounts(s, civilToday()), civilToday()).owed;
       for (final (key, label) in const [
         ('debts-owed', 'What you owe'),
         ('debts-overdue', 'Overdue'),
@@ -868,13 +873,19 @@ void main() {
         overviewDebtProgress(demoSample(today), today),
         today,
       );
+      final credit = CreditInDebts(
+        creditAccounts(demoSample(today), today),
+        today,
+      );
       await open(tester, 'What you owe');
       expect(
-        find.text('The sum of each debt’s balance through today; cards are separate'),
+        find.text(
+          'Each debt’s balance, plus what you owe on each card and pay-later account',
+        ),
         findsOneWidget,
       );
       expect(
-        find.textContaining('= ${session.amount(summary.owed)}'),
+        find.textContaining('= ${session.amount(summary.owed + credit.owed)}'),
         findsOneWidget,
       );
       await close(tester);

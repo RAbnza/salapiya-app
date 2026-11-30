@@ -3,6 +3,7 @@
 library;
 
 export 'app_table.dart';
+export 'form_help.dart';
 export 'buttons.dart';
 export 'calculator.dart';
 export 'charts.dart';

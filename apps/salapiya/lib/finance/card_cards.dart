@@ -5,7 +5,9 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'card_data.dart';
+import 'credit_data.dart';
 import 'debt_cards.dart' show civilMonth, dueWhen;
+import '../shared/group_plan_money.dart' show PlanMonth;
 import 'finance_screen.dart' show formTitles;
 import 'money_data.dart';
 import 'money_formulas.dart';
@@ -31,6 +33,39 @@ String dueDetail(CardDue d) => detailLine([
   if (d.item.days <= debtDueSoonDays) dueWhen(d.item.days),
 ]);
 
+/// Pay ‹month› (16.7, R20): Log a card payment filled in with the month's
+/// account, what's left of it and the month it pays, under its own title.
+void payMonth(MoneyActions actions, CreditAccount a, String today) {
+  final m = a.next;
+  if (m == null) {
+    return actions.form(
+      'cardPayment',
+      formTitles['cardPayment']!,
+      initial: {'card': a.card.id},
+    );
+  }
+  // The form says what it records: the month's payment (§7).
+  final title = '${monthName(m.month, today)}’s payment · ${a.name}';
+  actions.form(
+    'cardPayment',
+    title,
+    initial: {
+      'card': a.card.id,
+      'amount': phpDecimal(m.left),
+      'month': m.month.key,
+      'name': title,
+    },
+  );
+}
+
+/// A row's button (16.7 review, picked 30 November): "Pay", the month in its
+/// row. An exception to §7's no-Pay-on-buttons rule; the form it opens says
+/// it logs the month's payment.
+String payShort(PlanMonth m) => 'Pay';
+
+/// "Pay December": the account page's button.
+String payLabel(PlanMonth m, String today) => 'Pay ${monthName(m, today)}';
+
 /// Opens Log a card payment, with what's left when it's known.
 void logCardPayment(
   MoneyActions actions,
@@ -46,56 +81,86 @@ void logCardPayment(
   },
 );
 
-/// Every card as a table: what's next, how much credit is used and what's
-/// owed, closing with the total.
+/// Every card and pay-later account as one table (16.7, picked 29
+/// November): its kind, the month it's working through, how much credit is
+/// used and what's owed, with Pay ‹month› on each row with a month due,
+/// closing with the total.
 class YourCardsCard extends StatelessWidget {
   const YourCardsCard({
     super.key,
     required this.summary,
-    required this.dues,
+    required this.accounts,
+    required this.today,
     required this.amount,
     required this.available,
     required this.hidden,
     required this.onOpen,
     required this.onAdd,
+    required this.onPay,
     this.corner,
   });
   final CardsSummary summary;
-  final List<CardDue> dues;
+
+  /// Each card's and pay-later account's months.
+  final List<CreditAccount> accounts;
+  final String today;
   final Amount amount;
   final bool available, hidden;
   final ValueChanged<String> onOpen;
   final VoidCallback onAdd;
+  final ValueChanged<CreditAccount> onPay;
   final Widget? corner;
 
   AppTableRow row(BuildContext context, CardRow card) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: c.secondary);
-    final next = dues.where((d) => d.card == card.id).firstOrNull;
+    final account = accounts.where((a) => a.id == card.id).firstOrNull;
+    final next = account?.next;
+    final later = isPayLater(card.card);
+    final kind = later ? 'Pay later' : 'Card';
     final owed = amount(card.owed);
     final open = card.available == null ? '—' : amount(card.available!);
     final credit = creditLine(card, amount, hidden: hidden);
     final over = card.over > BigInt.zero;
+    final status = next == null ? null : debtDueStatus(next.due, today);
     final when = next == null
         ? 'Nothing due'
-        : '${next.kind} · ${civilLabel(next.item.date)}';
+        : '${monthName(next.month, today)} · due ${civilLabel(next.due)}';
+    final pay = next == null || account == null
+        ? null
+        : CompactForm(
+            child: AppButton.secondary(
+              payShort(next.month),
+              key: ValueKey('card-pay-${card.id}'),
+              onPressed: () => onPay(account),
+            ),
+          );
     return AppTableRow(
       id: 'card-${card.id}',
       spoken: [
         card.name,
+        kind,
         card.issuer,
         when,
+        if (!hidden && next != null) 'Due ${amount(next.left)}',
         if (!hidden) credit,
-        if (!hidden) 'Available credit $open',
         'You owe $owed',
       ].join(', '),
       onTap: () => onOpen(card.id),
+      // Centred in its own column (my review, 30 November); the table puts
+      // an action at the column's end, so it fills the column.
+      action: pay == null
+          ? const SizedBox.shrink()
+          : SizedBox(
+              width: dateColumn * MediaQuery.textScalerOf(context).scale(1),
+              child: Center(child: pay),
+            ),
       cells: [
         Row(
           children: [
             Icon(
-              Icons.credit_card_outlined,
+              later ? Icons.shopping_bag_outlined : Icons.credit_card_outlined,
               size: Space.lg,
               color: c.secondary,
             ),
@@ -105,20 +170,22 @@ class YourCardsCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(card.name, style: text.titleSmall),
-                  if (card.issuer.isNotEmpty) Text(card.issuer, style: muted),
+                  if (card.issuer.isNotEmpty && card.issuer != card.name)
+                    Text(card.issuer, style: muted),
                 ],
               ),
             ),
           ],
         ),
+        Text(kind, style: text.bodySmall),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(when, style: text.bodySmall),
-            if (next != null) ...[
+            if (status != null) ...[
               const SizedBox(height: Space.xxs),
-              duePill(next.item.status),
+              duePill(status),
             ],
           ],
         ),
@@ -135,6 +202,7 @@ class YourCardsCard extends StatelessWidget {
                 const SizedBox(height: Space.xxs),
               ],
               Text(credit, style: muted),
+              if (card.available != null) Text('Available $open', style: muted),
               if (card.credit > BigInt.zero)
                 Text(
                   'Card credit ${amount(card.credit)}',
@@ -144,21 +212,49 @@ class YourCardsCard extends StatelessWidget {
             ],
           ),
       ],
-      money: [if (!hidden) open, owed],
+      money: [next == null ? '—' : amount(next.left), owed],
+      // A phone's row (my review, 30 November): Pay in its ⋯, where the
+      // chevron was, so the row stays one block.
       narrow: KeyedSubtree(
         key: ValueKey('row-card-${card.id}'),
-        child: AdaptiveRow(
-          leading: Icons.credit_card_outlined,
-          title: card.name,
-          subtitle: detailLine([
-            when,
-            if (!hidden) credit,
-            if (!hidden && card.available != null) 'Available $open',
-            if (!hidden && card.credit > BigInt.zero)
-              'Card credit ${amount(card.credit)}',
-          ]),
-          trailing: MoneyAmount(owed),
-          onTap: () => onOpen(card.id),
+        child: RowWithMenu(
+          row: AdaptiveRow(
+            leading: later
+                ? Icons.shopping_bag_outlined
+                : Icons.credit_card_outlined,
+            title: '${card.name} · $kind',
+            subtitle: detailLine([
+              if (next == null)
+                'Nothing due'
+              else if (hidden)
+                '${monthName(next.month, today)} due ${civilLabel(next.due)}'
+              else
+                '${next.month.label.substring(0, 3)} ${amount(next.left)} due ${civilLabel(next.due)}',
+              if (!hidden && card.hasLimit) credit,
+              if (!hidden && card.credit > BigInt.zero)
+                'Card credit ${amount(card.credit)}',
+            ]),
+            trailing: MoneyAmount(owed),
+            onTap: () => onOpen(card.id),
+          ),
+          menu: next == null || account == null
+              ? null
+              : RowMenu(
+                  key: ValueKey('card-menu-narrow-${card.id}'),
+                  items: [
+                    MenuItemButton(
+                      key: ValueKey('card-pay-narrow-${card.id}'),
+                      leadingIcon: const Icon(Icons.payments_outlined),
+                      onPressed: () => onPay(account),
+                      child: Text(payLabel(next.month, today)),
+                    ),
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.open_in_new),
+                      onPressed: () => onOpen(card.id),
+                      child: const Text('Open'),
+                    ),
+                  ],
+                ),
         ),
       ),
     );
@@ -170,11 +266,11 @@ class YourCardsCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final used = summary.usedBasisPoints;
     return OverviewCard(
-      title: 'Your cards',
-      caption: 'What you owe today · not counted in Available money',
+      title: 'Your credit',
+      caption: 'Cards and pay later · not counted in Available money',
       info: () => showFormulas(
         context,
-        title: 'Your cards',
+        title: 'Your credit',
         hidden: hidden,
         unavailable: !available,
         lines: [
@@ -205,14 +301,14 @@ class YourCardsCard extends StatelessWidget {
                 AppTable(
                   key: const ValueKey('cards-table'),
                   columns: [
-                    (label: 'Card', flex: 3, width: null),
-                    (label: 'Next due', flex: 2, width: null),
+                    (label: 'Account', flex: 3, width: null),
+                    (label: 'Kind', flex: 1, width: null),
+                    (label: 'Next month', flex: 2, width: null),
                     if (!hidden) (label: 'Credit used', flex: 2, width: null),
                   ],
-                  moneyColumns: [
-                    if (!hidden) 'Available credit',
-                    'What you owe',
-                  ],
+                  moneyColumns: const ['Due', 'What you owe'],
+                  actionSlot:
+                      dateColumn * MediaQuery.textScalerOf(context).scale(1),
                   rows: [for (final card in summary.cards) row(context, card)],
                 ),
                 Divider(height: 1, color: c.divider),
@@ -223,7 +319,7 @@ class YourCardsCard extends StatelessWidget {
                     vertical: Space.xs,
                   ),
                   child: LabelAmount(
-                    label: Text('Card debt', style: text.titleSmall),
+                    label: Text('Credit debt', style: text.titleSmall),
                     amount: MoneyAmount(amount(summary.owed)),
                   ),
                 ),
@@ -309,22 +405,23 @@ class CardDuesCard extends StatelessWidget {
                             : Icons.credit_score_outlined,
                         title: d.name,
                         subtitle: dueDetail(d),
-                        trailing: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            MoneyAmount(amount(d.item.amount)),
-                            if (d.item.days < 0) ...[
-                              const SizedBox(height: Space.xxs),
-                              duePill(d.item.status),
-                            ],
-                            CardLink(
-                              'Log payment',
-                              key: ValueKey('card-log-${d.id}'),
-                              chevron: false,
-                              onPressed: () => onLog(d),
-                            ),
-                          ],
+                        trailing: AmountWithLink(
+                          amount: MoneyAmount(amount(d.item.amount)),
+                          between: d.item.days < 0
+                              ? Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: Space.xxs,
+                                  ),
+                                  child: duePill(d.item.status),
+                                )
+                              : null,
+                          link: CardLink(
+                            'Log payment',
+                            key: ValueKey('card-log-${d.id}'),
+                            chevron: false,
+                            alignment: AlignmentDirectional.topEnd,
+                            onPressed: () => onLog(d),
+                          ),
                         ),
                         onTap: () => onOpen(d),
                       ),
@@ -366,11 +463,11 @@ class CardDebtCard extends StatelessWidget {
     String label(String date) =>
         date == months.last.$1 ? 'Today' : civilMonth(date);
     return OverviewCard(
-      title: 'Card debt over time',
+      title: 'Credit debt over time',
       caption: 'Month ends, then today',
       info: () => showFormulas(
         context,
-        title: 'Card debt over time',
+        title: 'Credit debt over time',
         hidden: hidden,
         unavailable: !available,
         lines: monthLineFormulas(
@@ -403,7 +500,7 @@ class CardDebtCard extends StatelessWidget {
                   tooltip: (_, i) =>
                       '${label(months[i].$1)}\n${amount(months[i].$2)}',
                   semanticsLabel:
-                      'Card debt over ${months.length} points. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}.',
+                      'Credit debt over ${months.length} points. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}.',
                 ),
                 const SizedBox(height: Space.md),
                 StatStrip(

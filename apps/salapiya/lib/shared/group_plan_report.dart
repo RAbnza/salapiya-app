@@ -306,7 +306,13 @@ class _PlanReportPageState extends State<PlanReportPage> {
     final rows = r == null
         ? 0
         : r.spending.length +
-              r.spending.fold(0, (n, x) => n + x.children.length) +
+              r.spending.fold(
+                0,
+                (n, x) =>
+                    n +
+                    x.children.length +
+                    x.children.fold(0, (m, y) => m + y.children.length),
+              ) +
               r.moneyIn.children.length +
               r.parts.length +
               r.remainingEach.length +
@@ -363,11 +369,13 @@ class _PlanReportPageState extends State<PlanReportPage> {
       WideRowKind kind = WideRowKind.normal,
       bool fold = false,
       bool lead = true,
+      int? depth,
     }) => WideRow(
       id: x.id,
       label: x.label,
       sub: x.sub,
       kind: kind,
+      depth: depth,
       lead: lead && x.price != null ? _a(x.price!) : null,
       trail: _a(x.total),
       cells: cells(x),
@@ -391,7 +399,13 @@ class _PlanReportPageState extends State<PlanReportPage> {
     }) => [
       row(x, kind: kind, fold: true, lead: lead),
       if (all || open.contains(x.id))
-        for (final ch in x.children) row(ch, kind: WideRowKind.child),
+        for (final ch in x.children) ...[
+          // An account's terms fold again to their items (16.7 review).
+          row(ch, kind: WideRowKind.child, fold: true, depth: 1),
+          if (all || open.contains(ch.id))
+            for (final it in ch.children)
+              row(it, kind: WideRowKind.child, depth: 2),
+        ],
     ];
     final covering = {for (final i in r.covering) i: 'Keeper covering'};
     return [
@@ -559,12 +573,22 @@ class _PlanReportPageState extends State<PlanReportPage> {
       body: ListGroup(
         children: [
           for (final ch in x.children)
-            if (at(ch) != BigInt.zero || ch.months.every((v) => v == null))
+            if (at(ch) != BigInt.zero || ch.months.every((v) => v == null)) ...[
               AdaptiveRow(
+                key: ValueKey('report-${ch.id}'),
                 title: ch.label,
                 amountUp: true,
                 trailing: MoneyAmount(_a(at(ch))),
               ),
+              // A term's items that month, under it (16.7 review).
+              for (final it in ch.children)
+                if (at(it) != BigInt.zero)
+                  AdaptiveRow(
+                    title: '  ${it.label}',
+                    amountUp: true,
+                    trailing: MoneyAmount(_a(at(it))),
+                  ),
+            ],
         ],
       ),
       primary: null,

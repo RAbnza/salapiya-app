@@ -85,7 +85,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       controller: controllerFor(key),
       required: required,
       signed: signed,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       errorText: problemFor(key),
       onChanged: (x) => changed(key, x),
@@ -108,7 +108,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       label: label,
       input: input,
       controller: controllerFor(key),
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       required: required,
       maxLines: lines,
@@ -136,7 +136,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       label: label,
       style: style,
       required: required,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       disabledReason: disabledReason,
       errorText: problemFor(key),
@@ -170,7 +170,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       key: ValueKey('$fieldPrefix$key'),
       label: label,
       required: required,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       value: DateTime.tryParse(answer(key)),
       errorText: problemFor(key),
       onChanged: (d) =>
@@ -311,6 +311,7 @@ mixin FinanceFormFields<T extends StatefulWidget> on FormInputs<T> {
     child: OptionPicker<String>(
       key: const ValueKey('native-select-acknowledge'),
       label: 'This takes the account below zero',
+      helper: 'Say yes only if it really did go below zero.',
       style: PickerStyle.radio,
       value: answer('acknowledge'),
       options: const [

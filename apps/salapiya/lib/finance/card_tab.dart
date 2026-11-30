@@ -4,15 +4,19 @@ import '../app/history_data.dart' show HistoryPart, HistoryScope;
 import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart' show ActivityCard, civilLabel;
 import '../design_system/kit/kit.dart';
+import '../design_system/theme.dart';
 import 'card_cards.dart';
 import 'card_data.dart';
+import 'credit_data.dart';
 import 'debt_cards.dart' show dueWhen;
 import 'finance_screen.dart' show formTitles;
 import 'money_data.dart';
 import 'money_formulas.dart';
 
-/// "What do I owe on my cards, what's due, and how much credit is left?"
-/// Card debt and available credit are never shown as money you have.
+/// Credit & Installments (0.8, 16.7, R20; the tab's key stays `Cards`):
+/// "What do I owe on my cards and pay-later accounts, what's due this month,
+/// and how much credit is left?" Credit debt and available credit are never
+/// shown as money you have.
 class CardsTab extends StatelessWidget {
   const CardsTab({super.key, required this.source, required this.onActivity});
 
@@ -24,6 +28,7 @@ class CardsTab extends StatelessWidget {
   final VoidCallback onActivity;
 
   void add() => source.actions.form('creditCard', formTitles['creditCard']!);
+  void addLater() => source.actions.form('payLater', formTitles['payLater']!);
 
   @override
   Widget build(BuildContext context) {
@@ -39,13 +44,26 @@ class CardsTab extends StatelessWidget {
         key: const ValueKey('cards-empty'),
         child: EmptyState(
           icon: Icons.credit_card_outlined,
-          title: 'No cards yet',
-          message: 'Add a card to track what you owe, statements and payments.',
-          action: AppButton(
-            'Add a card',
-            key: const ValueKey('cards-add'),
-            icon: Icons.add,
-            onPressed: add,
+          title: 'No cards or pay later yet',
+          message: 'Add a credit card or a pay-later account like SPayLater to track what you owe, each month’s payments and what’s left.',
+          action: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              AppButton(
+                'Add a card',
+                key: const ValueKey('cards-add'),
+                icon: Icons.add,
+                onPressed: add,
+              ),
+              AppButton.secondary(
+                formTitles['payLater']!,
+                key: const ValueKey('cards-add-later'),
+                icon: Icons.shopping_bag_outlined,
+                onPressed: addLater,
+              ),
+            ],
           ),
         ),
       );
@@ -60,7 +78,7 @@ class CardsTab extends StatelessWidget {
     Widget words(String text) =>
         MoneyAmount(text, size: MoneySize.tile, textAlign: TextAlign.start);
     const labels = [
-      'Card debt',
+      'Credit debt',
       'Due next',
       'Still due on statements',
       'Available credit',
@@ -80,7 +98,7 @@ class CardsTab extends StatelessWidget {
         accent: true,
         compactSpark: true,
         icon: Icons.credit_card_outlined,
-        label: 'Card debt',
+        label: 'Credit debt',
         value: MoneyAmount(
           known(summary.owed),
           size: MoneySize.tile,
@@ -97,7 +115,7 @@ class CardsTab extends StatelessWidget {
         spark: trend ? [for (final m in months) m.$2] : const [],
         caption: 'Not counted in Available money',
         formulas: () => explain(
-          'Card debt',
+          'Credit debt',
           cardDebtFormulas(
             amount,
             owed: [for (final c in summary.cards) c.owed],
@@ -176,22 +194,25 @@ class CardsTab extends StatelessWidget {
         // "No limit recorded" isn't worked out.
         formulas: complete && limited == 0
             ? null
-            : () => explain(
-                'Available credit',
-                cardCreditLines(amount, summary),
-              ),
+            : () =>
+                  explain('Available credit', cardCreditLines(amount, summary)),
       ),
     ];
 
+    final credit = complete
+        ? creditAccounts(s, today)
+        : const <CreditAccount>[];
     final cards = YourCardsCard(
       key: const ValueKey('cards-yours'),
       summary: summary,
-      dues: dues,
+      accounts: credit,
+      today: today,
       amount: amount,
       available: complete,
       hidden: hidden,
       onOpen: actions.openItem,
       onAdd: add,
+      onPay: (a) => payMonth(actions, a, today),
       corner: complete
           ? CardMenu(
               key: const ValueKey('cards-menu'),
@@ -295,12 +316,21 @@ class CardsTab extends StatelessWidget {
       // value; the next two tiles pair up.
       stacked: [
         KeyedSubtree(child: tiles.first),
+        // A phone's way to the report (picked 29 November): under the accent
+        // card, then each account.
+        AppButton.secondary(
+          'Monthly report',
+          key: const ValueKey('cards-report'),
+          icon: Icons.table_chart_outlined,
+          expand: true,
+          onPressed: actions.openCreditReport,
+        ),
+        cards,
         tiles[1],
         tiles[2],
         KeyedSubtree(child: tiles[3]),
         due,
         ?attention,
-        cards,
         debt,
         recent,
       ],

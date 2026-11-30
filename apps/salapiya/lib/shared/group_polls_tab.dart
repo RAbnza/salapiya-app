@@ -203,6 +203,7 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
                 // The compact form scale, as Tasks' add row (16.5 review).
                 CompactForm(
                   child: HelpTextField(
+                    helper: 'Your question to the group.',
                     key: const ValueKey('polls-ask-field'),
                     label: 'What do you want to know?',
                     controller: ask,
@@ -553,6 +554,7 @@ class _QuestionFormState extends State<_QuestionForm> {
             gap,
           ],
           HelpTextField(
+            helper: 'Your question to the group.',
             key: const ValueKey('question-name'),
             label: 'Question',
             controller: name,
@@ -737,6 +739,7 @@ class _PollFormState extends State<_PollForm> {
             gap,
           ],
           HelpTextField(
+            helper: 'Your question to the group.',
             key: const ValueKey('poll-question'),
             label: 'Question',
             controller: name,
@@ -766,17 +769,14 @@ class _PollFormState extends State<_PollForm> {
           gap,
           const FormGroupLabel('Options'),
           for (final (i, (_, controller)) in options.indexed) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: HelpTextField(
-                    key: ValueKey('poll-option-field-$i'),
-                    label: 'Option ${i + 1}',
-                    controller: controller,
-                    hintText: i == 0 ? 'Example: Tita Rosa’s house' : null,
-                  ),
-                ),
+            HelpTextField(
+              helper: 'One choice people can vote for.',
+              key: ValueKey('poll-option-field-$i'),
+              label: 'Option ${i + 1}',
+              controller: controller,
+              hintText: i == 0 ? 'Example: Tita Rosa’s house' : null,
+              // Centred on the box, the helper under both (my review, 1 Dec).
+              beside: [
                 const SizedBox(width: Space.xs),
                 if (pictures[controller] case final f?)
                   FileGallery(
@@ -834,6 +834,7 @@ class _PollFormState extends State<_PollForm> {
             ),
           gap,
           OptionPicker<bool>(
+            helper: 'Whether people can pick one option or several.',
             key: const ValueKey('poll-multi'),
             label: 'Choices',
             style: PickerStyle.radio,

@@ -1616,7 +1616,7 @@ void main() {
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440, tab: 'Cards');
       final summary = CardsSummary(cardRows(sample(), civilToday()));
-      await open(tester, 'Card debt');
+      await open(tester, 'Credit debt');
       expect(
         find.textContaining('= ${session.amount(summary.owed)}'),
         findsOneWidget,
@@ -1628,8 +1628,8 @@ void main() {
         findsWidgets,
       );
       await close(tester);
-      await open(tester, 'Your cards');
-      expect(find.text('Card debt'), findsWidgets);
+      await open(tester, 'Your credit');
+      expect(find.text('Credit debt'), findsWidgets);
       await close(tester);
       // Due next is one stored amount: no ⓘ.
       expect(find.byKey(const ValueKey('formula-info-Due next')), findsNothing);
@@ -1726,7 +1726,7 @@ void main() {
       addTearDown(session.dispose);
       session.hideAmounts = true;
       await show(tester, session, platform: android, width: 412, tab: 'Cards');
-      await open(tester, 'Card debt');
+      await open(tester, 'Credit debt');
       expect(find.text('= hidden'), findsWidgets);
       expect(find.textContaining('₱'), findsNothing);
       await close(tester);

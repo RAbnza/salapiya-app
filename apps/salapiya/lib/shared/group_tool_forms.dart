@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../finance/months_offered.dart';
 import '../life/groceries_data.dart';
 import '../life/groceries_source.dart' show groceriesOf;
 import '../lists/list_model.dart';
@@ -41,10 +42,16 @@ class TextSpec extends ToolField {
     this.lines = 1,
     this.hint,
     this.helper,
+    this.suggestions,
   });
   final bool required;
   final int lines;
   final String? hint, helper;
+
+  /// Names to pick from a dropdown instead, with Another provider… for one
+  /// typed (a pay-later account's providers, as in Add a pay-later account;
+  /// my review, 1 December: a dropdown, not chips). Empty: a text field.
+  final List<String> Function(Map<String, String> values)? suggestions;
 }
 
 class AmountSpec extends ToolField {
@@ -69,6 +76,23 @@ class PickSpec extends ToolField {
   final String? helper;
 }
 
+/// How it's paid, as in Log expense (my review, 1 December 2026): a
+/// segmented choice of [cash] or Credit & Installments, then the Account
+/// when it's an account. Only [key] (the account's id, or empty for cash)
+/// is kept.
+class PaidWithSpec extends ToolField {
+  const PaidWithSpec(
+    super.key,
+    super.label, {
+    required this.cash,
+    required this.accounts,
+    this.helper,
+  });
+  final String cash;
+  final Map<String, String> accounts;
+  final String? helper;
+}
+
 class QuantitySpec extends ToolField {
   const QuantitySpec() : super('amount', 'Amount');
 }
@@ -87,12 +111,29 @@ class MonthSpec extends ToolField {
   final String? none, helper;
 }
 
-/// A number of months, 1 to 120 (R17).
+/// A number of months, 1 to 120 (R17). With [choices] (16.7, R20) they're
+/// chips, with Custom for any number.
 class TermSpec extends ToolField {
-  const TermSpec(super.key, super.label, {this.helper, this.required = false});
+  const TermSpec(
+    super.key,
+    super.label, {
+    this.helper,
+    this.required = false,
+    this.choices,
+  });
   final String? helper;
   final bool required;
+  final List<int> Function(Map<String, String> values)? choices;
 }
+
+/// The months an account offers (16.7, R20): a toggle chip per length,
+/// saved as "1,3,6,12".
+class TermsSpec extends ToolField {
+  const TermsSpec(super.key, super.label, {this.helper});
+  final String? helper;
+}
+
+String _months(int n) => n == 1 ? '1 month' : '$n months';
 
 /// A line worked out from what's typed so far, such as a loan's total and
 /// interest. [watch] names the fields it reads.
@@ -141,8 +182,6 @@ class MonthYearField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = CraftTheme.of(context);
-    final text = Theme.of(context).textTheme;
     final picked = PlanMonth.parse(value);
     final base = start ?? PlanMonth.of(DateTime.now());
     final shown = picked ?? (none == null ? base : null);
@@ -156,66 +195,86 @@ class MonthYearField extends StatelessWidget {
             : '${monthNumber(shown, start!)} of this plan, which starts in ${start!.label}.',
       ?helper,
     ].join(' ');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 3,
-              child: OptionPicker<String>(
-                key: key == null
-                    ? null
-                    : ValueKey('${(key as ValueKey).value}-month'),
-                label: label,
-                style: PickerStyle.dropdown,
-                chosenLine: false,
-                value: shown == null ? '' : '${shown.month}',
-                options: [
-                  if (none != null) PickerOption(value: '', label: none!),
-                  for (var i = 1; i <= 12; i++)
-                    PickerOption(value: '$i', label: names[i - 1]),
-                ],
-                onChanged: (v) => onChanged(
-                  v.isEmpty ? '' : PlanMonth(year, int.parse(v)).day,
-                ),
-              ),
-            ),
-            const SizedBox(width: Space.sm),
-            Expanded(
-              flex: 2,
-              child: OptionPicker<String>(
-                key: key == null
-                    ? null
-                    : ValueKey('${(key as ValueKey).value}-year'),
-                label: 'Year',
-                style: PickerStyle.dropdown,
-                chosenLine: false,
-                value: '$year',
-                disabledReason: shown == null ? 'Choose a month first.' : null,
-                options: [
-                  for (var y = low; y <= high; y++)
-                    PickerOption(value: '$y', label: '$y'),
-                ],
-                onChanged: shown == null
-                    ? null
-                    : (v) =>
-                          onChanged(PlanMonth(int.parse(v), shown.month).day),
-              ),
-            ),
-          ],
-        ),
-        if (line.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.helperGap),
-            child: Text(
-              line,
-              style: text.bodySmall?.copyWith(color: c.secondary),
-            ),
-          ),
+    final month = OptionPicker<String>(
+      key: key == null ? null : ValueKey('${(key as ValueKey).value}-month'),
+      label: label,
+      // Under the month's own box, level with Year's (my review, 1 December
+      // 2026: under both, it sat below Year's line).
+      helper: line.isEmpty ? null : line,
+      style: PickerStyle.dropdown,
+      chosenLine: false,
+      value: shown == null ? '' : '${shown.month}',
+      options: [
+        if (none != null) PickerOption(value: '', label: none!),
+        for (var i = 1; i <= 12; i++)
+          PickerOption(value: '$i', label: names[i - 1]),
       ],
+      onChanged: (v) =>
+          onChanged(v.isEmpty ? '' : PlanMonth(year, int.parse(v)).day),
+    );
+    final yearPicker = OptionPicker<String>(
+      key: key == null ? null : ValueKey('${(key as ValueKey).value}-year'),
+      label: 'Year',
+      style: PickerStyle.dropdown,
+      chosenLine: false,
+      value: '$year',
+      disabledReason: shown == null ? 'Choose a month first.' : null,
+      options: [
+        for (var y = low; y <= high; y++)
+          PickerOption(value: '$y', label: '$y'),
+      ],
+      onChanged: shown == null
+          ? null
+          : (v) => onChanged(PlanMonth(int.parse(v), shown.month).day),
+    );
+    // Side by side while the month's box holds its longest choice on one
+    // line; stacked, each full width, when it can't (a phone, large text; my
+    // review, 1 December 2026: beside Year, "The month after it's bought"
+    // took two lines).
+    double needs(BuildContext context) {
+      final theme = Theme.of(context);
+      final input = theme.inputDecorationTheme;
+      final scaler = MediaQuery.textScalerOf(context);
+      var widest = 0.0;
+      for (final label in [?none, ...names]) {
+        final painter = TextPainter(
+          text: TextSpan(text: label, style: theme.textTheme.bodyLarge),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        if (painter.width > widest) widest = painter.width;
+        painter.dispose();
+      }
+      final padding =
+          input.contentPadding
+              ?.resolve(Directionality.of(context))
+              .horizontal ??
+          Space.md * 2;
+      final chevron = input.suffixIconConstraints?.minWidth ?? Space.target;
+      return widest + padding + chevron;
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) =>
+          (box.maxWidth - Space.sm) * 3 / 5 < needs(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                month,
+                SizedBox(height: CompactForm.fieldGap(context)),
+                yearPicker,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: month),
+                const SizedBox(width: Space.sm),
+                Expanded(flex: 2, child: yearPicker),
+              ],
+            ),
     );
   }
 }
@@ -315,6 +374,142 @@ class _ToolFormState extends State<_ToolForm> {
 
   void problem(String message) => setState(() => overall = message);
 
+  /// An item's Months: chips, as in Log expense (my review, 1 December), of
+  /// the account's lengths only, plus one it was saved with
+  /// that the account no longer offers; Custom is in the account's setup.
+  /// None is one payment, the month after (R17).
+  Widget termChoices(TermSpec f, List<int> offered) {
+    final n = int.tryParse(controller(f.key).text.trim());
+    final choices = {...offered, ?n}.toList()..sort();
+    return MonthsChoice(
+      key: ValueKey('tool-${f.key}'),
+      keyPrefix: 'tool-${f.key}',
+      label: f.label,
+      required: f.required,
+      helper: f.helper ?? formHelp(f.key, f.label),
+      errorText: errors[f.key],
+      value: n == null ? '' : '$n',
+      options: {
+        if (!f.required) '': 'One payment',
+        for (final t in choices) '$t': _months(t),
+      },
+      onChanged: (v) => setState(() => controller(f.key).text = v),
+    );
+  }
+
+  /// Text fields whose name is typed after Another provider….
+  final _typed = <String>{};
+
+  /// A text field; with [TextSpec.suggestions], a dropdown of them and
+  /// Another provider…, which opens the field for its name.
+  Widget textField(TextSpec f) {
+    final names = f.suggestions?.call(values) ?? const <String>[];
+    final now = controller(f.key).text.trim();
+    final other =
+        names.isNotEmpty &&
+        (_typed.contains(f.key) || (now.isNotEmpty && !names.contains(now)));
+    final field = HelpTextField(
+      key: ValueKey('tool-${f.key}'),
+      label: names.isEmpty ? f.label : '${f.label}’s name',
+      controller: controller(f.key),
+      required: f.required,
+      maxLines: f.lines,
+      hintText: f.hint,
+      helper: names.isEmpty
+          ? f.helper ?? formHelp(f.key, f.label)
+          : 'As it shows in its app.',
+      errorText: errors[f.key],
+    );
+    if (names.isEmpty) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OptionPicker<String>(
+          key: ValueKey('tool-${f.key}-pick'),
+          label: f.label,
+          style: PickerStyle.dropdown,
+          required: f.required,
+          helper: 'Pick it, or Another provider… to type its name.',
+          errorText: other ? null : errors[f.key],
+          value: other ? 'other' : (names.contains(now) ? now : null),
+          options: [
+            for (final p in names) PickerOption(value: p, label: p),
+            const PickerOption(value: 'other', label: 'Another provider…'),
+          ],
+          onChanged: (v) => setState(() {
+            if (v == 'other') {
+              _typed.add(f.key);
+              if (names.contains(now)) controller(f.key).text = '';
+            } else {
+              _typed.remove(f.key);
+              controller(f.key).text = v;
+            }
+          }),
+        ),
+        if (other) ...[SizedBox(height: CompactForm.fieldGap(context)), field],
+      ],
+    );
+  }
+
+  /// How it's paid: the segmented choice, then the Account on an account.
+  Widget paidWith(PaidWithSpec f) {
+    final id = values[f.key] ?? '';
+    final onAccount = id.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OptionPicker<String>(
+          key: ValueKey('tool-${f.key}-paid'),
+          label: f.label,
+          style: PickerStyle.segmented,
+          helper: f.helper ?? formHelp(f.key, f.label),
+          value: onAccount ? 'account' : 'cash',
+          options: [
+            PickerOption(value: 'cash', label: f.cash),
+            const PickerOption(
+              value: 'account',
+              label: 'Credit & Installments',
+            ),
+          ],
+          onChanged: (v) => setState(
+            () => values[f.key] = v == 'account' ? f.accounts.keys.first : '',
+          ),
+        ),
+        if (onAccount) ...[
+          SizedBox(height: CompactForm.fieldGap(context)),
+          OptionPicker<String>(
+            key: ValueKey('tool-${f.key}'),
+            label: 'Account',
+            style: PickerStyle.dropdown,
+            required: true,
+            helper: 'Its months come from what it offers.',
+            value: id,
+            options: [
+              for (final e in f.accounts.entries)
+                PickerOption(value: e.key, label: e.value),
+            ],
+            onChanged: (v) => setState(() => values[f.key] = v),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget termsChips(TermsSpec f) => KeyedSubtree(
+    key: ValueKey('tool-${f.key}'),
+    child: MonthsOffered(
+      keyPrefix: 'tool-${f.key}',
+      label: f.label,
+      chosen: [
+        for (final p in (values[f.key] ?? '').split(',')) ?int.tryParse(p),
+      ],
+      helper: f.helper,
+      onChanged: (next) => setState(() => values[f.key] = next.join(',')),
+    ),
+  );
+
   Iterable<ToolField> get all => _flat(widget.fields);
   Iterable<ToolField> _flat(List<ToolField> fields) sync* {
     for (final f in fields) {
@@ -400,28 +595,20 @@ class _ToolFormState extends State<_ToolForm> {
       RegExp(r'^https?://[^\s@/]+(/\S*)?$').hasMatch(v);
 
   Widget field(ToolField f) => switch (f) {
-    TextSpec() => HelpTextField(
-      key: ValueKey('tool-${f.key}'),
-      label: f.label,
-      controller: controller(f.key),
-      required: f.required,
-      maxLines: f.lines,
-      hintText: f.hint,
-      helper: f.helper,
-      errorText: errors[f.key],
-    ),
+    TextSpec() => textField(f),
+    PaidWithSpec() => paidWith(f),
     AmountSpec() => AmountField(
       key: ValueKey('tool-${f.key}'),
       label: f.label,
       controller: controller(f.key),
-      helper: f.helper,
+      helper: f.helper ?? formHelp(f.key, f.label),
       required: f.required,
       errorText: errors[f.key],
     ),
     DateSpec() => DateField(
       key: ValueKey('tool-${f.key}'),
       label: f.label,
-      helper: f.helper,
+      helper: f.helper ?? formHelp(f.key, f.label),
       value: DateTime.tryParse(values[f.key] ?? ''),
       onChanged: (d) => setState(
         () => values[f.key] = d == null
@@ -433,7 +620,7 @@ class _ToolFormState extends State<_ToolForm> {
       key: ValueKey('tool-${f.key}'),
       label: f.label,
       style: PickerStyle.dropdown,
-      helper: f.helper,
+      helper: f.helper ?? formHelp(f.key, f.label),
       value: values[f.key] ?? '',
       options: [
         for (final e in f.options.entries)
@@ -447,16 +634,18 @@ class _ToolFormState extends State<_ToolForm> {
       value: values[f.key] ?? '',
       start: f.start,
       none: f.none,
-      helper: f.helper,
+      helper: f.helper ?? formHelp(f.key, f.label),
       onChanged: (v) => setState(() => values[f.key] = v),
     ),
+    TermSpec(choices: final choices?) => termChoices(f, choices(values)),
+    TermsSpec() => termsChips(f),
     TermSpec() => HelpTextField(
       key: ValueKey('tool-${f.key}'),
       label: f.label,
       controller: controller(f.key),
       required: f.required,
       keyboardType: TextInputType.number,
-      helper: f.helper,
+      helper: f.helper ?? formHelp(f.key, f.label),
       errorText: errors[f.key],
     ),
     LiveSpec() => ListenableBuilder(
@@ -480,7 +669,7 @@ class _ToolFormState extends State<_ToolForm> {
     ),
     SwitchSpec() => SwitchRow(
       label: f.label,
-      note: f.note,
+      note: f.note ?? formHelp(f.key, f.label),
       switchKey: ValueKey('tool-${f.key}'),
       value: values[f.key] == 'true',
       onChanged: (on) => setState(() => values[f.key] = '$on'),
@@ -686,6 +875,61 @@ class GroupToolFlows {
           required: true,
           hint: 'Example: refrigerator',
         ),
+        // How it's paid sits up front since 16.7's review, so it's found;
+        // only admins set it (R17).
+        if (plan != null && rights.admin && accounts.isNotEmpty) ...[
+          PaidWithSpec(
+            'account',
+            'How it’s paid',
+            cash: 'The plan’s cash',
+            accounts: {for (final a in accounts) a.id: accountLabel(a)},
+            helper: 'The plan’s cash, or a card or pay-later account on it.',
+          ),
+          // Months, Monthly payment, First payment, as in Log expense (my
+          // review, 1 December).
+          WhenSpec((v) => (v['account'] ?? '').isNotEmpty, [
+            TermSpec(
+              'months',
+              'Months',
+              helper: 'One payment, the month after, or a length it offers.',
+              // The account's lengths, in a dropdown (16.7; my review, 1
+              // December: chips here, a dropdown in Log expense).
+              choices: (v) =>
+                  accounts
+                      .where((a) => a.id == (v['account'] ?? ''))
+                      .firstOrNull
+                      ?.choices ??
+                  const [1, 3, 6, 12, 24],
+            ),
+            const AmountSpec(
+              'monthly',
+              'Monthly payment',
+              helper: 'As the provider’s app shows it.',
+            ),
+            MonthSpec(
+              'first',
+              'First payment',
+              start: start,
+              none: 'The month after it’s bought',
+            ),
+            LiveSpec(watch: const ['price', 'amount', 'months', 'monthly'], (
+              v,
+            ) {
+              final i = PlanItem.of(thingFields(v), start: start);
+              final total = i.total, extra = i.extra;
+              if (total == null || !i.overTime) return null;
+              if (source.hidden) return 'The total shows here.';
+              return [
+                'Total ${amount(total)}',
+                if (extra != null && extra != BigInt.zero)
+                  i.rounding
+                      ? 'Rounding ${extra.isNegative ? '−' : '+'}${amount(extra.abs())}'
+                      : 'Interest and fees ${amount(extra)}',
+                if (extra == BigInt.zero) 'No interest',
+              ].join(' · ');
+            }),
+          ]),
+        ],
         MoreSpec(open: item != null || details, [
           const QuantitySpec(),
           const AmountSpec(
@@ -727,15 +971,10 @@ class GroupToolFlows {
               helper: 'Or when it’s planned. Cash counts in this month.',
             ),
             if (plan.lines.isNotEmpty)
-              PickSpec(
-                'line',
-                'Planned spending',
-                {
-                  '': 'Not on a line',
-                  for (final x in plan.lines) x.id: x.title,
-                },
-                helper: 'Counts its price toward this line in Budgets.',
-              ),
+              PickSpec('line', 'Planned spending', {
+                '': 'Not on a line',
+                for (final x in plan.lines) x.id: x.title,
+              }, helper: 'Counts its price toward this line in Budgets.'),
             PickSpec(
               'options',
               'Option of',
@@ -746,46 +985,6 @@ class GroupToolFlows {
             WhenSpec((v) => (v['options'] ?? '').isNotEmpty, const [
               SwitchSpec('final', 'The one we chose'),
             ]),
-            if (rights.admin) ...[
-              PickSpec('account', 'How it’s paid', {
-                '': 'Cash (the plan’s money)',
-                for (final a in accounts) a.id: accountLabel(a),
-              }),
-              WhenSpec((v) => (v['account'] ?? '').isNotEmpty, [
-                const TermSpec(
-                  'months',
-                  'Months',
-                  helper: 'Empty for one payment, the month after.',
-                ),
-                MonthSpec(
-                  'first',
-                  'First payment',
-                  start: start,
-                  none: 'The month after it’s bought',
-                ),
-                const AmountSpec(
-                  'monthly',
-                  'Monthly payment',
-                  helper: 'As the provider’s app shows it.',
-                ),
-                LiveSpec(watch: const ['price', 'amount', 'months', 'monthly'], (
-                  v,
-                ) {
-                  final i = PlanItem.of(thingFields(v), start: start);
-                  final total = i.total, extra = i.extra;
-                  if (total == null || !i.overTime) return null;
-                  if (source.hidden) return 'The total shows here.';
-                  return [
-                    'Total ${amount(total)}',
-                    if (extra != null && extra != BigInt.zero)
-                      i.rounding
-                          ? 'Rounding ${extra.isNegative ? '−' : '+'}${amount(extra.abs())}'
-                          : 'Interest and fees ${amount(extra)}',
-                    if (extra == BigInt.zero) 'No interest',
-                  ].join(' · ');
-                }),
-              ]),
-            ],
           ],
           const TextSpec('notes', 'Notes', lines: 3),
         ]),
@@ -887,6 +1086,7 @@ class GroupToolFlows {
         plan,
         name: name,
         total: total,
+        items: items,
         onSaved: (bill) async {
           for (final i in items) {
             await tools.bought(i, bill);
@@ -934,6 +1134,7 @@ class GroupToolFlows {
     BigInt? total,
     ValueChanged<String>? onSaved,
     bool asItem = false,
+    List<ListItem> items = const [],
   }) => openDemoPage<void>(
     context,
     PlanSpendForm(
@@ -944,6 +1145,7 @@ class GroupToolFlows {
       total: total,
       onSaved: onSaved,
       asItem: asItem,
+      items: items,
     ),
     'shared/editor',
     title: PlanSpendForm.title,
@@ -1532,6 +1734,7 @@ class _PlanFormState extends State<_PlanForm> {
             gap,
           ],
           HelpTextField(
+            helper: 'What you’re planning, like "Renovation".',
             key: const ValueKey('plan-name'),
             label: 'Plan',
             controller: name,
@@ -1560,8 +1763,7 @@ class _PlanFormState extends State<_PlanForm> {
             key: const ValueKey('plan-target'),
             label: 'Target',
             controller: target,
-            helper:
-                'Optional: leave it empty to plan first. What the group plans to spend, not money anyone holds.',
+            helper: 'Optional: leave it empty to plan first. What the group plans to spend, not money anyone holds.',
             errorText: targetError,
             onChanged: (_) => setState(() {}),
           ),
@@ -1593,9 +1795,8 @@ class _PlanFormState extends State<_PlanForm> {
             onChanged: (m) => setState(() => mode = m),
           ),
           gap,
-          for (final p in mode == ShareMode.later
-              ? const <String>[]
-              : active) ...[
+          for (final p
+              in mode == ShareMode.later ? const <String>[] : active) ...[
             PersonCheck(
               key: ValueKey('plan-person-$p'),
               name: personLabel(group, p, me),
@@ -1693,6 +1894,7 @@ class _PlanFormState extends State<_PlanForm> {
         if (keeperMode != ShareMode.equal)
           for (final k in ids)
             HelpTextField(
+              helper: 'This keeper’s part of the target.',
               key: ValueKey('plan-keeper-part-$k'),
               label: keeperMode == ShareMode.percent
                   ? '${personLabel(group, k, me)} · percent'
@@ -1816,6 +2018,7 @@ class _NewListFormState extends State<_NewListForm> {
           ),
           gap,
           OptionPicker<String>(
+            helper: 'Things to buy, a checklist, or notes.',
             key: const ValueKey('list-kind'),
             label: 'What kind of list?',
             style: PickerStyle.radio,
@@ -1824,14 +2027,12 @@ class _NewListFormState extends State<_NewListForm> {
               PickerOption(
                 value: 'groupList',
                 label: 'Things to buy',
-                description:
-                    'Bigger purchases with prices, a link and who’s handling each. Example: appliances, furniture.',
+                description: 'Bigger purchases with prices, a link and who’s handling each. Example: appliances, furniture.',
               ),
               PickerOption(
                 value: 'grocery',
                 label: 'Shopping list',
-                description:
-                    'A tick-off list for a store run, sorted by aisle. Example: groceries, toiletries.',
+                description: 'A tick-off list for a store run, sorted by aisle. Example: groceries, toiletries.',
               ),
             ],
             onChanged: (v) => setState(() => kind = v),
@@ -1843,6 +2044,7 @@ class _NewListFormState extends State<_NewListForm> {
           ),
           gap,
           HelpTextField(
+            helper: 'What you’ll see it as in your lists.',
             key: const ValueKey('list-name'),
             label: 'Name',
             controller: name,
@@ -1867,6 +2069,7 @@ class _NewListFormState extends State<_NewListForm> {
           ],
           gap,
           HelpTextField(
+            helper: 'Optional. Anything the group should know about it.',
             key: const ValueKey('list-notes'),
             label: 'Notes',
             controller: notes,

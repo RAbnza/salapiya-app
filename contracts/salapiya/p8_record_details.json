@@ -375,7 +375,7 @@
     },
     {
       "id": "70000000-0000-4000-8000-000000000012",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":11,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"At home\",\"name\":\"Cash wallet\",\"notes\":\"Coins too\",\"record\":\"70000000-0000-4000-8000-000000000001\",\"recordKind\":\"account\",\"version\":\"0\"}}",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":11,\"kind\":\"creditCard\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"billDay\":\"5\",\"cardKind\":\"later\",\"date\":\"2026-10-21\",\"issuer\":\"SPayLater\",\"limit\":\"25000.00\",\"name\":\"SPayLater\",\"terms\":\"1,3,6,12\"}}",
       "plan": {
         "account": null,
         "category": null,
@@ -383,6 +383,259 @@
         "revision": {
           "id": "70000000-0000-4000-8000-000000000012",
           "actionId": "70000000-0000-4000-8000-000000000012",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "SPayLater",
+          "amount": "0",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "SPayLater",
+            "issuer": "SPayLater",
+            "amount": "0.00",
+            "limit": "25000.00",
+            "cardKind": "later",
+            "terms": "1,3,6,12",
+            "billDay": "5",
+            "financeType": "creditCard",
+            "financeContract": "1",
+            "card": "70000000-0000-4000-8000-000000000012"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000013",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":12,\"kind\":\"expense\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"3000.00\",\"card\":\"70000000-0000-4000-8000-000000000012\",\"category\":\"70000000-0000-4000-8000-000000000004\",\"date\":\"2026-10-21\",\"first\":\"2026-11-01\",\"funding\":\"card\",\"monthly\":\"1100.00\",\"months\":\"3\",\"name\":\"Air fryer\",\"postingDate\":\"2026-10-21\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000013",
+          "actionId": "70000000-0000-4000-8000-000000000013",
+          "kind": "expense",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Air fryer",
+          "amount": "300000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Air fryer",
+            "amount": "3000.00",
+            "funding": "card",
+            "card": "70000000-0000-4000-8000-000000000012",
+            "category": "70000000-0000-4000-8000-000000000004",
+            "postingDate": "2026-10-21",
+            "months": "3",
+            "monthly": "1100.00",
+            "first": "2026-11-01",
+            "financeType": "cardPurchase",
+            "financeContract": "1"
+          },
+          "postings": [
+            {
+              "ledger": "card_liability",
+              "amount": "-300000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": null
+            },
+            {
+              "ledger": "expense",
+              "amount": "300000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": "70000000-0000-4000-8000-000000000004"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000014",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":13,\"kind\":\"cardInterest\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"300.00\",\"card\":\"70000000-0000-4000-8000-000000000012\",\"category\":\"category-fees\",\"chargeFor\":\"70000000-0000-4000-8000-000000000013\",\"date\":\"2026-10-21\",\"name\":\"Interest and fees · Air fryer\",\"postingDate\":\"2026-10-21\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000014",
+          "actionId": "70000000-0000-4000-8000-000000000014",
+          "kind": "expense",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Interest and fees · Air fryer",
+          "amount": "30000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Interest and fees · Air fryer",
+            "amount": "300.00",
+            "card": "70000000-0000-4000-8000-000000000012",
+            "category": "category-fees",
+            "postingDate": "2026-10-21",
+            "chargeFor": "70000000-0000-4000-8000-000000000013",
+            "financeType": "cardInterest",
+            "financeContract": "1"
+          },
+          "postings": [
+            {
+              "ledger": "card_liability",
+              "amount": "-30000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": null
+            },
+            {
+              "ledger": "expense",
+              "amount": "30000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": "category-fees"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000015",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":14,\"kind\":\"cardPayment\",\"values\":{\"account\":\"70000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"1100.00\",\"card\":\"70000000-0000-4000-8000-000000000012\",\"date\":\"2026-10-21\",\"month\":\"2026-11\",\"name\":\"Pay November · SPayLater\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000015",
+          "actionId": "70000000-0000-4000-8000-000000000015",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Pay November · SPayLater",
+          "amount": "110000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Pay November · SPayLater",
+            "amount": "1100.00",
+            "card": "70000000-0000-4000-8000-000000000012",
+            "account": "70000000-0000-4000-8000-000000000001",
+            "month": "2026-11",
+            "financeType": "cardPayment",
+            "financeContract": "1"
+          },
+          "postings": [
+            {
+              "ledger": "cash",
+              "amount": "-110000",
+              "date": "2026-10-21",
+              "account": "70000000-0000-4000-8000-000000000001",
+              "category": null
+            },
+            {
+              "ledger": "card_liability",
+              "amount": "110000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000016",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":15,\"kind\":\"recordDetails\",\"values\":{\"billDay\":\"15\",\"date\":\"2026-10-21\",\"issuer\":\"SPayLater\",\"name\":\"SPayLater\",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000012\",\"recordKind\":\"card\",\"terms\":\"3,6,12\",\"version\":\"0\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000016",
+          "actionId": "70000000-0000-4000-8000-000000000016",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "SPayLater",
+          "amount": "0",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "recordKind": "card",
+            "record": "70000000-0000-4000-8000-000000000012",
+            "version": "0",
+            "name": "SPayLater",
+            "issuer": "SPayLater",
+            "notes": "",
+            "terms": "3,6,12",
+            "billDay": "15",
+            "financeType": "recordDetails",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000017",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"SPayLater\",\"name\":\"SPayLater\",\"notes\":\"Shopee\",\"record\":\"70000000-0000-4000-8000-000000000012\",\"recordKind\":\"card\",\"version\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000017",
+          "actionId": "70000000-0000-4000-8000-000000000016",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "SPayLater",
+          "amount": "0",
+          "number": 2,
+          "previous": "70000000-0000-4000-8000-000000000016",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "recordKind": "card",
+            "record": "70000000-0000-4000-8000-000000000012",
+            "version": "1",
+            "name": "SPayLater",
+            "issuer": "SPayLater",
+            "notes": "Shopee",
+            "financeType": "recordDetails",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000018",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"At home\",\"name\":\"Cash wallet\",\"notes\":\"Coins too\",\"record\":\"70000000-0000-4000-8000-000000000001\",\"recordKind\":\"account\",\"version\":\"0\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "70000000-0000-4000-8000-000000000018",
+          "actionId": "70000000-0000-4000-8000-000000000018",
           "kind": "adjustment",
           "change": "create",
           "date": "2026-10-21",
@@ -407,15 +660,15 @@
       }
     },
     {
-      "id": "70000000-0000-4000-8000-000000000013",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":12,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Pet care\",\"record\":\"70000000-0000-4000-8000-000000000003\",\"recordKind\":\"category\",\"version\":\"0\"}}",
+      "id": "70000000-0000-4000-8000-000000000019",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":18,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Pet care\",\"record\":\"70000000-0000-4000-8000-000000000003\",\"recordKind\":\"category\",\"version\":\"0\"}}",
       "plan": {
         "account": null,
         "category": null,
         "archiveId": null,
         "revision": {
-          "id": "70000000-0000-4000-8000-000000000013",
-          "actionId": "70000000-0000-4000-8000-000000000013",
+          "id": "70000000-0000-4000-8000-000000000019",
+          "actionId": "70000000-0000-4000-8000-000000000019",
           "kind": "adjustment",
           "change": "create",
           "date": "2026-10-21",
@@ -438,15 +691,15 @@
       }
     },
     {
-      "id": "70000000-0000-4000-8000-000000000014",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":13,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Food and drinks\",\"record\":\"category-food\",\"recordKind\":\"category\",\"version\":\"0\"}}",
+      "id": "70000000-0000-4000-8000-000000000020",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":19,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Food and drinks\",\"record\":\"category-food\",\"recordKind\":\"category\",\"version\":\"0\"}}",
       "plan": {
         "account": null,
         "category": null,
         "archiveId": null,
         "revision": {
-          "id": "70000000-0000-4000-8000-000000000014",
-          "actionId": "70000000-0000-4000-8000-000000000014",
+          "id": "70000000-0000-4000-8000-000000000020",
+          "actionId": "70000000-0000-4000-8000-000000000020",
           "kind": "adjustment",
           "change": "create",
           "date": "2026-10-21",
@@ -469,15 +722,15 @@
       }
     },
     {
-      "id": "70000000-0000-4000-8000-000000000015",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":14,\"kind\":\"expense\",\"values\":{\"account\":\"70000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"300.00\",\"category\":\"70000000-0000-4000-8000-000000000003\",\"date\":\"2026-10-21\",\"name\":\"Kibble\"}}",
+      "id": "70000000-0000-4000-8000-000000000021",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":20,\"kind\":\"expense\",\"values\":{\"account\":\"70000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"300.00\",\"category\":\"70000000-0000-4000-8000-000000000003\",\"date\":\"2026-10-21\",\"name\":\"Kibble\"}}",
       "plan": {
         "account": null,
         "category": null,
         "archiveId": null,
         "revision": {
-          "id": "70000000-0000-4000-8000-000000000015",
-          "actionId": "70000000-0000-4000-8000-000000000015",
+          "id": "70000000-0000-4000-8000-000000000021",
+          "actionId": "70000000-0000-4000-8000-000000000021",
           "kind": "expense",
           "change": "create",
           "date": "2026-10-21",
@@ -514,20 +767,20 @@
       }
     },
     {
-      "id": "70000000-0000-4000-8000-000000000016",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":15,\"kind\":\"reconcile\",\"values\":{\"account\":\"70000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"date\":\"2026-10-21\",\"mode\":\"compare\"}}",
+      "id": "70000000-0000-4000-8000-000000000022",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":21,\"kind\":\"reconcile\",\"values\":{\"account\":\"70000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"date\":\"2026-10-21\",\"mode\":\"compare\"}}",
       "plan": {
         "account": null,
         "category": null,
         "archiveId": null,
         "revision": {
-          "id": "70000000-0000-4000-8000-000000000016",
-          "actionId": "70000000-0000-4000-8000-000000000016",
+          "id": "70000000-0000-4000-8000-000000000022",
+          "actionId": "70000000-0000-4000-8000-000000000022",
           "kind": "reconcile",
           "change": "create",
           "date": "2026-10-21",
           "title": "Reconciliation · Wallet",
-          "amount": "0",
+          "amount": "110000",
           "number": 1,
           "previous": null,
           "source": null,
@@ -539,22 +792,22 @@
             "amount": "4500.00",
             "name": "Reconciliation · Wallet",
             "observed": "450000",
-            "calculated": "450000",
-            "difference": "0",
-            "version": "15",
-            "sourceCount": "3"
+            "calculated": "340000",
+            "difference": "110000",
+            "version": "21",
+            "sourceCount": "4"
           },
           "postings": []
         }
       }
     },
     {
-      "id": "70000000-0000-4000-8000-000000000017",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Games\"}}",
+      "id": "70000000-0000-4000-8000-000000000023",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":22,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Games\"}}",
       "plan": {
         "account": null,
         "category": {
-          "id": "70000000-0000-4000-8000-000000000017",
+          "id": "70000000-0000-4000-8000-000000000023",
           "name": "Games",
           "kind": "expense"
         },
@@ -566,98 +819,103 @@
   "refused": [
     {
       "why": "a category name another category shows",
-      "id": "70000000-0000-4000-8000-000000000018",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"pet care\",\"record\":\"70000000-0000-4000-8000-000000000004\",\"recordKind\":\"category\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000024",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"pet care\",\"record\":\"70000000-0000-4000-8000-000000000004\",\"recordKind\":\"category\",\"version\":\"0\"}}"
     },
     {
       "why": "a category name another was created with",
-      "id": "70000000-0000-4000-8000-000000000019",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Pets\",\"record\":\"70000000-0000-4000-8000-000000000004\",\"recordKind\":\"category\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000025",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Pets\",\"record\":\"70000000-0000-4000-8000-000000000004\",\"recordKind\":\"category\",\"version\":\"0\"}}"
     },
     {
       "why": "an account name another account shows",
-      "id": "70000000-0000-4000-8000-000000000020",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"\",\"name\":\"cash wallet\",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000002\",\"recordKind\":\"account\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000026",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"\",\"name\":\"cash wallet\",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000002\",\"recordKind\":\"account\",\"version\":\"0\"}}"
     },
     {
       "why": "a card name another card shows",
-      "id": "70000000-0000-4000-8000-000000000021",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"Bank B\",\"name\":\"Everyday card\",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000006\",\"recordKind\":\"card\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000027",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"Bank B\",\"name\":\"Everyday card\",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000006\",\"recordKind\":\"card\",\"version\":\"0\"}}"
     },
     {
       "why": "a new category under a name one shows after a rename",
-      "id": "70000000-0000-4000-8000-000000000022",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Pet care\"}}"
+      "id": "70000000-0000-4000-8000-000000000028",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Pet care\"}}"
     },
     {
       "why": "a new category under a name one was created with",
-      "id": "70000000-0000-4000-8000-000000000023",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Pets\"}}"
+      "id": "70000000-0000-4000-8000-000000000029",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"category\",\"values\":{\"acknowledge\":\"false\",\"classification\":\"expense\",\"date\":\"2026-10-21\",\"name\":\"Pets\"}}"
     },
     {
       "why": "a new account under a name one shows after a rename",
-      "id": "70000000-0000-4000-8000-000000000024",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"account\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"cutoff\":\"2026-10-01\",\"date\":\"2026-10-21\",\"kind\":\"Cash\",\"name\":\"Cash wallet\"}}"
+      "id": "70000000-0000-4000-8000-000000000030",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"account\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"cutoff\":\"2026-10-01\",\"date\":\"2026-10-21\",\"kind\":\"Cash\",\"name\":\"Cash wallet\"}}"
     },
     {
       "why": "a new card under a name one shows after a rename",
-      "id": "70000000-0000-4000-8000-000000000025",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"creditCard\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"date\":\"2026-10-21\",\"issuer\":\"Bank C\",\"limit\":\"1000.00\",\"name\":\"Everyday card\"}}"
+      "id": "70000000-0000-4000-8000-000000000031",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"creditCard\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"date\":\"2026-10-21\",\"issuer\":\"Bank C\",\"limit\":\"1000.00\",\"name\":\"Everyday card\"}}"
     },
     {
       "why": "a stale version",
-      "id": "70000000-0000-4000-8000-000000000026",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Later\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"1\"}}"
+      "id": "70000000-0000-4000-8000-000000000032",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Later\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"1\"}}"
     },
     {
       "why": "nothing changed",
-      "id": "70000000-0000-4000-8000-000000000027",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000033",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
     },
     {
       "why": "an amount is not a label",
-      "id": "70000000-0000-4000-8000-000000000028",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"amount\":\"1.00\",\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000034",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"amount\":\"1.00\",\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
     },
     {
       "why": "a missing label",
-      "id": "70000000-0000-4000-8000-000000000029",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"Bank B\",\"name\":\"Red\",\"record\":\"70000000-0000-4000-8000-000000000006\",\"recordKind\":\"card\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000035",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"Bank B\",\"name\":\"Red\",\"record\":\"70000000-0000-4000-8000-000000000006\",\"recordKind\":\"card\",\"version\":\"0\"}}"
     },
     {
       "why": "an empty name",
-      "id": "70000000-0000-4000-8000-000000000030",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"\",\"name\":\" \",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000002\",\"recordKind\":\"account\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000036",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"institution\":\"\",\"name\":\" \",\"notes\":\"\",\"record\":\"70000000-0000-4000-8000-000000000002\",\"recordKind\":\"account\",\"version\":\"0\"}}"
     },
     {
       "why": "an unknown debt type",
-      "id": "70000000-0000-4000-8000-000000000031",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"mortgage\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000037",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"mortgage\",\"lender\":\"Home Credit\",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
     },
     {
       "why": "a debt without a lender",
-      "id": "70000000-0000-4000-8000-000000000032",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\" \",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000038",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"debtType\":\"installment_loan\",\"lender\":\" \",\"name\":\"HC phone loan\",\"notes\":\"Paid on the 5th\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"debt\",\"version\":\"2\"}}"
+    },
+    {
+      "why": "months offered past 120",
+      "id": "70000000-0000-4000-8000-000000000039",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"issuer\":\"SPayLater\",\"name\":\"SPayLater\",\"notes\":\"Shopee\",\"record\":\"70000000-0000-4000-8000-000000000012\",\"recordKind\":\"card\",\"terms\":\"3,121\",\"version\":\"2\"}}"
     },
     {
       "why": "a record that is not there",
-      "id": "70000000-0000-4000-8000-000000000033",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Nope\",\"record\":\"category-nope\",\"recordKind\":\"category\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000040",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Nope\",\"record\":\"category-nope\",\"recordKind\":\"category\",\"version\":\"0\"}}"
     },
     {
       "why": "an unknown kind of record",
-      "id": "70000000-0000-4000-8000-000000000034",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Nope\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"goal\",\"version\":\"0\"}}"
+      "id": "70000000-0000-4000-8000-000000000041",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"recordDetails\",\"values\":{\"date\":\"2026-10-21\",\"name\":\"Nope\",\"record\":\"70000000-0000-4000-8000-000000000007\",\"recordKind\":\"goal\",\"version\":\"0\"}}"
     },
     {
       "why": "a details change can’t be corrected",
-      "id": "70000000-0000-4000-8000-000000000035",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"name\":\"Other\",\"reason\":\"Fix it\",\"replace\":\"70000000-0000-4000-8000-000000000010\",\"replaceVersion\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000042",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"name\":\"Other\",\"reason\":\"Fix it\",\"replace\":\"70000000-0000-4000-8000-000000000010\",\"replaceVersion\":\"2\"}}"
     },
     {
       "why": "a details change can’t be reversed",
-      "id": "70000000-0000-4000-8000-000000000036",
-      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":17,\"kind\":\"financeReversal\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Undo it\",\"replace\":\"70000000-0000-4000-8000-000000000010\",\"replaceVersion\":\"2\"}}"
+      "id": "70000000-0000-4000-8000-000000000043",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"70000000-0000-4000-8000-000000000000\",\"expectedVersion\":23,\"kind\":\"financeReversal\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Undo it\",\"replace\":\"70000000-0000-4000-8000-000000000010\",\"replaceVersion\":\"2\"}}"
     }
   ],
   "stored": {
@@ -709,7 +967,7 @@
         "name": "Hobbies"
       },
       {
-        "id": "70000000-0000-4000-8000-000000000017",
+        "id": "70000000-0000-4000-8000-000000000023",
         "name": "Games"
       }
     ]

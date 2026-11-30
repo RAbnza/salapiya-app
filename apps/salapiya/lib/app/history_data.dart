@@ -33,7 +33,7 @@ enum HistoryPart {
 /// A narrower look inside Money, for the doors that used to have their own
 /// lists (Card history, Planning history, Imported history).
 enum HistoryScope {
-  cards('Cards'),
+  cards('Credit'),
   planning('Planning'),
   imports('Imports');
 

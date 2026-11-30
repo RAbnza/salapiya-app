@@ -199,11 +199,12 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             flex: 5,
                             child: HelpTextField(
+                              helper: 'What needs doing.',
                               key: const ValueKey('task-quick'),
                               label: 'Task',
                               required: true,
@@ -233,6 +234,7 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                           Expanded(
                             flex: 2,
                             child: OptionPicker<String>(
+                              helper: 'High ones show first.',
                               key: const ValueKey('task-priority'),
                               label: 'Priority',
                               style: PickerStyle.dropdown,
@@ -249,6 +251,7 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                           Expanded(
                             flex: 3,
                             child: DateField(
+                              helper: 'Optional. When it should be done.',
                               key: const ValueKey('task-due'),
                               label: 'Due date',
                               value: due,
@@ -257,12 +260,14 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                             ),
                           ),
                           const SizedBox(width: Space.sm),
-                          AppButton(
-                            'Add',
-                            key: const ValueKey('task-add-now'),
-                            icon: Icons.add,
-                            busy: busy,
-                            onPressed: add,
+                          BesideFields(
+                            child: AppButton(
+                              'Add',
+                              key: const ValueKey('task-add-now'),
+                              icon: Icons.add,
+                              busy: busy,
+                              onPressed: add,
+                            ),
                           ),
                         ],
                       ),
@@ -288,21 +293,19 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                       ),
                     ],
                   )
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: HelpTextField(
-                          key: const ValueKey('task-quick'),
-                          label: 'Add a task',
-                          controller: text,
-                          focusNode: focus,
-                          hintText: 'Example: call the plumber',
-                          textInputAction: TextInputAction.done,
-                          errorText: problem,
-                          onSubmitted: (_) => add(),
-                        ),
-                      ),
+                : HelpTextField(
+                    helper: 'Type a task and press Enter.',
+                    key: const ValueKey('task-quick'),
+                    label: 'Add a task',
+                    controller: text,
+                    focusNode: focus,
+                    hintText: 'Example: call the plumber',
+                    textInputAction: TextInputAction.done,
+                    errorText: problem,
+                    onSubmitted: (_) => add(),
+                    // Centred on the box, the helper under both (my review,
+                    // 1 Dec).
+                    beside: [
                       const SizedBox(width: Space.xs),
                       AppIconButton(
                         key: const ValueKey('task-add-now'),

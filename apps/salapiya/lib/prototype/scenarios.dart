@@ -236,6 +236,9 @@ class PrototypeSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The demo build's book changed (16.7): screens read it again.
+  void demoChanged() => notifyListeners();
+
   void togglePrivacy() {
     hideAmounts = !hideAmounts;
     notifyListeners();
