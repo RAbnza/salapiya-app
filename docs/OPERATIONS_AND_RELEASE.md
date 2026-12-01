@@ -135,7 +135,8 @@ manifest ([update key](#update-signing-key-and-release-manifest-08)). On Windows
 Install and restart starts setup silently and Salapiya opens again on the same
 profile. On Android, the system installer asks me to confirm; the first time,
 Android asks me to allow installs from Salapiya under Install unknown apps. The
-steps below still work for installing by hand.
+steps below still work for installing by hand. 0.7.0 has no updater, so the
+step from 0.7.0 to 0.8.0 is the last one done by hand.
 
 #### Windows
 
@@ -214,7 +215,10 @@ and the detailed fail-closed security reconciliation procedure remain in the
 - Permanent sole-owner identity loss has no automatic or privileged takeover path.
   Same-identity recovery and already-authorized ownership transfer remain available.
 - Original attachments stay local, encrypted and unscanned; metadata synchronization
-  and financial archives do not transfer original bytes.
+  and financial archives do not transfer original bytes. Since 0.8 (R14) group
+  pictures and PDFs are my exception: they go to a private bucket only the group's
+  members read, without a scanner, and every PDF says "Not scanned"
+  ([PRODUCT_AND_FEATURES §12.1](PRODUCT_AND_FEATURES.md#121-attachments)).
 - Recorded engineering support is my Windows 11 x64 build 26200 host and
   Android 17/API 37 x86_64 emulators. APK ARMv7/ARM64 packaging and minAPI 24 are
   compatibility configuration, not physical-device certification. Device evaluation
@@ -282,6 +286,39 @@ release, infrastructure deployment, service purchase or record migration occurs.
 maintenance/product decisions and do not reopen this approved full release.
 
 ## Salapiya release history
+
+### 0.8.0+20 — December 2026
+
+The first release with the in-app updater (R7), tagged `salapiya-v0.8.0`. It's
+the 0.8 update: Shared Expenses became Groups, with admins, invite codes and
+links, and a group's own tools (lists, tasks, plans that can be paid over time,
+notes, and polls and questions); Money gained repeating budgets, Edit details,
+and Credit & Installments (pay-later accounts, purchases over months, a month's
+payment, the monthly report and Change months); Debts gained one-payment debts;
+Life gained Groceries and Meals; History came to both platforms, and Android
+dropped the Overview and opens on Money. First steps, What to show (a
+groups-only setup too), profile and group pictures, Log again, logging
+suggestions, Quick split, launcher shortcuts, "How it's worked out" on every
+worked-out figure, and Google's own sign-in dialog on Android came with it. The
+rules are R1–R3, R5–R9 and R11–R20; R4 and R10 moved to the next version with
+Notifications and App lock. The plan, with every milestone's "As built", is
+archived as [the 0.8 update plan](archive/UPDATE_0.8_PLAN.md).
+
+**Updating from 0.7.0 is by hand,** because 0.7.0 has no updater: install the
+0.8.0 setup or APK over it, the same way as before. From 0.8.0 on, the app
+offers newer releases itself. Save a backup first: once 0.8 opens a profile,
+its local schema is 9, and 0.7 can't open it again
+([DATABASE](DATABASE.md#profile-picture-local-schema-9-and-shared-pictures)).
+The hosted migrations were all applied before the release, the last two on
+30 November and 1 December 2026; 0.7.0 keeps syncing until a profile holds a
+record only 0.8 makes.
+
+The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
+`Salapiya-0.8.0-windows-x64-setup.exe` (unsigned), `Salapiya-0.8.0-android.apk`
+and `Salapiya-0.8.0-android-arm64.apk` (signed with the existing release key,
+versionCode `20`), `SHA256SUMS.txt`, and `salapiya-release.json` with its `.sig`,
+signed with my update key. Build 20 is above 0.7.0's 9 and the updater's test
+builds (10 and 11).
 
 ### 0.7.0+9 — 3 November 2026
 
@@ -467,8 +504,10 @@ installed, so I run it in the spare Windows account. `salapiya.iss` has the
 if the app hasn't closed yet.
 Since 16.6 `salapiya.iss` also registers `salapiya:` for the current user (invite
 links, [below](#invite-links-the-link-page-and-opening-the-app-08)), removed on
-uninstall like `dev.salapiya.p0`. `test-windows-installer.ps1` doesn't back that key
-up yet; that's for Releasing 0.8.
+uninstall like `dev.salapiya.p0`. Since Releasing 0.8, `test-windows-installer.ps1`
+backs that key up and puts it back the same way, and checks that the candidate's
+registration targets the installed app. The updater's test builds predate invite
+links, so it checks `salapiya:` only when the candidate registered it.
 
 ### Android signing and updates
 

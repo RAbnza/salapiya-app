@@ -7,7 +7,7 @@
 <p align="center">Keep track of your money and your day, on Windows and Android, even offline.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-0.7.0-7c3aed" alt="Release 0.7.0">
+  <img src="https://img.shields.io/badge/release-0.8.0-7c3aed" alt="Release 0.8.0">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android-informational" alt="Platforms: Windows and Android">
   <img src="https://img.shields.io/badge/Flutter-3.47.7-02569B?logo=flutter&logoColor=white" alt="Flutter 3.47.7">
   <a href="https://github.com/RAbnza/salapiya-app/actions/workflows/salapiya-flutter.yml"><img src="https://github.com/RAbnza/salapiya-app/actions/workflows/salapiya-flutter.yml/badge.svg" alt="Salapiya Flutter validation"></a>
@@ -49,33 +49,37 @@ This repository also holds the earlier **web version** (`src/`, Next.js and Post
 
 All screenshots use the app's built-in synthetic demo data. Full sets for both platforms and both themes are in [`docs/screenshots/`](docs/screenshots/).
 
-**Overview.** The home screen: available money, what's due next, debt progress and recent activity at a glance.
+**Getting started and Money on a phone.** A new profile opens on Money, with Getting started showing the next step. Money's first screen answers what you have, what you owe and what needs you.
 
-| Windows | Android |
+| Getting started (Android) | Money (Android, dark) |
 | --- | --- |
-| <img src="docs/screenshots/windows-light-overview.png" alt="Overview on Windows, light theme" width="560"> | <img src="docs/screenshots/android-light-overview.png" alt="Overview on Android, light theme" width="220"> |
+| <img src="docs/screenshots/android-light-getting-started.png" alt="Getting started on Android, light theme" width="220"> | <img src="docs/screenshots/android-dark-money.png" alt="Money on Android, dark theme" width="220"> |
 
-**Money and Debts.** Accounts, activity, cards, planning and reports in Money; every debt with its schedule, payments and what's due next in Debts.
+**Overview on Windows.** Available money, what's due, debt progress, recent activity, and the day, your groups and home at a glance.
 
-| Money (Windows) | Debts (Android, dark) |
+<img src="docs/screenshots/windows-light-overview.png" alt="Overview on Windows, light theme" width="760">
+
+**Groups, Debts, Life and History.** Split bills and plan together in a group; every debt with its schedule; your calendar, tasks, groceries and meals; and everything you did, by day.
+
+| Groups (Windows, dark) | Debts (Android, dark) |
 | --- | --- |
-| <img src="docs/screenshots/windows-light-money.png" alt="Money on Windows, light theme" width="560"> | <img src="docs/screenshots/android-dark-debts.png" alt="Debts on Android, dark theme" width="220"> |
+| <img src="docs/screenshots/windows-dark-shared.png" alt="Groups on Windows, dark theme" width="560"> | <img src="docs/screenshots/android-dark-debts.png" alt="Debts on Android, dark theme" width="220"> |
 
-**Shared Expenses and Life.** Split bills with a group and see who owes whom; keep your agenda, tasks, learning, books and career applications next to your money.
-
-| Shared Expenses (Windows, dark) | Life (Android) |
+| History (Windows) | Life (Android) |
 | --- | --- |
-| <img src="docs/screenshots/windows-dark-shared.png" alt="Shared Expenses on Windows, dark theme" width="560"> | <img src="docs/screenshots/android-light-life.png" alt="Life on Android, light theme" width="220"> |
+| <img src="docs/screenshots/windows-light-history.png" alt="History on Windows, light theme" width="560"> | <img src="docs/screenshots/android-light-life.png" alt="Life on Android, light theme" width="220"> |
 
 ## Features
 
-- **Money:** accounts, income and expenses, splits, transfers and fees, corrections and reversals, reports, CSV import and export.
-- **Debts and cards:** debts with payment schedules and urgency, credit cards with statements and installments, recurring bills.
-- **Planning:** budgets, savings goals and forecasts.
-- **Shared Expenses:** groups with invitations and roles, exact payer and share amounts, settlements the recipient confirms, and a private record of your own side of each bill.
-- **Life:** events, agenda and reminders, tasks, learning, books, and career applications and interviews.
-- **Profiles and data:** encrypted offline profiles, optional Google sign-in for sync and shared groups, encrypted backups you can restore on a new device.
-- **Look and feel:** light, dark and high-contrast themes, keyboard navigation on Windows, and text that scales.
+- **Money:** accounts, income and expenses, splits, transfers and fees, corrections and reversals, reports, CSV import and export, Log again and suggestions while you log.
+- **Credit & Installments:** credit cards with statements, pay-later accounts (SPayLater, GGives and the like), purchases over months with their interest and fees as their own charge, each month's payment, and a monthly report.
+- **Debts:** debts with payment schedules (one payment or several) and urgency, recurring bills, and your credit's months beside them.
+- **Planning:** budgets that can repeat, savings goals and forecasts.
+- **Groups:** groups with admins, invite codes and links, exact payer and share amounts, settlements the recipient confirms, a private record of your own side of each bill, and the group's own lists, tasks, plans (paid over time too), notes, and polls and questions.
+- **Life:** calendar and reminders, tasks, groceries with price memory, meals with recipes and nutrition, learning, books, and career applications and interviews.
+- **History:** everything you did across the app, by day, with search.
+- **Profiles and data:** encrypted offline profiles, optional Google sign-in for sync and groups, encrypted backups you can restore on a new device, and updates the app finds and installs itself (from 0.8).
+- **Look and feel:** light, dark and high-contrast themes, keyboard navigation on Windows, text that scales, and an ⓘ on every worked-out figure that shows how it was worked out.
 
 ## Getting Started
 
@@ -98,7 +102,7 @@ flutter run -d windows
 
 The app starts offline and creates an encrypted profile on your device. Without Google configuration, the sign-in option explains that it's unavailable; everything else works.
 
-Or skip the build: the [latest release](https://github.com/RAbnza/salapiya-app/releases/latest) has a Windows installer and an Android APK. How they're installed, updated and restored is in [Operations and release](docs/OPERATIONS_AND_RELEASE.md#salapiya--final-release-and-project-closure).
+Or skip the build: the [latest release](https://github.com/RAbnza/salapiya-app/releases/latest) has a Windows installer and two Android APKs (one for every phone, a smaller one for arm64 phones). From 0.8 the app tells you about a newer release and installs it itself. How they're installed, updated and restored is in [Operations and release](docs/OPERATIONS_AND_RELEASE.md#salapiya--final-release-and-project-closure).
 
 <details>
 <summary>Running the web reference app</summary>
@@ -152,6 +156,8 @@ The app needs no configuration to run offline. Google sign-in and sync use **pub
 | `SALAPIYA_EXPECTED_PROJECT` | Build define | The pilot's Supabase project; must differ from development. |
 | `SALAPIYA_EXPECTED_SYNC_INSTANCE` | Build define | The pilot's PowerSync instance; must differ from development. |
 | `SALAPIYA_DEMO` | Build define | `true` opens the synthetic demo instead of a real profile. |
+| `SALAPIYA_GOOGLE_WEB_CLIENT_ID` | Build define | Google's web client ID (public). Android signs in with Google's own dialog with it, and through the browser without it. |
+| `SALAPIYA_UPDATE_FEED`, `SALAPIYA_VERSION_OVERRIDE` | Build define | Only for the updater's test builds: a test release to check and the version to report. A release build never names them. |
 | `SALAPIYA_KEYSTORE` | Environment | Android release keystore path. Release signing needs all four signing values or none. |
 | `SALAPIYA_STORE_PASSWORD` | Environment | Keystore password. |
 | `SALAPIYA_KEY_ALIAS` | Environment | Signing key alias. |
@@ -168,7 +174,7 @@ An unknown or mixed environment refuses to connect and stays usable offline. Sig
 | Local data | SQLite (`sqlite3` 3.8.0) with encrypted local profiles |
 | Sign-in and sync | Supabase Auth with Google, Supabase PostgreSQL, PowerSync (`powersync` 2.5.0); backend migrations and functions in `services/salapiya/p0/` |
 | Design | An in-house design system and component kit (`lib/design_system/`), Geist type, light, dark and high-contrast themes |
-| Distribution | Unsigned Inno Setup installer (Windows), signed APK (Android) |
+| Distribution | Unsigned Inno Setup installer (Windows), signed APKs (Android), and a release manifest signed with an Ed25519 key for in-app updates |
 | Testing | Flutter unit, widget and integration tests on Windows and the Android emulator |
 | Web reference app | Next.js 16.3.8, React 19.2.8, TypeScript, Drizzle ORM, PostgreSQL 17, Better Auth, pg-boss, Tailwind CSS 4, Vitest, Playwright |
 
@@ -179,7 +185,8 @@ An unknown or mixed environment refuses to connect and stays usable offline. Sig
 - [x] Private release `0.6.1+8` (29 October 2026)
 - [x] Debt payment scheduling and urgency
 - [x] Full UI redesign and design system, released as `0.7.0` (3 November 2026)
-- [ ] Next major update, 0.8: recurring budgets, groceries and meals, groups as a shared space, and Android polish ([plan](docs/UPDATE_0.8_PLAN.md))
+- [x] The 0.8 update: groups as a shared space, Credit & Installments, recurring budgets, groceries and meals, History, in-app updates and Android polish, released as `0.8.0` (December 2026; [plan](docs/archive/UPDATE_0.8_PLAN.md))
+- [ ] The next version (0.9 or 1.0): an app lock and more detailed notifications
 - [ ] Trusted Windows code signing and a wider range of tested phones
 
 Known limitations of the current release (unsigned Windows installer, attachments kept on the device, no store distribution) are listed in [accepted limitations](docs/OPERATIONS_AND_RELEASE.md#accepted-limitations). The full timeline is in [Development history](docs/DEVELOPMENT_HISTORY.md).
@@ -194,7 +201,7 @@ Known limitations of the current release (unsigned Windows installer, attachment
 - [Operations and release](docs/OPERATIONS_AND_RELEASE.md), including [native development setup](docs/OPERATIONS_AND_RELEASE.md#salapiya-native-development-foundation) and [testing](docs/OPERATIONS_AND_RELEASE.md#verification)
 - [Development history](docs/DEVELOPMENT_HISTORY.md)
 - [Architecture decision records](docs/adr/)
-- [0.8 update plan](docs/UPDATE_0.8_PLAN.md) (in progress)
+- [0.8 update plan](docs/archive/UPDATE_0.8_PLAN.md) (archived after the release)
 
 ## Contributing
 
