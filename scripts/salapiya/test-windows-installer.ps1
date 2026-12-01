@@ -41,12 +41,19 @@ function Protected-Inventory {
   return ($entries -join "`n")
 }
 $before=Protected-Inventory
-$callback='HKCU:\Software\Classes\dev.salapiya.p0'
-$callbackExisted=Test-Path -LiteralPath $callback
-$callbackBackup=Join-Path $evidence 'original-callback.reg'
-if($callbackExisted) {
-  & reg.exe export 'HKCU\Software\Classes\dev.salapiya.p0' $callbackBackup /y | Out-Null
-  if($LASTEXITCODE -ne 0) { throw 'Could not preserve the original callback registration.' }
+# The installer registers both for the current user: the OAuth callback and,
+# since 0.8 (16.6), salapiya: for invite links. Each is kept and put back.
+$protocols=@(
+  @{ name='dev.salapiya.p0'; backup=(Join-Path $evidence 'original-callback.reg') },
+  @{ name='salapiya'; backup=(Join-Path $evidence 'original-join-link.reg') }
+)
+foreach($protocol in $protocols) {
+  $protocol.path="HKCU:\Software\Classes\$($protocol.name)"
+  $protocol.existed=Test-Path -LiteralPath $protocol.path
+  if($protocol.existed) {
+    & reg.exe export "HKCU\Software\Classes\$($protocol.name)" $protocol.backup /y | Out-Null
+    if($LASTEXITCODE -ne 0) { throw "Could not preserve the original $($protocol.name) registration." }
+  }
 }
 $links=@((Join-Path ([Environment]::GetFolderPath('Programs')) 'Salapiya.lnk'),(Join-Path ([Environment]::GetFolderPath('Desktop')) 'Salapiya.lnk'))
 $originalLinks=@{}
@@ -102,9 +109,15 @@ try {
   }
   $proof.payloadFilesVerified=$verified
   $proof.packageUpgrade=$true
-  $command=(Get-ItemProperty -LiteralPath ($callback+'\shell\open\command')).'(default)'
-  if(-not $command.Contains((Join-Path $install 'salapiya.exe'))) { throw 'Installer callback does not target the installed candidate.' }
+  foreach($protocol in $protocols) {
+    # The updater's test builds (0.7.80, 0.7.81) predate invite links, so
+    # salapiya: is checked only when the candidate registered it.
+    if($protocol.name -eq 'salapiya' -and -not (Test-Path -LiteralPath $protocol.path)) { continue }
+    $command=(Get-ItemProperty -LiteralPath ($protocol.path+'\shell\open\command')).'(default)'
+    if(-not $command.Contains((Join-Path $install 'salapiya.exe'))) { throw "Installer $($protocol.name) registration does not target the installed candidate." }
+  }
   $proof.callbackRegistration=$true
+  $proof.joinLinkRegistration=Test-Path -LiteralPath 'HKCU:\Software\Classes\salapiya'
   if((Protected-Inventory) -cne $before) { throw 'Protected local files changed during candidate upgrade.' }
   $downgrade=Install-Staging $BaselineInstaller (Join-Path $evidence 'downgrade-rejection.log')
   if($downgrade -eq 0 -or (Get-Item -LiteralPath (Join-Path $install 'salapiya.exe')).VersionInfo.ProductVersion -ne $version) { throw 'Ordinary downgrade was not rejected safely.' }
@@ -120,17 +133,19 @@ try {
     if($process.ExitCode -ne 0) { throw 'Staging uninstallation did not complete.' }
     $proof.uninstalled=$true
   }
-  if($callbackExisted) {
-    # Windows PowerShell classifies reg.exe's successful stderr message as an
-    # error record. Inspect the native exit code without aborting cleanup.
-    $previousAction=$ErrorActionPreference
-    try {
-      $ErrorActionPreference='Continue'
-      & reg.exe import $callbackBackup 2>&1 | Out-Null
-      $registryExit=$LASTEXITCODE
-    } finally { $ErrorActionPreference=$previousAction }
-    if($registryExit -ne 0) { throw 'Restore the preserved callback registration before continuing.' }
-  } elseif(Test-Path -LiteralPath $callback) { Remove-Item -LiteralPath $callback -Recurse }
+  foreach($protocol in $protocols) {
+    if($protocol.existed) {
+      # Windows PowerShell classifies reg.exe's successful stderr message as an
+      # error record. Inspect the native exit code without aborting cleanup.
+      $previousAction=$ErrorActionPreference
+      try {
+        $ErrorActionPreference='Continue'
+        & reg.exe import $protocol.backup 2>&1 | Out-Null
+        $registryExit=$LASTEXITCODE
+      } finally { $ErrorActionPreference=$previousAction }
+      if($registryExit -ne 0) { throw "Restore the preserved $($protocol.name) registration before continuing." }
+    } elseif(Test-Path -LiteralPath $protocol.path) { Remove-Item -LiteralPath $protocol.path -Recurse }
+  }
   foreach($link in $links) {
     if($originalLinks.ContainsKey($link)) { Copy-Item -LiteralPath $originalLinks[$link] -Destination $link -Force }
     elseif(Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link }

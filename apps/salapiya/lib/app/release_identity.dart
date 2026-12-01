@@ -3,5 +3,5 @@
 // --dart-define=SALAPIYA_VERSION_OVERRIDE=…; every other build reads this one.
 const salapiyaReleaseVersion = String.fromEnvironment(
   'SALAPIYA_VERSION_OVERRIDE',
-  defaultValue: '0.7.0+9',
+  defaultValue: '0.8.0+20',
 );
