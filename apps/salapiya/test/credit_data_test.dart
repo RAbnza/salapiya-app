@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/connected/financial_contract.dart';
 import 'package:salapiya/finance/card_data.dart';
+import 'package:salapiya/finance/change_months.dart';
 import 'package:salapiya/finance/credit_data.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_store.dart' show defaultLocalCategories;
@@ -424,6 +425,177 @@ void main() {
       final after = CreditInDebts(creditAccounts(b.s, today), today);
       expect(after.rows.single.month.month, month('2027-01'));
       expect(after.owed, php('6150.00'));
+    });
+  });
+
+  group('Change months (Releasing 0.8)', () {
+    /// A purchase over months with its interest, as Log expense saves them.
+    (String, String) withInterest(Book b, String card) {
+      final fryer = b.buy(card, 'Air fryer', '3000.00', 6, '550.00');
+      b.post('cardInterest', {
+        'date': '2026-11-10',
+        'name': 'Interest and fees · Air fryer',
+        'card': card,
+        'amount': '300.00',
+        'category': 'category-fees',
+        'postingDate': '2026-11-10',
+        'chargeFor': fryer,
+      });
+      return (fryer, card);
+    }
+
+    /// Saves what's left, one step at a time, as `saveMonthsChange` does.
+    List<String> change(
+      Book b,
+      String purchase,
+      MonthsChangeIds ids, {
+      required String months,
+      String monthly = '',
+      String first = '',
+      int? stopAfter,
+    }) {
+      final kinds = <String>[];
+      for (var step = 0; step < 4; step++) {
+        final left = monthsChangeCommands(
+          b.s,
+          purchase,
+          months: months,
+          monthly: monthly,
+          first: first,
+          reason: 'Picked other months at checkout',
+          ids: ids,
+        );
+        if (left.isEmpty || stopAfter == kinds.length) break;
+        b.s = applyFinancialPlan(b.s, planLocal(b.s, left.first));
+        kinds.add(left.first.kind);
+      }
+      return kinds;
+    }
+
+    test('6 to 12 months: the old charge is reversed, the purchase corrected '
+        'and the new charge logged; only the interest difference moves what '
+        'I owe and spending', () {
+      final b = Book();
+      final sp = b.later('SPayLater');
+      final (fryer, _) = withInterest(b, sp);
+      expect(b.owed(sp), php('3300.00'));
+      expect(b.spent(), php('3300.00'));
+      final kinds = change(
+        b,
+        fryer,
+        newMonthsChangeIds(),
+        months: '12',
+        monthly: '300.00',
+      );
+      expect(kinds, ['financeReversal', 'financeCorrection', 'cardInterest']);
+      final o = OverMonths.of(currentPurchase(b.s, fryer))!;
+      expect(o.months, 12);
+      expect(o.extra, php('600.00'));
+      expect(interestFor(b.s, fryer)!.amount, php('600.00'));
+      expect(b.owed(sp), php('3600.00'));
+      expect(b.spent(), php('3600.00'));
+      // The purchase keeps its price, date and account.
+      final p = currentPurchase(b.s, fryer);
+      expect(p.amount, php('3000.00'));
+      expect(p.date, '2026-11-10');
+      expect(p.values['card'], sp);
+    });
+
+    test('12 months with no interest leaves no charge', () {
+      final b = Book();
+      final sp = b.later('SPayLater');
+      final (fryer, _) = withInterest(b, sp);
+      final kinds = change(
+        b,
+        fryer,
+        newMonthsChangeIds(),
+        months: '12',
+        monthly: '250.00',
+      );
+      expect(kinds, ['financeReversal', 'financeCorrection']);
+      expect(interestFor(b.s, fryer), isNull);
+      expect(b.owed(sp), php('3000.00'));
+      expect(b.spent(), php('3000.00'));
+    });
+
+    test(
+      'a retry after the first step carries on and never reverses twice',
+      () {
+        final b = Book();
+        final sp = b.later('SPayLater');
+        final (fryer, _) = withInterest(b, sp);
+        final ids = newMonthsChangeIds();
+        expect(
+          change(b, fryer, ids, months: '3', monthly: '1100.00', stopAfter: 1),
+          ['financeReversal'],
+        );
+        expect(change(b, fryer, ids, months: '3', monthly: '1100.00'), [
+          'financeCorrection',
+          'cardInterest',
+        ]);
+        expect(change(b, fryer, ids, months: '3', monthly: '1100.00'), isEmpty);
+        expect(b.owed(sp), php('3300.00'));
+      },
+    );
+
+    test('a month already paid stays paid when it stays in the schedule', () {
+      final b = Book();
+      final sp = b.later('SPayLater');
+      final (fryer, _) = withInterest(b, sp);
+      b.payMonth(sp, '2026-12', '550.00');
+      change(b, fryer, newMonthsChangeIds(), months: '3', monthly: '1100.00');
+      final a = creditAccounts(b.s, today).single;
+      expect(a.at(month('2026-12'))!.paid, php('550.00'));
+      expect(b.owed(sp), php('2750.00'));
+    });
+
+    test('a credit card purchase can go In full; a refused step saves '
+        'nothing', () {
+      final b = Book();
+      final visa = b.card('BPI Visa');
+      final (tv, _) = withInterest(b, visa);
+      change(b, tv, newMonthsChangeIds(), months: '');
+      expect(OverMonths.of(currentPurchase(b.s, tv)), isNull);
+      expect(interestFor(b.s, tv), isNull);
+      // No monthly payment: refused before anything is planned.
+      final c = Book();
+      final sp = c.later('SPayLater');
+      final (fryer, _) = withInterest(c, sp);
+      final before = c.s.version;
+      expect(
+        () => monthsChangeCommands(
+          c.s,
+          fryer,
+          months: '12',
+          monthly: '',
+          first: '',
+          reason: 'x',
+          ids: newMonthsChangeIds(),
+        ),
+        throwsA(isA<LocalRuleException>()),
+      );
+      expect(c.s.version, before);
+    });
+
+    test('offered only on the latest version of a purchase over months', () {
+      final b = Book();
+      final sp = b.later('SPayLater');
+      final (fryer, _) = withInterest(b, sp);
+      final visa = b.card('BPI Visa');
+      final plain = b.post('expense', {
+        'date': '2026-11-10',
+        'name': 'Lunch',
+        'funding': 'card',
+        'card': visa,
+        'amount': '300.00',
+        'postingDate': '2026-11-10',
+        'category': 'category-other',
+      });
+      expect(offersChangeMonths(b.s, b.s.revision(fryer)), isTrue);
+      expect(offersChangeMonths(b.s, b.s.revision(plain)), isFalse);
+      change(b, fryer, newMonthsChangeIds(), months: '12', monthly: '300.00');
+      expect(offersChangeMonths(b.s, b.s.revision(fryer)), isFalse);
+      expect(offersChangeMonths(b.s, currentPurchase(b.s, fryer)), isTrue);
     });
   });
 }

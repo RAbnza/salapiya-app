@@ -1010,11 +1010,16 @@ class MoneyActions {
     required this.attachFile,
     required this.openFile,
     this.logAgain,
+    this.changeMonths,
   });
 
   /// Log again (0.8, S1): the record's form, filled in and dated today.
   /// Null where it isn't offered, as in the demo.
   final void Function(LocalRevision record)? logAgain;
+
+  /// Change months on a purchase over months (0.8, R20). Null where it
+  /// isn't offered, as in the demo.
+  final void Function(LocalRevision purchase)? changeMonths;
   final void Function(String? account) logExpense, logIncome, logTransfer;
   final void Function() addAccount, addCategory, openCategories, openDrafts;
   final void Function(String account) checkBalance, adjustBalance, archive;
