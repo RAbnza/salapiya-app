@@ -503,118 +503,127 @@ class LocalBackup {
     return SecretKey(bytes);
   }
 
-  static Future<Map<String, dynamic>> capture(LocalStore store) =>
-      store.db.readTransaction((tx) async {
-        final profile = await tx.get(
-          'SELECT name,preferences,revision FROM local_profile WHERE id=?',
-          [store.owner],
-        );
-        final commands = await tx.getAll(
-          'SELECT id,payload,recorded_at FROM local_command WHERE owner_id=? ORDER BY sequence_no',
-          [store.owner],
-        );
-        final drafts = await tx.getAll(
-          'SELECT operation,command_id,values_json FROM local_draft WHERE owner_id=? ORDER BY operation',
-          [store.owner],
-        );
-        final connection = await store.connectionIn(tx);
-        final connected = connection != null;
-        final result = <String, dynamic>{
-          'format': connected ? 3 : 1,
-          'localSchema': localSchemaVersion,
-          'commandContract': 1,
-          'calculationVersion': 1,
-          'authority': connected ? 'connected-review-required' : 'local',
-          if (connected)
-            'connection': {
-              'remote_owner': connection['remote_owner'],
-              'email': connection['email'],
-              'origin': connection['phase'],
-              if (connection['phase'] == 'staged' ||
-                  (connection['phase'] == 'restored' &&
-                      connection['enrollment_snapshot'] != null)) ...{
-                'origin': 'staged',
-                'enrollment_id': connection['enrollment_id'],
-                'enrollment_snapshot': connection['enrollment_snapshot'],
-                'enrollment_name': connection['enrollment_name'],
-              },
-            },
-          if (connected)
-            'intents': [
-              for (final r in await tx.getAll(
-                'SELECT id,payload,envelope,recorded_at,sequence_no FROM connected_intent ORDER BY sequence_no',
-              ))
-                Map<String, dynamic>.from(r),
-            ],
-          if (connected)
-            'sharedIntents': [
-              for (final r in await tx.getAll(
-                'SELECT id,group_id,payload,recorded_at FROM shared_intent ORDER BY recorded_at',
-              ))
-                if ([
-                  'bill',
-                  'report',
-                ].contains((jsonDecode(r['payload'] as String) as Map)['op']))
-                  Map<String, dynamic>.from(r),
-            ],
-          if (connected)
-            'sharedDrafts': [
-              for (final r in await tx.getAll('SELECT * FROM shared_draft'))
-                Map<String, dynamic>.from(r),
-            ],
-          if (connected)
-            'sharedReviews': {
-              for (final row in await tx.getAll(
-                'SELECT payload FROM shared_review_history',
-              ))
-                (jsonDecode(row['payload'] as String) as Map)['id']: jsonDecode(
-                  row['payload'] as String,
-                ),
-              for (final row in await tx.getAll(
-                'SELECT * FROM p3_private_review WHERE profile_id=?',
-                [store.owner],
-              ))
-                row['id']: Map<String, dynamic>.from(row),
-            }.values.toList(),
-          'currency': 'PHP',
-          'timezone': 'Asia/Manila',
-          'owner': store.owner,
-          'name': profile['name'],
-          'preferences': jsonDecode(profile['preferences'] as String),
-          'createdUtc': DateTime.now().toUtc().toIso8601String(),
-          'revision': '${profile['revision']}',
-          'commands': commands
-              .map((r) => Map<String, dynamic>.from(r))
-              .toList(),
-          'drafts': drafts.map((r) => Map<String, dynamic>.from(r)).toList(),
-          'coverage': 'local-profile-preferences-all-commands-and-drafts-no-attachments-no-cloud-authority',
-          'financialCoverage': {
-            'contract': 1,
-            'financialRecipe': 1,
-            'supportingFileMetadata': commands
-                .where(
-                  (r) =>
-                      LocalCommand.decode(
-                        r['id'] as String,
-                        r['payload'] as String,
-                      ).kind ==
-                      'financialFile',
-                )
-                .length,
-            'attachmentByteObjects': 0,
+  static Future<Map<String, dynamic>> capture(
+    LocalStore store,
+  ) => store.db.readTransaction((tx) async {
+    final profile = await tx.get(
+      'SELECT name,preferences,revision FROM local_profile WHERE id=?',
+      [store.owner],
+    );
+    final commands = await tx.getAll(
+      'SELECT id,payload,recorded_at FROM local_command WHERE owner_id=? ORDER BY sequence_no',
+      [store.owner],
+    );
+    final drafts = await tx.getAll(
+      'SELECT operation,command_id,values_json FROM local_draft WHERE owner_id=? ORDER BY operation',
+      [store.owner],
+    );
+    final connection = await store.connectionIn(tx);
+    final connected = connection != null;
+    final result = <String, dynamic>{
+      'format': connected ? 3 : 1,
+      'localSchema': localSchemaVersion,
+      'commandContract': 1,
+      'calculationVersion': 1,
+      'authority': connected ? 'connected-review-required' : 'local',
+      if (connected)
+        'connection': {
+          'remote_owner': connection['remote_owner'],
+          'email': connection['email'],
+          'origin': connection['phase'],
+          if (connection['phase'] == 'staged' ||
+              (connection['phase'] == 'restored' &&
+                  connection['enrollment_snapshot'] != null)) ...{
+            'origin': 'staged',
+            'enrollment_id': connection['enrollment_id'],
+            'enrollment_snapshot': connection['enrollment_snapshot'],
+            'enrollment_name': connection['enrollment_name'],
           },
-          'life': await store.captureLifeArchive(tx),
-          'lists': await store.captureListsArchive(tx),
-          // Only with a photo; a built-in picture is in the preferences.
-          'picture': ?await store.capturePicture(tx),
-        };
-        validate(result);
-        return result;
-      });
+        },
+      if (connected)
+        'intents': [
+          for (final r in await tx.getAll(
+            'SELECT id,payload,envelope,recorded_at,sequence_no FROM connected_intent ORDER BY sequence_no',
+          ))
+            Map<String, dynamic>.from(r),
+        ],
+      if (connected)
+        'sharedIntents': [
+          for (final r in await tx.getAll(
+            'SELECT id,group_id,payload,recorded_at FROM shared_intent ORDER BY recorded_at',
+          ))
+            if ([
+              'bill',
+              'report',
+            ].contains((jsonDecode(r['payload'] as String) as Map)['op']))
+              Map<String, dynamic>.from(r),
+        ],
+      if (connected)
+        'sharedDrafts': [
+          for (final r in await tx.getAll('SELECT * FROM shared_draft'))
+            Map<String, dynamic>.from(r),
+        ],
+      if (connected)
+        'sharedReviews': {
+          for (final row in await tx.getAll(
+            'SELECT payload FROM shared_review_history',
+          ))
+            (jsonDecode(row['payload'] as String) as Map)['id']: jsonDecode(
+              row['payload'] as String,
+            ),
+          for (final row in await tx.getAll(
+            'SELECT * FROM p3_private_review WHERE profile_id=?',
+            [store.owner],
+          ))
+            row['id']: Map<String, dynamic>.from(row),
+        }.values.toList(),
+      'currency': 'PHP',
+      'timezone': 'Asia/Manila',
+      'owner': store.owner,
+      'name': profile['name'],
+      'preferences': jsonDecode(profile['preferences'] as String),
+      'createdUtc': DateTime.now().toUtc().toIso8601String(),
+      'revision': '${profile['revision']}',
+      'commands': commands.map((r) => Map<String, dynamic>.from(r)).toList(),
+      'drafts': drafts.map((r) => Map<String, dynamic>.from(r)).toList(),
+      'coverage': 'local-profile-preferences-all-commands-and-drafts-no-attachments-no-cloud-authority',
+      'financialCoverage': {
+        'contract': 1,
+        'financialRecipe': 1,
+        'supportingFileMetadata': commands
+            .where(
+              (r) =>
+                  LocalCommand.decode(
+                    r['id'] as String,
+                    r['payload'] as String,
+                  ).kind ==
+                  'financialFile',
+            )
+            .length,
+        'attachmentByteObjects': 0,
+      },
+      'life': await store.captureLifeArchive(tx),
+      'lists': await store.captureListsArchive(tx),
+      // Only with a photo; a built-in picture is in the preferences.
+      'picture': ?await store.capturePicture(tx),
+    };
+    validate(result);
+    return result;
+  });
   static void validate(Map<String, dynamic> b) {
     final connected = [2, 3].contains(b['format']);
     if (![1, 2, 3].contains(b['format']) ||
-        ![1, 2, 3, 4, 5, 6, 7, 8, localSchemaVersion].contains(b['localSchema']) ||
+        ![
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          localSchemaVersion,
+        ].contains(b['localSchema']) ||
         b['commandContract'] != 1 ||
         b['calculationVersion'] != 1 ||
         b['authority'] != (connected ? 'connected-review-required' : 'local') ||

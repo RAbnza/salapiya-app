@@ -1286,7 +1286,10 @@ void main() {
         [true, false, false, false, true],
       );
       // Money and tasks is the preset it starts on (16.6 review).
-      expect(find.text('Everyday spending, tasks and calendar'), findsOneWidget);
+      expect(
+        find.text('Everyday spending, tasks and calendar'),
+        findsOneWidget,
+      );
       await press(tester, 'start-cards');
       await press(tester, 'start-groups');
       await press(tester, 'start-tasks');

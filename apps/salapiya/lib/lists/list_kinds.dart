@@ -287,8 +287,7 @@ const listKinds = <String, ListKind>{
       'name': 'label',
       'option': 'ref',
       'round': 'position',
-      'what':
-          'enum:|started|question|details|options|choices|shown|closes|closed|reopened',
+      'what': 'enum:|started|question|details|options|choices|shown|closes|closed|reopened',
       'before': 'long',
       'after': 'long',
       'position': 'position',

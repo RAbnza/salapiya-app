@@ -246,8 +246,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       for (var i = 0; i < debtOwed.length; i++)
         (
           debtOwed[i].$1,
-          debtOwed[i].$2 +
-              (i < cardOwed.length ? cardOwed[i].$2 : BigInt.zero),
+          debtOwed[i].$2 + (i < cardOwed.length ? cardOwed[i].$2 : BigInt.zero),
         ),
     ];
     final owedTotal = summary.owed + credit.owed;
@@ -463,7 +462,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       lines: lines,
       seeAll: seeAll,
     );
-    List<BigInt> lefts(List<OpenPayment> rows) => [for (final p in rows) p.left];
+    List<BigInt> lefts(List<OpenPayment> rows) => [
+      for (final p in rows) p.left,
+    ];
     final tiles = <Widget>[
       KpiTile(
         key: const ValueKey('debts-owed'),
@@ -580,11 +581,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             ? null
             : () => explain(
                 'Next payment',
-                nextFormulas(
-                  amount,
-                  [...lefts(nextDebts), for (final d in nextCredit) d.left],
-                  nextDate == null ? 'the next date' : civilLabel(nextDate),
-                ),
+                nextFormulas(amount, [
+                  ...lefts(nextDebts),
+                  for (final d in nextCredit) d.left,
+                ], nextDate == null ? 'the next date' : civilLabel(nextDate)),
                 seeAll: openList,
               ),
         onTap: () => select(DebtsTab.schedule),
@@ -1543,5 +1543,8 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
 /// Days past due of the oldest overdue payment, debts and credit together.
 int oldestDays(DebtsSummary summary, CreditInDebts credit) {
   final credits = [for (final d in credit.overdue) -d.days];
-  return [summary.oldestOverdueDays, ...credits].fold(0, (a, b) => b > a ? b : a);
+  return [
+    summary.oldestOverdueDays,
+    ...credits,
+  ].fold(0, (a, b) => b > a ? b : a);
 }

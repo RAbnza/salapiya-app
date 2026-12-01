@@ -330,7 +330,11 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
       money: [widget.amount(a.row.owed)],
       action: pay == null
           ? null
-          : CardLink('Pay', key: ValueKey('debts-credit-pay-${a.id}'), onPressed: pay),
+          : CardLink(
+              'Pay',
+              key: ValueKey('debts-credit-pay-${a.id}'),
+              onPressed: pay,
+            ),
       cells: [
         OverflowBar(
           spacing: Space.sm,
@@ -362,7 +366,9 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
           row: AdaptiveRow(
             amountUp: true,
             title: a.name,
-            status: late ? 'Overdue ${_plural(-d.days, 'day')}' : d.status.label,
+            status: late
+                ? 'Overdue ${_plural(-d.days, 'day')}'
+                : d.status.label,
             statusColor: late ? c.overdue.$1 : null,
             subtitle: [
               'From Credit · ${a.kind}',
@@ -570,9 +576,7 @@ class DueNextCard extends StatelessWidget {
       caption: credit == null || credit!.accounts.isEmpty
           ? 'Your debts only'
           : 'Your debts and Credit & Installments',
-      trailing: none
-          ? null
-          : CardLink('View schedule', onPressed: onSchedule),
+      trailing: none ? null : CardLink('View schedule', onPressed: onSchedule),
       child: !available
           ? const NotAvailable(
               'Dues show once your first download is complete.',

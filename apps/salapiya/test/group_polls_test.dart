@@ -51,7 +51,11 @@ void main() {
     p = pollOf(t);
     expect(p.mine(demoActor).single.fields['option'], resto);
     expect(pollsForMe([p], g, demoActor), isEmpty);
-    await t.saveItem(p.id, voteFields(rosa, p.round), was: p.mine(demoActor).single);
+    await t.saveItem(
+      p.id,
+      voteFields(rosa, p.round),
+      was: p.mine(demoActor).single,
+    );
     p = pollOf(t);
     expect(p.tally.map((x) => x.$2.length), [3, 0]);
     expect(notVoted(p, g), isEmpty);
@@ -101,7 +105,10 @@ void main() {
       'question',
       'choices',
     ]);
-    expect(changeWords(p.changes[1]), 'Question: “Where do we hold Lola’s party?” → “Where is the party?”');
+    expect(
+      changeWords(p.changes[1]),
+      'Question: “Where do we hold Lola’s party?” → “Where is the party?”',
+    );
     expect(changeWords(p.changes[2]), 'Now more than one choice');
   });
 
@@ -135,8 +142,14 @@ void main() {
       for (final r in rows)
         if (r.kind == HistoryKind.tools && r.id.startsWith('poll:')) r.title,
     ];
-    expect(titles, contains('Nico started a poll: Where do we hold Lola’s party?'));
-    expect(titles, contains('You closed the poll Where do we hold Lola’s party?'));
+    expect(
+      titles,
+      contains('Nico started a poll: Where do we hold Lola’s party?'),
+    );
+    expect(
+      titles,
+      contains('You closed the poll Where do we hold Lola’s party?'),
+    );
     expect(titles, contains('Tala asked: Who has the ladder?'));
     expect(titles, contains('You marked answered: Who has the ladder?'));
     final answered = GroupQuestion(t.doc(q.id)!, t.items(q.id));

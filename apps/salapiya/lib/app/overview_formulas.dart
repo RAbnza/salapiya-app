@@ -47,7 +47,8 @@ List<FormulaLine> duesFormulas(
     if (expected.isNotEmpty)
       FormulaLine(
         name: 'Expected',
-        formula: 'The sum of recurring dates not added yet, at their planned amount',
+        formula:
+            'The sum of recurring dates not added yet, at their planned amount',
         worked: sumWords(a, expected),
         result: a(sumMinor(expected)),
         why: 'They aren’t records yet, so they stay outside the total. They show so a month ahead doesn’t look lighter than it will be.',
@@ -242,11 +243,10 @@ FormulaLine planGlanceFormula(
       );
 
 /// A group's standing, as its Home says it.
-FormulaLine standingGlanceFormula(String group, String standing) =>
-    FormulaLine(
-      name: group,
-      formula: 'Owed to you − you owe, in this group',
-      worked: 'every pair you’re in',
-      result: standing,
-      why: 'The group’s Home shows each pair, and its ⓘ how they add up. One group’s money is never added to another’s, or to yours.',
-    );
+FormulaLine standingGlanceFormula(String group, String standing) => FormulaLine(
+  name: group,
+  formula: 'Owed to you − you owe, in this group',
+  worked: 'every pair you’re in',
+  result: standing,
+  why: 'The group’s Home shows each pair, and its ⓘ how they add up. One group’s money is never added to another’s, or to yours.',
+);

@@ -238,7 +238,9 @@ void main() {
         expect(find.textContaining('₱'), findsNothing);
         // A phone folds the chart under Charts (picked 24 November).
         if (platform == android) {
-          await tester.ensureVisible(find.byKey(const ValueKey('bills-charts')));
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('bills-charts')),
+          );
           await tester.tap(find.byKey(const ValueKey('bills-charts')));
           await tester.pump();
           expect(find.textContaining('₱'), findsNothing);
@@ -567,40 +569,52 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('Confirm in a row is a button that ends flush with the amount', (
-      tester,
-    ) async {
-      await open(tester);
-      final waiting = find.byKey(const ValueKey('shared-waiting'));
-      final amount = tester.getTopRight(
-        find.descendant(of: waiting, matching: find.byType(MoneyAmount)).first,
-      );
-      final button = find.ancestor(
-        of: find.descendant(of: waiting, matching: find.text('Confirm')),
-        matching: find.byType(AppButton),
-      );
-      expect(button, findsOneWidget);
-      expect(tester.getTopRight(button).dx, closeTo(amount.dx, 1));
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    testWidgets(
+      'Confirm in a row is a button that ends flush with the amount',
+      (tester) async {
+        await open(tester);
+        final waiting = find.byKey(const ValueKey('shared-waiting'));
+        final amount = tester.getTopRight(
+          find
+              .descendant(of: waiting, matching: find.byType(MoneyAmount))
+              .first,
+        );
+        final button = find.ancestor(
+          of: find.descendant(of: waiting, matching: find.text('Confirm')),
+          matching: find.byType(AppButton),
+        );
+        expect(button, findsOneWidget);
+        expect(tester.getTopRight(button).dx, closeTo(amount.dx, 1));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('every answer in a row is a button: mine filled, someone '
         'else’s outlined; Disputed is a red pill', (tester) async {
       await open(tester);
       final waiting = find.byKey(const ValueKey('shared-waiting'));
       final mine = find.ancestor(
-        of: find.descendant(of: waiting, matching: find.text('Confirm it myself')),
+        of: find.descendant(
+          of: waiting,
+          matching: find.text('Confirm it myself'),
+        ),
         matching: find.byType(AppButton),
       );
       expect(mine, findsOneWidget);
       expect(tester.widget<AppButton>(mine).variant, AppButtonVariant.primary);
       final others = find.byKey(const ValueKey('shared-waiting-others'));
       final forThem = find.ancestor(
-        of: find.descendant(of: others, matching: find.textContaining('Confirm for')),
+        of: find.descendant(
+          of: others,
+          matching: find.textContaining('Confirm for'),
+        ),
         matching: find.byType(AppButton),
       );
       expect(forThem, findsOneWidget);
-      expect(tester.widget<AppButton>(forThem).variant, AppButtonVariant.secondary);
+      expect(
+        tester.widget<AppButton>(forThem).variant,
+        AppButtonVariant.secondary,
+      );
       final disputed = find.ancestor(
         of: find.descendant(of: others, matching: find.text('Disputed')),
         matching: find.byType(StatusPill),
@@ -764,7 +778,10 @@ void main() {
       final title = find.descendant(of: card, matching: find.text('Needs you'));
       // The first row sits under the title; four rows show beside the
       // summary, then See all (review 1).
-      final rows = find.descendant(of: card, matching: find.byType(AdaptiveRow));
+      final rows = find.descendant(
+        of: card,
+        matching: find.byType(AdaptiveRow),
+      );
       expect(rows, findsNWidgets(4));
       expect(
         tester.getTopLeft(rows.first).dy - tester.getBottomLeft(title).dy,
@@ -781,7 +798,6 @@ void main() {
       expect(find.text('Gas refill'), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     });
-
   });
 
   group('pages', () {
@@ -819,7 +835,9 @@ void main() {
           expect(find.text('Corrected'), findsOneWidget);
           expect(find.text('What this left'), findsOneWidget);
           // Edit history is under Details (Simpler groups).
-          await tester.ensureVisible(find.byKey(const ValueKey('bill-details')));
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('bill-details')),
+          );
           await tester.tap(find.byKey(const ValueKey('bill-details')));
           await tester.pump();
           expect(find.text('Earlier version'), findsOneWidget);

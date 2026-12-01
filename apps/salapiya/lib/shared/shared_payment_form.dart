@@ -143,8 +143,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   /// with them.
   List<String> keepers(GroupPlan p) => [
     for (final k in p.keepers)
-      if (k != sender && group.active(k) && (!forMember || admin || k == me))
-        k,
+      if (k != sender && group.active(k) && (!forMember || admin || k == me)) k,
   ];
 
   /// Whose hands it goes to (review 3): all the keepers, some of them, or
@@ -157,7 +156,9 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
         for (final k in all)
           if (values['keeperPick:$k'] != 'no') k,
       ],
-      'one' => [all.contains(values['keeperOne']) ? values['keeperOne']! : all.first],
+      'one' => [
+        all.contains(values['keeperOne']) ? values['keeperOne']! : all.first,
+      ],
       _ => all,
     };
   }
@@ -199,8 +200,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   }
 
   /// "Your part", "Nico's part".
-  String partOf(String k) =>
-      k == me ? 'Your part' : '${who(k)}\u2019s part';
+  String partOf(String k) => k == me ? 'Your part' : '${who(k)}\u2019s part';
 
   /// One command id per keeper, made once, so a repeat asks about the same
   /// payments.
@@ -414,7 +414,8 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       reject('Enter an amount like 1500.00.', field: 'amount');
     }
     final parts = keeperParts;
-    if (parts.isEmpty) reject('Tick at least one keeper.', field: 'keepersMode');
+    if (parts.isEmpty)
+      reject('Tick at least one keeper.', field: 'keepersMode');
     for (final e in parts.entries) {
       if (e.value == null || e.value! <= BigInt.zero) {
         reject('Enter each keeper\u2019s part.', field: 'keeper:${e.key}');
@@ -631,12 +632,9 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
               }),
             ),
         if (mode == 'one')
-          pickInput(
-            'keeperOne',
-            'Which keeper?',
-            {for (final k in all) k: who(k)},
-            onChanged: (_) => setState(refill),
-          ),
+          pickInput('keeperOne', 'Which keeper?', {
+            for (final k in all) k: who(k),
+          }, onChanged: (_) => setState(refill)),
       ],
       Padding(
         padding: gapAbove(),
@@ -649,8 +647,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       ),
       amountInput('amount', 'Amount', required: true),
       if (to.length > 1) ...[
-        for (final k in to)
-          amountInput('keeper:$k', partOf(k), required: true),
+        for (final k in to) amountInput('keeper:$k', partOf(k), required: true),
         Padding(
           padding: const EdgeInsets.only(top: Space.xs),
           child: Text(
@@ -671,8 +668,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       children: [
         FactRow('Contribution to', p.name),
         FactRow('From', who(sender)),
-        for (final e in parts.entries)
-          FactRow('To ${who(e.key)}', a(e.value!)),
+        for (final e in parts.entries) FactRow('To ${who(e.key)}', a(e.value!)),
         FactRow('Date paid', civilDay(values['date']!)),
         SizedBox(height: CompactForm.fieldGap(context)),
         if (forMember && parts.keys.contains(me))
@@ -853,17 +849,19 @@ enum PaymentAnswer {
       this == confirmFor ? 'Confirm for ${p.to}' : action;
 
   /// The modal's title, as the question it really asks (Simpler groups).
-  String questionFor(SharedPaymentRow p, String Function(BigInt) amount) =>
-      switch (this) {
-        confirm =>
-          'Did you get ${amount(p.amount)} from ${p.from == 'You' ? 'yourself' : p.from}?',
-        dispute => 'Say this payment isn’t right?',
-        cancel => 'Cancel this payment?',
-        undo => 'Undo your confirmation?',
-        confirmFor => 'Confirm for ${p.to}?',
-        confirmMyself => 'Confirm it yourself?',
-        notRight => 'Say this isn’t right?',
-      };
+  String questionFor(
+    SharedPaymentRow p,
+    String Function(BigInt) amount,
+  ) => switch (this) {
+    confirm =>
+      'Did you get ${amount(p.amount)} from ${p.from == 'You' ? 'yourself' : p.from}?',
+    dispute => 'Say this payment isn’t right?',
+    cancel => 'Cancel this payment?',
+    undo => 'Undo your confirmation?',
+    confirmFor => 'Confirm for ${p.to}?',
+    confirmMyself => 'Confirm it yourself?',
+    notRight => 'Say this isn’t right?',
+  };
 }
 
 /// Asks, and sends the answer. A short form, so a dialog on Windows and a

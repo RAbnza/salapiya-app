@@ -1873,7 +1873,9 @@ void main() {
         await close(tester);
       });
 
-      testWidgets('Budgets hides its gauge with amounts hidden', (tester) async {
+      testWidgets('Budgets hides its gauge with amounts hidden', (
+        tester,
+      ) async {
         final (session, hub) = demo(const {'debts'});
         session.hideAmounts = true;
         await render(tester, session, hub);

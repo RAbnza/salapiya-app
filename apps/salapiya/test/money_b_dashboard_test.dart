@@ -1661,7 +1661,10 @@ void main() {
       await open(tester, 'Budgets');
       await close(tester);
       // Coming up is a count of rows: no ⓘ.
-      expect(find.byKey(const ValueKey('formula-info-Coming up')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('formula-info-Coming up')),
+        findsNothing,
+      );
       clean(tester, 'planning');
     });
 

@@ -43,8 +43,9 @@ String? normalJoinCode(String raw) {
 }
 
 /// "K7M 2QXP": easier to read out and type.
-String spacedJoinCode(String code) =>
-    code.length == joinCodeLength ? '${code.substring(0, 3)} ${code.substring(3)}' : code;
+String spacedJoinCode(String code) => code.length == joinCodeLength
+    ? '${code.substring(0, 3)} ${code.substring(3)}'
+    : code;
 
 /// What the server and the app keep of a code.
 String joinCodeHash(String code) =>
@@ -102,9 +103,7 @@ class OpenCode {
   /// Not turned off and not ended at [now]. The server also stops a code
   /// whose maker is no longer an admin; [codesOf] leaves those out.
   bool openAt(DateTime now) =>
-      off == null &&
-      ends.isAfter(now) &&
-      (forPerson == null || joined.isEmpty);
+      off == null && ends.isAfter(now) && (forPerson == null || joined.isEmpty);
 }
 
 DateTime? _time(Object? raw) =>

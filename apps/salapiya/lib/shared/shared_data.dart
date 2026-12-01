@@ -375,7 +375,8 @@ List<SharedBillRow> sharedBillRows(
         waiting: true,
         parts: {
           for (final e in object(values['shares']).entries)
-            if (sharedMinor(e.value) != BigInt.zero) e.key: sharedMinor(e.value),
+            if (sharedMinor(e.value) != BigInt.zero)
+              e.key: sharedMinor(e.value),
         },
         payers: {
           for (final e in object(values['paid']).entries)
@@ -1187,8 +1188,7 @@ const sharedReasons = {
   'Invitation unavailable': 'This invitation isn’t available. It may have expired or been meant for another account.',
   'Already an active member': 'You’re already in this group.',
   // Invite codes (0.8, R18).
-  'Invite code unavailable':
-      'This code isn’t working. It may have ended or been turned off. Ask for a new one.',
+  'Invite code unavailable': 'This code isn’t working. It may have ended or been turned off. Ask for a new one.',
   'Too many tries':
       'Too many codes that didn’t work. Wait an hour, then try again.',
   'Five codes are open; turn one off first':
@@ -1198,8 +1198,7 @@ const sharedReasons = {
   'Invalid invite code': 'That code wasn’t made right. Make a new one.',
   'Taken place unavailable':
       'Someone already answered this, here or on another device.',
-  'This can no longer be undone':
-      'The 7 days are over, or they’ve left or changed role since. Remove them from the group instead.',
+  'This can no longer be undone': 'The 7 days are over, or they’ve left or changed role since. Remove them from the group instead.',
   'Owner required': 'Only the group’s main admin can do this.',
   'Owner required; participant limit 100':
       'Only an admin can add people, and a group holds up to 100.',

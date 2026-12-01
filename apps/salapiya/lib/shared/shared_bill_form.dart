@@ -642,8 +642,8 @@ class _SharedBillFormState extends State<SharedBillForm>
     final open = plans;
     // From a plan's list, the plan is said where it can't be missed
     // (review 1 of Simpler groups), not folded away.
-    final fromPlan = (widget.prefill?['plan'] ?? '').isNotEmpty &&
-        open.isNotEmpty;
+    final fromPlan =
+        (widget.prefill?['plan'] ?? '').isNotEmpty && open.isNotEmpty;
     final plan = open.isEmpty
         ? null
         : pickInput('plan', 'Part of a plan', {
@@ -1050,7 +1050,11 @@ class _SharedBillFormState extends State<SharedBillForm>
           ),
         if (exact)
           for (final p in included)
-            amountInput(helper: 'This person’s share of the bill.', 'share:$p', '${personLabel(group, p, me)}’s part'),
+            amountInput(
+              helper: 'This person’s share of the bill.',
+              'share:$p',
+              '${personLabel(group, p, me)}’s part',
+            ),
         if (exact)
           FormRunningTotal(label: 'Parts', sum: sum, total: total, amount: a),
         if (extra.isNotEmpty)
@@ -1183,7 +1187,9 @@ class _SharedBillFormState extends State<SharedBillForm>
       children: [
         if (!refunded) ...[
           Text(
-            leaves.isEmpty ? 'This leaves nothing between anyone.' : 'This leaves:',
+            leaves.isEmpty
+                ? 'This leaves nothing between anyone.'
+                : 'This leaves:',
             key: const ValueKey('shared-review-leaves'),
             style: text.titleSmall,
           ),
@@ -1191,7 +1197,9 @@ class _SharedBillFormState extends State<SharedBillForm>
             Padding(
               padding: const EdgeInsets.only(top: Space.xs),
               child: LabelAmount(
-                key: ValueKey('shared-review-leaves-${e.sender}-${e.recipient}'),
+                key: ValueKey(
+                  'shared-review-leaves-${e.sender}-${e.recipient}',
+                ),
                 label: Text(
                   e.sender == me
                       ? 'You owe ${personLabel(group, e.recipient, me)}'
@@ -1242,10 +1250,7 @@ class _SharedBillFormState extends State<SharedBillForm>
   /// Every figure is exact, so an extra centavo shows as two amounts.
   String splitLine() {
     final a = source.amount, n = included.length;
-    final parts = [
-      group.name,
-      '$n ${n == 1 ? 'person' : 'people'}',
-    ];
+    final parts = [group.name, '$n ${n == 1 ? 'person' : 'people'}'];
     final shares = liveShares;
     if (shares != null) {
       final each = {for (final v in shares.values) sharedMinor(v)}.toList()

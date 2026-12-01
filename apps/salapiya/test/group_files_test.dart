@@ -26,24 +26,27 @@ Future<Uint8List> picture(int w, int h) async {
 }
 
 void main() {
-  test('a reference round-trips, and the format holds the server\u2019s limits', () {
-    const f = GroupFile(id: a, ext: 'png', bytes: 20480, name: 'Gate.png');
-    expect(f.line, '$a.png|20480|Gate.png');
-    expect(f.path('g1'), 'g1/$a.png');
-    final back = parseFiles(writeFiles([f, f]));
-    expect(back.map((x) => x.line), [f.line, f.line]);
-    expect(filesValueOk(''), isTrue);
-    expect(filesValueOk(f.line), isTrue);
-    expect(filesValueOk('$a.png|5242880|big.png'), isTrue);
-    expect(filesValueOk('$a.png|5242881|big.png'), isFalse);
-    expect(filesValueOk('$a.exe|10|run.exe'), isFalse);
-    expect(filesValueOk('$a.png|10|a|b.png'), isFalse);
-    expect(filesValueOk('$a.png|0|a.png'), isFalse);
-    expect(filesValueOk('$a.png|10|'), isFalse);
-    expect(filesValueOk('$a.png|10|${'x' * 121}'), isFalse);
-    expect(filesValueOk(List.filled(11, f.line).join('\n')), isFalse);
-    expect(listValueOk('files', f.line), isTrue);
-  });
+  test(
+    'a reference round-trips, and the format holds the server\u2019s limits',
+    () {
+      const f = GroupFile(id: a, ext: 'png', bytes: 20480, name: 'Gate.png');
+      expect(f.line, '$a.png|20480|Gate.png');
+      expect(f.path('g1'), 'g1/$a.png');
+      final back = parseFiles(writeFiles([f, f]));
+      expect(back.map((x) => x.line), [f.line, f.line]);
+      expect(filesValueOk(''), isTrue);
+      expect(filesValueOk(f.line), isTrue);
+      expect(filesValueOk('$a.png|5242880|big.png'), isTrue);
+      expect(filesValueOk('$a.png|5242881|big.png'), isFalse);
+      expect(filesValueOk('$a.exe|10|run.exe'), isFalse);
+      expect(filesValueOk('$a.png|10|a|b.png'), isFalse);
+      expect(filesValueOk('$a.png|0|a.png'), isFalse);
+      expect(filesValueOk('$a.png|10|'), isFalse);
+      expect(filesValueOk('$a.png|10|${'x' * 121}'), isFalse);
+      expect(filesValueOk(List.filled(11, f.line).join('\n')), isFalse);
+      expect(listValueOk('files', f.line), isTrue);
+    },
+  );
 
   test('a name the field can hold, ending in what the file now is', () {
     expect(fileName('C:/photos/IMG|01\u0001.JPG', 'png'), 'IMG 01.png');
@@ -88,18 +91,23 @@ void main() {
     });
   });
 
-  test('the memory store keeps, reads, draws seeded files and removes', () async {
-    const f = GroupFile(id: a, ext: 'pdf', bytes: 3, name: 'a.pdf');
-    final store = MemoryAttachments(
-      seeded: {'$a.png': () async => Uint8List.fromList([1, 2])},
-    );
-    expect(await store.read('g1', f), isNull);
-    await store.upload('g1', f, Uint8List.fromList([7, 8, 9]));
-    expect(await store.read('g1', f), [7, 8, 9]);
-    const seeded = GroupFile(id: a, ext: 'png', bytes: 2, name: 'b.png');
-    expect(await store.read('g1', seeded), [1, 2]);
-    await store.remove('g1', f);
-    expect(await store.read('g1', f), isNull);
-    expect(store.removed, ['g1/$a.pdf']);
-  });
+  test(
+    'the memory store keeps, reads, draws seeded files and removes',
+    () async {
+      const f = GroupFile(id: a, ext: 'pdf', bytes: 3, name: 'a.pdf');
+      final store = MemoryAttachments(
+        seeded: {
+          '$a.png': () async => Uint8List.fromList([1, 2]),
+        },
+      );
+      expect(await store.read('g1', f), isNull);
+      await store.upload('g1', f, Uint8List.fromList([7, 8, 9]));
+      expect(await store.read('g1', f), [7, 8, 9]);
+      const seeded = GroupFile(id: a, ext: 'png', bytes: 2, name: 'b.png');
+      expect(await store.read('g1', seeded), [1, 2]);
+      await store.remove('g1', f);
+      expect(await store.read('g1', f), isNull);
+      expect(store.removed, ['g1/$a.pdf']);
+    },
+  );
 }

@@ -227,13 +227,7 @@ void main() {
       testWidgets('hidden amounts at ${platform.name} $width', (tester) async {
         final session = PrototypeSession()..togglePrivacy();
         addTearDown(session.dispose);
-        await tab(
-          tester,
-          session,
-          'Home',
-          platform: platform,
-          width: width,
-        );
+        await tab(tester, session, 'Home', platform: platform, width: width);
         expect(tester.takeException(), isNull);
         expect(find.textContaining('₱'), findsNothing);
         final g = sample(0);
@@ -400,9 +394,7 @@ void main() {
       expect(
         tester.getTopLeft(answer).dy,
         lessThan(
-          tester
-              .getTopLeft(find.byKey(const ValueKey('records-attention')))
-              .dy,
+          tester.getTopLeft(find.byKey(const ValueKey('records-attention'))).dy,
         ),
       );
       expect(find.byKey(const ValueKey('records-needs')), findsNothing);

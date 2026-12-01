@@ -480,8 +480,7 @@ class InvitationsCard extends StatelessWidget {
         ? EmptyState(
             icon: Icons.mail_outline,
             title: 'No email invitations out',
-            message:
-                'For one Google account, or for someone to take the place of a person who isn’t registered.',
+            message: 'For one Google account, or for someone to take the place of a person who isn’t registered.',
             action: AppButton.secondary(
               'Invite by email',
               key: const ValueKey('people-invite-first'),

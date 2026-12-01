@@ -65,7 +65,10 @@ void main() {
       average: avg.average!,
       leftOut: avg.leftOut,
     );
-    expect(lines.single.worked, '(${kcalText(Exact.whole(1800))} + ${kcalText(Exact.whole(2200))}) ÷ 2');
+    expect(
+      lines.single.worked,
+      '(${kcalText(Exact.whole(1800))} + ${kcalText(Exact.whole(2200))}) ÷ 2',
+    );
     expect(lines.single.result, '${kcalText(avg.average!)} kcal');
   });
 

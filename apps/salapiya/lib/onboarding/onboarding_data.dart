@@ -57,6 +57,7 @@ class StartChoices {
 
   /// Money's section: everyday spending, accounts and planning.
   final bool money;
+
   /// What the Debts and Credit cards ticks hold; they count only with Money.
   final bool debtsTicked, cardsTicked;
   final bool groups, tasks, groceries, meals;

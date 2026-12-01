@@ -13,12 +13,7 @@ import 'shared_domain.dart';
 import 'shared_header.dart' show GroupInitial;
 import 'shared_people_data.dart';
 import 'shared_people_tab.dart'
-    show
-        InvitationsCard,
-        InviteCodesCard,
-        PeopleCard,
-        RolesCard,
-        TookPlaceCard;
+    show InvitationsCard, InviteCodesCard, PeopleCard, RolesCard, TookPlaceCard;
 import 'shared_person_pages.dart' show memberPill;
 
 /// Manage Group (People merged in by Simpler groups, picked 25 November): "who's
@@ -191,9 +186,7 @@ class SharedLifecycleTab extends StatelessWidget {
     // picked by default while I was away): their own cards on Windows,
     // card-sized buttons on a phone; never text links.
     final inviting = choices.addPeople && onAdd != null && onInvite != null;
-    final codes = inviting
-        ? codesOf(g, open: true)
-        : const <OpenCode>[];
+    final codes = inviting ? codesOf(g, open: true) : const <OpenCode>[];
     final claims = inviting ? openClaims(g) : const <PlaceClaim>[];
     final took = claims.isEmpty || onPlaceOk == null || onUndoPlace == null
         ? null

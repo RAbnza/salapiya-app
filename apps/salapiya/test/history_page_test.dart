@@ -429,9 +429,13 @@ void main() {
         expect(again, 'fare');
         // The ⋯ ends its row, and rows without one end at the same x.
         final rowEnd = tester.getTopRight(key('menu-fare')).dx;
-        expect(rowEnd, moreOrLessEquals(tester.getTopRight(
-          find.byType(HistoryTable),
-        ).dx, epsilon: Space.sm + 1));
+        expect(
+          rowEnd,
+          moreOrLessEquals(
+            tester.getTopRight(find.byType(HistoryTable)).dx,
+            epsilon: Space.sm + 1,
+          ),
+        );
         // On a phone a row with no ⋯ runs to the card's edge instead of
         // keeping the ⋯'s space (my review, 27 November).
         if (platform == TargetPlatform.android) {

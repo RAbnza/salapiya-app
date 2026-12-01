@@ -144,8 +144,12 @@ void main() {
 
   test('a statement, its comparison and a plan', () {
     expect(
-      statementFormula(a, balance: p(500), paid: p(600), still: BigInt.zero)
-          .result,
+      statementFormula(
+        a,
+        balance: p(500),
+        paid: p(600),
+        still: BigInt.zero,
+      ).result,
       '₱0.00',
     );
     expect(

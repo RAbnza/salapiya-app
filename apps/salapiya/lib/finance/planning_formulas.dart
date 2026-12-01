@@ -80,7 +80,8 @@ FormulaLine withinFormula({required int limited, required int over}) =>
       formula: 'Budgets with a limit − budgets over it',
       worked: '$limited − $over',
       result: '${limited - over} of $limited',
-      why: 'A zero-limit budget has no limit to be within, so it isn’t counted.',
+      why:
+          'A zero-limit budget has no limit to be within, so it isn’t counted.',
     );
 
 /// Set aside: what's reserved for goals, all together.
