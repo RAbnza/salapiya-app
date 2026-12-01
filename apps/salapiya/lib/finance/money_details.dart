@@ -21,6 +21,7 @@ import '../shared/shared_hub.dart' show SharedScope;
 import '../shared/shared_pages.dart' show SharedFlows;
 import '../prototype/scenarios.dart';
 import 'card_pages.dart';
+import 'change_months.dart' show offersChangeMonths, openChangeMonths;
 import 'file_access.dart';
 import 'file_pages.dart';
 import 'debt_cards.dart' show civilDay;
@@ -171,6 +172,7 @@ MoneySource localMoneySource(
           : edit(FinancialAction.reversal, sourceId: r.id),
       refund: (r) => edit(FinancialAction.refund, sourceId: r.id),
       adjustToMatch: (r) => edit(FinancialAction.reconcile, sourceId: r.id),
+      changeMonths: (r) => openChangeMonths(context, c, r),
       logAgain: (r) {
         final action = logAgainAction(c.snapshot, r);
         if (action == null) return;
@@ -825,6 +827,7 @@ class RecordDetailView extends StatelessWidget {
     LocalRevision r,
     RecordActions can, {
     bool again = false,
+    bool months = false,
   }) {
     final actions = source.actions;
     return CardMenu(
@@ -837,6 +840,13 @@ class RecordDetailView extends StatelessWidget {
             leadingIcon: const Icon(Icons.replay),
             onPressed: () => actions.logAgain!(r),
             child: const Text('Log again'),
+          ),
+        if (months)
+          MenuItemButton(
+            key: const ValueKey('record-change-months-menu'),
+            leadingIcon: const Icon(Icons.date_range_outlined),
+            onPressed: () => actions.changeMonths!(r),
+            child: const Text('Change months'),
           ),
         if (can.correct && can.refund)
           MenuItemButton(
@@ -895,6 +905,9 @@ class RecordDetailView extends StatelessWidget {
           actions.logAgain != null &&
           s.current.contains(r) &&
           logAgainAction(s, r) != null;
+      // Change months (R20): its own action, open while the purchase's
+      // interest and fees keep Correct and Reverse off.
+      final months = actions.changeMonths != null && offersChangeMonths(s, r);
       final check = financeType(r) == 'reconcile';
       final state = check ? balanceCheckState(s, r) : null;
       final effects = recordEffects(s, effect, source.categoryName);
@@ -1200,8 +1213,20 @@ class RecordDetailView extends StatelessWidget {
               ),
             ),
           ],
-          if (can.correct && (can.refund || can.reverse) || again)
-            more(source, r, can, again: again),
+          if (months)
+            CompactForm(
+              child: AppButton(
+                'Change months',
+                key: const ValueKey('record-change-months'),
+                icon: Icons.date_range_outlined,
+                variant: can.correct
+                    ? AppButtonVariant.secondary
+                    : AppButtonVariant.primary,
+                onPressed: () => actions.changeMonths!(r),
+              ),
+            ),
+          if (can.correct && (can.refund || can.reverse) || again || months)
+            more(source, r, can, again: again, months: months),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
