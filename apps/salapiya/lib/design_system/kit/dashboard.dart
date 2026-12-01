@@ -28,30 +28,39 @@ class TouchArea extends StatelessWidget {
     required this.onTap,
     required this.child,
     this.alignment = Alignment.center,
+    this.readAsArea = false,
   });
   final VoidCallback? onTap;
   final Widget child;
   final AlignmentGeometry alignment;
+
+  /// Reads the child's one action out over the whole 48 area (Releasing
+  /// 0.8): merged here, its node is as big as what takes the tap, so
+  /// TalkBack's outline and Android's 48 × 48 check match it. Off where the
+  /// area sits inside a control that merges its own parts (`SwitchRow`).
+  final bool readAsArea;
   @override
-  Widget build(BuildContext context) => isDesktop(context)
-      ? child
-      : GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minHeight: Space.target,
-              minWidth: Space.target,
-            ),
-            child: Align(
-              alignment: alignment,
-              widthFactor: 1,
-              heightFactor: 1,
-              child: child,
-            ),
-          ),
-        );
+  Widget build(BuildContext context) {
+    if (isDesktop(context)) return child;
+    final area = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: Space.target,
+          minWidth: Space.target,
+        ),
+        child: Align(
+          alignment: alignment,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: child,
+        ),
+      ),
+    );
+    return readAsArea ? MergeSemantics(child: area) : area;
+  }
 }
 
 /// An amount with a small link under it, at a row's end (16.7 review): on a
@@ -222,6 +231,7 @@ class CardLink extends StatelessWidget {
     final ink = destructive ? Theme.of(context).colorScheme.error : c.primary;
     return TouchArea(
       onTap: onPressed,
+      readAsArea: true,
       alignment:
           alignment ??
           (chevron ? Alignment.center : AlignmentDirectional.centerEnd),
@@ -380,6 +390,7 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
                 for (final (value, name) in widget.options)
                   TouchArea(
                     onTap: () => widget.onSelected(value),
+                    readAsArea: true,
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xxs),
                       child: Semantics(

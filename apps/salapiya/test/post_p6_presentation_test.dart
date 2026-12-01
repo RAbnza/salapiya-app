@@ -273,7 +273,7 @@ Future<void> uncertainFormJourney(WidgetTester tester) async {
     );
     await localSettle(tester);
     final submit = find.byKey(const ValueKey('native-submit'));
-    await localTap(tester, submit);
+    // A plain expense saves in one step (0.8, milestone 14): no Review.
     await localTap(tester, submit);
     expect(find.text('The result is uncertain'), findsOneWidget);
     expect(submit, findsNothing);

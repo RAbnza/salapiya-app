@@ -8,6 +8,8 @@ import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/features/life/presentation/life_screen.dart'
+    show lifeShownTabs;
 import 'package:salapiya/life/life_hub.dart' show lifeHubOf;
 import 'package:salapiya/features/finance/presentation/financial_editor.dart';
 import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
@@ -191,10 +193,15 @@ void main() {
     final shell = shellOf(tester);
     // On the content, below Activity's search field and filters, which keep
     // their own drags.
-    Future<void> swipe(String tabs, double dx) async {
+    // Activity's list keeps its own swipes for its filter (SwipeChoices,
+    // 24 November), so a swipe back starts just under the tab row instead.
+    Future<void> swipe(String tabs, double dx, {bool top = false}) async {
       final row = tester.getRect(find.byKey(ValueKey(tabs)));
       await tester.flingFrom(
-        Offset(row.center.dx, 900 - Space.xxxl * 4),
+        Offset(
+          row.center.dx,
+          top ? row.bottom + Space.md : 900 - Space.xxxl * 4,
+        ),
         Offset(dx, 0),
         1200,
       );
@@ -205,7 +212,7 @@ void main() {
     await tester.pumpAndSettle();
     await swipe('money-tabs', -Space.xxxl * 2);
     expect(crumbs(tester), ['Money', 'Activity']);
-    await swipe('money-tabs', Space.xxxl * 2);
+    await swipe('money-tabs', Space.xxxl * 2, top: true);
     expect(crumbs(tester), ['Money', 'Accounts']);
     // Back retraces the swipes.
     await shell.goBack();
@@ -227,10 +234,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-life')));
     await tester.pumpAndSettle();
     expect(shell.tab, 'Calendar');
-    await swipe('life-tabs', Space.xxxl * 2);
+    // The Calendar's month keeps its own swipes (24 November), so these
+    // start under the tab row too.
+    await swipe('life-tabs', Space.xxxl * 2, top: true);
     expect(shell.tab, 'Calendar');
-    await swipe('life-tabs', -Space.xxxl * 2);
-    expect(shell.tab, 'Learning');
+    await swipe('life-tabs', -Space.xxxl * 2, top: true);
+    // The next tab that's on, past the hidden Tasks.
+    final shown = lifeShownTabs(hub);
+    expect(shown, isNot(contains('Tasks')));
+    expect(shell.tab, shown[shown.indexOf('Calendar') + 1]);
     expect(tester.takeException(), isNull);
   }, variant: android);
 

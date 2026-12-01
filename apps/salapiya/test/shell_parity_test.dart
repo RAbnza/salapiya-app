@@ -537,10 +537,14 @@ void main() {
         'Log a transfer',
         'Log a card payment',
         'Log a debt payment',
+        // Quick split (14) while groups are on.
+        'Split a bill',
         'Add a budget',
         'Add a goal',
         'Add a recurring item',
         'Add a card',
+        // Credit & Installments (16.7).
+        'Add a pay-later account',
         'Add account',
         'Import a file',
         'Attach a file',
