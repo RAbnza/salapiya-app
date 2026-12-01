@@ -414,8 +414,9 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       reject('Enter an amount like 1500.00.', field: 'amount');
     }
     final parts = keeperParts;
-    if (parts.isEmpty)
+    if (parts.isEmpty) {
       reject('Tick at least one keeper.', field: 'keepersMode');
+    }
     for (final e in parts.entries) {
       if (e.value == null || e.value! <= BigInt.zero) {
         reject('Enter each keeper\u2019s part.', field: 'keeper:${e.key}');

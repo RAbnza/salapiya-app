@@ -43,8 +43,9 @@ void main() {
                   sum.aBills + sum.bBills + sum.paymentCount,
                   pair.rows.length,
                 );
-                if (pair.rows.isNotEmpty)
+                if (pair.rows.isNotEmpty) {
                   expect(pair.rows.last.net, g.due(x, y));
+                }
               }
             }
           }
