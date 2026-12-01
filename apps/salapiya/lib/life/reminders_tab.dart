@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../shared/group_tools.dart' show groupTasksShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
-import 'device_reminders.dart' show reminderModules;
+import 'device_reminders.dart' show reminderTypes;
+import 'meals_source.dart' show mealsShown;
 import 'life_data.dart';
 import 'life_forms.dart' show timezoneOptions;
 import 'life_hub.dart';
@@ -12,7 +14,8 @@ import 'native_notifications.dart';
 import 'reminder_data.dart';
 import 'reminder_page.dart';
 
-/// Reminders: what will remind me, when, and how do I change that?
+/// Reminders, on Settings › Notifications: what will remind me, when, and how
+/// do I change that?
 class LifeRemindersTab extends StatefulWidget {
   const LifeRemindersTab({super.key, required this.source, required this.hub});
   final LifeSource source;
@@ -362,13 +365,16 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final m in reminderModules)
-            SwitchRow(
-              label: lifeModuleName(m),
-              value: modules[m] == true,
-              onChanged: (v) => module(m, v),
-              switchKey: ValueKey('life-reminders-module-$m'),
-            ),
+          for (final m in reminderTypes)
+            // Meals' row shows while Meals does.
+            if ((m != 'Meals' || mealsShown(widget.hub.session)) &&
+                (m != 'Group tasks' || groupTasksShown(widget.hub.session)))
+              SwitchRow(
+                label: lifeModuleName(m),
+                value: modules[m] == true,
+                onChanged: (v) => module(m, v),
+                switchKey: ValueKey('life-reminders-module-$m'),
+              ),
         ],
       ),
     );
@@ -533,7 +539,8 @@ class _LifeRemindersPageState extends State<LifeRemindersPage> {
   }
 }
 
-/// Reminders as a page, for when Life's tabs aren't on show.
+/// Reminders as a page, for when Settings isn't there to open (outside the
+/// shell). In the app they're Settings › Notifications.
 class ReminderCenter extends StatelessWidget {
   const ReminderCenter({super.key, required this.session});
   final PrototypeSession session;
@@ -541,7 +548,7 @@ class ReminderCenter extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, lifeHubOf(session)]),
     builder: (context, _) => SectionPage(
-      title: 'Reminders',
+      title: 'Notifications',
       child: LifeRemindersTab(
         source: lifeSource(context, session),
         hub: lifeHubOf(session),

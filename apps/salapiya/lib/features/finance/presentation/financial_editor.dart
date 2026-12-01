@@ -20,6 +20,8 @@ Future<void> openFinancialEditor(
   FinancialAction action, {
   String? sourceId,
   Map<String, String>? initial,
+  bool again = false,
+  String? lead,
 }) {
   if (controller is LocalFinancialController &&
       moneyFormActions.contains(action)) {
@@ -28,6 +30,8 @@ Future<void> openFinancialEditor(
       action: action,
       sourceId: sourceId,
       initial: initial,
+      again: again,
+      lead: lead,
     );
     return openDemoPage<void>(
       context,

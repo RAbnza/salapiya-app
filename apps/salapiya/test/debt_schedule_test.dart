@@ -51,6 +51,27 @@ void main() {
       expect(debtIntervalDays('3660'), 3660);
       expect(() => debtOccurrence('2026-10-29', 'daily', 1), rejected);
       expect(() => debtOccurrence('2026-10-29', 'weekly', -1), rejected);
+      // One payment (R6): only the anchor.
+      expect(debtOccurrence('2026-12-03', 'once', 0), '2026-12-03');
+      expect(() => debtOccurrence('2026-12-03', 'once', 1), rejected);
+      expect(
+        financeSchedule(
+          debtScheduleRows(
+            firstDue: '2026-12-03',
+            frequency: 'once',
+            amounts: [BigInt.from(500000)],
+          ),
+        ).map((r) => (r.id, r.date, r.amount)),
+        [('Installment 1', '2026-12-03', BigInt.from(500000))],
+      );
+      expect(
+        () => debtScheduleRows(
+          firstDue: '2026-12-03',
+          frequency: 'once',
+          amounts: [BigInt.one, BigInt.one],
+        ),
+        rejected,
+      );
       expect(
         () => debtOccurrence('2026-02-30', 'monthly', 1),
         throwsFormatException,
@@ -240,6 +261,38 @@ void main() {
           schedule({'frequency': 'custom', 'intervalDays': '14'}),
         ),
       );
+    });
+
+    test('one payment: exactly one row and nothing else (R6)', () async {
+      final s = await f.store.snapshot();
+      Map<String, String> once([Map<String, String> extra = const {}]) =>
+          schedule({
+            'schedule': 'Installment 1,2026-12-03,9600.00',
+            'frequency': 'once',
+            'firstDue': '2026-12-03',
+            'installmentAmount': '',
+            ...extra,
+          });
+      final plan = planLocal(s, await f.command('debtSchedule', once()));
+      expect(plan.revision!.values['frequency'], 'once');
+      for (final extra in [
+        // Two rows.
+        {'schedule': schedule()['schedule']!, 'firstDue': '2026-10-31'},
+        {'intervalDays': '30'},
+        {'splitMode': 'divide'},
+        {'installmentAmount': '9600.00'},
+        {'firstDue': '2026-12-04'},
+      ]) {
+        final c = await f.command('debtSchedule', once(extra));
+        expect(() => planLocal(s, c), rejected, reason: '$extra');
+      }
+      // A one-payment schedule's due is the debt's next payment.
+      await f.post('debtSchedule', once());
+      final due = await summary('2026-11-26');
+      expect(due.next!.$1.date, '2026-12-03');
+      expect(due.next!.$2, BigInt.from(960000));
+      expect(due.status, DebtDueStatus.dueSoon);
+      expect((await summary('2026-12-04')).status, DebtDueStatus.overdue);
     });
 
     test('payment split is validated and stored with the cadence', () async {

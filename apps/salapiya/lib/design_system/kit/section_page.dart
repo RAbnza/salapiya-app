@@ -5,6 +5,7 @@ import '../theme.dart';
 import 'dashboard.dart';
 import 'focus_ring.dart';
 import 'states.dart';
+import 'swipe_tabs.dart';
 
 /// Escape uses the current Navigator route so dialogs keep dismissal priority.
 class RouteEscape extends StatelessWidget {
@@ -35,6 +36,7 @@ class SectionPage extends StatelessWidget {
     this.status,
     this.actions = const [],
     this.maxWidth = Space.contentMaxWidth,
+    this.scroll = true,
   });
   final String title;
   final String? caption;
@@ -45,6 +47,10 @@ class SectionPage extends StatelessWidget {
   /// The page's column. A form passes its own width, so its title lines up
   /// with the form instead of the far edge of the window.
   final double maxWidth;
+
+  /// False for a page whose content moves itself (a zoomable table): the
+  /// content fills what's left under the heading instead of scrolling.
+  final bool scroll;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -103,31 +109,57 @@ class SectionPage extends StatelessWidget {
                     ),
                   ],
                 ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    android ? Space.xs : Space.pageTop(width),
-                    gutter,
-                    Space.pageBottom(width),
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: maxWidth),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (info.isNotEmpty || actions.isNotEmpty) ...[
-                            heading,
-                            SizedBox(height: Space.cardGapOf(context)),
-                          ],
-                          child,
+              if (!scroll)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      android ? Space.xs : Space.pageTop(width),
+                      gutter,
+                      Space.sm,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (info.isNotEmpty || actions.isNotEmpty) ...[
+                          heading,
+                          SizedBox(height: Space.cardGapOf(context)),
                         ],
+                        Expanded(child: child),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  // Tabs on the page (Profile, Settings) swipe from anywhere
+                  // on it, not only on their content.
+                  child: SwipeArea(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        android ? Space.xs : Space.pageTop(width),
+                        gutter,
+                        Space.pageBottom(width),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxWidth),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (info.isNotEmpty || actions.isNotEmpty) ...[
+                                heading,
+                                SizedBox(height: Space.cardGapOf(context)),
+                              ],
+                              child,
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

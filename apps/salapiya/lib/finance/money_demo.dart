@@ -8,6 +8,9 @@ import '../features/finance/presentation/financial_editor.dart';
 import '../local/finance_domain.dart';
 import '../prototype/scenarios.dart';
 import 'card_pages.dart' show CardDuesPage;
+import 'credit_report.dart' show openCreditReport;
+import 'demo_book.dart';
+import 'finance_screen.dart' show openNativeFinance, payLaterInitial;
 import 'file_pages.dart';
 import 'files_data.dart';
 import 'forecast_page.dart';
@@ -17,13 +20,17 @@ import 'money_details.dart';
 
 /// The Money screens in the demo build: the Overview's sample profile, so
 /// all three agree, with the demo session's scenario and hidden amounts
-/// applied. Nothing is stored. The demo can't open the real Money forms,
-/// which need the encrypted store, so Log expense, income and a transfer open
-/// the demo's own forms, and the rest open a placeholder.
+/// applied. Since 16.7 the demo build keeps the sample in a throwaway book
+/// (`DemoBook`), so Log expense, income and a transfer and the card,
+/// pay-later and planning forms are the real ones and save through the real
+/// rules; until it's open, and in tests, they're the demo's own forms and a
+/// placeholder, as before.
 MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
+  if (const bool.fromEnvironment('SALAPIYA_DEMO')) DemoBook.ensure(session);
+  final live = session.empty ? null : DemoBook.controller;
   final today = civilToday();
   final s = demoSample(today, empty: session.empty);
-  final finance = session.finance;
+  final finance = live ?? session.finance;
   void demo(String label) => openDemoPage<void>(
     context,
     DemoActionPage(label: label),
@@ -70,7 +77,9 @@ MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
       logExpense: (_) => editor(FinancialAction.expense),
       logIncome: (_) => editor(FinancialAction.income),
       logTransfer: (_) => editor(FinancialAction.transfer),
-      addAccount: () => demo('Add account'),
+      addAccount: () => live == null
+          ? demo('Add account')
+          : openFinancialEditor(context, live, FinancialAction.account),
       addCategory: () => demo('Add category'),
       checkBalance: (_) => demo('Check a balance'),
       adjustBalance: (_) => demo('Adjust account balance'),
@@ -108,8 +117,25 @@ MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
       reverse: (_) => demo('Reverse transaction'),
       refund: (_) => demo('Log a refund'),
       adjustToMatch: (_) => demo('Adjust balance to match'),
-      form: (_, title, {initial = const {}, replacing, overrides = const {}}) =>
-          demo(title),
+      form:
+          (op, title, {initial = const {}, replacing, overrides = const {}}) =>
+              live != null
+              ? openNativeFinance(
+                  context,
+                  live,
+                  replacing != null
+                      ? 'financeCorrection'
+                      : op == 'payLater'
+                      ? 'creditCard'
+                      : op,
+                  title,
+                  replacing: replacing,
+                  initial: op == 'payLater'
+                      ? {...payLaterInitial, ...initial}
+                      : initial,
+                  overrides: overrides,
+                )
+              : demo(title),
       openItem: (id) => openMoneyItem(
         context,
         snapshot: s,
@@ -144,6 +170,11 @@ MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
         ),
         'money/card-dues',
         title: 'Due on your cards',
+      ),
+      openCreditReport: () => openCreditReport(
+        context,
+        listenable: session,
+        source: (context) => demoMoneySource(context, session),
       ),
       exportCsv: (_, _, _, _) => demo('Export CSV'),
       importFile: () async => demo('Import a file'),

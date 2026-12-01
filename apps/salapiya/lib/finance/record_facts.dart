@@ -107,6 +107,19 @@ List<(String, String?)> recordFacts(
       ('What counts', text('basis') == 'gross' ? 'Gross' : 'Net'),
       ('Status', status()),
     ],
+    'budgetSeries' => [
+      ('Category', categoryName(v['category'])),
+      ('Repeats', budgetRepeatLabel(r)),
+      ('First day', date('start')),
+      ('This version applies from', date('from')),
+      ('Ends', date('end')),
+      ('What counts', text('basis') == 'gross' ? 'Gross' : 'Net'),
+      ('Status', status()),
+    ],
+    'budgetPeriod' => [
+      ('Budget', name('series')),
+      ('Period starts', date('periodStart')),
+    ],
     'savingsGoal' => [
       ('Target date', date('targetDate')),
       ('Status', status()),
@@ -162,4 +175,76 @@ List<(String, String?)> recordFacts(
     'fileDetach' => [('File', name('file')), ('Why', text('reason'))],
     _ => const [],
   };
+}
+
+/// One details change (0.8, rule R5): what each label was and became.
+class DetailChange {
+  const DetailChange(this.id, this.date, this.reason, this.changes);
+  final String id, date, reason;
+
+  /// Label, what it was, what it became.
+  final List<(String, String, String)> changes;
+
+  /// "14 Nov 2026 · Name: Home Credit loan → HC phone loan · why".
+  String get line => [
+    civilLabel(date),
+    for (final (label, was, now) in changes) '$label: $was → $now',
+    if (reason.isNotEmpty) reason,
+  ].join(' · ');
+}
+
+const _detailLabels = {
+  'name': 'Name',
+  'lender': 'Lender',
+  'debtType': 'Type',
+  'issuer': 'Issuer',
+  'institution': 'Bank or provider',
+  'notes': 'Notes',
+};
+
+const _debtTypes = {
+  'personal_loan': 'Personal loan',
+  'installment_loan': 'Installment loan',
+  'bnpl': 'Buy now pay later',
+  'flexible_manual': 'Flexible credit',
+};
+
+/// Every details change on a record, newest first. The first one is told
+/// against the labels the record was saved with. [record] is a debt's or
+/// card's action id, or an account's or category's id.
+List<DetailChange> detailChanges(LocalSnapshot s, String kind, String record) {
+  final stored = s.stored;
+  final chain =
+      stored.revisions
+          .where(
+            (r) =>
+                financeType(r) == 'recordDetails' &&
+                r.change != 'reverse' &&
+                r.values['recordKind'] == kind &&
+                r.values['record'] == record,
+          )
+          .toList()
+        ..sort((a, b) => a.number.compareTo(b.number));
+  var was = storedRecordLabels(stored, kind, record) ?? const {};
+  String shown(String key, String? value) => (value ?? '').trim().isEmpty
+      ? 'None'
+      : key == 'debtType'
+      ? _debtTypes[value] ?? value!
+      : value!.trim();
+  final out = <DetailChange>[];
+  for (final r in chain) {
+    out.add(
+      DetailChange(r.id, r.date, (r.values['reason'] ?? '').trim(), [
+        for (final key in recordDetailKeys[kind] ?? const <String>[])
+          if ((r.values[key] ?? '').trim() != (was[key] ?? '').trim())
+            (
+              _detailLabels[key]!,
+              shown(key, was[key]),
+              shown(key, r.values[key]),
+            ),
+      ]),
+    );
+    was = r.values;
+  }
+  return out.reversed.toList();
 }

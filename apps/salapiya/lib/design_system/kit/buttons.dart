@@ -174,7 +174,9 @@ class AppButton extends StatelessWidget {
   }
 }
 
-enum AppIconButtonVariant { standard, filled, outlined }
+/// `destructive`: deletes, removes, discards or lets go of something, so its
+/// icon is in the error color (0.8). Archive, clear and sign out aren't.
+enum AppIconButtonVariant { standard, filled, outlined, destructive }
 
 /// An icon-only action. [tooltip] is required: it is the visible hover label
 /// and the screen-reader name.
@@ -219,5 +221,76 @@ class AppIconButton extends StatelessWidget {
       onPressed: onPressed,
       focusNode: focusNode,
     ),
+    AppIconButtonVariant.destructive => IconButton(
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      focusNode: focusNode,
+      color: Theme.of(context).colorScheme.error,
+    ),
   };
+}
+
+/// A ⋯ menu's Delete (or Remove) item, in the error color like every
+/// destructive action (0.8). Null [onPressed] disables it.
+class DeleteMenuItem extends StatelessWidget {
+  const DeleteMenuItem({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.delete_outline,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+
+  /// Null in a menu whose other items have no icons.
+  final IconData? icon;
+  @override
+  Widget build(BuildContext context) {
+    final error = onPressed == null
+        ? CraftTheme.of(context).secondary
+        : Theme.of(context).colorScheme.error;
+    return MenuItemButton(
+      leadingIcon: icon == null ? null : Icon(icon, color: error),
+      onPressed: onPressed,
+      style: MenuItemButton.styleFrom(foregroundColor: error, iconColor: error),
+      child: Text(label),
+    );
+  }
+}
+
+/// Buttons a step smaller on a phone (review 5 of Simpler groups): about
+/// 40 tall with tighter sides, the touch target still 48. Groups wraps its
+/// body in it on Android; Windows' buttons are already compact.
+class CompactButtons extends StatelessWidget {
+  const CompactButtons({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, Space.xxxl - Space.sm)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: Space.md),
+      ),
+      textStyle: WidgetStatePropertyAll(theme.textTheme.labelLarge),
+      iconSize: const WidgetStatePropertyAll(Space.lg),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.compact,
+    );
+    return Theme(
+      data: theme.copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: style.merge(theme.filledButtonTheme.style),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: style.merge(theme.outlinedButtonTheme.style),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: style.merge(theme.textButtonTheme.style),
+        ),
+      ),
+      child: child,
+    );
+  }
 }

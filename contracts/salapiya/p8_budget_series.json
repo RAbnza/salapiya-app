@@ -1,0 +1,944 @@
+{
+  "profile": "60000000-0000-4000-8000-000000000000",
+  "commands": [
+    {
+      "id": "60000000-0000-4000-8000-000000000001",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":0,\"kind\":\"account\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"20000.00\",\"cutoff\":\"2026-01-01\",\"date\":\"2026-10-21\",\"kind\":\"Cash\",\"name\":\"Wallet\"}}",
+      "plan": {
+        "account": {
+          "id": "60000000-0000-4000-8000-000000000001",
+          "name": "Wallet",
+          "kind": "Cash",
+          "cutoff": "2026-01-01",
+          "institution": "",
+          "notes": ""
+        },
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000001",
+          "actionId": "60000000-0000-4000-8000-000000000001",
+          "kind": "opening",
+          "change": "create",
+          "date": "2026-01-01",
+          "title": "Opening balance · Wallet",
+          "amount": "2000000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-01-01",
+            "acknowledge": "false",
+            "name": "Opening balance · Wallet",
+            "kind": "Cash",
+            "cutoff": "2026-01-01",
+            "amount": "20000.00"
+          },
+          "postings": [
+            {
+              "ledger": "cash",
+              "amount": "2000000",
+              "date": "2026-01-01",
+              "account": "60000000-0000-4000-8000-000000000001",
+              "category": null
+            },
+            {
+              "ledger": "equity",
+              "amount": "-2000000",
+              "date": "2026-01-01",
+              "account": null,
+              "category": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000002",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":1,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-food\",\"date\":\"2026-10-21\",\"day\":\"\",\"dayA\":\"15\",\"dayB\":\"31\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-01-31\",\"name\":\"Food allowance\",\"repeat\":\"twiceMonthly\",\"start\":\"2026-01-31\",\"status\":\"active\",\"weekday\":\"\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000002",
+          "actionId": "60000000-0000-4000-8000-000000000002",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Food allowance",
+          "amount": "450000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Food allowance",
+            "category": "category-food",
+            "amount": "4500.00",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-01-31",
+            "from": "2026-01-31",
+            "repeat": "twiceMonthly",
+            "day": "",
+            "dayA": "15",
+            "dayB": "31",
+            "weekday": "",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000003",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":2,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"2000.00\",\"basis\":\"net\",\"category\":\"category-transport\",\"date\":\"2026-10-21\",\"day\":\"31\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2024-01-31\",\"name\":\"Transport\",\"repeat\":\"monthly\",\"start\":\"2024-01-31\",\"status\":\"active\",\"weekday\":\"\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000003",
+          "actionId": "60000000-0000-4000-8000-000000000003",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Transport",
+          "amount": "200000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Transport",
+            "category": "category-transport",
+            "amount": "2000.00",
+            "basis": "net",
+            "status": "active",
+            "start": "2024-01-31",
+            "from": "2024-01-31",
+            "repeat": "monthly",
+            "day": "31",
+            "dayA": "",
+            "dayB": "",
+            "weekday": "",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000004",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":3,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"100.00\",\"basis\":\"net\",\"category\":\"category-fees\",\"date\":\"2026-10-21\",\"day\":\"\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-10-14\",\"name\":\"Fees each week\",\"repeat\":\"weekly\",\"start\":\"2026-10-14\",\"status\":\"active\",\"weekday\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000004",
+          "actionId": "60000000-0000-4000-8000-000000000004",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Fees each week",
+          "amount": "10000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Fees each week",
+            "category": "category-fees",
+            "amount": "100.00",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-10-14",
+            "from": "2026-10-14",
+            "repeat": "weekly",
+            "day": "",
+            "dayA": "",
+            "dayB": "",
+            "weekday": "1",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000005",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":4,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"0.00\",\"basis\":\"net\",\"category\":\"category-bills\",\"date\":\"2026-10-21\",\"day\":\"\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"10\",\"end\":\"2026-11-15\",\"from\":\"2026-10-01\",\"name\":\"Bills every ten days\",\"repeat\":\"everyDays\",\"start\":\"2026-10-01\",\"status\":\"active\",\"weekday\":\"\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000005",
+          "actionId": "60000000-0000-4000-8000-000000000005",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Bills every ten days",
+          "amount": "0",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Bills every ten days",
+            "category": "category-bills",
+            "amount": "0.00",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-10-01",
+            "from": "2026-10-01",
+            "repeat": "everyDays",
+            "day": "",
+            "dayA": "",
+            "dayB": "",
+            "weekday": "",
+            "days": "10",
+            "end": "2026-11-15",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000006",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":5,\"kind\":\"budget\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"7000.00\",\"basis\":\"net\",\"category\":\"category-groceries\",\"date\":\"2026-10-21\",\"endExclusive\":\"2026-11-01\",\"name\":\"Groceries October\",\"start\":\"2026-10-01\",\"status\":\"active\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000006",
+          "actionId": "60000000-0000-4000-8000-000000000006",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Groceries October",
+          "amount": "700000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Groceries October",
+            "amount": "7000.00",
+            "category": "category-groceries",
+            "start": "2026-10-01",
+            "endExclusive": "2026-11-01",
+            "basis": "net",
+            "status": "active",
+            "financeType": "budget",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000007",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":6,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"5000.00\",\"date\":\"2026-10-21\",\"from\":\"2026-10-15\",\"reason\":\"Prices went up\",\"replace\":\"60000000-0000-4000-8000-000000000002\",\"replaceVersion\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000007",
+          "actionId": "60000000-0000-4000-8000-000000000002",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "Food allowance",
+          "amount": "500000",
+          "number": 2,
+          "previous": "60000000-0000-4000-8000-000000000002",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "replace": "60000000-0000-4000-8000-000000000002",
+            "replaceVersion": "1",
+            "reason": "Prices went up",
+            "amount": "5000.00",
+            "from": "2026-10-15",
+            "name": "Food allowance",
+            "category": "category-food",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-01-31",
+            "repeat": "twiceMonthly",
+            "day": "",
+            "dayA": "15",
+            "dayB": "31",
+            "weekday": "",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000008",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":7,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"day\":\"1\",\"dayA\":\"\",\"dayB\":\"\",\"from\":\"2026-10-31\",\"reason\":\"Paid monthly now\",\"repeat\":\"monthly\",\"replace\":\"60000000-0000-4000-8000-000000000007\",\"replaceVersion\":\"2\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000008",
+          "actionId": "60000000-0000-4000-8000-000000000002",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "Food allowance",
+          "amount": "500000",
+          "number": 3,
+          "previous": "60000000-0000-4000-8000-000000000007",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "replace": "60000000-0000-4000-8000-000000000007",
+            "replaceVersion": "2",
+            "reason": "Paid monthly now",
+            "repeat": "monthly",
+            "day": "1",
+            "dayA": "",
+            "dayB": "",
+            "from": "2026-10-31",
+            "amount": "5000.00",
+            "name": "Food allowance",
+            "category": "category-food",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-01-31",
+            "weekday": "",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000009",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":8,\"kind\":\"budgetPeriod\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4800.00\",\"date\":\"2026-10-21\",\"name\":\"Food allowance · 15 Oct\",\"periodStart\":\"2026-10-15\",\"reason\":\"Birthday dinner\",\"series\":\"60000000-0000-4000-8000-000000000002\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000009",
+          "actionId": "60000000-0000-4000-8000-000000000009",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Food allowance · 15 Oct",
+          "amount": "480000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Food allowance · 15 Oct",
+            "series": "60000000-0000-4000-8000-000000000002",
+            "periodStart": "2026-10-15",
+            "amount": "4800.00",
+            "reason": "Birthday dinner",
+            "financeType": "budgetPeriod",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000010",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":9,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4900.00\",\"date\":\"2026-10-21\",\"reason\":\"A bit more\",\"replace\":\"60000000-0000-4000-8000-000000000009\",\"replaceVersion\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000010",
+          "actionId": "60000000-0000-4000-8000-000000000009",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "Food allowance · 15 Oct",
+          "amount": "490000",
+          "number": 2,
+          "previous": "60000000-0000-4000-8000-000000000009",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "replace": "60000000-0000-4000-8000-000000000009",
+            "replaceVersion": "1",
+            "reason": "A bit more",
+            "amount": "4900.00",
+            "name": "Food allowance · 15 Oct",
+            "series": "60000000-0000-4000-8000-000000000002",
+            "periodStart": "2026-10-15",
+            "financeType": "budgetPeriod",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000011",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":10,\"kind\":\"budgetPeriod\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"250.00\",\"date\":\"2026-10-21\",\"name\":\"Fees each week · 19 Oct\",\"periodStart\":\"2026-10-19\",\"reason\":\"Annual fee week\",\"series\":\"60000000-0000-4000-8000-000000000004\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000011",
+          "actionId": "60000000-0000-4000-8000-000000000011",
+          "kind": "adjustment",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Fees each week · 19 Oct",
+          "amount": "25000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Fees each week · 19 Oct",
+            "series": "60000000-0000-4000-8000-000000000004",
+            "periodStart": "2026-10-19",
+            "amount": "250.00",
+            "reason": "Annual fee week",
+            "financeType": "budgetPeriod",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000012",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":11,\"kind\":\"financeReversal\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Not needed\",\"replace\":\"60000000-0000-4000-8000-000000000011\",\"replaceVersion\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000012",
+          "actionId": "60000000-0000-4000-8000-000000000011",
+          "kind": "adjustment",
+          "change": "reverse",
+          "date": "2026-10-21",
+          "title": "Reversal · Fees each week · 19 Oct",
+          "amount": "25000",
+          "number": 2,
+          "previous": "60000000-0000-4000-8000-000000000011",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Fees each week · 19 Oct",
+            "series": "60000000-0000-4000-8000-000000000004",
+            "periodStart": "2026-10-19",
+            "amount": "250.00",
+            "reason": "Not needed",
+            "financeType": "budgetPeriod",
+            "financeContract": "1",
+            "replace": "60000000-0000-4000-8000-000000000011",
+            "replaceVersion": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000013",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":12,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"end\":\"2026-10-25\",\"reason\":\"No more weekly fees\",\"replace\":\"60000000-0000-4000-8000-000000000004\",\"replaceVersion\":\"1\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000013",
+          "actionId": "60000000-0000-4000-8000-000000000004",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "Fees each week",
+          "amount": "10000",
+          "number": 2,
+          "previous": "60000000-0000-4000-8000-000000000004",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "replace": "60000000-0000-4000-8000-000000000004",
+            "replaceVersion": "1",
+            "reason": "No more weekly fees",
+            "end": "2026-10-25",
+            "name": "Fees each week",
+            "category": "category-fees",
+            "amount": "100.00",
+            "basis": "net",
+            "status": "active",
+            "start": "2026-10-14",
+            "from": "2026-10-14",
+            "repeat": "weekly",
+            "day": "",
+            "dayA": "",
+            "dayB": "",
+            "weekday": "1",
+            "days": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000014",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":13,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Not tracking this\",\"replace\":\"60000000-0000-4000-8000-000000000003\",\"replaceVersion\":\"1\",\"status\":\"archived\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000014",
+          "actionId": "60000000-0000-4000-8000-000000000003",
+          "kind": "adjustment",
+          "change": "replace",
+          "date": "2026-10-21",
+          "title": "Transport",
+          "amount": "200000",
+          "number": 2,
+          "previous": "60000000-0000-4000-8000-000000000003",
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "replace": "60000000-0000-4000-8000-000000000003",
+            "replaceVersion": "1",
+            "reason": "Not tracking this",
+            "status": "archived",
+            "name": "Transport",
+            "category": "category-transport",
+            "amount": "2000.00",
+            "basis": "net",
+            "start": "2024-01-31",
+            "from": "2024-01-31",
+            "repeat": "monthly",
+            "day": "31",
+            "dayA": "",
+            "dayB": "",
+            "weekday": "",
+            "days": "",
+            "end": "",
+            "financeType": "budgetSeries",
+            "financeContract": "1"
+          },
+          "postings": []
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000015",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":14,\"kind\":\"expense\",\"values\":{\"account\":\"60000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"300.00\",\"category\":\"category-food\",\"date\":\"2026-10-21\",\"name\":\"Lunch\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000015",
+          "actionId": "60000000-0000-4000-8000-000000000015",
+          "kind": "expense",
+          "change": "create",
+          "date": "2026-10-21",
+          "title": "Lunch",
+          "amount": "30000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-21",
+            "acknowledge": "false",
+            "name": "Lunch",
+            "amount": "300.00",
+            "account": "60000000-0000-4000-8000-000000000001",
+            "category": "category-food"
+          },
+          "postings": [
+            {
+              "ledger": "cash",
+              "amount": "-30000",
+              "date": "2026-10-21",
+              "account": "60000000-0000-4000-8000-000000000001",
+              "category": null
+            },
+            {
+              "ledger": "expense",
+              "amount": "30000",
+              "date": "2026-10-21",
+              "account": null,
+              "category": "category-food"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000016",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":15,\"kind\":\"expense\",\"values\":{\"account\":\"60000000-0000-4000-8000-000000000001\",\"acknowledge\":\"false\",\"amount\":\"4600.00\",\"category\":\"category-food\",\"date\":\"2026-10-10\",\"name\":\"Dinner last period\"}}",
+      "plan": {
+        "account": null,
+        "category": null,
+        "archiveId": null,
+        "revision": {
+          "id": "60000000-0000-4000-8000-000000000016",
+          "actionId": "60000000-0000-4000-8000-000000000016",
+          "kind": "expense",
+          "change": "create",
+          "date": "2026-10-10",
+          "title": "Dinner last period",
+          "amount": "460000",
+          "number": 1,
+          "previous": null,
+          "source": null,
+          "values": {
+            "date": "2026-10-10",
+            "acknowledge": "false",
+            "name": "Dinner last period",
+            "amount": "4600.00",
+            "account": "60000000-0000-4000-8000-000000000001",
+            "category": "category-food"
+          },
+          "postings": [
+            {
+              "ledger": "cash",
+              "amount": "-460000",
+              "date": "2026-10-10",
+              "account": "60000000-0000-4000-8000-000000000001",
+              "category": null
+            },
+            {
+              "ledger": "expense",
+              "amount": "460000",
+              "date": "2026-10-10",
+              "account": null,
+              "category": "category-food"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "a one-off budget inside a repeating span",
+      "id": "60000000-0000-4000-8000-000000000017",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budget\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"100.00\",\"basis\":\"net\",\"category\":\"category-food\",\"date\":\"2026-10-21\",\"endExclusive\":\"2026-12-01\",\"name\":\"Food November\",\"start\":\"2026-11-01\",\"status\":\"active\"}}"
+    },
+    {
+      "why": "a second repeating budget for the category",
+      "id": "60000000-0000-4000-8000-000000000018",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-food\",\"date\":\"2026-10-21\",\"day\":\"1\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2027-01-01\",\"name\":\"Food again\",\"repeat\":\"monthly\",\"start\":\"2027-01-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "a repeating budget over a one-off one",
+      "id": "60000000-0000-4000-8000-000000000019",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-groceries\",\"date\":\"2026-10-21\",\"day\":\"15\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-10-15\",\"name\":\"Groceries\",\"repeat\":\"monthly\",\"start\":\"2026-10-15\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "an archived repeating budget still holds its span",
+      "id": "60000000-0000-4000-8000-000000000020",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-transport\",\"date\":\"2026-10-21\",\"day\":\"1\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-11-01\",\"name\":\"Transport again\",\"repeat\":\"monthly\",\"start\":\"2026-11-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "twice a month needs the earlier day first",
+      "id": "60000000-0000-4000-8000-000000000021",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-other\",\"date\":\"2026-10-21\",\"day\":\"\",\"dayA\":\"31\",\"dayB\":\"15\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-11-01\",\"name\":\"Other\",\"repeat\":\"twiceMonthly\",\"start\":\"2026-11-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "a pattern keeps only its own fields",
+      "id": "60000000-0000-4000-8000-000000000022",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-other\",\"date\":\"2026-10-21\",\"day\":\"1\",\"dayA\":\"15\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-11-01\",\"name\":\"Other\",\"repeat\":\"monthly\",\"start\":\"2026-11-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "every N days stops at 366",
+      "id": "60000000-0000-4000-8000-000000000023",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-other\",\"date\":\"2026-10-21\",\"day\":\"\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"367\",\"end\":\"\",\"from\":\"2026-11-01\",\"name\":\"Other\",\"repeat\":\"everyDays\",\"start\":\"2026-11-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "a new one starts on its first day",
+      "id": "60000000-0000-4000-8000-000000000024",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetSeries\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"4500.00\",\"basis\":\"net\",\"category\":\"category-other\",\"date\":\"2026-10-21\",\"day\":\"1\",\"dayA\":\"\",\"dayB\":\"\",\"days\":\"\",\"end\":\"\",\"from\":\"2026-12-01\",\"name\":\"Other\",\"repeat\":\"monthly\",\"start\":\"2026-11-01\",\"status\":\"active\",\"weekday\":\"\"}}"
+    },
+    {
+      "why": "a new pattern can’t start in this period",
+      "id": "60000000-0000-4000-8000-000000000025",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"day\":\"\",\"from\":\"2026-10-15\",\"reason\":\"Too early\",\"repeat\":\"weekly\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"3\",\"weekday\":\"5\"}}"
+    },
+    {
+      "why": "a change starts with this period or the next",
+      "id": "60000000-0000-4000-8000-000000000026",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"6000.00\",\"date\":\"2026-10-21\",\"from\":\"2026-11-15\",\"reason\":\"Too late\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"3\"}}"
+    },
+    {
+      "why": "it can’t stop before the current period ends",
+      "id": "60000000-0000-4000-8000-000000000027",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"end\":\"2026-10-20\",\"reason\":\"Cut short\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"3\"}}"
+    },
+    {
+      "why": "the category is fixed",
+      "id": "60000000-0000-4000-8000-000000000028",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"category\":\"category-other\",\"date\":\"2026-10-21\",\"reason\":\"Other category\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"3\"}}"
+    },
+    {
+      "why": "a stale version",
+      "id": "60000000-0000-4000-8000-000000000029",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Stale\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"2\",\"status\":\"archived\"}}"
+    },
+    {
+      "why": "a repeating budget is archived, not reversed",
+      "id": "60000000-0000-4000-8000-000000000030",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeReversal\",\"values\":{\"acknowledge\":\"false\",\"date\":\"2026-10-21\",\"reason\":\"Remove it\",\"replace\":\"60000000-0000-4000-8000-000000000008\",\"replaceVersion\":\"3\"}}"
+    },
+    {
+      "why": "a period that isn’t one",
+      "id": "60000000-0000-4000-8000-000000000031",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetPeriod\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"1.00\",\"date\":\"2026-10-21\",\"name\":\"Food allowance · 16 Oct\",\"periodStart\":\"2026-10-16\",\"reason\":\"Wrong day\",\"series\":\"60000000-0000-4000-8000-000000000002\"}}"
+    },
+    {
+      "why": "a period that already has its own limit",
+      "id": "60000000-0000-4000-8000-000000000032",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetPeriod\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"1.00\",\"date\":\"2026-10-21\",\"name\":\"Food allowance · 15 Oct\",\"periodStart\":\"2026-10-15\",\"reason\":\"Twice\",\"series\":\"60000000-0000-4000-8000-000000000002\"}}"
+    },
+    {
+      "why": "one period’s limit needs a reason",
+      "id": "60000000-0000-4000-8000-000000000033",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"budgetPeriod\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"1.00\",\"date\":\"2026-10-21\",\"name\":\"Food allowance · 1 Nov\",\"periodStart\":\"2026-11-01\",\"reason\":\" \",\"series\":\"60000000-0000-4000-8000-000000000002\"}}"
+    },
+    {
+      "why": "a stopped budget can’t be changed",
+      "id": "60000000-0000-4000-8000-000000000034",
+      "payload": "{\"contract\":1,\"authority\":\"local\",\"owner\":\"60000000-0000-4000-8000-000000000000\",\"expectedVersion\":16,\"kind\":\"financeCorrection\",\"values\":{\"acknowledge\":\"false\",\"amount\":\"50.00\",\"date\":\"2026-12-01\",\"from\":\"2026-11-10\",\"reason\":\"After it ended\",\"replace\":\"60000000-0000-4000-8000-000000000005\",\"replaceVersion\":\"1\"}}"
+    }
+  ],
+  "periods": [
+    {
+      "series": "60000000-0000-4000-8000-000000000002",
+      "through": "2026-12-15",
+      "periods": [
+        {
+          "start": "2026-01-31",
+          "end": "2026-02-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-02-15",
+          "end": "2026-02-28",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-02-28",
+          "end": "2026-03-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-03-15",
+          "end": "2026-03-31",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-03-31",
+          "end": "2026-04-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-04-15",
+          "end": "2026-04-30",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-04-30",
+          "end": "2026-05-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-05-15",
+          "end": "2026-05-31",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-05-31",
+          "end": "2026-06-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-06-15",
+          "end": "2026-06-30",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-06-30",
+          "end": "2026-07-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-07-15",
+          "end": "2026-07-31",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-07-31",
+          "end": "2026-08-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-08-15",
+          "end": "2026-08-31",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-08-31",
+          "end": "2026-09-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-09-15",
+          "end": "2026-09-30",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-09-30",
+          "end": "2026-10-15",
+          "terms": "60000000-0000-4000-8000-000000000002"
+        },
+        {
+          "start": "2026-10-15",
+          "end": "2026-10-31",
+          "terms": "60000000-0000-4000-8000-000000000007"
+        },
+        {
+          "start": "2026-10-31",
+          "end": "2026-11-01",
+          "terms": "60000000-0000-4000-8000-000000000008"
+        },
+        {
+          "start": "2026-11-01",
+          "end": "2026-12-01",
+          "terms": "60000000-0000-4000-8000-000000000008"
+        },
+        {
+          "start": "2026-12-01",
+          "end": "2027-01-01",
+          "terms": "60000000-0000-4000-8000-000000000008"
+        }
+      ]
+    },
+    {
+      "series": "60000000-0000-4000-8000-000000000003",
+      "through": "2024-05-01",
+      "periods": [
+        {
+          "start": "2024-01-31",
+          "end": "2024-02-29",
+          "terms": "60000000-0000-4000-8000-000000000014"
+        },
+        {
+          "start": "2024-02-29",
+          "end": "2024-03-31",
+          "terms": "60000000-0000-4000-8000-000000000014"
+        },
+        {
+          "start": "2024-03-31",
+          "end": "2024-04-30",
+          "terms": "60000000-0000-4000-8000-000000000014"
+        },
+        {
+          "start": "2024-04-30",
+          "end": "2024-05-31",
+          "terms": "60000000-0000-4000-8000-000000000014"
+        }
+      ]
+    },
+    {
+      "series": "60000000-0000-4000-8000-000000000004",
+      "through": "2026-11-30",
+      "periods": [
+        {
+          "start": "2026-10-14",
+          "end": "2026-10-19",
+          "terms": "60000000-0000-4000-8000-000000000013"
+        },
+        {
+          "start": "2026-10-19",
+          "end": "2026-10-26",
+          "terms": "60000000-0000-4000-8000-000000000013"
+        }
+      ]
+    },
+    {
+      "series": "60000000-0000-4000-8000-000000000005",
+      "through": "2027-01-01",
+      "periods": [
+        {
+          "start": "2026-10-01",
+          "end": "2026-10-11",
+          "terms": "60000000-0000-4000-8000-000000000005"
+        },
+        {
+          "start": "2026-10-11",
+          "end": "2026-10-21",
+          "terms": "60000000-0000-4000-8000-000000000005"
+        },
+        {
+          "start": "2026-10-21",
+          "end": "2026-10-31",
+          "terms": "60000000-0000-4000-8000-000000000005"
+        },
+        {
+          "start": "2026-10-31",
+          "end": "2026-11-10",
+          "terms": "60000000-0000-4000-8000-000000000005"
+        },
+        {
+          "start": "2026-11-10",
+          "end": "2026-11-16",
+          "terms": "60000000-0000-4000-8000-000000000005"
+        }
+      ]
+    }
+  ]
+}

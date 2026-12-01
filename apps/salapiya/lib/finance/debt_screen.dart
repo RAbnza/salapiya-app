@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/getting_started.dart';
+import '../app/history_data.dart' show HistoryPart;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
@@ -13,10 +16,15 @@ import '../local/local_finance_controller.dart';
 import '../local/local_runtime.dart';
 import '../p0/exact_money.dart';
 import '../prototype/scenarios.dart';
+import 'card_cards.dart' show payMonth;
+import 'card_data.dart' show cardDebtByMonth;
+import 'credit_data.dart';
 import 'debt_cards.dart';
 import 'debt_data.dart';
+import 'debt_formulas.dart';
 import 'finance_screen.dart';
 import 'form_mechanics.dart';
+import 'money_details.dart' show localMoneySource;
 
 /// The pill for one debt, as everywhere in Debts.
 class DebtStatusBadge extends StatelessWidget {
@@ -62,10 +70,16 @@ DebtsSource localDebtsSource(
         ? () => openConnection(context, session.runtime)
         : null,
     actions: DebtActions(
-      logPayment: (debt, payment) => editor(
-        'debtPayment',
-        'Log a debt payment',
-        initial: debt == null ? const {} : debtPaymentInitial(debt, payment),
+      // A payment is paid from an account, so Add account comes first.
+      logPayment: (debt, payment) => needAccount(
+        context,
+        c,
+        () => editor(
+          'debtPayment',
+          'Log a debt payment',
+          initial: debt == null ? const {} : debtPaymentInitial(debt, payment),
+        ),
+        complete: session?.complete ?? true,
       ),
       addDebt: () => editor('debtImport', 'Add a debt'),
       newLoan: () => editor('borrowing', 'Log a new loan'),
@@ -100,6 +114,11 @@ DebtsSource localDebtsSource(
           'reduction': phpDecimal(d.outstanding),
         },
       ),
+      editDetails: (d) => editor(
+        'recordDetails',
+        formTitles['recordDetails']!,
+        initial: detailsInitial(c.snapshot, 'debt', d.debt.actionId),
+      ),
       openDebt: (d) => openDemoPage<void>(
         context,
         NativeDebtDetail(controller: c, debtId: d.debt.id, session: session),
@@ -107,6 +126,13 @@ DebtsSource localDebtsSource(
         title: d.debt.title,
       ),
       openRecord: (id) => openFinanceDetail(context, c, id),
+      openCredit: (id) =>
+          localMoneySource(context, c, session).actions.openItem(id),
+      payCredit: (a) => payMonth(
+        localMoneySource(context, c, session).actions,
+        a,
+        civilToday(),
+      ),
     ),
   );
 }
@@ -164,6 +190,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
   DuesView view = DuesView.calendar;
   bool debtsOnly = false;
 
+  /// Months ahead of this one that Due and overdue shows (0 for this month).
+  int ahead = 0;
+
   void select(DebtsTab next) {
     ShellNavigation.reportTab(context, next.label);
     setState(() => tab = next);
@@ -190,6 +219,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
 
   Widget dashboard(BuildContext context, DebtsSource source) {
     final android = !isDesktop(context);
+    // A phone has Summary and Schedule (F23, picked 24 November); Payments'
+    // cards are a page from Summary's card of rows.
+    final tabs = debtsTabsShown(android: android);
+    final tab = tabs.contains(this.tab) ? this.tab : DebtsTab.summary;
     final s = source.snapshot, today = source.today;
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
@@ -200,7 +233,46 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         ? overviewDebtProgress(s, today)
         : const <DebtProgress>[];
     final summary = DebtsSummary(debts, today);
-    final owed = debtBalanceByMonth(s, today);
+    // Credit & Installments in Debts (16.7 review, picked 30 November): read
+    // from the same records, so it's never stored twice and paying on either
+    // side shows on both.
+    final credit = CreditInDebts(
+      complete ? creditAccounts(s, today) : const [],
+      today,
+    );
+    final debtOwed = debtBalanceByMonth(s, today);
+    final cardOwed = cardDebtByMonth(s, today);
+    final owed = [
+      for (var i = 0; i < debtOwed.length; i++)
+        (
+          debtOwed[i].$1,
+          debtOwed[i].$2 + (i < cardOwed.length ? cardOwed[i].$2 : BigInt.zero),
+        ),
+    ];
+    final owedTotal = summary.owed + credit.owed;
+    final overdueCount = summary.overdue.length + credit.overdue.length;
+    final overdueTotal =
+        summary.overdueTotal + sumMinor(credit.overdue.map((d) => d.left));
+    // The earliest upcoming date across debts and credit, and what's on it.
+    final nextDate = [
+      if (summary.next.isNotEmpty) summary.next.first.date,
+      if (credit.upcoming.isNotEmpty) credit.upcoming.first.date,
+    ].fold<String?>(null, (a, b) => a == null || b.compareTo(a) < 0 ? b : a);
+    final nextDebts = [
+      for (final p in summary.next)
+        if (p.date == nextDate) p,
+    ];
+    final nextCredit = [
+      for (final d in credit.upcoming)
+        if (d.date == nextDate) d,
+    ];
+    final nextTotal =
+        sumMinor(nextDebts.map((p) => p.left)) +
+        sumMinor(nextCredit.map((d) => d.left));
+    final nextCount = nextDebts.length + nextCredit.length;
+    final monthTotal =
+        summary.thisMonthTotal + sumMinor(credit.thisMonth.map((d) => d.left));
+    final monthCount = summary.thisMonth.length + credit.thisMonth.length;
     final scoped = complete
         ? [
             for (final r in overviewDueSources(s, today))
@@ -219,10 +291,16 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       DuePeriod.week,
     );
 
+    OverviewDues monthOf(String m) =>
+        dueMonth(s, today, m, debtsOnly: debtsOnly);
     void openList() => openDemoPage<void>(
       context,
       DuesListPage(
-        dues: period == DuePeriod.week ? week : month,
+        dues: period == DuePeriod.week
+            ? week
+            : ahead == 0 || !complete
+            ? month
+            : monthOf(addMonths(today, ahead)),
         amount: amount,
         onOpen: (due) => openDue(source, debts, due),
       ),
@@ -231,12 +309,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
 
     // Android: one compact row, the date and, at the end, a pill for what is
     // overdue or due this week, which opens Schedule.
-    final dueCount = summary.overdue.isNotEmpty
-        ? summary.overdue.length
-        : debtWeek.upcoming.length;
+    final dueCount = overdueCount > 0 ? overdueCount : debtWeek.upcoming.length;
     final duePill = !complete || dueCount == 0
         ? null
-        : summary.overdue.isNotEmpty
+        : overdueCount > 0
         ? StatusPill(
             '$dueCount overdue',
             icon: Icons.error_outline,
@@ -250,7 +326,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     final title = PageHeader(
       'Debts',
       caption: complete
-          ? 'As of ${overviewLongDate(today)} · ${debts.length} ${debts.length == 1 ? 'debt' : 'debts'}'
+          ? 'As of ${overviewLongDate(today)} · ${debts.length} ${debts.length == 1 ? 'debt' : 'debts'}${credit.accounts.isEmpty ? '' : ' · ${credit.accounts.length} from Credit'}'
           : 'As of ${overviewLongDate(today)}',
     );
     final dateLine = ConstrainedBox(
@@ -355,7 +431,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       if (!complete)
         const InlineNotice(
           'Debt totals show once all your records have downloaded.',
-          title: 'Your first download isn’t finished',
+          title: 'Still getting your records from your other device',
           tone: NoticeTone.warning,
         ),
       if (source.pending)
@@ -373,8 +449,22 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       'Next payment',
       'Due this month',
     ];
-    final next = summary.next;
     final overdue = summary.overdue;
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+      seeAll: seeAll,
+    );
+    List<BigInt> lefts(List<OpenPayment> rows) => [
+      for (final p in rows) p.left,
+    ];
     final tiles = <Widget>[
       KpiTile(
         key: const ValueKey('debts-owed'),
@@ -384,23 +474,58 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.account_balance_outlined,
         label: 'What you owe',
         value: MoneyAmount(
-          known(summary.owed),
+          known(owedTotal),
           kind: MoneyKind.owed,
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  owed.last.$2,
-                  owed[owed.length - 2].$2,
-                ),
+            ? ChangeLine.between(
+                owed.last.$2,
+                owed[owed.length - 2].$2,
                 versus: 'since ${civilLabel(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
             : null,
         spark: trend ? [for (final p in owed) p.$2] : const [],
-        caption: 'Debts through today · cards are separate',
+        // A phone says what's late and what's next in one line, which opens
+        // Schedule, and what the figure counts behind ⓘ (F10, F29).
+        caption: !android
+            ? (credit.owed == BigInt.zero
+                  ? 'Debts through today · no card or pay-later debt'
+                  : hidden || !complete
+                  ? 'Debts and Credit & Installments'
+                  : 'Debts ${amount(summary.owed)} · Credit ${amount(credit.owed)}')
+            : !complete
+            ? null
+            : [
+                if (overdueCount > 0) '$overdueCount overdue',
+                if (nextDate == null)
+                  'Nothing scheduled'
+                else
+                  [
+                    overdueCount == 0 ? 'Next' : 'next',
+                    if (!hidden) amount(nextTotal),
+                    civilLabel(nextDate),
+                  ].join(' '),
+              ].join(' · '),
+        // What the figure counts is the popup's first line (F29, 14.5).
+        formulas: () => explain(
+          'What you owe',
+          owedFormulas(
+            amount,
+            debts: [for (final d in debts) d.outstanding],
+            credit: [
+              for (final a in credit.accounts)
+                if (a.row.owed > BigInt.zero) a.row.owed,
+            ],
+            total: owedTotal,
+            now: owed.last.$2,
+            before: owed[owed.length - 2].$2,
+            since: civilLabel(owed[owed.length - 2].$1),
+          ),
+        ),
+        onTap: android ? () => select(DebtsTab.schedule) : null,
       ),
       KpiTile(
         key: const ValueKey('debts-overdue'),
@@ -408,15 +533,23 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.error_outline,
         label: 'Overdue',
         value: MoneyAmount(
-          known(summary.overdueTotal),
+          known(overdueTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : overdue.isEmpty
+            : overdueCount == 0
             ? 'Nothing overdue'
-            : '${overdue.length} ${overdue.length == 1 ? 'payment' : 'payments'} · oldest ${summary.oldestOverdueDays} ${summary.oldestOverdueDays == 1 ? 'day' : 'days'}',
+            : '$overdueCount ${overdueCount == 1 ? 'payment' : 'payments'} · oldest ${oldestDays(summary, credit)} ${oldestDays(summary, credit) == 1 ? 'day' : 'days'}',
+        formulas: () => explain(
+          'Overdue',
+          overdueFormulas(amount, [
+            ...lefts(overdue),
+            for (final d in credit.overdue) d.left,
+          ]),
+          seeAll: openList,
+        ),
         onTap: () => select(DebtsTab.schedule),
       ),
       KpiTile(
@@ -426,21 +559,34 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         label: 'Next payment',
         // With nothing scheduled there is no next payment, not one of ₱0.00.
         value: MoneyAmount(
-          complete && next.isEmpty ? 'None' : known(summary.nextTotal),
+          complete && nextDate == null ? 'None' : known(nextTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : next.isEmpty
+            : nextDate == null
             ? 'No upcoming payments'
             : [
-                next.length == 1
-                    ? next.single.debt.debt.title
-                    : '${next.length} payments',
-                civilLabel(next.first.date),
-                dueWhen(next.first.days),
+                nextCount == 1
+                    ? (nextDebts.isNotEmpty
+                          ? nextDebts.single.debt.debt.title
+                          : nextCredit.single.name)
+                    : '$nextCount payments',
+                civilLabel(nextDate),
+                dueWhen(civilDaysBetween(today, nextDate)),
               ].join(' · '),
+        // "None" isn't worked out.
+        formulas: complete && nextDate == null
+            ? null
+            : () => explain(
+                'Next payment',
+                nextFormulas(amount, [
+                  ...lefts(nextDebts),
+                  for (final d in nextCredit) d.left,
+                ], nextDate == null ? 'the next date' : civilLabel(nextDate)),
+                seeAll: openList,
+              ),
         onTap: () => select(DebtsTab.schedule),
       ),
       KpiTile(
@@ -449,15 +595,23 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         icon: Icons.date_range_outlined,
         label: 'Due this month',
         value: MoneyAmount(
-          known(summary.thisMonthTotal),
+          known(monthTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
-            : summary.thisMonth.isEmpty
+            : monthCount == 0
             ? 'Nothing left this month'
-            : '${summary.thisMonth.length} ${summary.thisMonth.length == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
+            : '$monthCount ${monthCount == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
+        formulas: () => explain(
+          'Due this month',
+          thisMonthFormulas(amount, [
+            ...lefts(summary.thisMonth),
+            for (final d in credit.thisMonth) d.left,
+          ]),
+          seeAll: openList,
+        ),
         onTap: () => select(DebtsTab.schedule),
       ),
     ];
@@ -465,16 +619,38 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     Widget yourDebts() => YourDebtsCard(
       key: const ValueKey('debts-yours'),
       debts: debts,
+      credit: credit.rows,
+      onOpenCredit: actions.openCredit,
+      onPayCredit: actions.payCredit,
       amount: amount,
       available: complete,
       hidden: hidden,
       onOpen: actions.openDebt,
       onLog: (d) => actions.logPayment(d, null),
       onAdd: actions.addDebt,
+      // Debts' History tab became History › Debts (0.8). A phone has it in
+      // the card of rows.
+      corner: android
+          ? null
+          : CardMenu(
+              key: const ValueKey('debts-menu'),
+              tooltip: 'More',
+              items: [
+                MenuItemButton(
+                  key: const ValueKey('debts-history'),
+                  leadingIcon: const Icon(Icons.history),
+                  onPressed: () =>
+                      showHistory(context, part: HistoryPart.debts),
+                  child: const Text('History'),
+                ),
+              ],
+            ),
     );
     Widget dueNext() => DueNextCard(
       key: const ValueKey('debts-due-next'),
       summary: summary,
+      credit: credit,
+      onPayCredit: actions.payCredit,
       amount: amount,
       available: complete,
       onLog: (p) => actions.logPayment(p.debt, p),
@@ -491,6 +667,27 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
     );
 
     (List<GridCard>, List<Widget>) summaryTab() {
+      // No debts: one card and its one action, not four ₱0.00 tiles and a
+      // column of empty cards.
+      if (complete && debts.isEmpty && credit.accounts.isEmpty) {
+        final empty = SurfaceCard(
+          key: const ValueKey('debts-empty'),
+          child: EmptyState(
+            icon: Icons.account_balance_outlined,
+            title: 'No debts yet',
+            message:
+                'Add a loan or an installment to see what you owe and '
+                'what’s due.',
+            action: AppButton(
+              'Add a debt',
+              key: const ValueKey('debts-add-first'),
+              icon: Icons.add,
+              onPressed: actions.addDebt,
+            ),
+          ),
+        );
+        return ([(empty, 12, 12)], [empty]);
+      }
       final tasks = debtTasks(debts);
       final needs = tasks.isEmpty
           ? null
@@ -507,16 +704,65 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           (owedOverTime(), needs == null ? 12 : 7, 12),
           ?(needs == null ? null : (needs, 5, 12)),
         ],
-        // On phones What you owe takes the full width, sparkline beside its
-        // value; the other tiles pair up.
-        [
-          KeyedSubtree(child: tiles.first),
-          ...tiles.skip(1),
-          dueNext(),
-          yourDebts(),
-          ?needs,
-          owedOverTime(),
-        ],
+        // A phone's order, from its question (picked 24 November): the
+        // accent, the debts, what needs input, the ways into Debts' pages,
+        // then the chart folded. A narrow Windows window keeps its column.
+        !android
+            ? [
+                KeyedSubtree(child: tiles.first),
+                ...tiles.skip(1),
+                dueNext(),
+                yourDebts(),
+                ?needs,
+                owedOverTime(),
+              ]
+            : [
+                KeyedSubtree(child: tiles.first),
+                yourDebts(),
+                ?needs,
+                PlacesCard(
+                  key: const ValueKey('debts-places'),
+                  places: [
+                    (
+                      key: const ValueKey('debts-payments-link'),
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Payments you logged',
+                      line: switch (complete
+                          ? debtPaymentRows(s).length
+                          : null) {
+                        null => 'Shows once your records are complete',
+                        0 => 'No payments yet',
+                        1 => '1 payment',
+                        final n => '$n payments',
+                      },
+                      onTap: () => openDemoPage<void>(
+                        context,
+                        DebtPaymentsPage(
+                          listenable: widget.listenable,
+                          source: widget.source,
+                        ),
+                        'debts/payments',
+                        title: 'Payments you logged',
+                      ),
+                    ),
+                    (
+                      key: const ValueKey('debts-history'),
+                      icon: Icons.history,
+                      title: 'History',
+                      line: 'What you did in Debts',
+                      onTap: () =>
+                          showHistory(context, part: HistoryPart.debts),
+                    ),
+                  ],
+                ),
+                FoldCard(
+                  key: const ValueKey('debts-charts'),
+                  icon: Icons.show_chart,
+                  title: 'Charts',
+                  summary: 'What you owe over time',
+                  children: [owedOverTime()],
+                ),
+              ],
       );
     }
 
@@ -546,12 +792,17 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         month: month,
         amount: amount,
         available: complete,
+        hidden: hidden,
+        seeAll: openList,
         shown: 6,
         caption: debtsOnly
             ? 'Your debts only'
             : 'Debts, card statements and recurring bills',
         period: period,
         onPeriod: (p) => setState(() => period = p),
+        monthAhead: complete ? monthOf : null,
+        ahead: ahead,
+        onAhead: (a) => setState(() => ahead = a),
         view: view,
         onView: (v) => setState(() => view = v),
         onOpen: (due) => openDue(source, debts, due),
@@ -590,6 +841,14 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         hidden: hidden,
         emptyTitle: 'Nothing scheduled',
         emptyMessage: 'Payments due in the next six months show here.',
+        formulas: monthBarsFormulas(
+          amount,
+          months: months,
+          what: 'what’s due',
+          totalName: 'Next six months',
+          monthName: civilMonth,
+        ),
+        seeAll: openList,
         stats: [
           (label: 'Next six months', value: amount(total), detail: null),
           (
@@ -606,77 +865,12 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       );
     }
 
-    (List<GridCard>, List<Widget>) paymentsTab() {
-      final rows = complete ? debtPaymentRows(s) : const <DebtPaymentRow>[];
-      final open = rows.where((p) => p.left > BigInt.zero).toList();
-      final months = complete
-          ? paidByMonth(s, today)
-          : const <(String, BigInt)>[];
-      final paid = months.isEmpty ? BigInt.zero : months.last.$2;
-      final before = months.length < 2
-          ? BigInt.zero
-          : months[months.length - 2].$2;
-      final over = MonthBarsCard(
-        key: const ValueKey('debts-paid'),
-        title: 'Paid over time',
-        caption: 'Payments you logged, by month',
-        summary: 'Paid',
-        months: months,
-        amount: amount,
-        available: complete,
-        hidden: hidden,
-        emptyTitle: 'No payments yet',
-        emptyMessage: 'What you log on your debts each month shows here.',
-        stats: [
-          (label: 'This month', value: amount(paid), detail: null),
-          (label: 'Last month', value: amount(before), detail: null),
-          (
-            label: 'Paid down this month',
-            value: amount(paidDownBetween(s, monthStart(today), today)),
-            detail: 'Off what you owe',
-          ),
-        ],
-      );
-      final breakdowns = BreakdownsCard(
-        key: const ValueKey('debts-breakdowns'),
-        rows: open,
-        debts: debts,
-        amount: amount,
-        available: complete,
-        onBreakDown: (d, id) => actions.breakDown(d, id),
-      );
-      final history = PaymentHistoryCard(
-        key: const ValueKey('debts-payments'),
-        rows: rows,
-        amount: amount,
-        available: complete,
-        onOpen: actions.openRecord,
-      );
-      return (
-        [(over, 7, 12), (breakdowns, 5, 12), (history, 12, 12)],
-        [breakdowns, over, history],
-      );
-    }
-
-    (List<GridCard>, List<Widget>) historyTab() {
-      final card = RecordsCard(
-        key: const ValueKey('debts-history'),
-        title: 'History',
-        caption: 'Every record, with its earlier versions · newest first',
-        records: complete ? debtHistory(s) : const [],
-        snapshot: s,
-        amount: amount,
-        available: complete,
-        onOpen: actions.openRecord,
-      );
-      return ([(card, 12, 12)], [card]);
-    }
+    (List<GridCard>, List<Widget>) paymentsTab() => debtPaymentCards(source);
 
     final (wide, stacked) = switch (tab) {
       DebtsTab.summary => summaryTab(),
       DebtsTab.schedule => scheduleTab(),
       DebtsTab.payments => paymentsTab(),
-      DebtsTab.history => historyTab(),
     };
 
     return Column(
@@ -685,25 +879,134 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         header,
         // Android's header row is already a 48 target; keep the tabs close.
         SizedBox(height: android ? Space.xs : Space.lg),
-        AppTabs<DebtsTab>(
-          key: const ValueKey('debts-tabs'),
-          tabs: [for (final t in DebtsTab.values) (t, t.label)],
-          selected: tab,
-          onSelected: select,
-        ),
-        SizedBox(height: Space.cardGapOf(context) + Space.xs),
-        for (final n in notices) ...[
-          n,
-          SizedBox(height: Space.cardGapOf(context)),
-        ],
-        DashboardGrid(
-          key: ValueKey(('debts-grid', tab)),
-          cards: android ? null : wide,
-          stacked: stacked,
+        PinnedTabs(
+          tabs: AppTabs<DebtsTab>(
+            key: const ValueKey('debts-tabs'),
+            tabs: [for (final t in tabs) (t, t.label)],
+            selected: tab,
+            onSelected: select,
+          ),
+          gap: Space.cardGapOf(context) + Space.xs,
+          child: SwipeTabs<DebtsTab>(
+            tabs: tabs,
+            selected: tab,
+            onSelected: select,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final n in notices) ...[
+                  n,
+                  SizedBox(height: Space.cardGapOf(context)),
+                ],
+                DashboardGrid(
+                  key: ValueKey(('debts-grid', tab)),
+                  cards: android ? null : wide,
+                  stacked: stacked,
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
+}
+
+/// Debts' tabs on this platform: a phone has no Payments tab (F23).
+List<DebtsTab> debtsTabsShown({required bool android}) =>
+    android ? const [DebtsTab.summary, DebtsTab.schedule] : DebtsTab.values;
+
+/// The Payments tab's cards: what was paid each month, what to break down,
+/// and every payment logged. A phone shows them as a page.
+(List<GridCard>, List<Widget>) debtPaymentCards(DebtsSource source) {
+  final s = source.snapshot, today = source.today;
+  final complete = source.complete, hidden = source.hidden;
+  final amount = source.amount, actions = source.actions;
+  final debts = complete
+      ? overviewDebtProgress(s, today)
+      : const <DebtProgress>[];
+  final rows = complete ? debtPaymentRows(s) : const <DebtPaymentRow>[];
+  final open = rows.where((p) => p.left > BigInt.zero).toList();
+  final months = complete ? paidByMonth(s, today) : const <(String, BigInt)>[];
+  final paid = months.isEmpty ? BigInt.zero : months.last.$2;
+  final before = months.length < 2 ? BigInt.zero : months[months.length - 2].$2;
+  final paidDown = complete
+      ? paidDownBetween(s, monthStart(today), today)
+      : BigInt.zero;
+  final over = MonthBarsCard(
+    key: const ValueKey('debts-paid'),
+    title: 'Paid over time',
+    caption: 'Payments you logged, by month',
+    summary: 'Paid',
+    months: months,
+    amount: amount,
+    available: complete,
+    hidden: hidden,
+    emptyTitle: 'No payments yet',
+    emptyMessage: 'What you log on your debts each month shows here.',
+    formulas: paidFormulas(
+      amount,
+      month: paid,
+      last: before,
+      paidDown: paidDown,
+    ),
+    stats: [
+      (label: 'This month', value: amount(paid), detail: null),
+      (label: 'Last month', value: amount(before), detail: null),
+      (
+        label: 'Paid down this month',
+        value: amount(paidDown),
+        detail: 'Off what you owe',
+      ),
+    ],
+  );
+  final breakdowns = BreakdownsCard(
+    key: const ValueKey('debts-breakdowns'),
+    rows: open,
+    debts: debts,
+    amount: amount,
+    available: complete,
+    hidden: hidden,
+    onBreakDown: (d, id) => actions.breakDown(d, id),
+  );
+  final history = PaymentHistoryCard(
+    key: const ValueKey('debts-payments'),
+    rows: rows,
+    amount: amount,
+    available: complete,
+    onOpen: actions.openRecord,
+  );
+  return (
+    [(over, 7, 12), (breakdowns, 5, 12), (history, 12, 12)],
+    [breakdowns, over, history],
+  );
+}
+
+/// Payments you logged, as a page: a phone's way to the Payments tab's
+/// cards, from Summary's card of rows.
+class DebtPaymentsPage extends StatelessWidget {
+  const DebtPaymentsPage({
+    super.key,
+    required this.listenable,
+    required this.source,
+  });
+  final Listenable listenable;
+  final DebtsSource Function(BuildContext context) source;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: listenable,
+    builder: (context, _) {
+      final (wide, stacked) = debtPaymentCards(source(context));
+      return SectionPage(
+        title: 'Payments you logged',
+        child: DashboardGrid(
+          key: const ValueKey('debts-payments-page'),
+          cards: isDesktop(context) ? wide : null,
+          stacked: stacked,
+        ),
+      );
+    },
+  );
 }
 
 /// The shareable list on its own page: on Android the app bar, dock and +
@@ -771,6 +1074,12 @@ class DebtDetailView extends StatelessWidget {
     final actions = source.actions;
     final open = !d.paidOff;
     final items = [
+      (
+        'debt-edit-details',
+        'Edit details',
+        Icons.edit_outlined,
+        () => actions.editDetails(d),
+      ),
       if (open)
         (
           'debt-edit-schedule',
@@ -814,15 +1123,20 @@ class DebtDetailView extends StatelessWidget {
       ),
     ];
     return MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
+      // Edit details first, the debt's own actions, then View record.
       menuChildren: [
-        for (final (key, label, icon, run) in items)
+        for (final (key, label, icon, run) in items) ...[
+          if (key == 'debt-view-record') const Divider(height: 1),
           MenuItemButton(
             key: ValueKey(key),
             leadingIcon: Icon(icon),
             onPressed: run,
             child: Text(label),
           ),
+          if (key == 'debt-edit-details') const Divider(height: 1),
+        ],
       ],
       builder: (context, controller, _) => AppIconButton(
         key: const ValueKey('debt-more'),
@@ -901,7 +1215,7 @@ class DebtDetailView extends StatelessWidget {
       );
       final activity = RecordsCard(
         key: const ValueKey('debt-activity'),
-        title: 'Payment history',
+        title: 'Payments you logged',
         caption: 'Payments, lender charges and any payoff · newest first',
         records: debtActivity(s, d.debt.actionId),
         snapshot: s,
@@ -912,12 +1226,13 @@ class DebtDetailView extends StatelessWidget {
         emptyMessage: 'Payments you log on this debt show here.',
         onOpen: actions.openRecord,
       );
+      final facts = [
+        if (lender.isNotEmpty) lender,
+        debtTypeLabel(d.debt.values['debtType']),
+      ].join(' · ');
       return SectionPage(
         title: d.debt.title,
-        caption: [
-          if (lender.isNotEmpty) lender,
-          debtTypeLabel(d.debt.values['debtType']),
-        ].join(' · '),
+        caption: facts,
         status: DebtStatusBadge(d),
         actions: [
           if (!d.paidOff)
@@ -941,7 +1256,22 @@ class DebtDetailView extends StatelessWidget {
                   (installments, 12, 12),
                   (activity, 12, 12),
                 ],
-          stacked: [payoff, installments, activity, about],
+          // A phone folds About into Details, last (F16, picked 24
+          // November). A narrow Windows window keeps it open.
+          stacked: [
+            payoff,
+            installments,
+            activity,
+            android
+                ? FoldCard(
+                    key: const ValueKey('debt-details'),
+                    icon: Icons.info_outline,
+                    title: 'Details',
+                    summary: facts,
+                    children: [about],
+                  )
+                : about,
+          ],
         ),
       );
     },
@@ -1047,7 +1377,9 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
           'replaceVersion': '${current.number}',
           'reason': 'Updated payment amounts',
           'schedule': lines.join('\n'),
-          if ((current.values['frequency'] ?? '').isNotEmpty) ...{
+          // One payment has no split (R6); its row's amount is enough.
+          if ((current.values['frequency'] ?? '').isNotEmpty &&
+              current.values['frequency'] != 'once') ...{
             'splitMode': 'varied',
             'installmentAmount': '',
           },
@@ -1206,4 +1538,13 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
       ),
     );
   }
+}
+
+/// Days past due of the oldest overdue payment, debts and credit together.
+int oldestDays(DebtsSummary summary, CreditInDebts credit) {
+  final credits = [for (final d in credit.overdue) -d.days];
+  return [
+    summary.oldestOverdueDays,
+    ...credits,
+  ].fold(0, (a, b) => b > a ? b : a);
 }

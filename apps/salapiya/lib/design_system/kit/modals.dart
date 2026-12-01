@@ -72,12 +72,18 @@ class ModalScaffold<T> extends StatelessWidget {
     required this.body,
     required this.primary,
     this.secondary = const ModalAction.cancel(),
+    this.extra,
     this.presentation = ModalPresentation.dialog,
   });
   final String title;
   final Widget body;
   final ModalAction<T>? primary;
   final ModalAction<T>? secondary;
+
+  /// A third action at the same size as the other two, such as Delete item
+  /// on an edit form: last in a sheet, first in a dialog's row. Usually
+  /// destructive.
+  final ModalAction<T>? extra;
   final ModalPresentation presentation;
 
   Future<void> _press(BuildContext context, ModalAction<T> action) async {
@@ -117,6 +123,19 @@ class ModalScaffold<T> extends StatelessWidget {
             autofocus: cancelFirst,
             expand: sheet,
           );
+    final extraButton = extra == null
+        ? null
+        : AppButton(
+            extra!.label,
+            key: ValueKey('modal-extra-${extra!.label}'),
+            variant: extra!.destructive
+                ? AppButtonVariant.destructive
+                : sheet
+                ? AppButtonVariant.secondary
+                : AppButtonVariant.tertiary,
+            onPressed: () => _press(context, extra!),
+            expand: sheet,
+          );
     final actions = sheet
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,6 +144,10 @@ class ModalScaffold<T> extends StatelessWidget {
               if (primaryButton != null && secondaryButton != null)
                 const SizedBox(height: Space.sm),
               ?secondaryButton,
+              if (extraButton != null) ...[
+                const SizedBox(height: Space.sm),
+                extraButton,
+              ],
             ],
           )
         : OverflowBar(
@@ -133,26 +156,35 @@ class ModalScaffold<T> extends StatelessWidget {
             overflowDirection: VerticalDirection.up,
             spacing: Space.sm,
             overflowSpacing: Space.sm,
-            children: [?secondaryButton, ?primaryButton],
+            children: [?extraButton, ?secondaryButton, ?primaryButton],
           );
+    // The side padding sits inside the scroll view, so its scrollbar runs
+    // along the popup's edge, not over the fields (review 4).
+    const side = EdgeInsets.symmetric(horizontal: Space.dialogPadding);
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        Space.dialogPadding,
-        sheet ? 0 : Space.dialogPadding,
-        Space.dialogPadding,
-        Space.dialogPadding,
+      padding: EdgeInsets.only(
+        top: sheet ? 0 : Space.dialogPadding,
+        bottom: Space.dialogPadding,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(title, style: text.headlineSmall),
-          ),
-          const SizedBox(height: Space.dialogTitleGap),
+          // An empty title leaves the heading to the body (the profile sheet
+          // names its profile under the picture).
+          if (title.isNotEmpty) ...[
+            Padding(
+              padding: side,
+              child: Semantics(
+                header: true,
+                child: Text(title, style: text.headlineSmall),
+              ),
+            ),
+            const SizedBox(height: Space.dialogTitleGap),
+          ],
           Flexible(
             child: SingleChildScrollView(
+              padding: side,
               child: DefaultTextStyle.merge(
                 style: text.bodyMedium,
                 child: body,
@@ -160,7 +192,7 @@ class ModalScaffold<T> extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Space.actionsGap),
-          actions,
+          Padding(padding: side, child: actions),
         ],
       ),
     );
@@ -186,6 +218,7 @@ Future<T?> showAppDialog<T>(
   required Widget body,
   required ModalAction<T>? primary,
   ModalAction<T>? secondary = const ModalAction.cancel(),
+  ModalAction<T>? extra,
   double maxWidth = Space.dialogMaxWidth,
 }) => restoringFocus(
   () => showDialog<T>(
@@ -202,6 +235,7 @@ Future<T?> showAppDialog<T>(
           body: body,
           primary: primary,
           secondary: secondary,
+          extra: extra,
         ),
       ),
     ),
@@ -216,6 +250,7 @@ Future<T?> showAppSheet<T>(
   required Widget body,
   required ModalAction<T>? primary,
   ModalAction<T>? secondary = const ModalAction.cancel(),
+  ModalAction<T>? extra,
 }) => restoringFocus(
   () => showModalBottomSheet<T>(
     context: context,
@@ -232,6 +267,7 @@ Future<T?> showAppSheet<T>(
         body: body,
         primary: primary,
         secondary: secondary,
+        extra: extra,
         presentation: ModalPresentation.sheet,
       ),
     ),
@@ -245,6 +281,7 @@ Future<T?> showAdaptiveModal<T>(
   required Widget body,
   required ModalAction<T>? primary,
   ModalAction<T>? secondary = const ModalAction.cancel(),
+  ModalAction<T>? extra,
   ModalPurpose purpose = ModalPurpose.confirm,
 }) {
   if (purpose == ModalPurpose.choice && !isDesktop(context)) {
@@ -254,6 +291,7 @@ Future<T?> showAdaptiveModal<T>(
       body: body,
       primary: primary,
       secondary: secondary,
+      extra: extra,
     );
   }
   return showAppDialog<T>(
@@ -262,6 +300,7 @@ Future<T?> showAdaptiveModal<T>(
     body: body,
     primary: primary,
     secondary: secondary,
+    extra: extra,
     maxWidth: purpose == ModalPurpose.choice
         ? Space.formMaxWidth
         : Space.dialogMaxWidth,

@@ -103,6 +103,31 @@ Widget recordsCard(RecordsView view) => OverviewCard(
   child: RecordsMap(view: view),
 );
 
+/// "Where are my records kept?" Where a first-run page is one column, the
+/// slim map and whatever goes with it fold away under this, so the way to
+/// start comes first.
+class RecordsFold extends StatelessWidget {
+  const RecordsFold({super.key, required this.view, this.more = const []});
+  final RecordsView view;
+
+  /// What follows the map once it's open.
+  final List<Widget> more;
+  @override
+  Widget build(BuildContext context) => KeyedSubtree(
+    key: const ValueKey('records-fold'),
+    child: FormMoreDetails(
+      label: 'Where are my records kept?',
+      children: [
+        RecordsMap(view: view, slim: true),
+        for (final widget in more) ...[
+          SizedBox(height: Space.cardGapOf(context)),
+          widget,
+        ],
+      ],
+    ),
+  );
+}
+
 /// Where a person's records would live for each way of starting. A lit place
 /// on a solid line holds them; a quiet one on a dashed line doesn't, and every
 /// place says so in words, so nothing rests on color.

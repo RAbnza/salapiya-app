@@ -1,24 +1,26 @@
 import '../design_system/kit/kit.dart' show DateField, detailLine;
+import '../lists/list_model.dart';
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
 import '../shared/shared_data.dart';
 
-/// The tabs of Profile and settings, in order.
-const profileTabs = [
-  'Profile',
-  'Connection',
-  'Devices',
-  'Backup & recovery',
-  'Help',
-];
+/// The tabs of Profile, in order: who this profile is, its account and its
+/// sign-ins.
+const profileTabs = ['Profile', 'Connection', 'Devices'];
+
+/// The tabs of Settings, in order: how the app behaves on this device, and
+/// keeping a copy of its data.
+const settingsTabs = ['General', 'Notifications', 'Backup & Recovery', 'Help'];
 
 /// What each tab is for, under the page's title.
 String profileCaption(String tab) => switch (tab) {
+  'General' => 'How the app looks and behaves on this device',
+  'Notifications' => 'Reminders on this device',
   'Connection' => 'Where your data is and whether it’s syncing',
   'Devices' => 'Which devices have your profile',
-  'Backup & recovery' => 'Keeping a copy, and getting it back',
+  'Backup & Recovery' => 'Keeping a copy, and getting it back',
   'Help' => 'Answers to common questions',
-  _ => 'How this profile is set up',
+  _ => 'Who this profile is and where it’s kept',
 };
 
 /// Where the profile's records are kept, in a few words.
@@ -109,12 +111,15 @@ class ConnectionFacts {
     this.error,
     this.signInOutcome,
     this.cloudName,
+    this.accountList = false,
     this.moneyWaiting = 0,
     this.moneyReview = 0,
     this.sharedWaiting = 0,
     this.sharedReview = 0,
     this.lifeWaiting = 0,
     this.lifeReview = 0,
+    this.listsWaiting = 0,
+    this.listsReview = 0,
   });
 
   /// Whether this build can reach the service at all.
@@ -133,14 +138,21 @@ class ConnectionFacts {
   /// needs to enroll, so it finishes through Review, not Sync.
   final bool enrollment;
   final String? email, lastSync, error, signInOutcome, cloudName;
+
+  /// Google's account list opens over the app here (Android), not the
+  /// browser.
+  final bool accountList;
   final int moneyWaiting, moneyReview;
   final int sharedWaiting, sharedReview, lifeWaiting, lifeReview;
 
+  /// List changes waiting to upload, and refused ones on Lists to check.
+  final int listsWaiting, listsReview;
+
   bool get connected => bound != null;
-  int get waiting => moneyWaiting + sharedWaiting + lifeWaiting;
+  int get waiting => moneyWaiting + sharedWaiting + lifeWaiting + listsWaiting;
 
   /// What the user can act on here. Group refusals stay on Shared Expenses.
-  int get toCheck => moneyReview + lifeReview;
+  int get toCheck => moneyReview + lifeReview + listsReview;
 }
 
 ConnectionPhase phaseOf(ConnectionFacts f) {
@@ -288,13 +300,22 @@ bool canManageSync(ConnectionFacts f) => switch (phaseOf(f)) {
   ),
 };
 
+/// Android's account list couldn't open, so the browser did. Not a problem
+/// to fix, so it reads as information while the browser attempt is out.
+const pickerFellBack = 'picker_unavailable_browser_opened';
+const pickerFellBackNote =
+    'Google’s account list isn’t available on this device, so sign-in opened '
+    'in your browser.';
+
 /// What a sign-in attempt ended with, when it needs saying.
 String? signInNote(String? outcome) => switch (outcome) {
   null ||
   'ready' ||
   'google_code_exchange_verified' ||
   'waiting_for_google' ||
+  'choosing_google_account' ||
   'interrupted_attempt_restored' => null,
+  pickerFellBack => pickerFellBackNote,
   'wrong_account_local_data_preserved' =>
     'That’s a different Google account. Sign in with the one this profile '
         'uses.',
@@ -413,6 +434,8 @@ class BackupContents {
     required this.thisProfile,
     this.email,
     this.toCheck = 0,
+    this.lists,
+    this.listItems,
   });
   final String name;
 
@@ -430,12 +453,19 @@ class BackupContents {
   final int? filesListed;
   final bool connected, thisProfile;
 
+  /// Null in a backup from before lists.
+  final int? lists, listItems;
+
   /// [owner] is the open profile, or null with none open.
   factory BackupContents.from(Map<String, dynamic> bundle, String? owner) {
     final coverage = bundle['financialCoverage'] as Map?;
     final life = bundle['life'] as Map?;
     final connection = bundle['connection'] as Map?;
+    final lists = bundle['lists'] as Map?;
     int count(Object? list) => (list as List?)?.length ?? 0;
+    int waiting(Object? rows) => ((rows as List?) ?? const [])
+        .where((r) => (r as Map)['sync'] == 'pending')
+        .length;
     return BackupContents(
       name: bundle['name'] as String,
       created: bundle['createdUtc'] as String,
@@ -449,9 +479,175 @@ class BackupContents {
       toCheck:
           count(bundle['intents']) +
           count(bundle['sharedIntents']) +
-          (connection == null ? 0 : count(life?['intents'])),
+          (connection == null
+              ? 0
+              : count(life?['intents']) +
+                    count(lists?['conflicts']) +
+                    waiting(lists?['docs']) +
+                    waiting(lists?['items'])),
+      lists: lists == null ? null : count(lists['docs']),
+      listItems: lists == null ? null : count(lists['items']),
     );
   }
+}
+
+/// How a backup's lists read: "3 lists, 45 items".
+String listsLine(int? lists, int? items) => switch ((lists, items)) {
+  (final l?, final i?) when l == 0 && i == 0 => 'None',
+  (final l?, final i?) =>
+    '${l == 1 ? '1 list' : '$l lists'}, ${i == 1 ? '1 item' : '$i items'}',
+  _ => 'Not in this backup',
+};
+
+/// Why a list change is waiting, by the reason the service or a restore gave.
+const listReasons = {
+  'changed':
+      'Someone changed this first, so yours wasn’t saved on the service.',
+  'deleted':
+      'This was deleted on another device or by someone in the group, so '
+      'yours wasn’t saved.',
+  'full':
+      'There was no room for it. A profile or a group holds 500 lists and '
+      '10,000 items.',
+  'access':
+      'You can’t change this any more. You may have left the group, or it '
+      'isn’t yours to change.',
+  'invalid': 'The service couldn’t read this change. Yours is kept here.',
+  'restored':
+      'This came from a backup and hadn’t reached the service. Choose which '
+      'copy to keep.',
+};
+
+/// What each kind of list is called.
+const listKindNames = {
+  'grocery': 'Grocery list',
+  'usual': 'Usual items',
+  'food': 'Foods',
+  'dish': 'Dish',
+  'mealPlan': 'Meal prep plan',
+  'foodLog': 'Food log',
+  'groupList': 'Group list',
+  'groupTasks': 'Group tasks',
+  'groupNotes': 'Group notes',
+  'groupPlan': 'Group plan',
+  'billTemplate': 'Bill template',
+};
+
+const _listFieldLabels = {
+  'name': 'Name',
+  'title': 'Title',
+  'store': 'Store',
+  'date': 'Date',
+  'notes': 'Notes',
+  'status': 'Status',
+  'amount': 'Amount',
+  'unit': 'Unit',
+  'aisle': 'Aisle',
+  'price': 'Estimated price',
+  'position': 'Order',
+  'text': 'Text',
+  'links': 'Links',
+  'pinned': 'Pinned',
+  'due': 'Due',
+  'assignee': 'Who’s doing it',
+  'handler': 'Who’s handling it',
+  'priority': 'Priority',
+  'link': 'Link',
+  'target': 'Target',
+  'servings': 'Servings',
+  'steps': 'Steps',
+  'tags': 'Tags',
+};
+
+/// One refused list change, on Lists to check.
+class ListCheckRow {
+  const ListCheckRow({
+    required this.id,
+    required this.title,
+    required this.where,
+    required this.reason,
+    required this.changed,
+    required this.same,
+    required this.canUseMine,
+  });
+  final String id, title, where, reason;
+
+  /// What differs: the label, theirs, then yours.
+  final List<(String, String, String)> changed;
+
+  /// The rest of theirs, under View details.
+  final List<(String, String)> same;
+
+  /// Theirs moved on or went, so mine can go over it.
+  final bool canUseMine;
+}
+
+/// A refused list change in plain labels. Estimated prices and planned
+/// amounts read "Amount hidden" with amounts hidden, as money does.
+ListCheckRow listCheckRow(ListCheck check, {required bool hidden}) {
+  final c = check.conflict, mine = c.mine;
+  final isList = c.target == 'list';
+  final theirsList = check.list, theirsItem = check.item;
+  final gone = (isList ? theirsList?.deleted : theirsItem?.deleted) ?? true;
+  final now = gone
+      ? const <String, String>{}
+      : (isList ? theirsList!.fields : theirsItem!.fields);
+  final theirsArchived = gone
+      ? null
+      : (isList ? theirsList!.archived : theirsItem!.archived);
+  final theirsDone = gone ? null : theirsItem?.done;
+  bool money(String key) =>
+      key == 'price' ||
+      key == 'target' ||
+      (key == 'amount' && (c.kind == 'groupPlan' || c.kind == 'billTemplate'));
+  String shown(String key, String? value) {
+    if (value == null) return 'Not there';
+    if (value.isEmpty) return 'None';
+    if (hidden && money(key)) return 'Amount hidden';
+    return value;
+  }
+
+  String yesNo(bool? v) => v == null ? 'Not there' : (v ? 'Yes' : 'No');
+  String label(String key) => _listFieldLabels[key] ?? key;
+  final changed = <(String, String, String)>[
+    if (mine.delete) ('Deleted', gone ? 'Yes' : 'No', 'Yes'),
+    for (final MapEntry(:key, :value) in (mine.fields ?? const {}).entries)
+      if (now[key] != value)
+        (label(key), shown(key, gone ? null : now[key]), shown(key, value)),
+    if (mine.archived case final archived? when theirsArchived != archived)
+      ('Archived', yesNo(theirsArchived), yesNo(archived)),
+    if (mine.done case final done? when theirsDone != done)
+      ('Ticked', yesNo(theirsDone), yesNo(done)),
+  ];
+  final title =
+      [
+        mine.fields?['name'],
+        mine.fields?['title'],
+        isList ? theirsList?.title : theirsItem?.title,
+      ].nonNulls.where((t) => t.trim().isNotEmpty).firstOrNull ??
+      listKindNames[c.kind] ??
+      'List';
+  final listName = theirsList?.deleted == false ? theirsList!.title : null;
+  return ListCheckRow(
+    id: c.id,
+    title: title,
+    where: isList
+        ? listKindNames[c.kind] ?? 'List'
+        : listName == null
+        ? 'Item'
+        : 'Item on $listName',
+    reason:
+        listReasons[c.reason] ?? 'Your change is kept here until you choose.',
+    changed: changed.isEmpty
+        ? const [('Your change', 'Already the same', 'Already the same')]
+        : changed,
+    same: [
+      for (final MapEntry(:key, :value) in now.entries)
+        if (value.isNotEmpty && (mine.fields?[key] ?? value) == value)
+          (label(key), shown(key, value)),
+    ],
+    canUseMine: c.canUseMine,
+  );
 }
 
 /// How a backup's files read. Their contents are never in a backup.

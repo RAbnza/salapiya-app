@@ -231,9 +231,15 @@ void main() {
         'ready',
         'google_code_exchange_verified',
         'waiting_for_google',
+        'choosing_google_account',
       ]) {
         expect(signInNote(quiet), isNull);
       }
+      expect(
+        signInNote('picker_unavailable_browser_opened'),
+        'Google’s account list isn’t available on this device, so sign-in '
+        'opened in your browser.',
+      );
       expect(
         signInNote('wrong_account_local_data_preserved'),
         contains('different Google account'),

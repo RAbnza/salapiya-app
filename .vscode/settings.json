@@ -16,5 +16,22 @@
   "js/ts.tsdk.path": "node_modules\\typescript\\lib",
   "files.associations": {
     "*.css": "tailwindcss"
+  },
+  "python.terminal.useEnvFile": true,
+  "java.import.gradle.enabled": false,
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/.metadata/**",
+    "**/archetype-resources/**",
+    "**/META-INF/maven/**",
+    "**/out/**"
+  ],
+  "gradle.autoDetect": "off",
+  "dart.analysisExcludedFolders": ["out"],
+  "files.watcherExclude": {
+    "**/out/**": true
+  },
+  "search.exclude": {
+    "**/out/**": true
   }
 }

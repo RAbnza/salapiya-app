@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/app/shell.dart' show NewItem;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/life/life_forms.dart';
@@ -35,6 +36,13 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final settings = GallerySettings();
         await tester.pumpWidget(SalapiyaApp(settings: settings));
+        // Android opens on Money, whose New has no Add task; Life's does.
+        final android = platform == TargetPlatform.android;
+        if (android) {
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('nav-life')));
+          await tester.pumpAndSettle();
+        }
         for (final size in [
           const Size(320, 568),
           const Size(800, 360),
@@ -60,7 +68,12 @@ void main() {
               );
               await tester.tap(find.byKey(const ValueKey('shell-new')));
               await tester.pumpAndSettle();
-              await tapVisible(tester, find.text('Add task'));
+              await tapVisible(
+                tester,
+                android
+                    ? find.byKey(const ValueKey('new-Add task'))
+                    : find.text('Add task'),
+              );
               expect(find.byType(LifeTaskForm), findsOneWidget);
               await tester.binding.handlePopRoute();
               await tester.pumpAndSettle();
@@ -94,29 +107,25 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(const SalapiyaApp());
       await tester.pumpAndSettle();
-      final overview = find.byKey(const PageStorageKey('destination-overview'));
+      // Android opens on Money (R11).
+      final money = find.byKey(const PageStorageKey('destination-money'));
       final controller = tester
-          .widget<SingleChildScrollView>(overview)
+          .widget<SingleChildScrollView>(money)
           .controller!;
       controller.jumpTo(controller.position.maxScrollExtent);
       await tester.pumpAndSettle();
       final original = controller.offset;
       final footerTop = tester.getTopLeft(find.byType(ShellBottomBar)).dy;
-      final finalText = find.textContaining('Tala logged');
-      expect(tester.getBottomLeft(finalText).dy, lessThan(footerTop));
-      await tester.tap(find.byKey(const ValueKey('nav-money')));
+      // A phone's Money ends on Charts, with Balance folded in it (11).
+      final last = find.byKey(const ValueKey('money-charts'));
+      expect(tester.getBottomLeft(last).dy, lessThan(footerTop));
+      await tester.tap(find.byKey(const ValueKey('nav-life')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('nav-overview')));
+      await tester.tap(find.byKey(const ValueKey('nav-money')));
       await tester.pumpAndSettle();
       expect(controller.offset, original);
       tester.view.physicalSize = const Size(800, 600);
       await tester.pumpAndSettle();
-      expect(controller.offset, greaterThan(0));
-      await tapVisible(tester, find.text('1 payment to confirm'));
-      expect(find.text('Payments'), findsWidgets);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('1 payment to confirm'), findsWidgets);
       expect(controller.offset, greaterThan(0));
       final moneyPoint = tester.getCenter(
         find.byKey(const ValueKey('nav-money')),
@@ -125,7 +134,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(moneyPoint);
       await tester.pumpAndSettle();
-      expect(find.text('Available money'), findsOneWidget);
+      // A phone's Money says it twice: its tile and its accent card's title.
+      expect(find.text('Available money'), findsWidgets);
       expect(newItem('Log expense'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -140,6 +150,9 @@ void main() {
     addTearDown(session.dispose);
     await tester.pumpWidget(SalapiyaApp(session: session));
     await tester.pumpAndSettle();
+    // Android opens on Money; Debts' New has the debt payment and no card's.
+    await tester.tap(find.byKey(const ValueKey('nav-debts')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('shell-new')));
     await tester.pumpAndSettle();
     expect(find.text('Log a debt payment'), findsWidgets);
@@ -149,6 +162,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-money')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('shell-new')));
+    await tester.pumpAndSettle();
+    // Money's long list waits under More.
+    await tester.tap(find.byKey(const ValueKey('new-more')));
     await tester.pumpAndSettle();
     expect(find.text('Log a card payment'), findsOneWidget);
   });
@@ -166,8 +182,7 @@ void main() {
         SalapiyaApp(settings: settings, session: session),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shell-profile')));
-      await tester.pumpAndSettle();
+      await openProfile(tester);
       for (final scenario in OverviewScenario.values) {
         session.select(scenario);
         await tester.pumpAndSettle();
@@ -175,6 +190,8 @@ void main() {
       }
       await tapVisible(tester, find.text('First-run preview'));
       await tapVisible(tester, find.text('Get started'));
+      // Restore is under "I've used Salapiya before" (First steps, 0.8).
+      await tapVisible(tester, find.text('I’ve used Salapiya before'));
       await tapVisible(tester, find.text('Restore from backup'));
       expect(find.text('Choose backup file'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -185,9 +202,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      // Add task is Life's; Android opens on Money.
+      await tester.tap(find.byKey(const ValueKey('nav-life')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('shell-new')));
       await tester.pumpAndSettle();
-      await tapVisible(tester, find.text('Add task'));
+      await tapVisible(tester, find.byKey(const ValueKey('new-Add task')));
       final taskTitle = find.descendant(
         of: find.byKey(const ValueKey('life-field-title')),
         matching: find.byType(EditableText),
@@ -206,7 +226,7 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('all five destinations stay reachable at narrow 200% text', (
+  testWidgets('every destination stays reachable at narrow 200% text', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -218,7 +238,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     for (final destination in AppDestination.values) {
-      // The dock keeps all five icons (labels hidden) at narrow 200% text.
+      // Android has no Overview (R11).
+      if (destination == AppDestination.overview) continue;
+      // The dock keeps every icon (labels hidden) at narrow 200% text.
       await tester.tap(find.byKey(ValueKey('nav-${destination.name}')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: destination.label);
@@ -227,7 +249,7 @@ void main() {
       // The sheet's title. Income's change line can say "New" too.
       expect(
         find.descendant(
-          of: find.byType(ModalScaffold<int>),
+          of: find.byType(ModalScaffold<NewItem>),
           matching: find.text('New'),
         ),
         findsOneWidget,

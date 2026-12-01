@@ -73,8 +73,17 @@ void main() {
             findsWidgets,
           );
           expect(tester.takeException(), isNull);
+          // A phone's tabs scroll sideways (24 November): bring Career in.
+          await tester.ensureVisible(find.text('Career').first);
           await localTap(tester, find.text('Career').first);
           await localTap(tester, find.text('Synthetic salary employer'));
+          // A phone folds About this application into Details (11).
+          if (mobile) {
+            await localTap(
+              tester,
+              find.byKey(const ValueKey('life-application-details')),
+            );
+          }
           expect(find.text('12345.67'), findsNothing);
           expect(find.text('Amount hidden'), findsWidgets);
           await tester.runAsync(() async {
@@ -89,7 +98,9 @@ void main() {
           expect(tester.takeException(), isNull);
           await localTap(tester, find.byTooltip('Calendar options'));
           await localTap(tester, find.text('Preferences & help'));
-          expect(find.text('Show in Life'), findsOneWidget);
+          // Which tabs Life shows moved to Settings › General › What to show.
+          expect(find.text('Show in Life'), findsNothing);
+          expect(find.text('Show on Calendar'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
           await localSettle(tester);

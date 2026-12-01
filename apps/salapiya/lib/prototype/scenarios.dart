@@ -10,8 +10,11 @@ enum AppDestination {
   overview('Overview'),
   money('Money'),
   debts('Debts'),
-  shared('Shared Expenses'),
-  life('Life');
+  shared('Groups'),
+  life('Life'),
+
+  /// What I did, on both platforms (0.8, R11). Its tab is the chip.
+  history('History');
 
   const AppDestination(this.label);
   final String label;
@@ -137,6 +140,58 @@ class PrototypeSession extends ChangeNotifier {
   /// The group Shared Expenses opens on, when there are several.
   String? sharedDefaultGroup;
 
+  /// Payments confirmed for me by someone else that I've opened, so the bell
+  /// stops showing them. The newest 200.
+  Set<String> sharedSeenOnBehalf = {};
+
+  /// Refused group changes dismissed on this device (Simpler groups): they
+  /// stay on record and never send again, but stop being listed and counted
+  /// as needing review here. The newest 500.
+  Set<String> sharedDismissed = {};
+
+  /// Getting started on the Overview: `open` from the moment a profile is
+  /// created in a build that has it, then `dismissed` or `done`. Null on a
+  /// profile from before, which sees the card only while it has no account.
+  String? started;
+
+  /// Getting started's third step, "Add what you owe", was skipped.
+  bool startedSkip = false;
+
+  /// What to show: the Money tabs and topics turned on (`Planning`, `Cards`,
+  /// `Reports`, `Import`, `Files`, `debts`, `groups`). Null when nothing was
+  /// ever chosen, as on a profile from before this, and then everything
+  /// shows.
+  Set<String>? show;
+
+  /// Calendar sources turned off that 0.7 can't hold in `life:view`
+  /// (`groceries`; Meals' later). Empty means every one shows.
+  Set<String> calendarOff = {};
+
+  void setCalendarOff(Set<String> value) {
+    calendarOff = value;
+    notifyListeners();
+  }
+
+  /// The open grocery list Next trip shows, picked on Windows. Null, or a
+  /// list that's done, archived or gone, means the nearest-dated open list.
+  String? groceryNext;
+
+  void setGroceryNext(String? id) {
+    groceryNext = id;
+    notifyListeners();
+  }
+
+  void setStarted(String? value, {bool? skip}) {
+    started = value;
+    startedSkip = skip ?? startedSkip;
+    notifyListeners();
+  }
+
+  void setShow(Set<String> value) {
+    show = value;
+    notifyListeners();
+  }
+
   bool get empty =>
       scenario == OverviewScenario.empty && finance.accounts.isEmpty;
   bool get complete => scenario != OverviewScenario.incomplete;
@@ -180,6 +235,9 @@ class PrototypeSession extends ChangeNotifier {
     finance.available = value != OverviewScenario.incomplete;
     notifyListeners();
   }
+
+  /// The demo build's book changed (16.7): screens read it again.
+  void demoChanged() => notifyListeners();
 
   void togglePrivacy() {
     hideAmounts = !hideAmounts;

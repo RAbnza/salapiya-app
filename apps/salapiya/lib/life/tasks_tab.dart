@@ -454,40 +454,55 @@ class _LifeTaskListState extends State<LifeTaskList> {
             },
           ),
           const SizedBox(height: Space.md),
-          if (found.isEmpty)
-            EmptyState(
-              icon: Icons.check_circle_outline,
-              title: hub.taskQuery.trim().isNotEmpty
-                  ? 'Nothing matches that'
-                  : switch (hub.taskFilter) {
-                      TaskFilter.completed => 'Nothing completed yet',
-                      TaskFilter.archived => 'Nothing archived',
-                      _ => 'No tasks yet',
-                    },
-              message: hub.taskQuery.trim().isNotEmpty
-                  ? 'Try other words, or another filter.'
-                  : 'Tasks you add show here.',
-            )
-          else ...[
-            AppTable(
-              columns: _taskColumns,
-              leadWidth: Space.target,
-              dense: true,
-              rows: taskTable(
-                context,
-                found.take(shown).toList(),
-                (r) => toggleTask(source, hub, r),
-                (r) => source.actions.openTask(r.id),
-              ),
+          // A swipe on the list changes the filter; the filter's row and any
+          // search stay put (24 November).
+          SwipeChoices<TaskFilter>(
+            choices: TaskFilter.values,
+            selected: hub.taskFilter,
+            onSelected: (f) {
+              shown = page;
+              hub.setTaskFilter(f);
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (found.isEmpty)
+                  EmptyState(
+                    icon: Icons.check_circle_outline,
+                    title: hub.taskQuery.trim().isNotEmpty
+                        ? 'Nothing matches that'
+                        : switch (hub.taskFilter) {
+                            TaskFilter.completed => 'Nothing completed yet',
+                            TaskFilter.archived => 'Nothing archived',
+                            _ => 'No tasks yet',
+                          },
+                    message: hub.taskQuery.trim().isNotEmpty
+                        ? 'Try other words, or another filter.'
+                        : 'Tasks you add show here.',
+                  )
+                else ...[
+                  AppTable(
+                    columns: _taskColumns,
+                    leadWidth: Space.target,
+                    dense: true,
+                    rows: taskTable(
+                      context,
+                      found.take(shown).toList(),
+                      (r) => toggleTask(source, hub, r),
+                      (r) => source.actions.openTask(r.id),
+                    ),
+                  ),
+                  if (found.length > shown)
+                    ShowMore(
+                      left: found.length - shown,
+                      onPressed: () => setState(() => shown += page),
+                    )
+                  else
+                    const ListEnd(),
+                ],
+              ],
             ),
-            if (found.length > shown)
-              ShowMore(
-                left: found.length - shown,
-                onPressed: () => setState(() => shown += page),
-              )
-            else
-              const ListEnd(),
-          ],
+          ),
         ],
       ),
     );
@@ -629,6 +644,7 @@ class _LifeTaskPageState extends State<LifeTaskPage> {
   }
 
   Widget more(LifeSource source, TaskRow r) => MenuAnchor(
+    useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [
       if (!r.archived)

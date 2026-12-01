@@ -88,7 +88,8 @@ void main() {
       for (final destination in [
         AppDestination.money,
         AppDestination.life,
-        AppDestination.overview,
+        // Android has no Overview since 0.8 (R11).
+        Platform.isAndroid ? AppDestination.history : AppDestination.overview,
       ]) {
         await tester.tap(find.byKey(ValueKey('nav-${destination.name}')));
         await tester.pumpAndSettle();

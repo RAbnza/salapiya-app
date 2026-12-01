@@ -202,3 +202,72 @@ class PageHeader extends StatelessWidget {
     );
   }
 }
+
+/// A card-sized button (0.8, 16.6): a screen's main actions on a phone, an
+/// icon over the label and a short line, the whole card one target. The
+/// [primary] one is the accent card (`selection`); the rest are plain.
+class ActionCardButton extends StatelessWidget {
+  const ActionCardButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.line,
+    this.primary = false,
+  });
+  final IconData icon;
+  final String label;
+  final String? line;
+  final bool primary;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: line == null ? label : '$label. $line',
+      excludeSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Space.target * 2),
+        child: Pressable(
+          onTap: onPressed,
+          radius: Radii.cardOf(context),
+          color: primary ? c.selection : c.surface,
+          border: Border.all(
+            color: c.highContrast
+                ? c.text
+                : primary
+                ? c.primary
+                : c.divider,
+          ),
+          padding: EdgeInsets.all(Space.cardPaddingOf(context)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: primary ? c.onSelection : c.primary),
+              const SizedBox(height: Space.sm),
+              Text(
+                label,
+                style: text.titleSmall?.copyWith(
+                  color: primary ? c.onSelection : c.text,
+                ),
+              ),
+              if (line != null) ...[
+                const SizedBox(height: Space.xxs),
+                Text(
+                  line!,
+                  style: text.bodySmall?.copyWith(
+                    color: primary ? c.onSelection : c.secondary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

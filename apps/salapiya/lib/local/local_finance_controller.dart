@@ -6,9 +6,15 @@ import 'local_store.dart';
 // Adapter into the approved preview/editor/query models. Cached display lists
 // are rebuilt only from committed facts; financial calculations stay in domain.
 class LocalFinancialController extends FinancialController {
-  LocalFinancialController(this.store, this.snapshot, {LocalSnapshot? accepted})
-    : acceptedSnapshot = accepted ?? snapshot,
-      super(demo: false) {
+  // Screens read records under their latest labels (rule R5). The rules
+  // still plan on the records as saved: `planLocal` takes that side itself.
+  LocalFinancialController(
+    this.store,
+    LocalSnapshot snapshot, {
+    LocalSnapshot? accepted,
+  }) : snapshot = snapshot.labelled,
+       acceptedSnapshot = (accepted ?? snapshot).labelled,
+       super(demo: false) {
     super.reset(empty: true, notify: false);
     groups.clear();
     memberSets.clear();
@@ -37,6 +43,27 @@ class LocalFinancialController extends FinancialController {
   String categoryName(String? id) =>
       snapshot.categories.where((c) => c.id == id).firstOrNull?.name ??
       'No category';
+
+  /// The category a new expense or income starts on (0.8, F34): the one
+  /// used on the newest of that kind, else the first in the list.
+  String lastCategory(String kind) {
+    final choices = categoryChoices(kind);
+    final types = kind == 'income'
+        ? const {'income'}
+        : const {'expense', 'cardPurchase'};
+    LocalRevision? last;
+    for (final r in snapshot.current) {
+      if (types.contains(financeType(r)) &&
+          r.change != 'reverse' &&
+          !r.values.containsKey('sharedGroup') &&
+          choices.containsKey(r.values['category']) &&
+          (last == null || r.date.compareTo(last.date) >= 0)) {
+        last = r;
+      }
+    }
+    return last?.values['category'] ?? choices.keys.firstOrNull ?? '';
+  }
+
   String operation(FinancialAction action, String? source) =>
       '${action.name}:${source ?? ''}';
   @override
@@ -75,7 +102,10 @@ class LocalFinancialController extends FinancialController {
       'account': activeAccounts.firstOrNull?.id ?? '',
       'destination': activeAccounts.skip(1).firstOrNull?.id ?? '',
       'category':
-          categoryChoices(income ? 'income' : 'expense').keys.firstOrNull ?? '',
+          action == FinancialAction.expense || action == FinancialAction.income
+          ? lastCategory(income ? 'income' : 'expense')
+          : categoryChoices(income ? 'income' : 'expense').keys.firstOrNull ??
+                '',
       'splitCategory': expenseCategories.skip(1).firstOrNull ?? '',
       'splitAmount': '',
       'split': 'false',
@@ -267,8 +297,8 @@ class LocalFinancialController extends FinancialController {
   );
   Future<void> reload() async {
     final view = await store.financialView();
-    snapshot = view.$1;
-    final accepted = view.$2;
+    snapshot = view.$1.labelled;
+    final accepted = view.$2.labelled;
     acceptedSnapshot = accepted;
     acceptedLiquid = sumMinor(
       accepted.accounts.map(

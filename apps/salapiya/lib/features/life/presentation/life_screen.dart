@@ -3,6 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../life/calendar_tab.dart';
 import '../../../life/career_pages.dart';
 import '../../../life/career_tab.dart';
+import '../../../life/groceries_forms.dart' show openAddToGroceries;
+import '../../../life/groceries_source.dart' show groceriesOf, groceriesShown;
+import '../../../life/groceries_tab.dart';
+import '../../../life/meals_forms.dart' show openLogFood;
+import '../../../life/meals_source.dart' show mealsOf, mealsShown;
+import '../../../life/meals_tab.dart';
 import '../../../life/life_data.dart';
 import '../../../life/life_domain.dart';
 import '../../../life/life_forms.dart';
@@ -13,8 +19,6 @@ import '../../../life/progress_forms.dart';
 import '../../../life/progress_pages.dart';
 import '../../../life/progress_tab.dart';
 import '../../../life/tasks_tab.dart';
-import '../../../life/reminder_data.dart' show setReminders;
-import '../../../life/reminders_tab.dart';
 import '../../../local/finance_domain.dart' show civilToday;
 import '../../../local/local_runtime.dart';
 
@@ -46,15 +50,36 @@ Future<void> editPersonalEvent(
   PersonalEvent? event,
 }) => openEventForm(context, s, id: event?.id);
 
-/// Life's tabs, in order. Calendar and Reminders can't be hidden.
+/// Life's tabs, in order. Any can be hidden, as long as one stays.
+/// Reminders moved to Settings › Notifications.
 const lifeTabs = [
   'Calendar',
   'Tasks',
-  'Reminders',
+  'Groceries',
+  'Meals',
   'Learning',
   'Books',
   'Career',
 ];
+
+/// The tabs Life shows on this device, in order: the ones turned on in What
+/// to show and the ones that hold records. Never empty: one always stays on,
+/// and if a saved value hides them all, Calendar shows. Groceries' switch is
+/// in `show`, not `life:view` ([groceriesShown]), and it's off on a profile
+/// that never chose it.
+List<String> lifeShownTabs(LifeHub hub) {
+  final inUse = hub.tabsInUse;
+  final shown = [
+    for (final t in lifeTabs)
+      if (t == 'Groceries'
+          ? groceriesShown(hub.session)
+          : t == 'Meals'
+          ? mealsShown(hub.session)
+          : hub.tabShown(t) || inUse.contains(t))
+        t,
+  ];
+  return shown.isEmpty ? const ['Calendar'] : shown;
+}
 
 class LifeScreen extends StatefulWidget {
   const LifeScreen({
@@ -82,19 +107,19 @@ class _LifeScreenState extends State<LifeScreen> {
     setState(() => tab = t);
   }
 
-  List<String> get visibleTabs => [
-    for (final t in lifeTabs)
-      if (hub.tabShown(t)) t,
-  ];
+  List<String> get visibleTabs => lifeShownTabs(hub);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([s, hub]),
+    // Groceries' lists feed its tab, its caption and the Calendar's rows.
+    // Meals' too: its tab, its caption and its Calendar rows.
+    listenable: Listenable.merge([s, hub, groceriesOf(s), mealsOf(s)]),
     builder: (context, _) {
       final source = lifeSource(context, s);
       final android = !isDesktop(context);
-      // A tab hidden in Preferences while open goes back to the Calendar.
-      final current = visibleTabs.contains(tab) ? tab : 'Calendar';
+      // A hidden tab, or one that's gone, falls back to the first one shown.
+      final shown = visibleTabs;
+      final current = shown.contains(tab) ? tab : shown.first;
       final today = source.today;
       final calendar = LifeCalendar(
         source.rowsThrough(lifeWindowEnd(today, today)),
@@ -115,6 +140,8 @@ class _LifeScreenState extends State<LifeScreen> {
           ? null
           : ProgressCounts(progressRows(source.records, entryType, today));
       final onCareer = current == 'Career';
+      final onGroceries = current == 'Groceries';
+      final onMeals = current == 'Meals';
       final career = CareerCounts(
         applicationRows(source.records, today, source.timezone),
         nextSteps(careerRows(source.records, today, source.timezone)),
@@ -134,24 +161,22 @@ class _LifeScreenState extends State<LifeScreen> {
               ? career.dueToday
               : calendar.onToday.length);
       final week = calendar.thisWeek.length;
-      final reminding = current == 'Reminders';
       // The Calendar's counts include money dues, which an unfinished
       // download leaves out, so its tiles read "Not available yet" and the
       // header counts nothing either.
       final unknown =
           !source.complete &&
-          !reminding &&
           !onTasks &&
           entries == null &&
-          !onCareer;
+          !onCareer &&
+          !onGroceries &&
+          !onMeals;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LifeHeader(
             today: today,
-            caption: reminding
-                ? '${setReminders(source.reminders?.rows ?? const [])} set on this device'
-                : onTasks
+            caption: onTasks
                 ? '${tasks.toDo} to do'
                 : entries != null
                 ? entryType == LifeType.book
@@ -159,12 +184,14 @@ class _LifeScreenState extends State<LifeScreen> {
                       : '${entries.inProgress.length} in progress'
                 : onCareer
                 ? '${career.active.length} active'
+                : onGroceries
+                ? groceriesCaption(groceriesOf(s))
+                : onMeals
+                ? mealsCaption(mealsOf(s), civilToday())
                 : unknown
                 ? null
                 : '$week ${week == 1 ? 'thing' : 'things'} this week',
-            actions: reminding
-                ? const []
-                : entryType != null
+            actions: entryType != null
                 ? [
                     (
                       label: ProgressWords.of(entryType).adding,
@@ -180,8 +207,29 @@ class _LifeScreenState extends State<LifeScreen> {
                       onSelected: source.actions.addApplication,
                     ),
                   ]
+                : onGroceries
+                ? [
+                    (
+                      label: 'Add to groceries',
+                      icon: Icons.add_shopping_cart_outlined,
+                      onSelected: () => openAddToGroceries(
+                        context,
+                        session: s,
+                        source: groceriesOf(s),
+                        picked: s.groceryNext,
+                      ),
+                    ),
+                  ]
+                : onMeals
+                ? [
+                    (
+                      label: 'Log what you ate',
+                      icon: Icons.restaurant_outlined,
+                      onSelected: () => openLogFood(context, session: s),
+                    ),
+                  ]
                 : widget.actions,
-            pill: reminding || unknown
+            pill: unknown || onGroceries || onMeals
                 ? null
                 : late > 0
                 ? StatusPill(
@@ -196,80 +244,94 @@ class _LifeScreenState extends State<LifeScreen> {
                     tone: PillTone.information,
                   )
                 : null,
-            onPill: onTasks || entries != null || onCareer
+            onPill:
+                onTasks || entries != null || onCareer || onGroceries || onMeals
                 ? null
-                : () {
-                    hub.select(today);
-                    if (current != 'Calendar') selectTab('Calendar');
-                  },
+                // Only the Calendar is left here, and it shows today.
+                : () => hub.select(today),
           ),
           // Android's header row is already a 48 target; keep the tabs close.
           SizedBox(height: android ? Space.xs : Space.lg),
-          AppTabs<String>(
-            key: const ValueKey('life-tabs'),
-            tabs: [for (final t in visibleTabs) (t, t)],
-            selected: current,
-            onSelected: selectTab,
-          ),
-          SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          for (final n in lifeNotices(source)) ...[
-            n,
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          if (source.reviews.isNotEmpty) ...[
-            InlineNotice(
-              '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',
-              title: 'Changes to check',
-              tone: NoticeTone.warning,
-              action: AppButton.secondary(
-                'Check them',
-                key: const ValueKey('life-open-checks'),
-                onPressed: () => openLifeChecks(context, s),
+          // Swiping skips a tab turned off in What to show.
+          PinnedTabs(
+            tabs: AppTabs<String>(
+              key: const ValueKey('life-tabs'),
+              tabs: [for (final t in visibleTabs) (t, t)],
+              selected: current,
+              onSelected: selectTab,
+            ),
+            gap: Space.cardGapOf(context) + Space.xs,
+            child: SwipeTabs<String>(
+              tabs: shown,
+              selected: current,
+              onSelected: selectTab,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final n in lifeNotices(source)) ...[
+                    n,
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (source.reviews.isNotEmpty) ...[
+                    InlineNotice(
+                      '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',
+                      title: 'Changes to check',
+                      tone: NoticeTone.warning,
+                      action: AppButton.secondary(
+                        'Check them',
+                        key: const ValueKey('life-open-checks'),
+                        onPressed: () => openLifeChecks(context, s),
+                      ),
+                    ),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (source.restoring > 0) ...[
+                    InlineNotice(
+                      '${source.restoring} ${source.restoring == 1 ? 'edit' : 'edits'} from a backup will be checked once your connection is finished.',
+                    ),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (hub.problem != null) ...[
+                    InlineNotice(hub.problem!, live: true),
+                    SizedBox(height: Space.cardGapOf(context)),
+                  ],
+                  if (current == 'Tasks')
+                    LifeTasksTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else if (entryType != null)
+                    LifeProgressTab(
+                      type: entryType,
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else if (onGroceries)
+                    LifeGroceriesTab(session: s)
+                  else if (onMeals)
+                    LifeMealsTab(session: s)
+                  else if (onCareer)
+                    LifeCareerTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    )
+                  else
+                    LifeCalendarTab(
+                      source: source,
+                      hub: hub,
+                      listenable: Listenable.merge([s, hub]),
+                      live: (context) => lifeSource(context, s),
+                    ),
+                ],
               ),
             ),
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          if (source.restoring > 0) ...[
-            InlineNotice(
-              '${source.restoring} ${source.restoring == 1 ? 'edit' : 'edits'} from a backup will be checked once your connection is finished.',
-            ),
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          if (hub.problem != null) ...[
-            InlineNotice(hub.problem!, live: true),
-            SizedBox(height: Space.cardGapOf(context)),
-          ],
-          if (reminding)
-            LifeRemindersTab(source: source, hub: hub)
-          else if (current == 'Tasks')
-            LifeTasksTab(
-              source: source,
-              hub: hub,
-              listenable: Listenable.merge([s, hub]),
-              live: (context) => lifeSource(context, s),
-            )
-          else if (entryType != null)
-            LifeProgressTab(
-              type: entryType,
-              source: source,
-              hub: hub,
-              listenable: Listenable.merge([s, hub]),
-              live: (context) => lifeSource(context, s),
-            )
-          else if (onCareer)
-            LifeCareerTab(
-              source: source,
-              hub: hub,
-              listenable: Listenable.merge([s, hub]),
-              live: (context) => lifeSource(context, s),
-            )
-          else
-            LifeCalendarTab(
-              source: source,
-              hub: hub,
-              listenable: Listenable.merge([s, hub]),
-              live: (context) => lifeSource(context, s),
-            ),
+          ),
         ],
       );
     },
@@ -284,6 +346,10 @@ Future<void> openLifeSource(
 ) async {
   if (item != null && const ['Learning', 'Books'].contains(item.kind)) {
     openLifeEntry(context, session, item.sourceId);
+    return;
+  }
+  if (item?.kind == 'Meals') {
+    await openMealPlan(context, session, item!.sourceId);
     return;
   }
   if (item?.kind == 'Career') {

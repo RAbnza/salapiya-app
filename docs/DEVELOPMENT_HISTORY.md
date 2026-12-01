@@ -8,7 +8,7 @@
 
 ## Timeline
 
-I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila). Each milestone ended with a written handoff and its verification evidence. I built it with AI assistance (see the README, "How it was built"). The dates and hashes below come from the archived records and git history. The status column uses: implemented and verified, implemented with limitations, superseded (historical), not implemented.
+I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila). After that release I kept going in larger updates, 0.7.0 and then 0.8.0, each planned first and then built milestone by milestone. Each milestone ended with a written handoff and its verification evidence. I built it with AI assistance (see the README, "How it was built"). The dates and hashes below come from the archived records and git history. The status column uses: implemented and verified, implemented with limitations, superseded (historical), not implemented.
 
 | Dates (2026) | Phase | Outcome | Key evidence | Record |
 | --- | --- | --- | --- | --- |
@@ -28,6 +28,8 @@ I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila
 | 29 Oct | Post-P6 presentation polish and release-gate closure | Still classified BLOCKED under the earlier gate scope; superseded (historical) | Same version `0.6.1+8`, binary source checkpoint `60a6605` | [Polish](archive/salapiya/POST_P6_PRESENTATION_POLISH_HANDOFF.md), [gate closure](archive/salapiya/POST_P6_RELEASE_GATE_CLOSURE_HANDOFF.md) |
 | 29 Oct | Release `0.6.1+8` | Implemented with limitations: full release for a small private group, with open gates reclassified as accepted limitations | Merged `d1e6667` (PR #4), tag `salapiya-v0.6.1+8`; 231 Flutter tests passing in the release evidence | [Operations and release](OPERATIONS_AND_RELEASE.md#salapiya--final-release-and-project-closure) |
 | 29 Oct | Debt payment scheduling and urgency | Implemented after the release; not in a tagged build | `48847cf`, `294c6d0` | [Domain rules](DOMAIN_RULES.md#debt-payment-scheduling-and-urgency), [handoff](archive/salapiya/DEBT_SCHEDULE_URGENCY_HANDOFF.md) |
+| 30 Oct–3 Nov | Full UI redesign and design system; release `0.7.0` | Released: the first public GitHub release, with the installers on it | Version bump `12d0cf4`, merged `b8021a9`, tag `salapiya-v0.7.0` | [Operations and release](OPERATIONS_AND_RELEASE.md#0709--3-november-2026), [Design system](DESIGN_SYSTEM.md) |
+| 3 Nov–Dec | The 0.8 update: 19 milestones planned, 17 built (App lock and Notifications moved to the next version), then Releasing 0.8 | Implemented; released as `0.8.0+20` | Branch `update/0.8`; last feature milestone `7c964cb`; tag `salapiya-v0.8.0` | [0.8 update plan](archive/UPDATE_0.8_PLAN.md), [release history](OPERATIONS_AND_RELEASE.md#08020--december-2026) |
 
 ## Phase records
 
@@ -65,6 +67,7 @@ I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila
 - [Salapiya - Post-P6 release gate closure](archive/salapiya/POST_P6_RELEASE_GATE_CLOSURE_HANDOFF.md)
 - [Android Overview polish — pre-P6](archive/salapiya/ANDROID_OVERVIEW_POLISH_HANDOFF.md)
 - [Debt payment scheduling and urgency](archive/salapiya/DEBT_SCHEDULE_URGENCY_HANDOFF.md)
+- [0.8 update plan](archive/UPDATE_0.8_PLAN.md): the ideas, designs and rules, each milestone's "As built", and the decision log
 
 ### Salapiya design prototype (D0-D5)
 

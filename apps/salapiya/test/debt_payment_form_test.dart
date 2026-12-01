@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/overview_cards.dart'
+    show DebtProgressCard, civilLabel;
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
@@ -543,6 +545,89 @@ void main() {
         await close(tester, f, c);
       }
     });
+
+    testWidgets('one payment asks only its date; its amount is the debt', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        final due = _offset(7);
+        await tester.pumpWidget(
+          editor(
+            c,
+            'debtImport',
+            initial: {
+              'name': 'Friend loan',
+              'lender': 'Ana',
+              'amount': '5000.00',
+              'firstDue': due,
+            },
+          ),
+        );
+        await localSettle(tester);
+        Finder key(String k) => find.byKey(ValueKey(k));
+        expect(find.text('One payment or several?'), findsOneWidget);
+        // Not now to start: nothing more is asked.
+        expect(key('native-select-frequency'), findsNothing);
+        expect(key('native-firstDue'), findsNothing);
+
+        await localTap(tester, find.text('One payment'));
+        expect(find.textContaining('When is it due?'), findsOneWidget);
+        expect(
+          find.text('One payment of ₱5,000.00: the whole debt.'),
+          findsOneWidget,
+        );
+        for (final k in [
+          'native-select-frequency',
+          'native-installmentCount',
+          'native-select-splitMode',
+        ]) {
+          expect(key(k), findsNothing, reason: k);
+        }
+        // Several asks how often; back to one payment.
+        await localTap(tester, find.text('Several'));
+        expect(key('native-select-frequency'), findsOneWidget);
+        await localTap(tester, find.text('One payment'));
+        expect(key('native-select-frequency'), findsNothing);
+
+        await localTap(tester, submit());
+        expect(
+          find.textContaining('to save: one payment of ₱5,000.00 on'),
+          findsOneWidget,
+        );
+        await localTap(tester, submit());
+        expect(find.text('Debt added'), findsOneWidget);
+        final schedule = c.snapshot.current.singleWhere(
+          (r) =>
+              financeType(r) == 'debtSchedule' &&
+              r.title == 'Friend loan payment schedule',
+        );
+        expect(schedule.values['frequency'], 'once');
+        expect(schedule.values['firstDue'], due);
+        expect(schedule.values['splitMode'], '');
+        expect(schedule.values.containsKey('payBack'), isFalse);
+        final row = financeSchedule(schedule.values['schedule']!).single;
+        expect((row.date, row.amount), (due, BigInt.from(500000)));
+
+        // The debt's page and rows say when, not "0 of 1 payment logged".
+        final d = overviewDebtProgress(
+          c.snapshot,
+          civilToday(),
+        ).singleWhere((d) => d.debt.title == 'Friend loan');
+        expect(d.onePayment, isTrue);
+        expect(
+          DebtProgressCard.progressLine(d, c.amount),
+          'One payment on ${civilLabel(due)} · ₱5,000.00 left',
+        );
+        expect(
+          DebtProgressCard.progressLine(d, c.amount, hidden: true),
+          'One payment on ${civilLabel(due)}',
+        );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
   });
 
   group('changes that need the latest records', () {
@@ -727,7 +812,7 @@ void main() {
         await localTap(tester, submit());
         await localTap(tester, submit());
         expect(find.text('Debt added'), findsOneWidget);
-        expect(find.text('Schedule not saved'), findsOneWidget);
+        expect(find.textContaining('Schedule not saved'), findsOneWidget);
         expect(
           find.textContaining('it needs a connection to check your latest'),
           findsOneWidget,

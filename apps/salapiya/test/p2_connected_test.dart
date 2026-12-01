@@ -582,4 +582,80 @@ void main() {
       await f.close();
     }
   });
+  test('list changes take their own branch to p8_apply, money keeps its own, and a list change for another profile never leaves', () async {
+    final f = await LocalFixture.open();
+    try {
+      final account = await f.account('Lists beside money');
+      await enroll(f.store);
+      final expense = await f.post('expense', {
+        'name': 'Money still goes to p2',
+        'account': account,
+        'amount': '2.50',
+        'category': 'category-food',
+      });
+      final list = await f.store.putList(
+        kind: 'usual',
+        fields: {'name': 'Usual items'},
+      );
+      final money = <String>[], lists = <String>[];
+      final connector = FinancialConnector(
+        store: f.store,
+        actor: actor,
+        credentials: () async => null,
+        submit: (id, envelope) async {
+          money.add(id);
+          return {
+            'id': id,
+            'owner_id': actor,
+            'profile_id': f.store.owner,
+            'outcome': 'accepted',
+          };
+        },
+        submitLists: (id, payload) async {
+          lists.add(ListOp.decode(id, payload).record);
+          return {
+            'id': id,
+            'owner_id': actor,
+            'outcome': 'accepted',
+            'reason': null,
+            'version': 1,
+            'change_no': 1,
+          };
+        },
+      );
+      while (await f.store.db.getNextCrudTransaction() != null) {
+        await connector.uploadData(f.store.db);
+      }
+      expect(money, [expense]);
+      expect(lists, [list]);
+      expect(
+        (await f.store.db.get('SELECT state FROM connected_intent WHERE id=?', [
+          expense,
+        ]))['state'],
+        'accepted',
+      );
+      final forged = ListOp(
+        id: newLocalId(),
+        op: 'put',
+        target: 'list',
+        scope: 'personal',
+        profile: newLocalId(),
+        group: '',
+        list: list,
+        record: list,
+        kind: 'usual',
+        expectedVersion: 1,
+        fields: const {'name': 'Someone else'},
+        recordedAt: '2026-11-07T00:00:00.000Z',
+      );
+      await f.store.db.execute(
+        'INSERT INTO p8_transport(id,payload) VALUES(?,?)',
+        [forged.id, forged.payload],
+      );
+      await expectLater(connector.uploadData(f.store.db), throwsStateError);
+      expect(lists, [list]);
+    } finally {
+      await f.close();
+    }
+  });
 }

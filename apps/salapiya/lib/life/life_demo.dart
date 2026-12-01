@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'groceries_source.dart' show groceriesOf, groceriesOnCalendar;
+import 'groceries_tab.dart' show openGroceryList;
+import 'meals_source.dart' show mealsOf, mealsOnCalendar;
+import 'meals_tab.dart' show openMealPlan;
 import '../app/demo_routes.dart';
 import '../app/overview_data.dart';
 import '../finance/debt_demo.dart';
@@ -868,7 +872,7 @@ class DemoReminders implements LifeReminders {
     'end': '07:00',
     'timezone': 'Device',
     'showDate': false,
-    'modules': {for (final m in reminderModules) m: true},
+    'modules': {for (final m in reminderModules) m: true, 'Meals': false},
   };
 
   @override
@@ -997,6 +1001,8 @@ LifeSource demoLifeSource(BuildContext context, PrototypeSession session) {
     'Debts' => openDebtDue(demoDebtsSource(context, session), id),
     'Cards' ||
     'Recurring' => demoMoneySource(context, session).actions.openItem(id),
+    'Groceries' => openGroceryList(context, session, id),
+    'Meals' => openMealPlan(context, session, id),
     _ => hub.openTab?.call(module),
   };
   return LifeSource(
@@ -1006,9 +1012,18 @@ LifeSource demoLifeSource(BuildContext context, PrototypeSession session) {
     hidden: session.hideAmounts,
     amount: session.amount,
     records: life.records,
+    log: life.log,
     snapshot: s,
     writer: writer,
-    visible: hub.calendarShown,
+    visible: (module) => module == 'Groceries'
+        ? groceriesOnCalendar(session)
+        : module == 'Meals'
+        ? mealsOnCalendar(session)
+        : hub.calendarShown(module),
+    groceries: groceriesOf(session).lists,
+    meals: mealsOnCalendar(session)
+        ? (from, through) => mealsOf(session).calendarRows(from, through, today)
+        : noMealRows,
     waiting: session.pending ? 1 : 0,
     reviews: session.needsReview ? demoReviews(life) : const [],
     reminders: hub.demoReminders..items = demoReminderItems(life, s, today),

@@ -15,6 +15,10 @@ try {
  await writeFile(new URL('p2-public-defines.json',target),JSON.stringify({
    SALAPIYA_SUPABASE_URL:`https://${ref}.supabase.co`,SALAPIYA_PUBLIC_KEY:keys.client,
    SALAPIYA_POWERSYNC_URL:status.instance_url,
+   // The web OAuth client ID, public like the rest. Android's account list
+   // needs it; without it sign-in stays in the browser.
+   ...(/^[0-9a-z-]+\.apps\.googleusercontent\.com$/.test(process.env.SALAPIYA_GOOGLE_WEB_CLIENT_ID||'')
+     ?{SALAPIYA_GOOGLE_WEB_CLIENT_ID:process.env.SALAPIYA_GOOGLE_WEB_CLIENT_ID}:{}),
  }));
  report({prepared:'apps/salapiya/build/p2-public-defines.json',publicConfigurationOnly:true});
 } catch(e) {report({failure:e.code||e.message});process.exitCode=1;}

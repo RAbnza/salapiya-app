@@ -17,6 +17,7 @@ import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
 import 'package:salapiya/local/local_store.dart';
 import 'package:salapiya/prototype/scenarios.dart';
+import 'package:salapiya/shared/shared_bills_tab.dart' show ExpenseFilter;
 import 'package:salapiya/shared/shared_cards.dart';
 import 'package:salapiya/shared/shared_data.dart';
 import 'package:salapiya/shared/shared_demo.dart';
@@ -77,13 +78,14 @@ void main() {
     double text = 1,
     Brightness brightness = Brightness.light,
     SharedHub? hub,
-    String tab = 'Bills',
+    String tab = 'Home',
     bool choose = false,
+    String group = demoHouseholdId,
   }) {
     var used = hub;
     if (used == null) {
       used = SharedHub(session);
-      if (!choose) used.selected = demoHouseholdId;
+      if (!choose) used.selected = group;
       addTearDown(used.dispose);
     }
     return app(
@@ -108,7 +110,7 @@ void main() {
       for (final text in [1.0, 2.0]) {
         for (final brightness in Brightness.values) {
           testWidgets(
-            'Bills at ${platform.name} $width, ${text * 100}% text, ${brightness.name}',
+            'Home at ${platform.name} $width, ${text * 100}% text, ${brightness.name}',
             (tester) async {
               final session = PrototypeSession();
               addTearDown(session.dispose);
@@ -121,7 +123,10 @@ void main() {
                 brightness: brightness,
               );
               expect(tester.takeException(), isNull);
+              // Every group opens on Home: where I stand, then the master
+              // list (Simpler groups).
               expect(find.text('Where you stand'), findsOneWidget);
+              expect(find.text('Shared expenses'), findsOneWidget);
               expect(find.text('Household'), findsWidgets);
               await tester.pumpWidget(const SizedBox.shrink());
             },
@@ -148,8 +153,9 @@ void main() {
                 tab: 'Payments',
               );
               expect(tester.takeException(), isNull);
-              expect(find.text('Waiting to be confirmed'), findsOneWidget);
-              expect(find.text('Between you and others'), findsOneWidget);
+              expect(find.text('Waiting for you'), findsOneWidget);
+              expect(find.text('Waiting for others'), findsOneWidget);
+              expect(find.text('Between you and others'), findsNothing);
               await tester.pumpWidget(const SizedBox.shrink());
             },
           );
@@ -230,7 +236,16 @@ void main() {
         await section(tester, session, platform: platform, width: width);
         expect(tester.takeException(), isNull);
         expect(find.textContaining('₱'), findsNothing);
-        expect(find.text('Amounts hidden'), findsOneWidget);
+        // A phone folds the chart under Charts (picked 24 November).
+        if (platform == android) {
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('bills-charts')),
+          );
+          await tester.tap(find.byKey(const ValueKey('bills-charts')));
+          await tester.pump();
+          expect(find.textContaining('₱'), findsNothing);
+        }
+        expect(find.text('Amounts hidden'), findsWidgets);
         await section(
           tester,
           session,
@@ -245,13 +260,102 @@ void main() {
     }
   });
 
+  group('a phone', () {
+    // A group that only splits bills opens on Home too (Boracay trip in the
+    // demo), with no tools card.
+    const trip = '20000000-0000-4000-8000-000000000002';
+    testWidgets('Home: where I stand first, then the expenses, everyone and '
+        'the charts folded', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(
+        tester,
+        session,
+        platform: android,
+        width: 412,
+        group: trip,
+      );
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'shared-standing',
+        'bills-$trip',
+        'home-who-owes',
+        'bills-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // The summary answers what I owe, what I'm owed and my part at once.
+      expect(top('shared-standing'), lessThan(400));
+      expect(find.text('You owe'), findsWidgets);
+      expect(find.text('Owed to you'), findsWidgets);
+      expect(find.byKey(const ValueKey('home-part')), findsOneWidget);
+      expect(find.byType(KpiTile), findsNothing);
+      expect(find.byKey(const ValueKey('home-tools')), findsNothing);
+      // The charts are folded until asked for.
+      expect(find.byType(SharedOverTimeCard), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('bills-charts')));
+      await tester.tap(find.byKey(const ValueKey('bills-charts')));
+      await tester.pump();
+      expect(find.byType(SharedOverTimeCard), findsOneWidget);
+    });
+
+    testWidgets('Home with tools: what needs me is the summary\'s last line, '
+        'ready to add tops the list, and Repeating bills is a row', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: android, width: 412);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-needs-line')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-needs')), findsNothing);
+      expect(find.textContaining('Home internet for'), findsWidgets);
+      expect(find.byKey(const ValueKey('home-repeating')), findsOneWidget);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      expect(top('home-tools'), greaterThan(top('home-who-owes')));
+      // The line opens what needs me, as a sheet.
+      await tester.tap(find.byKey(const ValueKey('home-needs-line')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Confirm'), findsWidgets);
+    });
+
+    testWidgets('Windows: the summary beside what needs me and everyone; the '
+        'master table has a column per person', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: windows, width: 1440);
+      expect(find.byType(KpiTile), findsNothing);
+      expect(find.byKey(const ValueKey('home-needs')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-needs-line')), findsNothing);
+      final summary = tester.getTopLeft(
+        find.byKey(const ValueKey('shared-standing')),
+      );
+      final needs = tester.getTopLeft(find.byKey(const ValueKey('home-needs')));
+      expect(needs.dy, summary.dy);
+      expect(needs.dx, greaterThan(summary.dx));
+      final table = find.byKey(const ValueKey('shared-bills-table'));
+      for (final name in const ['You', 'Nico', 'Tala']) {
+        expect(
+          find.descendant(of: table, matching: find.text(name)),
+          findsWidgets,
+          reason: name,
+        );
+      }
+      expect(find.text('Totals'), findsOneWidget);
+    });
+  });
+
   group('states', () {
     testWidgets('an incomplete download never shows ₱', (tester) async {
       final session = PrototypeSession()..select(OverviewScenario.incomplete);
       addTearDown(session.dispose);
       await section(tester, session, platform: windows, width: 1200);
       expect(find.textContaining('₱'), findsNothing);
-      expect(find.text('Your first download isn’t finished'), findsOneWidget);
+      expect(
+        find.text('Still getting your records from your other device'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -279,11 +383,18 @@ void main() {
       final review = PrototypeSession()..select(OverviewScenario.review);
       addTearDown(review.dispose);
       await section(tester, review, platform: windows, width: 1440);
+      // Needs you shows four rows beside the summary; the rest are a tap
+      // away (review 1).
+      final all = find.byKey(const ValueKey('home-needs-all'));
+      if (all.evaluate().isNotEmpty) {
+        await tester.tap(all);
+        await tester.pumpAndSettle();
+      }
       expect(
         find.text(
           'The group changed while you were working. Check it and try again.',
         ),
-        findsOneWidget,
+        findsWidgets,
       );
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -302,7 +413,7 @@ void main() {
       final hub = SharedHub(session)..selected = demoNewGroupId;
       addTearDown(hub.dispose);
       await section(tester, session, platform: windows, width: 1200, hub: hub);
-      expect(find.text('Just you so far'), findsOneWidget);
+      expect(find.text('Just you so far'), findsWidgets);
       expect(find.text('Log a payment between members'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -345,11 +456,16 @@ void main() {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await section(tester, session, platform: android, width: 360);
-      expect(find.text('1 to confirm'), findsOneWidget);
+      // What's to confirm is the summary's Needs you line (Simpler groups).
+      expect(find.textContaining('1 to confirm'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('shared-switcher')));
       await tester.pumpAndSettle();
-      expect(find.text('Your groups'), findsOneWidget);
-      await tester.tap(find.text('Boracay trip'));
+      // A dropdown under a label, not every group listed (24 November).
+      expect(find.text('Choose a group'), findsOneWidget);
+      expect(find.byKey(const ValueKey('switch-about')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('switch-group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Boracay trip').last);
       await tester.pumpAndSettle();
       expect(find.text('Hotel, two nights'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -374,13 +490,28 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      expect(find.text('To confirm'), findsWidgets);
+      // No tiles: what waits for me, what waits for others, then everything.
+      expect(find.byType(KpiTile), findsNothing);
+      expect(find.text('Waiting for you'), findsOneWidget);
       expect(find.text('Waiting for others'), findsOneWidget);
-      expect(find.text('Confirmed this month'), findsOneWidget);
-      expect(find.text('If all are confirmed'), findsOneWidget);
       final waiting = find.byKey(const ValueKey('shared-waiting'));
+      final others = find.byKey(const ValueKey('shared-waiting-others'));
+      // One waiting for the user, and one Nico confirmed for them.
       expect(
         find.descendant(of: waiting, matching: find.text('Tala → You')),
+        findsNWidgets(2),
+      );
+      final forYou = find.byKey(const ValueKey('shared-for-you'));
+      expect(
+        find.descendant(of: forYou, matching: find.text('Tala → You')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: waiting, matching: find.text('Confirmed for you')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: others, matching: find.text('Confirm for Nico')),
         findsOneWidget,
       );
       expect(
@@ -399,7 +530,8 @@ void main() {
     ) async {
       await open(tester);
       final table = find.byKey(const ValueKey('shared-payments-table'));
-      await tester.tap(find.byKey(const ValueKey('payment-filter-disputed')));
+      // Disputed sits with cancelled and reversed (Simpler groups).
+      await tester.tap(find.byKey(const ValueKey(PaymentFilter.closed)));
       await tester.pump();
       expect(
         find.descendant(of: table, matching: find.text('Disputed')),
@@ -409,8 +541,6 @@ void main() {
         find.descendant(of: table, matching: find.text('Confirmed')),
         findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('payment-filter-closed')));
-      await tester.pump();
       expect(
         find.descendant(of: table, matching: find.text('Cancelled')),
         findsOneWidget,
@@ -439,38 +569,67 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a link in a row ends flush with the amount above it', (
-      tester,
-    ) async {
+    testWidgets(
+      'Confirm in a row is a button that ends flush with the amount',
+      (tester) async {
+        await open(tester);
+        final waiting = find.byKey(const ValueKey('shared-waiting'));
+        final amount = tester.getTopRight(
+          find
+              .descendant(of: waiting, matching: find.byType(MoneyAmount))
+              .first,
+        );
+        final button = find.ancestor(
+          of: find.descendant(of: waiting, matching: find.text('Confirm')),
+          matching: find.byType(AppButton),
+        );
+        expect(button, findsOneWidget);
+        expect(tester.getTopRight(button).dx, closeTo(amount.dx, 1));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('every answer in a row is a button: mine filled, someone '
+        'else’s outlined; Disputed is a red pill', (tester) async {
       await open(tester);
       final waiting = find.byKey(const ValueKey('shared-waiting'));
-      final amount = tester.getTopRight(
-        find.descendant(of: waiting, matching: find.byType(MoneyAmount)).first,
+      final mine = find.ancestor(
+        of: find.descendant(
+          of: waiting,
+          matching: find.text('Confirm it myself'),
+        ),
+        matching: find.byType(AppButton),
       );
-      final link = tester.getTopRight(
-        find.descendant(of: waiting, matching: find.text('Confirm')),
+      expect(mine, findsOneWidget);
+      expect(tester.widget<AppButton>(mine).variant, AppButtonVariant.primary);
+      final others = find.byKey(const ValueKey('shared-waiting-others'));
+      final forThem = find.ancestor(
+        of: find.descendant(
+          of: others,
+          matching: find.textContaining('Confirm for'),
+        ),
+        matching: find.byType(AppButton),
       );
-      expect(link.dx, closeTo(amount.dx, 1));
+      expect(forThem, findsOneWidget);
+      expect(
+        tester.widget<AppButton>(forThem).variant,
+        AppButtonVariant.secondary,
+      );
+      final disputed = find.ancestor(
+        of: find.descendant(of: others, matching: find.text('Disputed')),
+        matching: find.byType(StatusPill),
+      );
+      expect(disputed, findsOneWidget);
+      expect(tester.widget<StatusPill>(disputed).tone, PillTone.error);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('someone who owes gets Log payment, someone owed doesn’t', (
+    testWidgets('who owes whom isn’t repeated here: it’s on Home', (
       tester,
     ) async {
       await open(tester);
-      final pairs = find.byKey(const ValueKey('shared-pairs'));
-      expect(
-        find.descendant(of: pairs, matching: find.text('Log payment')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: pairs, matching: find.textContaining('owes you')),
-        findsWidgets,
-      );
-      expect(
-        find.descendant(of: pairs, matching: find.text('See Balances')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('shared-pairs')), findsNothing);
+      expect(find.text('Between you and others'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -489,8 +648,7 @@ void main() {
         hub: hub,
         tab: 'Payments',
       );
-      expect(find.text('Nothing waiting'), findsNWidgets(3));
-      expect(find.text('All square'), findsWidgets);
+      expect(find.text('Nothing waiting'), findsNWidgets(2));
       expect(find.text('No payments yet'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -517,7 +675,8 @@ void main() {
       await open(tester);
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
-      expect(find.text('Confirm you received it'), findsOneWidget);
+      // The title asks the real question (Simpler groups).
+      expect(find.textContaining('Did you get'), findsOneWidget);
       expect(find.textContaining('Tala logged'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -525,7 +684,9 @@ void main() {
   });
 
   group('alignment', () {
-    testWidgets('bill amounts share one measured column', (tester) async {
+    testWidgets('expense amounts share one measured column each', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await section(tester, session, platform: windows, width: 1440);
@@ -535,15 +696,75 @@ void main() {
         matching: find.byType(MoneyAmount),
       );
       expect(amounts, findsWidgets);
-      final rights = <double>{
-        for (final e in amounts.evaluate().take(2))
-          tester.getTopRight(find.byWidget(e.widget)).dx,
-      };
-      final all = <double>{
+      // Total and one column per person with a part: every amount ends on
+      // one of those edges, whatever its length.
+      final people = peopleTotals(
+        demoSharedGroups(civilToday()).first,
+        null,
+      ).length;
+      final all = <int>{
         for (final e in amounts.evaluate())
-          tester.getTopRight(find.byWidget(e.widget)).dx,
+          tester.getTopRight(find.byWidget(e.widget)).dx.round(),
       };
-      expect(all.length, rights.length);
+      expect(all.length, lessThanOrEqualTo(people + 1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('Total is the last column, and a filter moves no column', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: windows, width: 1440);
+      final table = find.byKey(const ValueKey('shared-bills-table'));
+      double left(String label) => tester
+          .getTopLeft(
+            find.descendant(of: table, matching: find.text(label)).first,
+          )
+          .dx;
+      double right(String label) => tester
+          .getTopRight(
+            find.descendant(of: table, matching: find.text(label)).first,
+          )
+          .dx;
+      // Each person's part, then Total at the right end (review 1).
+      for (final name in const ['You', 'Nico', 'Tala']) {
+        expect(right('Total'), greaterThan(right(name)), reason: name);
+      }
+      final before = {
+        for (final label in const ['Paid by', 'Total', 'Nico'])
+          label: left(label),
+      };
+      for (final f in const ['I’m in', 'I paid', 'All']) {
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('expenses-filter')),
+            matching: find.text(f),
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final e in before.entries) {
+          expect(left(e.key), e.value, reason: '${e.key} after $f');
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a swipe on Shared expenses changes its filter (review 6)', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await section(tester, session, platform: android, width: 412);
+      MiniSegmented<ExpenseFilter> filter() =>
+          tester.widget(find.byKey(const ValueKey('expenses-filter')));
+      expect(filter().selected, ExpenseFilter.all);
+      final rows = find.byKey(const ValueKey('shared-bills-table'));
+      await tester.ensureVisible(rows);
+      await tester.pumpAndSettle();
+      await tester.fling(rows, const Offset(-Space.xxxl * 2, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(filter().selected, ExpenseFilter.mine);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -553,75 +774,28 @@ void main() {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await section(tester, session, platform: windows, width: 1440);
-      final card = find.byKey(const ValueKey('shared-attention'));
-      final title = find.descendant(
+      final card = find.byKey(const ValueKey('home-needs'));
+      final title = find.descendant(of: card, matching: find.text('Needs you'));
+      // The first row sits under the title; four rows show beside the
+      // summary, then See all (review 1).
+      final rows = find.descendant(
         of: card,
-        matching: find.text('Needs your attention'),
+        matching: find.byType(AdaptiveRow),
       );
-      // A linked record that changed comes before a draft.
-      final row = find.descendant(
-        of: card,
-        matching: find.text('Weekly market'),
-      );
+      expect(rows, findsNWidgets(4));
       expect(
-        tester.getTopLeft(row).dy - tester.getBottomLeft(title).dy,
+        tester.getTopLeft(rows.first).dy - tester.getBottomLeft(title).dy,
         lessThan(Space.xxxl),
-      );
-      expect(
-        find.descendant(of: card, matching: find.text('Gas refill')),
-        findsOneWidget,
       );
       expect(
         find.descendant(of: card, matching: find.byType(ListEnd)),
         findsOneWidget,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    testWidgets('tiles in the set keep their values on one line', (
-      tester,
-    ) async {
-      final session = PrototypeSession();
-      addTearDown(session.dispose);
-      await section(tester, session, platform: windows, width: 1200);
-      final tops = {
-        for (final key in const [
-          'shared-standing',
-          'shared-part',
-          'shared-spending',
-          'shared-needs',
-        ])
-          tester
-              .getTopLeft(
-                find
-                    .descendant(
-                      of: find.byKey(ValueKey(key)),
-                      matching: find.byType(MoneyAmount),
-                    )
-                    .first,
-              )
-              .dy,
-      };
-      expect(tops.length, 1);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    testWidgets('who paid columns line up, whatever each amount’s length', (
-      tester,
-    ) async {
-      final session = PrototypeSession();
-      addTearDown(session.dispose);
-      await section(tester, session, platform: windows, width: 1440);
-      final table = find.byKey(const ValueKey('shared-who-paid-table'));
-      final amounts = find.descendant(
-        of: table,
-        matching: find.byType(MoneyAmount),
-      );
-      final rights = {
-        for (final e in amounts.evaluate())
-          tester.getTopRight(find.byWidget(e.widget)).dx,
-      };
-      expect(rights.length, 2);
+      // A linked record that changed and a draft are listed with the rest.
+      await tester.tap(find.byKey(const ValueKey('home-needs-all')));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly market'), findsWidgets);
+      expect(find.text('Gas refill'), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
@@ -659,6 +833,13 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           expect(find.text('Corrected'), findsOneWidget);
+          expect(find.text('What this left'), findsOneWidget);
+          // Edit history is under Details (Simpler groups).
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('bill-details')),
+          );
+          await tester.tap(find.byKey(const ValueKey('bill-details')));
+          await tester.pump();
           expect(find.text('Earlier version'), findsOneWidget);
           await page(
             tester,
@@ -736,7 +917,7 @@ void main() {
       expect(find.text('Confirm you received it'), findsOneWidget);
       expect(find.text('Dispute this payment'), findsOneWidget);
       expect(find.text('Cancel this payment'), findsNothing);
-      expect(find.text('If it’s confirmed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('payment-next')), findsOneWidget);
       await open(PaymentStatus.waiting);
       expect(find.text('Cancel this payment'), findsOneWidget);
       expect(find.text('Confirm you received it'), findsNothing);
@@ -748,26 +929,33 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('a confirmed-by-owner payment says who didn’t sign in', (
-      tester,
-    ) async {
-      final session = PrototypeSession();
-      addTearDown(session.dispose);
-      final hub = SharedHub(session);
-      addTearDown(hub.dispose);
-      final g = hub.source().groups.first;
-      final manual = sharedPaymentRows(
-        g,
-        g.participant(demoActor),
-        civilToday(),
-      ).firstWhere((p) => p.manual);
-      await page(
-        tester,
-        SharedPaymentPage(hub: hub, group: g.id, payment: manual.id),
-      );
-      expect(find.textContaining('didn’t sign in'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    testWidgets(
+      'a payment from someone unregistered never says the owner confirmed it',
+      (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        final hub = SharedHub(session);
+        addTearDown(hub.dispose);
+        final g = hub.source().groups.first;
+        final manual = sharedPaymentRows(
+          g,
+          g.participant(demoActor),
+          civilToday(),
+        ).firstWhere((p) => p.manual);
+        await page(
+          tester,
+          SharedPaymentPage(hub: hub, group: g.id, payment: manual.id),
+        );
+        // Its recipient is registered, so the server would never mark it as
+        // confirmed for them: it reads as the recipient's own confirmation.
+        expect(find.textContaining('owner'), findsNothing);
+        expect(find.text('Confirmed for them'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('payment-details')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('payment-about')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
 
     testWidgets('a shareable list has its period, the totals and every row', (
       tester,
@@ -946,7 +1134,7 @@ void main() {
             findsOneWidget,
           );
           // The sidebar's tab, not the page's: the shell rebuilds the section.
-          final sidebarTab = find.byKey(const ValueKey('nav-shared-Balances'));
+          final sidebarTab = find.byKey(const ValueKey('nav-shared-Payments'));
           await tester.tap(sidebarTab);
           // Every frame after the tap: the empty state used to flash here.
           for (var i = 0; i < 6; i++) {
@@ -971,7 +1159,7 @@ void main() {
             tester,
             find.descendant(
               of: find.byType(ShellBreadcrumb),
-              matching: find.text('Shared Expenses'),
+              matching: find.text('Groups'),
             ),
           );
           expect(
@@ -1022,12 +1210,169 @@ void main() {
     );
   });
 
+  group('confirmed for you', () {
+    testWidgets(
+      'the bell, the Payments card and the page notice, until I open it',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final f = (await tester.runAsync(LocalFixture.open))!;
+        final settings = GallerySettings();
+        final runtime = LocalRuntime(
+          LocalProfiles(f.directory, MemoryProfileVault()),
+          settings,
+        );
+        final actor = newLocalId();
+        const id = '00000000-0000-4000-8000-00000000000c';
+        const me = '00000000-0000-4000-8000-0000000000a1';
+        const kuya = '00000000-0000-4000-8000-0000000000a2';
+        const ben = '00000000-0000-4000-8000-0000000000a3';
+        Map<String, dynamic> someone(String name, String user) => {
+          'name': name,
+          'user': user,
+          'active': true,
+          'kind': 'registered',
+        };
+        final document = jsonEncode({
+          'id': id,
+          'name': 'Household',
+          'owner': kuya,
+          'version': 3,
+          'complete': true,
+          'archived': false,
+          'people': {
+            me: someone('Ana', actor),
+            kuya: someone('Kuya', 'kuya-user'),
+            ben: someone('Ben', 'ben-user'),
+          },
+          'bills': <String, dynamic>{},
+          'settlements': {
+            's1': {
+              'id': 's1',
+              'sender': ben,
+              'recipient': me,
+              'amount': '50000',
+              'date': '2026-11-04',
+              'allocations': <String, dynamic>{},
+              'advance': '50000',
+              'acknowledge': true,
+              'state': 'confirmed',
+              'manual': false,
+              'events': [
+                {
+                  'state': 'pending',
+                  'actor': 'ben-user',
+                  'at': '2026-11-04 01:00:00+00',
+                },
+                {
+                  'id': 'e2',
+                  'state': 'confirmed',
+                  'actor': 'kuya-user',
+                  'reason': 'He told me he got it',
+                  'at': '2026-11-05 01:00:00+00',
+                  'manual': false,
+                  'onBehalf': me,
+                  'by': kuya,
+                  'as': 'admin',
+                },
+              ],
+            },
+          },
+          'activity': const <dynamic>[],
+        });
+        try {
+          await tester.runAsync(() async {
+            await f.store.stageConnection(
+              actor,
+              'synthetic@example.test',
+              newLocalId(),
+            );
+            await f.store.db.execute(
+              "UPDATE connected_profile SET phase='connected'",
+            );
+            await f.store.db.execute(
+              'INSERT INTO p3_group(id,owner_id,group_id,version,document) VALUES(?,?,?,?,?)',
+              ['$id:$actor', actor, id, 3, document],
+            );
+            await runtime.activate(f.store);
+          });
+          await tester.pumpWidget(
+            SalapiyaApp(
+              production: true,
+              settings: settings,
+              localRuntime: runtime,
+            ),
+          );
+          await localSettle(tester);
+          final bell = find.text('Kuya confirmed a payment for you');
+          await localWait(tester, () => bell.evaluate().isNotEmpty);
+          await localTap(tester, bell);
+          // One payment: the bell opens it, with the notice and both answers.
+          final notice = find.byKey(const ValueKey('payment-for-you'));
+          await localWait(tester, () => notice.evaluate().isNotEmpty);
+          expect(
+            find.textContaining('Kuya confirmed this for you on'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('“He told me he got it”'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('payment-confirmMyself')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('payment-notRight')),
+            findsOneWidget,
+          );
+          expect(find.text('Confirmed for you'), findsWidgets);
+          // Who confirmed it is in the page's Details.
+          await localTap(tester, find.byKey(const ValueKey('payment-details')));
+          expect(find.text('Kuya, for you'), findsOneWidget);
+          expect(find.text('Confirmed by recipient'), findsNothing);
+          // Opened: the bell stops listing it; Payments still does.
+          await localSettle(tester);
+          expect(runtime.session!.sharedSeenOnBehalf, {'s1'});
+          expect(bell, findsNothing);
+          await localTap(
+            tester,
+            find.byKey(const ValueKey('nav-shared-Payments')),
+          );
+          expect(find.byKey(const ValueKey('for-you-s1')), findsOneWidget);
+          expect(find.text('Confirmed for you'), findsWidgets);
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          var closed = false;
+          final closing = (() async {
+            await runtime.close();
+            runtime.dispose();
+            settings.dispose();
+            await f.close();
+          })().whenComplete(() => closed = true);
+          for (var i = 0; i < 300 && !closed; i++) {
+            await tester.pump(const Duration(milliseconds: 20));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+          }
+          expect(closed, isTrue);
+          await closing;
+        }
+      },
+    );
+  });
+
   group('choosing a group', () {
     Future<(PrototypeSession, SharedHub)> open(
       WidgetTester tester, {
       void Function(SharedHub)? before,
       TargetPlatform platform = windows,
-      String tab = 'Bills',
+      String tab = 'Home',
     }) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
@@ -1072,7 +1417,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(chooser, findsNothing);
       expect(tabs, findsOneWidget);
-      expect(find.text('Waiting to be confirmed'), findsOneWidget);
+      expect(find.text('Waiting for you'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -1269,7 +1614,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(shell.mounted, isTrue);
-      expect(find.text('How it was split'), findsOneWidget);
+      expect(find.text('Who paid and each part'), findsOneWidget);
       expect(find.text('Water bill'), findsWidgets);
       expect(tester.takeException(), isNull);
       debugDefaultTargetPlatformOverride = null;

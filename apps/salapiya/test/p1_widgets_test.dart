@@ -73,7 +73,12 @@ void main() {
             SalapiyaApp(session: runtime.session, settings: settings),
           );
           await localSettle(tester);
-          expect(find.byType(OverviewDashboard), findsOneWidget);
+          // Windows opens on the Overview; a phone has none and opens on
+          // Money (R11).
+          expect(
+            find.byType(OverviewDashboard),
+            mobile ? findsNothing : findsOneWidget,
+          );
           expect(find.textContaining('Tala logged'), findsNothing);
           expect(find.textContaining('DEMO ·'), findsNothing);
           expect(runtime.session!.finance.liquid, BigInt.from(10000));
@@ -136,7 +141,10 @@ void main() {
         await localSettle(tester);
         expect(find.text('Get started'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
-        expect(find.text('Start on this device'), findsOneWidget);
+        expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
+        // The other two ways are under "I've used Salapiya before".
+        expect(find.text('Continue with Google'), findsNothing);
+        await localTap(tester, find.text('I’ve used Salapiya before'));
         expect(find.text('Continue with Google'), findsOneWidget);
         expect(find.text('Restore from backup'), findsOneWidget);
         // This test build can't connect, so the row says so and goes nowhere.

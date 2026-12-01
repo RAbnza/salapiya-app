@@ -33,7 +33,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.text('No debts yet'), findsNothing);
         expect(find.textContaining('₱'), findsNothing);
@@ -41,7 +44,10 @@ void main() {
         runtime.connected.notifyListeners();
         await tester.pumpAndSettle();
         expect(find.text('No debts yet'), findsOneWidget);
-        expect(find.text('Your first download isn’t finished'), findsNothing);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/connected/financial_contract.dart';
 
 import 'local_test_support.dart';
@@ -472,6 +473,477 @@ void main() {
     });
     final file = File('../../contracts/salapiya/p4_finance.json');
     final fixture = {'profile': f.store.owner, 'commands': commands};
+    if (const bool.fromEnvironment('P4_WRITE_FIXTURES')) {
+      await file.writeAsString(
+        '${const JsonEncoder.withIndent('  ').convert(fixture)}\n',
+      );
+    } else {
+      expect(jsonDecode(await file.readAsString()), fixture);
+    }
+  });
+
+  test('details changes: labels only, names stay unique, screens read the latest, history keeps the earlier ones, and the PostgreSQL parity fixture', () async {
+    final g = await LocalFixture.open(
+      owner: '70000000-0000-4000-8000-000000000000',
+    );
+    addTearDown(g.close);
+    final commands = <Map<String, dynamic>>[];
+    final refused = <Map<String, dynamic>>[];
+    var serial = 0;
+    String nextId() =>
+        '70000000-0000-4000-8000-${(++serial).toString().padLeft(12, '0')}';
+    Future<String> post(String kind, Map<String, String> values) async {
+      final c = await g.command(kind, values, id: nextId()),
+          snap = await g.store.snapshot();
+      commands.add({
+        'id': c.id,
+        'payload': c.payload,
+        'plan': financialPlanJson(planLocal(snap, c)),
+      });
+      await g.store.commit(c, recordedAt: '2026-10-26T00:00:00.000Z');
+      return c.id;
+    }
+
+    // recordDetails takes its labels and nothing else, so no acknowledge.
+    Future<LocalCommand> details(
+      String kind,
+      String record,
+      String version,
+      Map<String, String> labels, {
+      String? reason,
+    }) async => LocalCommand(
+      id: nextId(),
+      owner: g.store.owner,
+      expectedVersion: (await g.store.snapshot()).version,
+      kind: 'recordDetails',
+      values: {
+        'date': '2026-10-21',
+        'recordKind': kind,
+        'record': record,
+        'version': version,
+        'reason': ?reason,
+        ...labels,
+      },
+    );
+    Future<String> change(
+      String kind,
+      String record,
+      String version,
+      Map<String, String> labels, {
+      String? reason,
+    }) async {
+      final c = await details(kind, record, version, labels, reason: reason),
+          snap = await g.store.snapshot();
+      commands.add({
+        'id': c.id,
+        'payload': c.payload,
+        'plan': financialPlanJson(planLocal(snap, c)),
+      });
+      await g.store.commit(c, recordedAt: '2026-10-26T00:00:00.000Z');
+      return c.id;
+    }
+
+    final wallet = await post('account', {
+      'name': 'Wallet',
+      'kind': 'Cash',
+      'cutoff': '2026-10-01',
+      'amount': '5000.00',
+      'institution': 'At home',
+      'notes': '',
+    });
+    final jar = await post('account', {
+      'name': 'Savings jar',
+      'kind': 'Cash',
+      'cutoff': '2026-10-01',
+      'amount': '0.00',
+    });
+    final pets = await post('category', {
+      'name': 'Pets',
+      'classification': 'expense',
+    });
+    final hobbies = await post('category', {
+      'name': 'Hobbies',
+      'classification': 'expense',
+    });
+    final blue = await post('creditCard', {
+      'name': 'Blue card',
+      'issuer': 'Bank A',
+      'amount': '0.00',
+      'limit': '10000.00',
+    });
+    final red = await post('creditCard', {
+      'name': 'Red card',
+      'issuer': 'Bank B',
+      'amount': '0.00',
+      'limit': '5000.00',
+    });
+    final debt = await post('debtImport', {
+      'debtComponentContract': '1',
+      'name': 'Home Credit loan',
+      'lender': 'Home Credit',
+      'debtType': 'personal_loan',
+      'amount': '1000.00',
+      'outstandingPrincipal': '800.00',
+    });
+    final payment = await post('debtPayment', {
+      'debtComponentContract': '1',
+      'name': 'First payment',
+      'debt': debt,
+      'account': wallet,
+      'amount': '200.00',
+      'reduction': '200.00',
+      'interest': '0.00',
+      'fee': '0.00',
+      'externalFee': '0.00',
+      'clearing': '0.00',
+      'certainty': 'confirmed_total',
+      'unapplied': '200.00',
+    });
+
+    // A debt with a payment can't be corrected, but its labels can change.
+    await expectLater(
+      g.post('financeCorrection', {
+        'debtComponentContract': '1',
+        'replace': debt,
+        'replaceVersion': '1',
+        'reason': 'Rename it',
+        'name': 'HC phone loan',
+      }),
+      throwsA(isA<LocalRuleException>()),
+    );
+    final first = await change('debt', debt, '0', {
+      'name': 'HC phone loan',
+      'lender': 'Home Credit',
+      'debtType': 'installment_loan',
+      'notes': '',
+    }, reason: 'The lender shortened it');
+    final second = await change('debt', debt, '1', {
+      'name': 'HC phone loan',
+      'lender': 'Home Credit',
+      'debtType': 'installment_loan',
+      'notes': 'Paid on the 5th',
+    });
+    await change('card', blue, '0', {
+      'name': 'Everyday card',
+      'issuer': 'Bank A',
+      'notes': '',
+    });
+    // Credit & Installments (16.7, R20): a pay-later account is a card with
+    // values the planners pass through; so are a purchase's months, its
+    // interest and fees, and Pay <month>.
+    final later = await post('creditCard', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'amount': '0.00',
+      'limit': '25000.00',
+      'cardKind': 'later',
+      'terms': '1,3,6,12',
+      'billDay': '5',
+    });
+    final fryer = await post('expense', {
+      'name': 'Air fryer',
+      'amount': '3000.00',
+      'funding': 'card',
+      'card': later,
+      'category': hobbies,
+      'postingDate': '2026-10-21',
+      'months': '3',
+      'monthly': '1100.00',
+      'first': '2026-11-01',
+    });
+    await post('cardInterest', {
+      'name': 'Interest and fees · Air fryer',
+      'amount': '300.00',
+      'card': later,
+      'category': 'category-fees',
+      'postingDate': '2026-10-21',
+      'chargeFor': fryer,
+    });
+    await post('cardPayment', {
+      'name': 'Pay November · SPayLater',
+      'amount': '1100.00',
+      'card': later,
+      'account': wallet,
+      'month': '2026-11',
+    });
+    await change('card', later, '0', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'notes': '',
+      'terms': '3,6,12',
+      'billDay': '15',
+    });
+    // A change that leaves them out, as an earlier 0.8 build sends it,
+    // keeps the months offered and the bill day.
+    await change('card', later, '1', {
+      'name': 'SPayLater',
+      'issuer': 'SPayLater',
+      'notes': 'Shopee',
+    });
+    await change('account', wallet, '0', {
+      'name': 'Cash wallet',
+      'institution': 'At home',
+      'notes': 'Coins too',
+    });
+    await change('category', pets, '0', {'name': 'Pet care'});
+    await change('category', 'category-food', '0', {'name': 'Food and drinks'});
+    // Records on a renamed account and category plan exactly as before.
+    await post('expense', {
+      'name': 'Kibble',
+      'amount': '300.00',
+      'account': wallet,
+      'category': pets,
+    });
+    // A balance check's title is part of the record, so it keeps the name
+    // the account was created with, here and on the service.
+    final check = await post('reconcile', {
+      'account': wallet,
+      'mode': 'compare',
+      'amount': '4500.00',
+    });
+    await post('category', {'name': 'Games', 'classification': 'expense'});
+
+    final stored = await g.store.snapshot();
+    final s = stored.labelled;
+    // Nothing underneath changed.
+    expect(stored.accounts.map((a) => a.name), ['Wallet', 'Savings jar']);
+    expect(stored.revision(debt).title, 'Home Credit loan');
+    expect(stored.revision(debt).values['debtType'], 'personal_loan');
+    expect(stored.revision(check).title, 'Reconciliation · Wallet');
+    expect(
+      stored.categories.map((c) => c.name),
+      containsAll(['Pets', 'Food & drink']),
+    );
+    // Screens read the latest labels.
+    expect(s.account(wallet).name, 'Cash wallet');
+    expect(s.account(wallet).notes, 'Coins too');
+    expect(s.category(pets, 'expense').name, 'Pet care');
+    expect(s.category('category-food', 'expense').name, 'Food and drinks');
+    expect(s.revision(debt).title, 'HC phone loan');
+    expect(s.revision(debt).values['debtType'], 'installment_loan');
+    expect(s.revision(debt).values['notes'], 'Paid on the 5th');
+    expect(s.revision(blue).title, 'Everyday card');
+    expect(s.revision(red).title, 'Red card');
+    // The months offered and the bill day stay through a change that
+    // doesn't name them; the card underneath keeps its own.
+    expect(s.revision(later).values['terms'], '3,6,12');
+    expect(s.revision(later).values['billDay'], '15');
+    expect(s.revision(later).values['notes'], 'Shopee');
+    expect(stored.revision(later).values['terms'], '1,3,6,12');
+    expect(recordLabels(stored, 'card', later)!['terms'], '3,6,12');
+    // Amounts, dates and everything on the debt are as they were.
+    expect(s.revision(debt).amount, stored.revision(debt).amount);
+    expect(s.revision(debt).postings, stored.revision(debt).postings);
+    expect(s.revision(payment).values['debt'], debt);
+    expect(s.balance(wallet), stored.balance(wallet));
+    expect(s.labelled, same(s));
+    expect(s.stored, same(stored));
+    // Each change keeps the one before it: that's the Edit history.
+    final latest = recordDetailsOf(stored, 'debt', debt)!;
+    expect(latest.id, second);
+    expect((latest.number, latest.previous), (2, first));
+    expect(stored.revision(first).values['reason'], 'The lender shortened it');
+    expect(
+      storedRecordLabels(stored, 'debt', debt)!['name'],
+      'Home Credit loan',
+    );
+    expect(recordLabels(stored, 'debt', debt)!['notes'], 'Paid on the 5th');
+    // A details change moves no money and isn't activity.
+    expect(stored.revision(second).postings, isEmpty);
+    expect(stored.revision(second).amount, BigInt.zero);
+
+    Future<void> refuse(String why, LocalCommand c, String says) async {
+      await expectLater(
+        g.store.commit(c),
+        throwsA(
+          isA<LocalRuleException>().having(
+            (e) => e.message,
+            'message',
+            contains(says),
+          ),
+        ),
+        reason: why,
+      );
+      refused.add({'why': why, 'id': c.id, 'payload': c.payload});
+    }
+
+    const debtNow = {
+      'name': 'HC phone loan',
+      'lender': 'Home Credit',
+      'debtType': 'installment_loan',
+      'notes': 'Paid on the 5th',
+    };
+    await refuse(
+      'a category name another category shows',
+      await details('category', hobbies, '0', {'name': 'pet care'}),
+      'already have a category',
+    );
+    await refuse(
+      'a category name another was created with',
+      await details('category', hobbies, '0', {'name': 'Pets'}),
+      'already have a category',
+    );
+    await refuse(
+      'an account name another account shows',
+      await details('account', jar, '0', {
+        'name': 'cash wallet',
+        'institution': '',
+        'notes': '',
+      }),
+      'already have an account',
+    );
+    await refuse(
+      'a card name another card shows',
+      await details('card', red, '0', {
+        'name': 'Everyday card',
+        'issuer': 'Bank B',
+        'notes': '',
+      }),
+      'already have a card',
+    );
+    await refuse(
+      'a new category under a name one shows after a rename',
+      await g.command('category', {
+        'name': 'Pet care',
+        'classification': 'expense',
+      }, id: nextId()),
+      'already have a category',
+    );
+    await refuse(
+      'a new category under a name one was created with',
+      await g.command('category', {
+        'name': 'Pets',
+        'classification': 'expense',
+      }, id: nextId()),
+      'already have a category',
+    );
+    await refuse(
+      'a new account under a name one shows after a rename',
+      await g.command('account', {
+        'name': 'Cash wallet',
+        'kind': 'Cash',
+        'cutoff': '2026-10-01',
+        'amount': '0.00',
+      }, id: nextId()),
+      'already have an account',
+    );
+    await refuse(
+      'a new card under a name one shows after a rename',
+      await g.command('creditCard', {
+        'name': 'Everyday card',
+        'issuer': 'Bank C',
+        'amount': '0.00',
+        'limit': '1000.00',
+      }, id: nextId()),
+      'already have a card',
+    );
+    await refuse(
+      'a stale version',
+      await details('debt', debt, '1', {...debtNow, 'notes': 'Later'}),
+      'details changed',
+    );
+    await refuse(
+      'nothing changed',
+      await details('debt', debt, '2', debtNow),
+      'Nothing changed',
+    );
+    await refuse(
+      'an amount is not a label',
+      await details('debt', debt, '2', {...debtNow, 'amount': '1.00'}),
+      'Only a record’s name and details',
+    );
+    await refuse(
+      'a missing label',
+      await details('card', red, '0', {'name': 'Red', 'issuer': 'Bank B'}),
+      'Only a record’s name and details',
+    );
+    await refuse(
+      'an empty name',
+      await details('account', jar, '0', {
+        'name': ' ',
+        'institution': '',
+        'notes': '',
+      }),
+      'Enter a name',
+    );
+    await refuse(
+      'an unknown debt type',
+      await details('debt', debt, '2', {...debtNow, 'debtType': 'mortgage'}),
+      'Choose a debt type',
+    );
+    await refuse(
+      'a debt without a lender',
+      await details('debt', debt, '2', {...debtNow, 'lender': ' '}),
+      'Enter the lender',
+    );
+    await refuse(
+      'months offered past 120',
+      await details('card', later, '2', {
+        'name': 'SPayLater',
+        'issuer': 'SPayLater',
+        'notes': 'Shopee',
+        'terms': '3,121',
+      }),
+      'Choose the months it offers',
+    );
+    await refuse(
+      'a record that is not there',
+      await details('category', 'category-nope', '0', {'name': 'Nope'}),
+      'isn’t available any more',
+    );
+    await refuse(
+      'an unknown kind of record',
+      await details('goal', debt, '0', {'name': 'Nope'}),
+      'can’t be changed here',
+    );
+    await refuse(
+      'a details change can’t be corrected',
+      await g.command('financeCorrection', {
+        'replace': second,
+        'replaceVersion': '2',
+        'reason': 'Fix it',
+        'name': 'Other',
+      }, id: nextId()),
+      'Use Edit details again',
+    );
+    await refuse(
+      'a details change can’t be reversed',
+      await g.command('financeReversal', {
+        'replace': second,
+        'replaceVersion': '2',
+        'reason': 'Undo it',
+      }, id: nextId()),
+      'Use Edit details again',
+    );
+
+    // A backup carries the commands, and restoring replays them.
+    final recovery = await Directory.systemTemp.createTemp('salapiya-p8-');
+    addTearDown(() => recovery.delete(recursive: true));
+    final restored = await LocalProfiles(
+      recovery,
+      MemoryProfileVault(),
+    ).restore(await LocalBackup.capture(g.store));
+    addTearDown(restored.close);
+    final again = (await restored.snapshot()).labelled;
+    expect(again.revisions.map((r) => r.id), s.revisions.map((r) => r.id));
+    expect(again.account(wallet).name, 'Cash wallet');
+    expect(again.revision(debt).title, 'HC phone loan');
+    await g.store.integrity();
+
+    final fixture = {
+      'profile': g.store.owner,
+      'commands': commands,
+      'refused': refused,
+      'stored': {
+        'accounts': [
+          for (final a in stored.accounts) {'id': a.id, 'name': a.name},
+        ],
+        'categories': [
+          for (final c in stored.categories) {'id': c.id, 'name': c.name},
+        ],
+      },
+    };
+    final file = File('../../contracts/salapiya/p8_record_details.json');
     if (const bool.fromEnvironment('P4_WRITE_FIXTURES')) {
       await file.writeAsString(
         '${const JsonEncoder.withIndent('  ').convert(fixture)}\n',

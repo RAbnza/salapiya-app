@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'groceries_data.dart' show GroceryList;
 import '../app/overview_data.dart';
 import '../features/life/application/life_controller.dart' show AgendaItem;
 import '../local/finance_domain.dart';
@@ -72,6 +73,57 @@ class LifeRow {
       item: item,
     );
   }
+
+  /// An open grocery list with a date: a trip planned for that day. It goes
+  /// by like an event and is never late.
+  factory LifeRow.grocery(GroceryList l, String today) => LifeRow(
+    id: 'grocery:${l.id}',
+    sourceId: l.id,
+    module: 'Groceries',
+    title: l.name,
+    date: l.date,
+    time: 'All day',
+    type: LifeRowType.event,
+    today: today,
+  );
+
+  /// A Meals row (0.8): a plan's cook day or a planned meal. All day; it
+  /// goes by and is never late, and it opens the plan.
+  factory LifeRow.meal({
+    required String id,
+    required String plan,
+    required String title,
+    required String date,
+    required String today,
+  }) => LifeRow(
+    id: id,
+    sourceId: plan,
+    module: 'Meals',
+    title: title,
+    date: date,
+    time: 'All day',
+    type: LifeRowType.event,
+    today: today,
+  );
+
+  /// One of my group tasks with a due date (0.8): a deadline, so it can be
+  /// late, under Group tasks. It opens the group's Tasks.
+  factory LifeRow.groupTask({
+    required String id,
+    required String group,
+    required String title,
+    required String date,
+    required String today,
+  }) => LifeRow(
+    id: id,
+    sourceId: group,
+    module: 'Group tasks',
+    title: title,
+    date: date,
+    time: 'All day',
+    type: LifeRowType.deadline,
+    today: today,
+  );
 
   /// A due from the user's records. It reminds; it never asks for anything.
   factory LifeRow.money(FinancialReminderSource s, String today) => LifeRow(
@@ -1307,6 +1359,9 @@ class LifeActions {
 }
 
 /// What the Life screens read, on both builds.
+/// No Meals rows: a source without Meals, or Meals not shown.
+List<LifeRow> noMealRows(String from, String through) => const [];
+
 class LifeSource {
   const LifeSource({
     required this.today,
@@ -1327,6 +1382,10 @@ class LifeSource {
     this.restoring = 0,
     this.reminders,
     this.documents,
+    this.log = const [],
+    this.groceries = const [],
+    this.meals = noMealRows,
+    this.groupTasks = noMealRows,
   });
   final String today, timezone;
   final String? now, error;
@@ -1358,6 +1417,20 @@ class LifeSource {
   /// This device's Career files.
   final LifeDocuments? documents;
 
+  /// Every saved Life command with when it was saved, oldest first: what
+  /// History lists.
+  final List<(String, LifeCommand)> log;
+
+  /// Grocery lists: an open one with a date shows on the Calendar under
+  /// Groceries.
+  final List<GroceryList> groceries;
+
+  /// Meals' cook days and planned meals between two dates.
+  final List<LifeRow> Function(String from, String through) meals;
+
+  /// My group tasks with a due date between two dates (0.8).
+  final List<LifeRow> Function(String from, String through) groupTasks;
+
   /// The Calendar's rows between two dates, in order.
   List<LifeRow> rows(String from, String through) => [
     for (final item in lifeAgendaItems(
@@ -1373,6 +1446,16 @@ class LifeSource {
         financialReminderSources(snapshot, from, through, asOf: today),
       ))
         if (visible(lifeModuleOf(s.kind))) LifeRow.money(s, today),
+    if (visible('Groceries'))
+      for (final l in groceries)
+        if (!l.done &&
+            !l.archived &&
+            l.date.isNotEmpty &&
+            l.date.compareTo(from) >= 0 &&
+            l.date.compareTo(through) <= 0)
+          LifeRow.grocery(l, today),
+    if (visible('Meals')) ...meals(from, through),
+    if (visible('Group tasks')) ...groupTasks(from, through),
   ]..sort(LifeRow.compare);
 
   /// Everything from the earliest late row through [through].

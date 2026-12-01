@@ -442,6 +442,7 @@ class _SharedPrivateFormState extends State<SharedPrivateForm>
     key: anchor('acknowledgeFunding'),
     padding: gapAbove(),
     child: OptionPicker<String>(
+      helper: 'Say yes only if what you paid really changed.',
       key: const ValueKey('native-select-acknowledgeFunding'),
       label: 'This changes what you paid',
       style: PickerStyle.radio,
@@ -473,6 +474,8 @@ class _SharedPrivateFormState extends State<SharedPrivateForm>
     commandId: id,
     quietNotes: true,
     title: (r) => sharedRecordTitle(r.title),
+    // The record and its main rows; What changes folded (24 November).
+    summary: true,
   );
 
   Widget body(PrivateContext p) {

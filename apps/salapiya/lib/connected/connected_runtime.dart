@@ -13,6 +13,7 @@ import '../local/local_runtime.dart';
 import '../local/local_store.dart';
 import '../p0/auth_runtime.dart';
 import '../p0/google_auth_proof.dart';
+import '../p0/google_picker.dart';
 import 'command_connector.dart';
 import 'environment.dart';
 import '../shared/shared_domain.dart';
@@ -38,6 +39,16 @@ class ConnectedRuntime extends ChangeNotifier {
     'SALAPIYA_EXPECTED_SYNC_INSTANCE',
     defaultValue: developmentSyncInstance,
   );
+
+  /// The web OAuth client the service checks Google ID tokens against. A
+  /// public value. Without it, sign-in stays in the browser.
+  static const googleWebClientId = String.fromEnvironment(
+    'SALAPIYA_GOOGLE_WEB_CLIENT_ID',
+  );
+
+  /// Android opens Google's account list over the app; Windows has none.
+  static bool get usesAccountList =>
+      Platform.isAndroid && googleWebClientId.isNotEmpty;
   bool get configured =>
       publicKey.isNotEmpty &&
       allowedConnectionEnvironment(
@@ -49,8 +60,16 @@ class ConnectedRuntime extends ChangeNotifier {
       );
   GoogleAuthProof? flow;
   Future<void>? _authOpening;
-  StreamSubscription<dynamic>? _downloads, _intents, _status, _lifeChanges;
+  StreamSubscription<dynamic>? _downloads,
+      _intents,
+      _status,
+      _lifeChanges,
+      _listChanges;
   int lifePendingCount = 0, lifeReviewCount = 0;
+
+  /// List changes waiting to upload, and refused ones to check.
+  int listPendingCount = 0, listReviewCount = 0;
+  List<ListCheck> listChecks = [];
   int sharedPendingCount = 0,
       sharedReviewCount = 0,
       needMyConfirmation = 0,
@@ -80,7 +99,10 @@ class ConnectedRuntime extends ChangeNotifier {
     }
     if (binding!['phase'] == 'restored') return 'Needs review';
     if (!complete) return 'First download not finished';
-    if (reviewCount > 0 || sharedReviewCount > 0 || lifeReviewCount > 0) {
+    if (reviewCount > 0 ||
+        sharedReviewCount > 0 ||
+        lifeReviewCount > 0 ||
+        listReviewCount > 0) {
       return 'Needs review';
     }
     if (sessionExpired ||
@@ -101,7 +123,11 @@ class ConnectedRuntime extends ChangeNotifier {
         status?.downloadError != null) {
       return 'Waiting for connection';
     }
-    return pendingCount + sharedPendingCount + lifePendingCount > 0
+    return pendingCount +
+                sharedPendingCount +
+                lifePendingCount +
+                listPendingCount >
+            0
         ? 'Waiting for connection'
         : 'Synced';
   }
@@ -132,7 +158,12 @@ class ConnectedRuntime extends ChangeNotifier {
       scope: scope,
       detectSessionInUri: false,
     );
-    flow = GoogleAuthProof(auth, scope, vault);
+    flow = GoogleAuthProof(
+      auth,
+      scope,
+      vault,
+      picker: usesAccountList ? androidGooglePicker(googleWebClientId) : null,
+    );
     flow!.addListener(_authChanged);
     await flow!.listen();
   }
@@ -185,6 +216,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     _attached = store;
     _downloads = store.db
@@ -201,6 +233,17 @@ class ConnectedRuntime extends ChangeNotifier {
         .watch('''SELECT id,state||coalesce(reason,'') AS token FROM life_intent
       UNION ALL SELECT id,payload FROM p5_command
       UNION ALL SELECT intent_id,recorded_at FROM life_review_resolution''')
+        .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
+        .listen((_) => unawaited(refresh()));
+    // Totals, not rows: a list can hold 10,000 items.
+    _listChanges = store.db
+        .watch(
+          '''SELECT (SELECT count(*)||':'||coalesce(sum(change_no),0) FROM p8_list) AS lists,
+      (SELECT count(*)||':'||coalesce(sum(change_no),0) FROM p8_item) AS items,
+      (SELECT count(*) FROM list_doc WHERE sync='pending') AS docs_waiting,
+      (SELECT count(*) FROM list_item WHERE sync='pending') AS items_waiting,
+      (SELECT count(*) FROM list_conflict WHERE resolved_at IS NULL) AS checks''',
+        )
         .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
         .listen((_) => unawaited(refresh()));
     // Queue-stat notifications may follow our own ordinary SQLite writes.
@@ -240,6 +283,16 @@ class ConnectedRuntime extends ChangeNotifier {
       await store.reconcileShared();
       await store.reconcileLife();
       await store.publishLocalLife();
+      await store.reconcileLists(
+        complete: store.db.currentStatus.hasSynced == true,
+      );
+      await store.publishLocalLists();
+      // My picture in my groups, when it differs from what was sent (0.8).
+      unawaited(local.sharePicture());
+      final lists = await store.listCounts();
+      listPendingCount = lists.waiting;
+      listReviewCount = lists.toCheck;
+      listChecks = lists.toCheck == 0 ? [] : await store.listChecks();
       final lifeIntents = await store.lifeIntents();
       lifePendingCount = lifeIntents
           .where((r) => ['pending', 'accepted'].contains(r['state']))
@@ -283,12 +336,21 @@ class ConnectedRuntime extends ChangeNotifier {
           }
         }
         reviewCount = reviews.length;
-        final shared = await store.db.getAll('SELECT state FROM shared_intent');
+        final shared = await store.db.getAll(
+          'SELECT id,state FROM shared_intent',
+        );
         sharedPendingCount = shared
             .where((r) => ['pending', 'accepted'].contains(r['state']))
             .length;
+        // A refused change dismissed on this device stays on record but no
+        // longer needs review here (Simpler groups).
+        final dismissed = local.session?.sharedDismissed ?? const <String>{};
         sharedReviewCount = shared
-            .where((r) => ['review', 'restored'].contains(r['state']))
+            .where(
+              (r) =>
+                  ['review', 'restored'].contains(r['state']) &&
+                  !(r['state'] == 'review' && dismissed.contains(r['id'])),
+            )
             .length;
         needMyConfirmation = 0;
         waitingForOthers = 0;
@@ -662,6 +724,10 @@ class ConnectedRuntime extends ChangeNotifier {
           );
         }
         await store.publishLocalLife();
+        await store.publishLocalLists();
+        await store.reconcileLists(
+          complete: store.db.currentStatus.hasSynced == true,
+        );
         life.initialComplete = true;
         await life.reload();
         // This timestamp follows a current authenticated boundary read plus
@@ -816,6 +882,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     await _refreshQueue;
     await _attached?.db.disconnect();
@@ -830,6 +897,7 @@ class ConnectedRuntime extends ChangeNotifier {
     await _downloads?.cancel();
     await _intents?.cancel();
     await _lifeChanges?.cancel();
+    await _listChanges?.cancel();
     await _status?.cancel();
     await _refreshQueue;
     await _attached?.db.disconnect();
@@ -851,6 +919,8 @@ class ConnectedRuntime extends ChangeNotifier {
     _attached = null;
     binding = cloud = null;
     pendingCount = reviewCount = lifePendingCount = lifeReviewCount = 0;
+    listPendingCount = listReviewCount = 0;
+    listChecks = [];
     sharedPendingCount = sharedReviewCount = 0;
     reviews = [];
     error = null;

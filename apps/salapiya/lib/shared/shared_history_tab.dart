@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay, civilMonth;
+import '../profile/picture_view.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -23,10 +24,16 @@ class SharedHistoryTab extends StatefulWidget {
     required this.onRow,
     required this.onPage,
     this.pageSize = 25,
+    this.tools,
   });
   final SharedSource source;
   final SharedGroup group;
   final ValueChanged<HistoryRow> onRow;
+
+  /// Bought items, finished tasks and plans (0.8), while a tool is on. Lists
+  /// keep no history of every change, so each is one row from its current
+  /// state.
+  final List<HistoryRow>? tools;
 
   /// Opens the shareable list.
   final VoidCallback onPage;
@@ -66,9 +73,19 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
     final source = widget.source, g = widget.group;
     final me = g.participant(source.actor ?? '');
     final loaded = source.complete;
+    final extra = widget.tools;
     final all = loaded
-        ? historyRows(g, me, source.today)
+        ? [...historyRows(g, me, source.today), ...?extra]
         : const <HistoryRow>[];
+    if (extra != null && loaded) {
+      DateTime when(HistoryRow r) =>
+          DateTime.tryParse(r.at ?? '') ?? DateTime.utc(1900);
+      all.sort((a, b) => when(b).compareTo(when(a)));
+    }
+    final filters = [
+      for (final f in HistoryFilter.values)
+        if (f != HistoryFilter.tools || extra != null) f,
+    ];
     final rows = all.where(filter.matches).toList();
     return OverviewCard(
       key: const ValueKey('history-card'),
@@ -102,65 +119,98 @@ class _SharedHistoryTabState extends State<SharedHistoryTab> {
           ? EmptyState(
               icon: Icons.history,
               title: g.complete ? 'Nothing here yet' : 'No history here',
-              message: g.complete ? 'What happens in this group shows here.' : 'You’ve left this group. Your earlier bills and payments are on Bills and Payments.',
+              message: g.complete ? 'What happens in this group shows here.' : 'You’ve left this group. Your earlier expenses and payments are on Home and Payments.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.xs,
-                  children: [
-                    for (final f in HistoryFilter.values)
-                      ChoiceChip(
-                        key: ValueKey('history-filter-${f.name}'),
-                        label: Text(f.label),
-                        selected: filter == f,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          filter = f;
-                          shown = widget.pageSize;
-                        }),
-                      ),
-                  ],
+                // One line, scrolling sideways when it doesn't fit (24 November).
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MiniSegmented<HistoryFilter>(
+                    label: 'Show',
+                    options: [for (final f in filters) (f, f.label)],
+                    selected: filter,
+                    onSelected: (f) => setState(() {
+                      filter = f;
+                      shown = widget.pageSize;
+                    }),
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                    child: Text(
-                      'Nothing here.',
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(color: c.secondary),
-                    ),
-                  )
-                else
-                  historyTable(
-                    context,
-                    rows.take(shown),
-                    source.amount,
-                    widget.onRow,
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<HistoryFilter>(
+                  choices: filters,
+                  selected: filter,
+                  onSelected: (f) => setState(() {
+                    filter = f;
+                    shown = widget.pageSize;
+                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Space.lg,
+                          ),
+                          child: Text(
+                            'Nothing here.',
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        )
+                      else
+                        historyTable(
+                          context,
+                          rows.take(shown),
+                          source.amount,
+                          widget.onRow,
+                          picture: actorPicture(source, g),
+                        ),
+                      if (rows.length > shown)
+                        ShowMore(
+                          left: rows.length - shown,
+                          onPressed: () =>
+                              setState(() => shown += widget.pageSize),
+                        )
+                      else
+                        const ListEnd(key: ValueKey('history-end')),
+                    ],
                   ),
-                if (rows.length > shown)
-                  ShowMore(
-                    left: rows.length - shown,
-                    onPressed: () => setState(() => shown += widget.pageSize),
-                  )
-                else
-                  const ListEnd(key: ValueKey('history-end')),
+                ),
               ],
             ),
     );
   }
 }
 
+/// Who did it, by their shared picture or initial, at 24 (0.8; picked 26
+/// November). A row whose person isn't known keeps the space, so rows line
+/// up.
+Widget Function(String? actor) actorPicture(
+  SharedSource source,
+  SharedGroup g,
+) =>
+    (actor) => actor == null
+    ? const SizedBox.square(dimension: Space.xl)
+    : PictureCircle(
+        name: g.personName(actor),
+        picture: source.pictureOf(g, actor),
+        size: Space.xl,
+      );
+
 /// History as a table, by month. The tab and the shareable page share it.
 Widget historyTable(
   BuildContext context,
   Iterable<HistoryRow> rows,
   String Function(BigInt) amount,
-  ValueChanged<HistoryRow>? onRow,
-) {
+  ValueChanged<HistoryRow>? onRow, {
+  Widget Function(String? actor)? picture,
+}) {
   final c = CraftTheme.of(context);
   final text = Theme.of(context).textTheme;
   final table = <AppTableRow>[];
@@ -202,27 +252,40 @@ Widget historyTable(
                 : '${civilMonth(date)} ${DateTime.parse(date).day}',
             style: text.bodySmall?.copyWith(color: c.secondary),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+          Row(
             children: [
-              Text(r.title, style: text.titleSmall),
-              if (reason.isNotEmpty)
-                Text(
-                  reason,
-                  style: text.bodySmall?.copyWith(color: c.secondary),
+              if (picture != null) ...[
+                picture(r.actor),
+                const SizedBox(width: Space.sm),
+              ],
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(r.title, style: text.titleSmall),
+                    if (reason.isNotEmpty)
+                      Text(
+                        reason,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ],
         narrow: AdaptiveRow(
           key: ValueKey('history-${r.id}'),
+          avatar: picture?.call(r.actor),
           title: r.title,
           subtitle: detailLine([
             if (date != null) civilDay(date),
             if (reason.isNotEmpty) reason,
           ]),
           trailing: figure.isEmpty ? null : MoneyAmount(figure),
+          // Three lines on a phone (16.5 review).
+          amountBelow: true,
           onTap: opens && onRow != null ? tap : null,
         ),
       ),
@@ -274,7 +337,11 @@ class _SharedHistoryPageState extends State<SharedHistoryPage> {
         as: source.today,
         empty: rows.isEmpty,
         stats: [
-          (label: 'Bills', value: '${count(HistoryKind.bill)}', detail: null),
+          (
+            label: 'Expenses',
+            value: '${count(HistoryKind.bill)}',
+            detail: null,
+          ),
           (
             label: 'Payments',
             value: '${count(HistoryKind.payment)}',

@@ -6,6 +6,7 @@ import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay, civilMonth;
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_formulas.dart';
 
 /// The Shared Expenses cards (§2 Shared Expenses A).
 
@@ -118,19 +119,39 @@ class SharedMoneyTable extends StatelessWidget {
 String paymentStatusLabel(SharedPaymentRow p) => switch (p.status) {
   PaymentStatus.toConfirm => 'To confirm',
   PaymentStatus.waiting => 'Waiting for ${p.to}',
-  PaymentStatus.confirmed when p.manual => 'Confirmed by the owner',
+  PaymentStatus.confirmed when p.confirmedForThem =>
+    p.role == PaymentRole.recipient
+        ? 'Confirmed for you'
+        : 'Confirmed for them',
   PaymentStatus.confirmed => 'Confirmed',
   PaymentStatus.disputed => 'Disputed',
   PaymentStatus.cancelled => 'Cancelled',
   PaymentStatus.reversed => 'Reversed',
 };
 
+/// A payment someone confirmed for its recipient. Its own icon, so it never
+/// reads as the recipient's own confirmation.
+const confirmedForIcon = Icons.assignment_turned_in_outlined;
+
 /// A payment's state as a pill: an icon and words, never color alone.
+/// Disputed is red, like Delete (review 1): it's said with a pill wherever
+/// a row would have said it in gray.
+Widget? disputedPill(SharedPaymentRow p) =>
+    p.status == PaymentStatus.disputed ? paymentPill(p) : null;
+
+/// A refused change, in the error tone with its icon.
+const refusedPill = StatusPill(
+  'Refused',
+  icon: Icons.error_outline,
+  tone: PillTone.error,
+);
+
 Widget paymentPill(SharedPaymentRow p) => StatusPill(
   paymentStatusLabel(p),
   icon: switch (p.status) {
     PaymentStatus.toConfirm => Icons.how_to_reg_outlined,
     PaymentStatus.waiting => Icons.schedule,
+    PaymentStatus.confirmed when p.confirmedForThem => confirmedForIcon,
     PaymentStatus.confirmed => Icons.check_circle_outline,
     PaymentStatus.disputed => Icons.report_gmailerrorred_outlined,
     PaymentStatus.cancelled => Icons.block,
@@ -341,6 +362,7 @@ class SharedTasksCard extends StatelessWidget {
                 leading: icon(t.kind),
                 title: t.title,
                 subtitle: t.detail,
+                pill: t.kind == SharedTaskKind.refused ? refusedPill : null,
                 onTap: () => onOpen(t),
               ),
           ],
@@ -371,7 +393,15 @@ class SharedOverTimeCard extends StatelessWidget {
     return OverviewCard(
       key: const ValueKey('shared-over-time'),
       title: 'Shared over time',
-      caption: 'Each month’s bills, refunds subtracted',
+      // Each month's figure (review 5).
+      info: () => showFormulas(
+        context,
+        title: 'Shared over time',
+        hidden: hidden,
+        unavailable: !available,
+        lines: [for (final (m, v) in months) monthFormula(amount, m, v)],
+      ),
+      caption: 'What the group spent each month, refunds subtracted',
       centered: true,
       child: !available
           ? const NotAvailable('This shows once your records are complete.')
@@ -380,8 +410,8 @@ class SharedOverTimeCard extends StatelessWidget {
           : !any
           ? const EmptyState(
               icon: Icons.bar_chart,
-              title: 'No bills in the last six months',
-              message: 'Bills you share show here by month.',
+              title: 'Nothing shared in the last six months',
+              message: 'Expenses you share show here by month.',
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -441,7 +471,7 @@ class WhoPaidCard extends StatelessWidget {
   Widget build(BuildContext context) => OverviewCard(
     key: const ValueKey('shared-who-paid'),
     title: 'Who paid, whose part',
-    caption: 'Across every bill, refunds applied',
+    caption: 'Across every expense, refunds applied',
     child: !available
         ? const NotAvailable('This shows once your records are complete.')
         : people.isEmpty
@@ -468,7 +498,9 @@ class WhoPaidCard extends StatelessWidget {
   );
 }
 
-/// Payments still open. Whoever can answer one can do it from its row.
+/// Payments still open. Whoever can answer one can do it from its row. With
+/// payments someone confirmed for the user, those come first under their own
+/// heading; with nothing else waiting, the card is about them.
 class SharedWaitingCard extends StatelessWidget {
   const SharedWaitingCard({
     super.key,
@@ -479,69 +511,155 @@ class SharedWaitingCard extends StatelessWidget {
     required this.available,
     required this.onOpen,
     required this.onConfirm,
+    this.forYou = const [],
+    this.onConfirmFor,
+    this.onConfirmMyself,
+    this.title,
+    this.caption,
+    this.accent = false,
+    this.emptyMessage,
   });
   final SharedGroup group;
   final String? me;
   final List<SharedPaymentRow> rows;
+
+  /// Payments' two cards (Simpler groups): Waiting for you (the accent) and
+  /// Waiting for others.
+  final String? title, caption, emptyMessage;
+  final bool accent;
   final String Function(BigInt) amount;
   final bool available;
   final ValueChanged<SharedPaymentRow> onOpen;
 
   /// Null while there's no connection, because confirming needs one.
-  final ValueChanged<SharedPaymentRow>? onConfirm;
+  final ValueChanged<SharedPaymentRow>? onConfirm, onConfirmFor;
+
+  /// Payments someone confirmed for the user, until they answer.
+  final List<SharedPaymentRow> forYou;
+  final ValueChanged<SharedPaymentRow>? onConfirmMyself;
 
   @override
-  Widget build(BuildContext context) => OverviewCard(
-    key: const ValueKey('shared-waiting'),
-    title: 'Waiting to be confirmed',
-    caption: 'These don’t count until they’re confirmed',
-    child: !available
-        ? const NotAvailable('Payments show once your records are complete.')
-        : rows.isEmpty
-        ? const EmptyState(
-            icon: Icons.check_circle_outline,
-            title: 'Nothing waiting',
-            message: 'Payments waiting for someone to confirm show here.',
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListGroup(
-                children: [
-                  for (final p in rows)
-                    AdaptiveRow(
-                      key: ValueKey('waiting-${p.id}'),
-                      title: p.who,
-                      subtitle: detailLine(
-                        [
-                          paymentStatusLabel(p),
-                          if (p.waitingDays != null) waitedFor(p.waitingDays!),
-                          appliedLine(group, p),
-                        ].where((d) => d.isNotEmpty),
-                      ),
-                      trailing: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          MoneyAmount(amount(p.amount)),
-                          if (onConfirm != null &&
-                              paymentChoices(group, p.id, me).confirm)
-                            CardLink(
-                              'Confirm',
-                              key: ValueKey('confirm-${p.id}'),
-                              chevron: false,
-                              onPressed: () => onConfirm!(p),
-                            ),
-                        ],
-                      ),
-                      onTap: () => onOpen(p),
-                    ),
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final onlyForYou = rows.isEmpty && forYou.isNotEmpty;
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.only(top: Space.sm, bottom: Space.xs),
+      child: Text(label, style: text.labelMedium?.copyWith(color: c.text)),
+    );
+    final mine = ListGroup(
+      key: const ValueKey('shared-for-you'),
+      children: [
+        for (final p in forYou)
+          AdaptiveRow(
+            key: ValueKey('for-you-${p.id}'),
+            title: p.who,
+            subtitle: detailLine(
+              [
+                ?p.confirmedBy,
+                if ((p.behalf?.note ?? '').isNotEmpty) '“${p.behalf!.note}”',
+              ].where((d) => d.isNotEmpty),
+            ),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MoneyAmount(amount(p.amount)),
+                // Mine to give, so a filled button like Confirm (review 1).
+                if (onConfirmMyself != null) ...[
+                  const SizedBox(height: Space.xs),
+                  AppButton(
+                    'Confirm it myself',
+                    key: ValueKey('confirm-myself-${p.id}'),
+                    onPressed: () => onConfirmMyself!(p),
+                  ),
                 ],
-              ),
-              const ListEnd(key: ValueKey('shared-waiting-end')),
-            ],
+              ],
+            ),
+            onTap: () => onOpen(p),
           ),
-  );
+      ],
+    );
+    return OverviewCard(
+      key: key ?? const ValueKey('shared-waiting'),
+      accent: accent,
+      title:
+          title ??
+          (onlyForYou ? 'Confirmed for you' : 'Waiting to be confirmed'),
+      caption:
+          caption ??
+          (onlyForYou
+              ? 'Someone confirmed these for you. Check they’re right'
+              : 'These don’t count until they’re confirmed'),
+      child: !available
+          ? const NotAvailable('Payments show once your records are complete.')
+          : rows.isEmpty && forYou.isEmpty
+          ? EmptyState(
+              icon: Icons.check_circle_outline,
+              title: 'Nothing waiting',
+              message:
+                  emptyMessage ??
+                  'Payments waiting for someone to confirm show here.',
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (forYou.isNotEmpty && !onlyForYou)
+                  heading('Confirmed for you'),
+                if (forYou.isNotEmpty) mine,
+                if (forYou.isNotEmpty && !onlyForYou) heading('Waiting'),
+                if (rows.isNotEmpty)
+                  ListGroup(
+                    children: [
+                      for (final p in rows)
+                        () {
+                          final choices = paymentChoices(group, p.id, me);
+                          return AdaptiveRow(
+                            key: ValueKey('waiting-${p.id}'),
+                            title: p.who,
+                            pill: disputedPill(p),
+                            subtitle: detailLine(
+                              [
+                                if (disputedPill(p) == null)
+                                  paymentStatusLabel(p),
+                                if (p.waitingDays != null)
+                                  waitedFor(p.waitingDays!),
+                                appliedLine(group, p),
+                              ].where((d) => d.isNotEmpty),
+                            ),
+                            trailing: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                MoneyAmount(amount(p.amount)),
+                                if (onConfirm != null && choices.confirm) ...[
+                                  const SizedBox(height: Space.xs),
+                                  AppButton(
+                                    'Confirm',
+                                    key: ValueKey('confirm-${p.id}'),
+                                    onPressed: () => onConfirm!(p),
+                                  ),
+                                ] else if (onConfirmFor != null &&
+                                    choices.confirmFor) ...[
+                                  const SizedBox(height: Space.xs),
+                                  AppButton.secondary(
+                                    'Confirm for ${p.to}',
+                                    key: ValueKey('confirm-for-${p.id}'),
+                                    onPressed: () => onConfirmFor!(p),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            onTap: () => onOpen(p),
+                          );
+                        }(),
+                    ],
+                  ),
+                const ListEnd(key: ValueKey('shared-waiting-end')),
+              ],
+            ),
+    );
+  }
 }
 
 /// Who the user owes and who owes them, each with what's owed.
@@ -704,42 +822,60 @@ class _SharedPaymentsCardState extends State<SharedPaymentsCard> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: Space.sm,
-                  runSpacing: Space.xs,
-                  children: [
-                    for (final f in PaymentFilter.values)
-                      ChoiceChip(
-                        key: ValueKey('payment-filter-${f.name}'),
-                        label: Text(f.label),
-                        selected: filter == f,
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          filter = f;
-                          shown = widget.pageSize;
-                        }),
-                      ),
-                  ],
+                // One line, scrolling sideways when it doesn't fit (24 November).
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: MiniSegmented<PaymentFilter>(
+                    label: 'Show',
+                    options: [
+                      for (final f in PaymentFilter.values) (f, f.label),
+                    ],
+                    selected: filter,
+                    onSelected: (f) => setState(() {
+                      filter = f;
+                      shown = widget.pageSize;
+                    }),
+                  ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.lg),
-                    child: Text(
-                      'No payments here.',
-                      textAlign: TextAlign.center,
-                      style: text.bodyMedium?.copyWith(color: c.secondary),
-                    ),
-                  )
-                else
-                  table,
-                if (rows.length > shown)
-                  ShowMore(
-                    left: rows.length - shown,
-                    onPressed: () => setState(() => shown += widget.pageSize),
-                  )
-                else
-                  const ListEnd(key: ValueKey('shared-payments-end')),
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<PaymentFilter>(
+                  choices: PaymentFilter.values,
+                  selected: filter,
+                  onSelected: (f) => setState(() {
+                    filter = f;
+                    shown = widget.pageSize;
+                  }),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: Space.lg,
+                          ),
+                          child: Text(
+                            'No payments here.',
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        )
+                      else
+                        table,
+                      if (rows.length > shown)
+                        ShowMore(
+                          left: rows.length - shown,
+                          onPressed: () =>
+                              setState(() => shown += widget.pageSize),
+                        )
+                      else
+                        const ListEnd(key: ValueKey('shared-payments-end')),
+                    ],
+                  ),
+                ),
               ],
             ),
     );
@@ -781,6 +917,7 @@ Widget paymentTable(
           p.who,
           civilDay(p.date),
           paymentStatusLabel(p),
+          ?p.confirmedBy,
           if (applied.isNotEmpty) applied,
           amount(p.amount),
         ].join(', '),
@@ -800,6 +937,12 @@ Widget paymentTable(
                   applied,
                   style: text.bodySmall?.copyWith(color: c.secondary),
                 ),
+              if (p.confirmedBy != null)
+                Text(
+                  p.confirmedBy!,
+                  key: ValueKey('confirmed-by-${p.id}'),
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                ),
             ],
           ),
           Align(
@@ -810,10 +953,12 @@ Widget paymentTable(
         narrow: AdaptiveRow(
           key: ValueKey('payment-${p.id}'),
           title: p.who,
+          pill: disputedPill(p),
           subtitle: detailLine(
             [
               civilDay(p.date),
-              paymentStatusLabel(p),
+              if (disputedPill(p) == null)
+                p.confirmedBy ?? paymentStatusLabel(p),
               applied,
             ].where((d) => d.isNotEmpty),
           ),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/widgets.dart';
 
 import '../app/demo_routes.dart';
@@ -6,8 +7,10 @@ import '../gallery/settings.dart';
 import '../life/life_hub.dart' show openLifeChecks;
 import '../life/life_settings.dart';
 import '../local/local_runtime.dart';
+import '../local/local_store.dart' show LocalStore;
 import '../prototype/scenarios.dart';
 import '../shared/shared_hub.dart';
+import 'picture_data.dart';
 import 'profile_actions.dart';
 import 'profile_data.dart';
 
@@ -33,11 +36,17 @@ class ProfileSource {
     required this.listenable,
     this.complete = true,
     this.reviews = const [],
+    this.listChecks = const [],
     this.filesListed,
     this.needsReview = false,
     this.preferenceError,
     this.hub,
     this.goTo,
+    this.debugLists,
+    this.picture = const InitialPicture(),
+    this.sharePicture = false,
+    this.setPicture,
+    this.setSharePicture,
   });
   final GallerySettings settings;
   final String name, profileId;
@@ -52,6 +61,9 @@ class ProfileSource {
   final ConnectionFacts connection;
   final List<ReviewRow> reviews;
 
+  /// Refused list changes, on Lists to check.
+  final List<ListCheckRow> listChecks;
+
   /// How many files a backup would list.
   final int? filesListed;
 
@@ -59,7 +71,33 @@ class ProfileSource {
   final Listenable listenable;
   final SharedHub? hub;
   final ProfileGoTo? goTo;
+
+  /// The real profile's store, in debug builds only, for the lists sync test
+  /// card. Null in release builds and the demo.
+  final LocalStore? debugLists;
+
+  /// The profile picture (0.8), and Show my picture in my groups.
+  final ProfilePicture picture;
+  final bool sharePicture;
+
+  /// Null where the picture can't be changed.
+  final Future<void> Function(ProfilePicture picture)? setPicture;
+
+  /// Null where nothing can be shared: a profile that isn't signed in with
+  /// Google, which can't be in a group, and the demo.
+  final Future<void> Function(bool on)? setSharePicture;
 }
+
+/// Saves a picture for this session: to the profile on a real one, in
+/// memory in the demo.
+Future<void> Function(ProfilePicture picture) pictureSaver(
+  PrototypeSession session,
+) => session is LocalSession
+    ? session.runtime.setPicture
+    : (picture) async {
+        session.profile.picture = picture;
+        session.profile.changed();
+      };
 
 ProfileSource profileSource(
   BuildContext context,
@@ -68,6 +106,7 @@ ProfileSource profileSource(
   required ProfileActions actions,
   required Listenable listenable,
   List<ReviewRow> demoReviews = const [],
+  List<ListCheckRow> demoListChecks = const [],
   int? demoFiles,
   SharedHub? hub,
   ProfileGoTo? goTo,
@@ -117,9 +156,18 @@ ProfileSource profileSource(
             categoryName: finance.categoryName,
           ),
       ],
+      listChecks: [
+        for (final check in session.runtime.connected.listChecks)
+          listCheckRow(check, hidden: session.hideAmounts),
+      ],
       filesListed: FilesSummary(fileRows(finance.snapshot)).linked.length,
       hub: hub,
       goTo: goTo,
+      debugLists: kDebugMode ? finance.store : null,
+      picture: session.profile.picture,
+      sharePicture: session.profile.sharePicture,
+      setPicture: pictureSaver(session),
+      setSharePicture: connected ? session.runtime.setSharePicture : null,
     );
   }
   return ProfileSource(
@@ -144,8 +192,11 @@ ProfileSource profileSource(
     connection: facts,
     listenable: listenable,
     reviews: demoReviews,
+    listChecks: demoListChecks,
     filesListed: demoFiles,
     hub: hub,
     goTo: goTo,
+    picture: session.profile.picture,
+    setPicture: pictureSaver(session),
   );
 }

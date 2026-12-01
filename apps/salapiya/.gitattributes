@@ -1,2 +1,6 @@
 # The generated manifest is compared byte-for-byte on Windows and Linux.
 assets/branding/native-icons.json text eol=lf
+# Flutter writes these with LF on every build; matching that keeps them
+# from showing as changed when nothing in them did.
+windows/flutter/generated_plugin_registrant.* text eol=lf
+windows/flutter/generated_plugins.cmake text eol=lf

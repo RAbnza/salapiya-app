@@ -21,7 +21,11 @@ import 'package:salapiya/profile/devices_tab.dart';
 import 'package:salapiya/profile/profile_actions.dart';
 import 'package:salapiya/profile/profile_data.dart';
 import 'package:salapiya/profile/profile_demo.dart';
+import 'package:salapiya/profile/picture_chooser.dart';
+import 'package:salapiya/profile/picture_data.dart';
 import 'package:salapiya/profile/profile_page.dart';
+import 'package:salapiya/profile/profile_source.dart';
+import 'package:salapiya/profile/profile_tab.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/shared_hub.dart';
 
@@ -173,6 +177,7 @@ void main() {
     key: UniqueKey(),
     session: session,
     settings: settings,
+    settingsPage: settingsTabs.contains(tab),
     tab: ValueNotifier(tab),
     actions: actions,
   );
@@ -265,7 +270,7 @@ void main() {
       }
     });
 
-    testWidgets('Backup & recovery, in every state', (tester) async {
+    testWidgets('Backup & Recovery, in every state', (tester) async {
       final d = demo();
       final actions = DemoProfile(d.session);
       addTearDown(actions.dispose);
@@ -275,7 +280,7 @@ void main() {
           for (final text in [1.0, 2.0]) {
             await app(
               tester,
-              page(d.session, d.settings, actions, 'Backup & recovery'),
+              page(d.session, d.settings, actions, 'Backup & Recovery'),
               platform: platform,
               width: width,
               text: text,
@@ -293,7 +298,7 @@ void main() {
       final actions = DemoProfile(d.session)
         ..phase = ConnectionPhase.needsReview;
       addTearDown(actions.dispose);
-      for (final tab in const ['Connection', 'Devices', 'Backup & recovery']) {
+      for (final tab in const ['Connection', 'Devices', 'Backup & Recovery']) {
         for (final (platform, width) in sizes) {
           for (final brightness in Brightness.values) {
             await app(
@@ -328,7 +333,7 @@ void main() {
         for (final tab in const [
           'Connection',
           'Devices',
-          'Backup & recovery',
+          'Backup & Recovery',
         ]) {
           await app(tester, page(d.session, d.settings, actions, tab));
           await tester.pump();
@@ -395,6 +400,51 @@ void main() {
         const ConnectionFacts(bound: 'connected', paused: true, signedIn: true),
         const [],
       );
+    });
+
+    testWidgets('while Android’s account list is open the state stays and '
+        'the Google button is busy', (tester) async {
+      final d = demo();
+      final actions = fake(
+        d.session,
+        const ConnectionFacts(
+          bound: 'connected',
+          expired: true,
+          busy: true,
+          signInOutcome: 'choosing_google_account',
+        ),
+      );
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      expect(find.text('Signed out'), findsOneWidget);
+      expect(find.text('Waiting for Google'), findsNothing);
+      expect(key('connection-cancelSignIn'), findsNothing);
+      expect(
+        tester.widget<GoogleSignInButton>(key('connection-reconnect')).busy,
+        isTrue,
+      );
+    });
+
+    testWidgets('the account list that couldn’t open: Waiting for Google '
+        'with a neutral notice', (tester) async {
+      final d = demo();
+      final actions = fake(
+        d.session,
+        const ConnectionFacts(
+          signingIn: true,
+          signInOutcome: 'picker_unavailable_browser_opened',
+        ),
+      );
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      expect(find.text('Waiting for Google'), findsOneWidget);
+      final notice = tester.widget<InlineNotice>(
+        find.descendant(
+          of: key('connection-sync'),
+          matching: find.byType(InlineNotice),
+        ),
+      );
+      expect(notice.message, contains('account list isn’t available'));
+      expect(notice.tone, NoticeTone.information);
+      expect(key('connection-cancelSignIn'), findsOneWidget);
     });
 
     testWidgets('signed out shows no switch and no Sign out', (tester) async {
@@ -619,6 +669,317 @@ void main() {
     });
   });
 
+  group('a list change to check', () {
+    testWidgets('shows on its own card and the Lists row, apart from money', (
+      tester,
+    ) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      final row = actions.listChecks.single;
+      expect(key('connection-list-checks'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('connection-list-checks'),
+          matching: find.text(row.title),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('connection-reviews'),
+          matching: find.text(row.title),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: key('waiting-lists'),
+          // Short subtitles keep together with non-breaking spaces.
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data?.replaceAll(' ', ' ') == '1 to check',
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Keep theirs and Use mine each go under its own id', (
+      tester,
+    ) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      await app(tester, page(d.session, d.settings, actions, 'Connection'));
+      final row = actions.listChecks.single;
+      await tester.tap(key('list-check-${row.id}'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListChangePage), findsOneWidget);
+      expect(key('list-change-why'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('list-change-what'),
+          matching: find.text('Weekly groceries'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: key('list-change-what'),
+          matching: find.text('Sunday market'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(key('list-keep-theirs'));
+      await tester.pump();
+      await tester.tap(key('list-use-mine'));
+      await tester.pump();
+      expect(actions.chosen, ['theirs ${row.id}', 'mine ${row.id}']);
+      clean(tester, 'list change page');
+    });
+
+    testWidgets('fits on a phone at 200% in both themes', (tester) async {
+      final d = demo();
+      final actions = _Choosing(d.session);
+      addTearDown(actions.dispose);
+      for (final brightness in Brightness.values) {
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Connection'),
+          platform: android,
+          width: 320,
+          text: 2,
+          brightness: brightness,
+        );
+        final row = key('list-check-${actions.listChecks.single.id}');
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(key('list-keep-theirs'), findsOneWidget);
+        clean(tester, 'list change at 320, $brightness');
+      }
+    });
+  });
+
+  group('Profile picture', () {
+    testWidgets('Change picture opens the chooser; a built-in picture and '
+        'its colour save', (tester) async {
+      for (final (platform, width) in const [
+        (windows, 1200.0),
+        (android, 412.0),
+      ]) {
+        final d = demo();
+        final actions = fake(d.session, connected);
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Profile'),
+          platform: platform,
+          width: width,
+        );
+        expect(
+          find.descendant(
+            of: key('profile-picture'),
+            matching: find.text(d.session.profile.name[0].toUpperCase()),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(key('profile-change-picture'));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile picture'), findsOneWidget);
+        await tester.tap(find.text('Built-in'));
+        await tester.pumpAndSettle();
+        // Twelve pictures and six colours, not every pair.
+        expect(
+          find.byWidgetPredicate((w) => '${w.key}'.contains('picture-icon-')),
+          findsNWidgets(12),
+        );
+        expect(
+          find.byWidgetPredicate((w) => '${w.key}'.contains('picture-colour-')),
+          findsNWidgets(6),
+        );
+        await tester.tap(key('picture-icon-sun'));
+        await tester.tap(key('picture-colour-2'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save picture'));
+        await tester.pumpAndSettle();
+        expect(d.session.profile.picture, const BuiltInPicture('sun', 2));
+        expect(
+          find.descendant(
+            of: key('profile-picture'),
+            matching: find.byIcon(Icons.wb_sunny),
+          ),
+          findsOneWidget,
+        );
+        // The demo can't share; nothing offers it.
+        expect(key('profile-share-picture'), findsNothing);
+        // The picture itself opens the chooser too (my review, 27 November).
+        await tester.tap(key('profile-picture-button'));
+        await tester.pumpAndSettle();
+        expect(find.text('Profile picture'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        clean(tester, '$platform');
+      }
+    });
+
+    Future<List<ProfilePicture>> chooser(
+      WidgetTester tester,
+      PhotoPicker pick, {
+      TargetPlatform platform = windows,
+    }) async {
+      final saved = <ProfilePicture>[];
+      await app(
+        tester,
+        Scaffold(
+          body: Builder(
+            builder: (context) => AppButton(
+              'Open',
+              onPressed: () => showPictureChooser(
+                context,
+                name: 'Mara',
+                current: const InitialPicture(),
+                save: (p) async => saved.add(p),
+                pick: pick,
+              ),
+            ),
+          ),
+        ),
+        platform: platform,
+        width: platform == windows ? 1200 : 412,
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Photo'));
+      await tester.pumpAndSettle();
+      return saved;
+    }
+
+    Future<void> choosePhoto(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(key('picture-choose-photo'));
+        for (var i = 0; i < 20; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+      await tester.pump();
+    }
+
+    testWidgets('a photo too small is refused, and says why', (tester) async {
+      await chooser(
+        tester,
+        () async => encodePngRgb(100, 100, Uint8List(100 * 100 * 4)),
+      );
+      await choosePhoto(tester);
+      expect(
+        find.text('This picture is too small. Choose one at least 128 × 128.'),
+        findsOneWidget,
+      );
+      expect(key('picture-cropper'), findsNothing);
+    });
+
+    for (final platform in const [windows, android]) {
+      testWidgets('a photo is cropped and saved at 256 × 256 on $platform', (
+        tester,
+      ) async {
+        final saved = await chooser(
+          tester,
+          () async => encodePngRgb(300, 200, Uint8List(300 * 200 * 4)),
+          platform: platform,
+        );
+        // Choose a photo lines up with Save and Cancel on a phone.
+        expect(
+          tester.getSize(key('picture-choose-photo')).width,
+          platform == android
+              ? moreOrLessEquals(
+                  tester
+                      .getSize(find.widgetWithText(AppButton, 'Cancel'))
+                      .width,
+                )
+              : lessThan(Space.formMaxWidth / 2),
+        );
+        await choosePhoto(tester);
+        expect(key('picture-cropper'), findsOneWidget);
+        // Windows shows the result at 64 and 28 beside it.
+        expect(
+          find.text('Sidebar'),
+          platform == windows ? findsOneWidget : findsNothing,
+        );
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Save picture'));
+          for (var i = 0; i < 20 && saved.isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump();
+          }
+        });
+        await tester.pumpAndSettle();
+        final photo = saved.single as PhotoPicture;
+        expect(pictureHeader(photo.png)?.width, photoSide);
+        expect(pictureHeader(photo.png)?.height, photoSide);
+        clean(tester, '$platform');
+      });
+    }
+
+    testWidgets('Show my picture in my groups: only where it can share, off '
+        'by default, and not with the initial', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      final calls = <bool>[];
+      ProfileSource source({
+        required ProfilePicture picture,
+        required bool share,
+      }) => ProfileSource(
+        settings: d.settings,
+        name: 'Mara',
+        profileId: 'p',
+        demo: false,
+        connected: true,
+        hidden: false,
+        syncLine: 'Synced',
+        rename: (_) async {},
+        togglePrivacy: () {},
+        openLifeSettings: () {},
+        openLifeChecks: () {},
+        actions: actions,
+        connection: connected,
+        listenable: d.session,
+        picture: picture,
+        sharePicture: share,
+        setPicture: (_) async {},
+        setSharePicture: (on) async => calls.add(on),
+      );
+      Future<void> show(ProfileSource s) => app(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: ProfileTab(source: s, onTab: (_) {}),
+          ),
+        ),
+      );
+      await show(source(picture: const InitialPicture(), share: false));
+      expect(find.text('Choose a picture first'), findsOneWidget);
+      expect(
+        tester.widget<SwitchRow>(find.byType(SwitchRow)).onChanged,
+        isNull,
+      );
+      await show(
+        source(picture: const BuiltInPicture('leaf', 3), share: false),
+      );
+      expect(find.textContaining('Nothing is shared until'), findsOneWidget);
+      tester.widget<SwitchRow>(find.byType(SwitchRow)).onChanged!(true);
+      expect(calls, [true]);
+      await show(source(picture: const BuiltInPicture('leaf', 3), share: true));
+      expect(
+        find.textContaining('Turning this off deletes the copy'),
+        findsOneWidget,
+      );
+      expect(tester.widget<SwitchRow>(find.byType(SwitchRow)).value, isTrue);
+      clean(tester, 'share');
+    });
+  });
+
   group('Devices', () {
     testWidgets('lists after the first frame, this device first', (
       tester,
@@ -760,6 +1121,72 @@ void main() {
       expect(actions.calls, contains('delete'));
     });
 
+    testWidgets('Delete’s sign-in through Android’s account list: the row '
+        'waits while it’s open, then opens Delete', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      // No browser attempt is out: the list is open and the request is busy.
+      actions.update(
+        copy(connected, busy: true, signInOutcome: 'choosing_google_account'),
+      );
+      await tester.pump();
+      expect(find.text('Choose your Google account'), findsOneWidget);
+      expect(key('delete-cancel-sign-in'), findsNothing);
+      expect(key('delete-account'), findsNothing);
+      actions.update(
+        copy(connected, signInOutcome: 'google_code_exchange_verified'),
+      );
+      await tester.pump();
+      expect(find.text('Delete'), findsOneWidget);
+      expect(
+        find.text('You can delete it for the next five minutes'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('closing the account list doesn’t open Delete', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      actions.update(
+        copy(connected, busy: true, signInOutcome: 'choosing_google_account'),
+      );
+      await tester.pump();
+      actions.update(copy(connected, signInOutcome: 'provider_cancelled'));
+      await tester.pump();
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Sign in again'), findsOneWidget);
+    });
+
+    testWidgets('Delete’s row says why the browser opened', (tester) async {
+      final d = demo();
+      final actions = fake(d.session, connected);
+      await app(tester, page(d.session, d.settings, actions, 'Devices'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('delete-account'));
+      await tester.pump();
+      actions.update(
+        copy(
+          connected,
+          signingIn: true,
+          signInOutcome: 'picker_unavailable_browser_opened',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('account list isn’t available on this device'),
+        findsOneWidget,
+      );
+      expect(key('delete-cancel-sign-in'), findsOneWidget);
+    });
+
     testWidgets('a sign-in that didn’t finish doesn’t open Delete', (
       tester,
     ) async {
@@ -861,7 +1288,7 @@ void main() {
     });
   });
 
-  group('Backup & recovery', () {
+  group('Backup & Recovery', () {
     Future<void> withProfile(
       WidgetTester tester,
       Future<void> Function(LocalRuntime, GallerySettings) body,
@@ -895,7 +1322,8 @@ void main() {
       key: UniqueKey(),
       session: runtime.session!,
       settings: settings,
-      tab: ValueNotifier('Backup & recovery'),
+      settingsPage: true,
+      tab: ValueNotifier('Backup & Recovery'),
       actions: actions,
     );
 
@@ -911,6 +1339,40 @@ void main() {
           .controller!
           .text
           .isNotEmpty,
+    );
+
+    testWidgets(
+      'What’s in a backup names lists, and where group lists come from',
+      (tester) async {
+        final d = demo();
+        final actions = DemoProfile(d.session);
+        addTearDown(actions.dispose);
+        await app(
+          tester,
+          page(d.session, d.settings, actions, 'Backup & Recovery'),
+        );
+        final inside = key('backup-inside');
+        expect(
+          find.descendant(of: inside, matching: find.text('Lists')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: inside,
+            matching: find.textContaining(
+              'Group lists come back from the group',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: inside,
+            matching: find.textContaining('history, lists, waiting'),
+          ),
+          findsOneWidget,
+        );
+      },
     );
 
     testWidgets('a save goes through its steps and clears the secret', (
@@ -1079,7 +1541,7 @@ void main() {
       addTearDown(actions.dispose);
       await app(
         tester,
-        page(d.session, d.settings, actions, 'Backup & recovery'),
+        page(d.session, d.settings, actions, 'Backup & Recovery'),
       );
       await tester.tap(key('backup-save'));
       await tester.pumpAndSettle();
@@ -1111,7 +1573,7 @@ void main() {
       );
       await app(
         tester,
-        page(d.session, d.settings, actions, 'Backup & recovery'),
+        page(d.session, d.settings, actions, 'Backup & Recovery'),
       );
       await tester.tap(key('backup-save'));
       await tester.pumpAndSettle();
@@ -1163,6 +1625,20 @@ void main() {
           expect(find.text('It’s a backup of this profile'), findsOneWidget);
           expect(find.text('Rendel'), findsOneWidget);
           expect(find.text('No files listed'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: key('backup-contents'),
+              matching: find.text('Lists'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: key('backup-contents'),
+              matching: find.text('None'),
+            ),
+            findsOneWidget,
+          );
           // No raw time, format number or profile id.
           expect(find.textContaining('T0'), findsNothing);
           expect(find.textContaining('format'), findsNothing);
@@ -1245,13 +1721,14 @@ void main() {
       tester,
     ) async {
       final d = demo();
-      for (final tab in const ['Connection', 'Devices', 'Backup & recovery']) {
+      for (final tab in const ['Connection', 'Devices', 'Backup & Recovery']) {
         await app(
           tester,
           ProfilePage(
             key: UniqueKey(),
             session: d.session,
             settings: d.settings,
+            settingsPage: settingsTabs.contains(tab),
             tab: ValueNotifier(tab),
           ),
         );
@@ -1263,6 +1740,7 @@ void main() {
           key: UniqueKey(),
           session: d.session,
           settings: d.settings,
+          settingsPage: true,
           tab: ValueNotifier('Help'),
         ),
       );
@@ -1472,6 +1950,17 @@ class _Colliding extends FakeActions {
 }
 
 /// Records every send, as a retry after a lost answer would make.
+class _Choosing extends DemoProfile {
+  _Choosing(super.session) {
+    phase = ConnectionPhase.needsReview;
+  }
+  final chosen = <String>[];
+  @override
+  Future<void> keepTheirs(String id) async => chosen.add('theirs $id');
+  @override
+  Future<void> useMine(String id) async => chosen.add('mine $id');
+}
+
 class _Sending extends DemoProfile {
   _Sending(super.session) {
     phase = ConnectionPhase.needsReview;

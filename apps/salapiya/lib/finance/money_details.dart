@@ -21,9 +21,11 @@ import '../shared/shared_hub.dart' show SharedScope;
 import '../shared/shared_pages.dart' show SharedFlows;
 import '../prototype/scenarios.dart';
 import 'card_pages.dart';
+import 'change_months.dart' show offersChangeMonths, openChangeMonths;
 import 'file_access.dart';
 import 'file_pages.dart';
 import 'debt_cards.dart' show civilDay;
+import 'credit_report.dart' show openCreditReport;
 import 'finance_screen.dart';
 import 'forecast_page.dart';
 import 'import_flow.dart';
@@ -35,6 +37,7 @@ import '../life/career_documents.dart'
 import '../life/life_forms.dart' show lifeDraftKind, openLifeDraft;
 import 'money_data.dart';
 import 'money_editor.dart';
+import 'money_formulas.dart';
 import 'planning_pages.dart';
 import 'record_facts.dart';
 import 'report_data.dart';
@@ -141,10 +144,10 @@ MoneySource localMoneySource(
           controller: c,
           session: session,
           onImport: () =>
-              ShellNavigation.maybeOf(context)
+              ShellNavigation.read(context)
                   ?.select(AppDestination.money, tab: 'Import'),
           onFiles: () =>
-              ShellNavigation.maybeOf(context)
+              ShellNavigation.read(context)
                   ?.select(AppDestination.money, tab: 'Files'),
         ),
         'money/drafts',
@@ -169,15 +172,34 @@ MoneySource localMoneySource(
           : edit(FinancialAction.reversal, sourceId: r.id),
       refund: (r) => edit(FinancialAction.refund, sourceId: r.id),
       adjustToMatch: (r) => edit(FinancialAction.reconcile, sourceId: r.id),
+      changeMonths: (r) => openChangeMonths(context, c, r),
+      logAgain: (r) {
+        final action = logAgainAction(c.snapshot, r);
+        if (action == null) return;
+        openFinancialEditor(
+          context,
+          c,
+          action,
+          initial: logAgainValues(c.snapshot, r),
+          again: true,
+          lead: 'Filled in from ${civilLabel(r.date)}. The date is today.',
+        );
+      },
       form:
           (op, title, {initial = const {}, replacing, overrides = const {}}) =>
               openNativeFinance(
                 context,
                 c,
-                replacing == null ? op : 'financeCorrection',
+                replacing != null
+                    ? 'financeCorrection'
+                    : op == 'payLater'
+                    ? 'creditCard'
+                    : op,
                 title,
                 replacing: replacing,
-                initial: initial,
+                initial: op == 'payLater'
+                    ? {...payLaterInitial, ...initial}
+                    : initial,
                 overrides: overrides,
               ),
       openItem: (id) => openMoneyItem(
@@ -205,6 +227,11 @@ MoneySource localMoneySource(
         ),
         'money/card-dues',
         title: 'Due on your cards',
+      ),
+      openCreditReport: () => openCreditReport(
+        context,
+        listenable: _listening(c, session),
+        source: (context) => localMoneySource(context, c, session),
       ),
       exportCsv: (from, to, account, category) => _exportCsv(
         context,
@@ -395,7 +422,7 @@ void openMoneyItem(
             source: source,
             id: r.actionId,
           ),
-          'budget' => BudgetDetailView(
+          'budget' || 'budgetSeries' => BudgetDetailView(
             listenable: listenable,
             source: source,
             id: r.actionId,
@@ -515,6 +542,17 @@ class _AccountDetailViewState extends State<AccountDetailView> {
       key: const ValueKey('account-more'),
       tooltip: 'More actions',
       items: [
+        MenuItemButton(
+          key: const ValueKey('account-edit-details'),
+          leadingIcon: const Icon(Icons.edit_outlined),
+          onPressed: () => actions.form(
+            'recordDetails',
+            formTitles['recordDetails']!,
+            initial: detailsInitial(source.snapshot, 'account', id),
+          ),
+          child: Text(formTitles['recordDetails']!),
+        ),
+        const Divider(height: 1),
         for (final (key, label, icon, run) in items)
           MenuItemButton(
             key: ValueKey(key),
@@ -597,6 +635,13 @@ class _AccountDetailViewState extends State<AccountDetailView> {
             ],
           ],
         ),
+        formulas: accountFormulas(
+          amount,
+          balance: balance,
+          opening: opening,
+          moneyIn: month.moneyIn,
+          moneyOut: month.moneyOut,
+        ),
         stats: [
           (
             label: 'Money in',
@@ -633,6 +678,21 @@ class _AccountDetailViewState extends State<AccountDetailView> {
       );
       final from = all.isEmpty ? today : all.last.date;
       final statement = Statement.of(s, all, from, today, account: id);
+      final totals = listedTotals(statement.rows, today, account: id);
+      void explain(String title) => showFormulas(
+        context,
+        title: title,
+        hidden: hidden,
+        unavailable: !source.complete,
+        lines: activityFormulas(
+          amount,
+          moneyIn: totals.moneyIn,
+          moneyOut: totals.moneyOut,
+          starting: statement.starting,
+          closing: statement.closing,
+          balances: statement.balances,
+        ),
+      );
       final list = StatementList(
         key: const ValueKey('account-statement'),
         statement: statement,
@@ -672,6 +732,7 @@ class _AccountDetailViewState extends State<AccountDetailView> {
               key: const ValueKey('account-statement-card'),
               title: 'Statement',
               corner: menu,
+              info: statement.rows.isEmpty ? null : () => explain('Statement'),
               child: list,
             )
           : ActivityListCard(
@@ -686,19 +747,21 @@ class _AccountDetailViewState extends State<AccountDetailView> {
               hidden: hidden,
               onOpen: actions.openRecord,
               account: id,
+              info: () => explain('Activity'),
               empty: const EmptyState(
                 icon: Icons.receipt_long_outlined,
                 title: 'No activity yet',
                 message: 'What you log on this account shows here.',
               ),
             );
+      final facts = [
+        a.kind,
+        if (a.institution.isNotEmpty) a.institution,
+        'Since ${civilDay(a.cutoff)}',
+      ].join(' · ');
       return SectionPage(
         title: a.name,
-        caption: [
-          a.kind,
-          if (a.institution.isNotEmpty) a.institution,
-          'Since ${civilDay(a.cutoff)}',
-        ].join(' · '),
+        caption: facts,
         status: a.archived
             ? const StatusPill('Archived', icon: Icons.archive_outlined)
             : balance.isNegative
@@ -726,7 +789,21 @@ class _AccountDetailViewState extends State<AccountDetailView> {
           cards: android
               ? null
               : [(overview, 8, 12), (about, 4, 12), (activity, 12, 12)],
-          stacked: [overview, activity, about],
+          // A phone folds About into Details, last (F16, picked 24
+          // November).
+          stacked: [
+            overview,
+            activity,
+            android
+                ? FoldCard(
+                    key: const ValueKey('account-details'),
+                    icon: Icons.info_outline,
+                    title: 'Details',
+                    summary: facts,
+                    children: [about],
+                  )
+                : about,
+          ],
         ),
       );
     },
@@ -745,20 +822,40 @@ class RecordDetailView extends StatelessWidget {
   final MoneySource Function(BuildContext context) source;
   final String id;
 
-  Widget more(MoneySource source, LocalRevision r, RecordActions can) {
+  Widget more(
+    MoneySource source,
+    LocalRevision r,
+    RecordActions can, {
+    bool again = false,
+    bool months = false,
+  }) {
     final actions = source.actions;
     return CardMenu(
       key: const ValueKey('record-more'),
       tooltip: 'More actions',
       items: [
-        if (can.refund)
+        if (again)
+          MenuItemButton(
+            key: const ValueKey('record-log-again'),
+            leadingIcon: const Icon(Icons.replay),
+            onPressed: () => actions.logAgain!(r),
+            child: const Text('Log again'),
+          ),
+        if (months)
+          MenuItemButton(
+            key: const ValueKey('record-change-months-menu'),
+            leadingIcon: const Icon(Icons.date_range_outlined),
+            onPressed: () => actions.changeMonths!(r),
+            child: const Text('Change months'),
+          ),
+        if (can.correct && can.refund)
           MenuItemButton(
             key: const ValueKey('record-refund'),
             leadingIcon: const Icon(Icons.undo),
             onPressed: () => actions.refund(r),
             child: const Text('Log a refund'),
           ),
-        if (can.reverse)
+        if (can.correct && can.reverse)
           MenuItemButton(
             key: const ValueKey('record-reverse'),
             leadingIcon: const Icon(Icons.remove_circle_outline),
@@ -803,6 +900,14 @@ class RecordDetailView extends StatelessWidget {
         source.categoryName,
       ).where((x) => x.record.id == r.id).firstOrNull;
       final can = recordActions(s, r);
+      // Log again (0.8, S1), from the latest version only.
+      final again =
+          actions.logAgain != null &&
+          s.current.contains(r) &&
+          logAgainAction(s, r) != null;
+      // Change months (R20): its own action, open while the purchase's
+      // interest and fees keep Correct and Reverse off.
+      final months = actions.changeMonths != null && offersChangeMonths(s, r);
       final check = financeType(r) == 'reconcile';
       final state = check ? balanceCheckState(s, r) : null;
       final effects = recordEffects(s, effect, source.categoryName);
@@ -828,6 +933,23 @@ class RecordDetailView extends StatelessWidget {
         key: const ValueKey('record-effect'),
         title: 'What this did',
         accent: true,
+        // A balance check's difference is worked out (14.5); other records'
+        // effects are their own postings.
+        info: check
+            ? () => showFormulas(
+                context,
+                title: 'What this did',
+                hidden: hidden,
+                lines: [
+                  checkFormula(
+                    amount,
+                    actual: signedPhp(r.values['amount']!),
+                    calculated: BigInt.parse(r.values['calculated']!),
+                    difference: r.amount,
+                  ),
+                ],
+              )
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -951,6 +1073,13 @@ class RecordDetailView extends StatelessWidget {
                 ? 'Hidden'
                 : e.value,
       };
+      // A debt's, card's or account's label changes sit with its versions.
+      final labelKind =
+          recordDetailKinds[financeType(effect)] ??
+          (effect.kind == 'opening' ? 'account' : null);
+      final labelChanges = labelKind == null
+          ? const <DetailChange>[]
+          : detailChanges(s, labelKind, effect.actionId);
       final history = OverviewCard(
         key: const ValueKey('record-history'),
         title: 'Edit history',
@@ -960,6 +1089,8 @@ class RecordDetailView extends StatelessWidget {
           children: [
             ListGroup(
               children: [
+                // Label changes, newest first, with what each one was.
+                for (final change in labelChanges) detailChangeRow(change),
                 for (final v in versions.reversed)
                   AdaptiveRow(
                     key: ValueKey('version-${v.id}'),
@@ -1008,11 +1139,11 @@ class RecordDetailView extends StatelessWidget {
       if (can.shared) {
         final hub = SharedScope.maybeOf(context);
         notice = InlineNotice(
-          'This record is linked to Shared Expenses, so it’s changed there.',
+          'This record is linked to Groups, so it’s changed there.',
           action: hub == null
               ? null
               : AppButton.secondary(
-                  'Open in Shared Expenses',
+                  'Open in Groups',
                   key: const ValueKey('record-open-shared'),
                   onPressed: () =>
                       SharedFlows(hub).openLinked(context, r.values),
@@ -1081,8 +1212,21 @@ class RecordDetailView extends StatelessWidget {
                     : null,
               ),
             ),
-            if (can.refund || can.reverse) more(source, r, can),
           ],
+          if (months)
+            CompactForm(
+              child: AppButton(
+                'Change months',
+                key: const ValueKey('record-change-months'),
+                icon: Icons.date_range_outlined,
+                variant: can.correct
+                    ? AppButtonVariant.secondary
+                    : AppButtonVariant.primary,
+                onPressed: () => actions.changeMonths!(r),
+              ),
+            ),
+          if (can.correct && (can.refund || can.reverse) || again || months)
+            more(source, r, can, again: again, months: months),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1143,6 +1287,43 @@ class _Words extends StatelessWidget {
   );
 }
 
+/// One details change as a row of Edit history: no amount, because none
+/// changed.
+Widget detailChangeRow(DetailChange change) => AdaptiveRow(
+  key: ValueKey('details-${change.id}'),
+  leading: Icons.edit_outlined,
+  title: 'Details changed',
+  subtitle: change.line,
+);
+
+/// A category's label changes: it has no record page to show them on.
+class DetailHistoryPage extends StatelessWidget {
+  const DetailHistoryPage({
+    super.key,
+    required this.name,
+    required this.changes,
+  });
+  final String name;
+  final List<DetailChange> changes;
+  @override
+  Widget build(BuildContext context) => SectionPage(
+    title: 'Edit history',
+    caption: name,
+    child: OverviewCard(
+      key: const ValueKey('detail-history'),
+      title: 'Edit history',
+      caption: 'Earlier names stay here',
+      child: changes.isEmpty
+          ? const EmptyState(
+              icon: Icons.history,
+              title: 'No changes yet',
+              message: 'A changed name shows here with the one before it.',
+            )
+          : ListGroup(children: [for (final c in changes) detailChangeRow(c)]),
+    ),
+  );
+}
+
 /// Every category, with Add category.
 class CategoriesView extends StatelessWidget {
   const CategoriesView({
@@ -1163,7 +1344,50 @@ class CategoriesView extends StatelessWidget {
         child: ListGroup(
           children: [
             for (final c in categories.where((c) => c.kind == kind))
-              AdaptiveRow(title: c.name),
+              AdaptiveRow(
+                key: ValueKey('category-${c.id}'),
+                title: c.name,
+                trailing: CardMenu(
+                  key: ValueKey('category-more-${c.id}'),
+                  tooltip: 'More actions for ${c.name}',
+                  items: [
+                    MenuItemButton(
+                      key: ValueKey('category-edit-details-${c.id}'),
+                      leadingIcon: const Icon(Icons.edit_outlined),
+                      onPressed: () => source.actions.form(
+                        'recordDetails',
+                        formTitles['recordDetails']!,
+                        initial: detailsInitial(
+                          source.snapshot,
+                          'category',
+                          c.id,
+                        ),
+                      ),
+                      child: Text(formTitles['recordDetails']!),
+                    ),
+                    const Divider(height: 1),
+                    // A category has no record page, so its history is here.
+                    MenuItemButton(
+                      key: ValueKey('category-history-${c.id}'),
+                      leadingIcon: const Icon(Icons.history),
+                      onPressed: () => openDemoPage<void>(
+                        context,
+                        DetailHistoryPage(
+                          name: c.name,
+                          changes: detailChanges(
+                            source.snapshot,
+                            'category',
+                            c.id,
+                          ),
+                        ),
+                        'money/category-history',
+                        title: 'Edit history',
+                      ),
+                      child: const Text('Edit history'),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       );
@@ -1429,6 +1653,7 @@ class _SavedDraftsPageState extends State<SavedDraftsPage> {
                     AppIconButton(
                       icon: Icons.delete_outline,
                       tooltip: 'Discard draft',
+                      variant: AppIconButtonVariant.destructive,
                       onPressed: () => unawaited(discard(d)),
                     ),
                   ],

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart' show IconData, Icons;
 import '../app/overview_cards.dart' show civilLabel, overviewSpan;
 import '../app/overview_data.dart';
 import '../design_system/kit/fields.dart' show DateField;
+import '../features/finance/contracts/financial_models.dart'
+    show FinancialAction;
 import '../local/finance_domain.dart';
 import '../shared/shared_private_data.dart' show sharedRecordTitle;
 import 'files_data.dart' show FileAccess;
@@ -17,7 +19,7 @@ enum ActivityType {
   moneyOut('Money out'),
   moneyIn('Money in'),
   transfers('Transfers'),
-  cards('Cards'),
+  cards('Credit'),
   debts('Debts'),
   adjustments('Adjustments');
 
@@ -65,6 +67,9 @@ String moneyLabel(LocalRevision r) {
     'installment' => 'Installment plan',
     'installmentApplication' => 'Payment matched to an installment',
     'budget' => 'Budget',
+    'budgetSeries' => 'Repeating budget',
+    'budgetPeriod' => 'One period’s limit',
+    'recordDetails' => 'Details changed',
     'savingsGoal' => 'Savings goal',
     'reservation' => 'Money set aside',
     'savingsReallocation' => 'Money moved between goals',
@@ -774,6 +779,11 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
       'recurrenceLink',
       'recurrenceUnlink',
     };
+    if (type == 'recordDetails') {
+      return const RecordActions(
+        blocked: 'Use Edit details on the record to change this again.',
+      );
+    }
     if (owned.contains(type)) {
       return const RecordActions(
         blocked:
@@ -791,6 +801,7 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
     final replaceable = const {'debtSchedule', 'recurrence'}.contains(type);
     final permanent = const {
       'budget',
+      'budgetSeries',
       'savingsGoal',
       'recurrence',
     }.contains(type);
@@ -851,7 +862,7 @@ List<RecordEffect> recordEffects(
     'cash': 'Cash movement',
     'expense': 'Spending',
     'income': 'Income',
-    'card_liability': 'Card debt',
+    'card_liability': 'Credit debt',
     'debt_liability': 'What you owe',
     'receivable': 'Owed to you',
     'shared_receivable': 'Owed to you in a group',
@@ -881,6 +892,82 @@ List<RecordEffect> recordEffects(
         cash: p.account != null,
       ),
   ];
+}
+
+/// Log again (0.8, S1): the form a record logs again with, or null when it
+/// can't be. Expenses, card purchases, income and transfers, in their latest
+/// version and not reversed; a group's bill is logged in its group.
+FinancialAction? logAgainAction(LocalSnapshot s, LocalRevision r) {
+  if (r.change == 'reverse' || r.values.containsKey('sharedGroup')) {
+    return null;
+  }
+  final latest = s.current.where((x) => x.actionId == r.actionId).lastOrNull;
+  if (latest == null || latest.change == 'reverse') return null;
+  return switch (financeType(latest)) {
+    'expense' || 'cardPurchase' => FinancialAction.expense,
+    'income' => FinancialAction.income,
+    'transfer' => FinancialAction.transfer,
+    _ => null,
+  };
+}
+
+/// What Log again fills in: the same title, amount, category, account or
+/// card, and the transfer's accounts and fee. The date is left to the form,
+/// so it's today. Notes, references, attachments and links aren't copied.
+Map<String, String> logAgainValues(LocalSnapshot s, LocalRevision r) {
+  final latest = s.current.where((x) => x.actionId == r.actionId).last;
+  final v = latest.values;
+  const keep = {
+    'name',
+    'amount',
+    'account',
+    'category',
+    'funding',
+    'card',
+    'incomeClass',
+    'destination',
+    'fee',
+    'feeTreatment',
+    'feeCategory',
+    'feeAccount',
+    'feeCount',
+    'split',
+    'splitAmount',
+    'splitCategory',
+    'splitCount',
+  };
+  return {
+    for (final e in v.entries)
+      if (keep.contains(e.key) ||
+          RegExp(
+            r'^(split\d+(Amount|Category)|extraFee\d+(Label|Amount|Treatment))$',
+          ).hasMatch(e.key))
+        e.key: e.value,
+    'amount': v['amount'] ?? phpDecimal(latest.amount.abs()),
+    if (financeType(latest) == 'cardPurchase') 'funding': 'card',
+  };
+}
+
+/// Logging suggestions (0.8, S2): the newest expense (with card purchases)
+/// or income whose title starts with what's typed, from two letters. It's
+/// worked out from my own records on the device; nothing is stored or sent.
+LocalRevision? loggedBefore(LocalSnapshot s, String kind, String typed) {
+  final words = typed.trim().toLowerCase();
+  if (words.length < 2) return null;
+  final kinds = kind == 'income'
+      ? const {'income'}
+      : const {'expense', 'cardPurchase'};
+  LocalRevision? best;
+  for (final r in s.current) {
+    if (!kinds.contains(financeType(r)) ||
+        r.change == 'reverse' ||
+        r.values.containsKey('sharedGroup') ||
+        !r.title.toLowerCase().startsWith(words)) {
+      continue;
+    }
+    if (best == null || r.date.compareTo(best.date) >= 0) best = r;
+  }
+  return best;
 }
 
 /// Opens a records form: a real one, or the demo's placeholder.
@@ -915,13 +1002,24 @@ class MoneyActions {
     required this.openItem,
     required this.openForecast,
     required this.openCardDues,
+    required this.openCreditReport,
     required this.exportCsv,
     required this.importFile,
     required this.continueImport,
     required this.openImport,
     required this.attachFile,
     required this.openFile,
+    this.logAgain,
+    this.changeMonths,
   });
+
+  /// Log again (0.8, S1): the record's form, filled in and dated today.
+  /// Null where it isn't offered, as in the demo.
+  final void Function(LocalRevision record)? logAgain;
+
+  /// Change months on a purchase over months (0.8, R20). Null where it
+  /// isn't offered, as in the demo.
+  final void Function(LocalRevision purchase)? changeMonths;
   final void Function(String? account) logExpense, logIncome, logTransfer;
   final void Function() addAccount, addCategory, openCategories, openDrafts;
   final void Function(String account) checkBalance, adjustBalance, archive;
@@ -940,6 +1038,9 @@ class MoneyActions {
 
   /// Every open statement and installment.
   final void Function() openCardDues;
+
+  /// Credit & Installments' monthly report (16.7, R20).
+  final void Function() openCreditReport;
 
   /// Saves a report's postings: [from] through [to], narrowed by ids.
   final void Function(String from, String to, String? account, String? category)

@@ -285,6 +285,20 @@ class CraftTheme extends ThemeExtension<CraftTheme> {
           Color(0xFF59616F),
         ];
 
+  /// A built-in profile picture's circle: a tint of series colour [i] on
+  /// `surface`. High contrast fills with `surface` and draws a `text`
+  /// outline instead.
+  Color pictureFill(int i) => highContrast
+      ? surface
+      : Color.alphaBlend(
+          chartSeries[i].withValues(alpha: dark ? .24 : .16),
+          surface,
+        );
+
+  /// A built-in picture's icon: the series colour itself, or `text` in high
+  /// contrast. At least 4.5:1 on [pictureFill] in light and dark.
+  Color pictureInk(int i) => highContrast ? text : chartSeries[i];
+
   // Windows title bar. Minimize and maximize use Windows 11's subtle fills
   // (text at 6% on hover, 4% pressed); high contrast fills with `text`.
   // Close is the OS convention, not the theme.

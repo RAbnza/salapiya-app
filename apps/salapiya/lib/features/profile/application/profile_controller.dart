@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../profile/picture_data.dart';
+
 /// Identity and recovery presentation state; no credentials, filesystem or APIs.
 class ProfileController extends ChangeNotifier {
   String name = 'Amihan',
@@ -11,6 +13,12 @@ class ProfileController extends ChangeNotifier {
   String backup = 'No portable backup created', deletion = 'Not requested';
   bool paused = false, locked = false, diagnostics = false, keepOffline = true;
   int generation = 0;
+
+  /// The profile picture (0.8): the initial until one is chosen.
+  ProfilePicture picture = const InitialPicture();
+
+  /// Show my picture in my groups. Off until I turn it on.
+  bool sharePicture = false;
   final Map<String, String> devices = {
     'This installation': 'Local only',
     'Android demo phone': 'Illustrative · not enrolled',
@@ -33,6 +41,8 @@ class ProfileController extends ChangeNotifier {
     locked = false;
     diagnostics = false;
     keepOffline = true;
+    picture = const InitialPicture();
+    sharePicture = false;
     devices
       ..clear()
       ..addAll({

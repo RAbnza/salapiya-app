@@ -257,9 +257,12 @@ class HelpField extends StatelessWidget {
   final Widget child;
   final String? helper, info, errorText, disabledReason;
   final bool required, enabled;
-  @override
-  Widget build(BuildContext context) {
-    final c = CraftTheme.of(context);
+
+  /// The label's style, its row's height and the gap under it.
+  static (TextStyle, double, double) _labelRoom(
+    BuildContext context, {
+    bool info = false,
+  }) {
     final text = Theme.of(context).textTheme;
     final compact = CompactForm.on(context);
     final labelStyle = compact ? text.labelMedium! : text.labelLarge!;
@@ -269,11 +272,27 @@ class HelpField extends StatelessWidget {
     // info control keep the same rhythm; the gap absorbs the extra height.
     // A compact form only makes room for the ⓘ where there is one, and the
     // form leaves out the field gap above it (`CompactForm.gapBefore`).
-    final target = compact && info == null ? line : hitTarget(context);
+    final target = compact && !info ? line : hitTarget(context);
     final row = line > target ? line : target;
     final gap = compact
         ? CompactForm.innerGap(context)
         : (Space.labelGap - (row - line) / 2).clamp(0.0, Space.labelGap);
+    return (labelStyle, row, gap.toDouble());
+  }
+
+  /// How far a field's box sits below its top when it has no ⓘ: its label
+  /// row and the gap under it. [BesideFields] pads down by it.
+  static double boxTop(BuildContext context) {
+    final (_, row, gap) = _labelRoom(context);
+    return row + gap;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final compact = CompactForm.on(context);
+    final (labelStyle, row, gap) = _labelRoom(context, info: info != null);
     final (error, _) = c.tone(NoticeTone.error);
     final message =
         errorText ??
@@ -351,6 +370,9 @@ enum FieldInput {
   amount(r'^\d*(\.\d{0,2})?$', money: true),
   signedAmount(r'^-?\d*(\.\d{0,2})?$', money: true),
   wholeNumber(r'^\d*$'),
+
+  /// An exact quantity to three decimals, like 1.5 or 0.25 (lists, 0.8).
+  quantity(r'^\d*(\.\d{0,3})?$'),
   rating(r'^\d?(\.\d{0,4})?$'),
   numberList(r'^[\d,\s]*$'),
   date(r'^\d{0,4}(-\d{0,2}(-\d{0,2})?)?$');
@@ -368,6 +390,11 @@ enum FieldInput {
   /// Why [text] was refused, in a few plain words.
   String reason(String text) => switch (this) {
     FieldInput.wholeNumber => 'Whole numbers only.',
+    FieldInput.quantity when '.'.allMatches(text).length > 1 =>
+      'Only one decimal point.',
+    FieldInput.quantity when RegExp(r'[^\d.]').hasMatch(text) =>
+      'Numbers only, like 1.5.',
+    FieldInput.quantity => 'Up to three decimals.',
     FieldInput.rating => 'A number from 0 to 5, like 4.5.',
     FieldInput.numberList => 'Numbers and commas only.',
     FieldInput.date => 'Dates only, like 2026-10-30.',
@@ -540,9 +567,14 @@ class HelpTextField extends StatelessWidget {
     this.input,
     this.secret = false,
     this.obscured = false,
+    this.beside = const [],
   });
   final String label;
   final TextEditingController? controller;
+
+  /// Buttons beside the box, centred on it; the label, helper and error
+  /// stay over and under the whole row.
+  final List<Widget> beside;
   final FocusNode? focusNode;
   final String? helper, info, errorText, hintText, disabledReason;
   final bool required, enabled, readOnly, amount;
@@ -591,7 +623,7 @@ class HelpTextField extends StatelessWidget {
       keyboardType:
           keyboardType ??
           switch (guarded) {
-            FieldInput.amount || FieldInput.rating =>
+            FieldInput.amount || FieldInput.rating || FieldInput.quantity =>
               const TextInputType.numberWithOptions(decimal: true),
             FieldInput.signedAmount => const TextInputType.numberWithOptions(
               decimal: true,
@@ -617,6 +649,12 @@ class HelpTextField extends StatelessWidget {
         focusedBorder: errorText != null ? input_.focusedErrorBorder : null,
       ),
     );
+    final box = Semantics(
+      label: label,
+      child: guarded == null
+          ? field(null)
+          : InputGuard(input: guarded, builder: (_, guard) => field(guard)),
+    );
     return HelpField(
       label: label,
       helper: helper,
@@ -625,14 +663,30 @@ class HelpTextField extends StatelessWidget {
       required: required,
       enabled: enabled,
       disabledReason: disabledReason,
-      child: Semantics(
-        label: label,
-        child: guarded == null
-            ? field(null)
-            : InputGuard(input: guarded, builder: (_, guard) => field(guard)),
-      ),
+      child: beside.isEmpty
+          ? box
+          : Row(
+              children: [
+                Expanded(child: box),
+                ...beside,
+              ],
+            ),
     );
   }
+}
+
+/// A button or small control in a row of fields aligned at the top
+/// (`CrossAxisAlignment.start`): it sits level with their boxes, however far
+/// their helpers wrap (my review, 1 December 2026: aligned at the end, the
+/// boxes and the button stepped down with the longest helper).
+class BesideFields extends StatelessWidget {
+  const BesideFields({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(top: HelpField.boxTop(context)),
+    child: child,
+  );
 }
 
 /// A money field with the calculator at its end (§2 Android parity). "Use

@@ -8,21 +8,55 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_runtime.dart';
 import 'enrollment_proof.dart';
+import 'google_picker.dart';
+
+/// Trades a Google ID token and the raw nonce for a session.
+typedef GoogleExchange = Future<Session?> Function(
+  String idToken,
+  String rawNonce,
+);
 
 // A single-attempt lifecycle guard around the maintained Supabase PKCE flow.
 // Supabase owns OAuth state validation and code exchange. No tokens/URIs in logs.
+//
+// With a [picker] (Android), Google's account list opens over the app first:
+// a new nonce each attempt, its SHA-256 to Google, the raw one to Supabase
+// with the ID token. The browser flow is what's left when the list can't open.
 class GoogleAuthProof extends ChangeNotifier {
-  GoogleAuthProof(this.auth, this.scope, this.vault, {DateTime Function()? now})
-    : now = now ?? DateTime.now;
+  GoogleAuthProof(
+    this.auth,
+    this.scope,
+    this.vault, {
+    DateTime Function()? now,
+    this.picker,
+    this.exchange,
+    this.browser,
+  }) : now = now ?? DateTime.now;
   final DateTime Function() now;
+
+  /// Null on Windows, and in a build without the web client ID.
+  final GooglePicker? picker;
+
+  /// Null uses `signInWithIdToken`; tests stand in for the service.
+  final GoogleExchange? exchange;
+
+  /// Null uses [connectProofGoogle]; tests stand in for the browser.
+  final Future<bool> Function(SupabaseClient client)? browser;
   final Supabase auth;
   final String scope;
   final FlutterSecureStorage vault;
   StreamSubscription<Uri>? _links;
   Map<String, dynamic>? _attempt;
+
+  /// The account list is open for this attempt. Kept in memory only: there's
+  /// nothing to carry on with after a restart.
+  Object? _choosing;
   bool _handling = false;
   String outcome = 'ready';
+
+  /// A browser attempt is out, waiting for its callback.
   bool get pending => _attempt != null;
+  bool get choosing => _choosing != null;
   SupabaseClient get client => auth.client;
   String get verifierSlot => '$scope.pkce.supabase.auth.token-code-verifier';
 
@@ -55,19 +89,77 @@ class GoogleAuthProof extends ChangeNotifier {
   }
 
   Future<void> start({String? expectedOwner}) async {
-    if (_handling || pending) {
+    if (_handling || pending || choosing) {
       throw StateError('Finish or cancel the current attempt');
     }
+    final pick = picker;
+    if (pick == null) return _startBrowser(expectedOwner);
+    final attempt = Object();
+    _choosing = attempt;
+    outcome = 'choosing_google_account';
+    notifyListeners();
+    // Locals only: the nonce and the ID token are never stored or logged.
+    final nonce = newNonce();
+    final String token;
+    try {
+      token = await pick(nonce.hashed);
+    } on PickerCancelled {
+      if (identical(_choosing, attempt)) {
+        _choosing = null;
+        outcome = 'provider_cancelled';
+        notifyListeners();
+      }
+      return;
+    } catch (_) {
+      // Cancelled here while the list was open: nothing more to do.
+      if (!identical(_choosing, attempt)) return;
+      _choosing = null;
+      return _startBrowser(expectedOwner, fellBack: true);
+    }
+    if (!identical(_choosing, attempt)) {
+      if (!choosing && !pending && !_handling) {
+        outcome = 'late_callback_ignored';
+        notifyListeners();
+      }
+      return;
+    }
+    _choosing = null;
+    _handling = true;
+    try {
+      final session = await (exchange ?? _signInWithToken)(token, nonce.raw);
+      if (session == null) throw StateError('Session unavailable');
+      await _accept(session, expectedOwner);
+    } catch (_) {
+      outcome = 'callback_failed_local_data_preserved';
+    } finally {
+      _handling = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Session?> _signInWithToken(String idToken, String rawNonce) async =>
+      (await client.auth.signInWithIdToken(
+        provider: OAuthProvider.google,
+        idToken: idToken,
+        nonce: rawNonce,
+      )).session;
+
+  Future<void> _startBrowser(
+    String? expectedOwner, {
+    bool fellBack = false,
+  }) async {
     _attempt = {
       'version': 1,
       'owner': expectedOwner,
       'started': now().toUtc().toIso8601String(),
     };
     await vault.write(key: '$scope.attempt', value: jsonEncode(_attempt));
-    outcome = 'waiting_for_google';
+    outcome = fellBack
+        ? 'picker_unavailable_browser_opened'
+        : 'waiting_for_google';
     notifyListeners();
     try {
-      if (!await connectProofGoogle(client)) {
+      if (!await (browser ?? connectProofGoogle)(client)) {
         throw StateError('Browser unavailable');
       }
       if (await vault.read(key: verifierSlot) == null) {
@@ -83,6 +175,7 @@ class GoogleAuthProof extends ChangeNotifier {
   Future<void> cancel() async {
     if (_handling) throw StateError('Code exchange in progress');
     _attempt = null;
+    _choosing = null;
     await vault.delete(key: '$scope.attempt');
     await vault.delete(key: verifierSlot);
     outcome = 'cancelled_local_data_preserved';
@@ -115,25 +208,7 @@ class GoogleAuthProof extends ChangeNotifier {
         throw StateError('Verifier unavailable');
       }
       final response = await client.auth.getSessionFromUrl(uri);
-      final session = response.session;
-      final google =
-          session.user.identities?.any(
-            (identity) => identity.provider == 'google',
-          ) ??
-          false;
-      if (!google) throw StateError('Google identity required');
-      final expected = _attempt?['owner'];
-      if (expected != null && session.user.id != expected) {
-        await client.auth.signOut(scope: SignOutScope.local);
-        outcome = 'wrong_account_local_data_preserved';
-      } else {
-        // Await storage rather than relying on the SDK's asynchronous listener.
-        await vault.write(
-          key: '$scope.session',
-          value: jsonEncode(session.toJson()),
-        );
-        outcome = 'google_code_exchange_verified';
-      }
+      await _accept(response.session, _attempt?['owner']);
     } catch (_) {
       outcome = 'callback_failed_local_data_preserved';
     } finally {
@@ -142,6 +217,28 @@ class GoogleAuthProof extends ChangeNotifier {
       await vault.delete(key: '$scope.attempt');
       await vault.delete(key: verifierSlot);
       notifyListeners();
+    }
+  }
+
+  /// The end of both paths: a Google identity, the account this profile
+  /// expects, and the session saved before anyone is told.
+  Future<void> _accept(Session session, Object? expected) async {
+    final google =
+        session.user.identities?.any(
+          (identity) => identity.provider == 'google',
+        ) ??
+        false;
+    if (!google) throw StateError('Google identity required');
+    if (expected != null && session.user.id != expected) {
+      await client.auth.signOut(scope: SignOutScope.local);
+      outcome = 'wrong_account_local_data_preserved';
+    } else {
+      // Await storage rather than relying on the SDK's asynchronous listener.
+      await vault.write(
+        key: '$scope.session',
+        value: jsonEncode(session.toJson()),
+      );
+      outcome = 'google_code_exchange_verified';
     }
   }
 

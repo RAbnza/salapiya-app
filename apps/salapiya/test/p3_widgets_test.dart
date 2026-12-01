@@ -185,15 +185,35 @@ void main() {
             expect(intentsRead, isTrue);
             expect(await intents, isEmpty);
             expect(tester.takeException(), isNull);
-            await localTap(tester, find.byKey(const ValueKey('Balances')));
+            // Suggested payments are in How the group adds up (Simpler
+            // groups), from the Everyone card's menu on Home.
+            await localTap(tester, find.byKey(const ValueKey('Home')));
+            await localTap(
+              tester,
+              find.byKey(const ValueKey('balances-who-owes-menu')),
+            );
+            await localTap(
+              tester,
+              find.byKey(const ValueKey('everyone-group-sum')),
+            );
             expect(
               find.textContaining('A proposal. Nothing changes'),
               findsOneWidget,
             );
+            await Navigator.of(
+              tester.element(find.byKey(const ValueKey('group-sum'))),
+            ).maybePop();
+            await localSettle(tester);
             expect(tester.takeException(), isNull);
             // Explicit rejected-receipt UI fixture, not a hosted authority test.
             final refused = newLocalId();
-            await tester.runAsync(() async {
+            // The app runs on the fake clock, so its own database work (the
+            // sync's reconcile, the group's reload) only moves while the clock
+            // is pumped. Awaited inside runAsync alone, these writes could
+            // wait on that work for ever. Keep pumping while they run, as the
+            // reads above do.
+            var seeded = false;
+            final seeding = (() async {
               await f.store.saveSharedIntent(
                 refused,
                 actor,
@@ -227,9 +247,34 @@ void main() {
                 'group': group,
                 'bill': refused,
               });
-            });
-            // A refused bill is on Bills, under Needs your attention.
-            await localTap(tester, find.byKey(const ValueKey('Bills')));
+            })().whenComplete(() => seeded = true);
+            for (var i = 0; i < 300 && !seeded; i++) {
+              await tester.pump(const Duration(milliseconds: 20));
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 10)),
+              );
+            }
+            expect(seeded, isTrue);
+            await seeding;
+            // A refused bill needs me: on Home's Needs you (a phone's is the
+            // summary's last line, which opens it).
+            await localTap(tester, find.byKey(const ValueKey('Home')));
+            final line = find.byKey(const ValueKey('home-needs-line'));
+            final checking = find.descendant(
+              of: line,
+              // The journey's earlier draft is one; the refused bill makes two.
+              matching: find.textContaining('2 to check', findRichText: true),
+            );
+            await localWait(
+              tester,
+              () =>
+                  checking.evaluate().isNotEmpty ||
+                  find
+                      .byKey(ValueKey('shared-task-$refused'))
+                      .evaluate()
+                      .isNotEmpty,
+            );
+            if (line.evaluate().isNotEmpty) await localTap(tester, line);
             final saved = find.byKey(ValueKey('shared-task-$refused'));
             await localWait(tester, () => saved.evaluate().isNotEmpty);
             await localTap(tester, saved);
@@ -267,9 +312,14 @@ void main() {
             expect(linkCopied, isTrue);
             await close(tester, field);
             await localTap(tester, find.text('Keep draft & close'));
-            expect(saved, findsOneWidget);
+            // It still needs me: its row on Windows, the Needs you line on a
+            // phone (the sheet closed when its row opened the form).
+            expect(
+              saved.evaluate().isNotEmpty || line.evaluate().isNotEmpty,
+              isTrue,
+            );
             expect(tester.takeException(), isNull);
-            await localTap(tester, find.byKey(const ValueKey('People')));
+            await localTap(tester, find.byKey(const ValueKey('Manage Group')));
             final revoke = find.byKey(ValueKey('revoke-$invitation'));
             await localWait(tester, () => revoke.evaluate().isNotEmpty);
             await localTap(tester, revoke);
@@ -278,7 +328,7 @@ void main() {
             expect(find.text('Revoke this invitation?'), findsNothing);
             await localTap(tester, find.text('Close').last);
             expect(tester.takeException(), isNull);
-            await localTap(tester, find.byKey(const ValueKey('Bills')));
+            await localTap(tester, find.byKey(const ValueKey('Home')));
             await localTap(tester, find.text('Earlier accepted shared source'));
             await localTap(tester, find.byKey(const ValueKey('bill-menu')));
             await localTap(

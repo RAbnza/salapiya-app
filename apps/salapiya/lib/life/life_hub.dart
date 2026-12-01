@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/shell_navigation.dart' show ShellNavigation;
+import '../shared/group_tools.dart' show groupTasksOnCalendar;
+import '../shared/shared_hub.dart' show SharedScope;
 import '../app/overview_data.dart';
 import '../features/life/application/life_controller.dart'
     show AgendaItem, LifeKind;
@@ -19,6 +22,11 @@ import 'life_domain.dart';
 import 'life_forms.dart';
 import 'life_pages_detail.dart';
 import 'career_documents.dart' show LocalLifeDocuments;
+import 'groceries_source.dart'
+    show groceriesInUse, groceriesOf, groceriesOnCalendar;
+import 'groceries_tab.dart' show openGroceryList;
+import 'meals_source.dart' show mealsInUse, mealsOf, mealsOnCalendar;
+import 'meals_tab.dart' show openMealPlan;
 import 'career_forms.dart';
 import 'career_pages.dart';
 import 'progress_forms.dart';
@@ -67,6 +75,13 @@ class LifeHub extends ChangeNotifier {
 
   /// Goes to a Life tab; the shell sets this.
   ValueChanged<String>? openTab;
+
+  /// Opens a Settings tab, such as Notifications; the shell sets this.
+  ValueChanged<String>? openSettings;
+
+  /// Opens a Profile tab (Connection, where refused list changes are
+  /// checked); the shell sets it.
+  ValueChanged<String>? openProfile;
 
   /// The day on show.
   String selected(String today) => _selected ?? today;
@@ -171,6 +186,29 @@ class LifeHub extends ChangeNotifier {
   }
 
   bool tabShown(String tab) => (view['tabs'] as Map)[tab] != false;
+
+  /// The Life tabs that hold records. They show whatever the switches say:
+  /// nothing with records is hidden (What to show). The demo's sample
+  /// doesn't count, so its switches hide freely.
+  Set<String> get tabsInUse {
+    final life = session.life;
+    if (life is! DurableLifeController) return const {};
+    return {
+      if (groceriesInUse(session)) 'Groceries',
+      if (mealsInUse(session)) 'Meals',
+      for (final r in life.records.values)
+        switch (r.type) {
+          LifeType.task => 'Tasks',
+          LifeType.learning => 'Learning',
+          LifeType.book => 'Books',
+          LifeType.personal => 'Calendar',
+          LifeType.application ||
+          LifeType.careerEvent ||
+          LifeType.document => 'Career',
+        },
+    };
+  }
+
   bool calendarShown(String module) =>
       (view['calendar'] as Map)[module] != false;
 
@@ -225,11 +263,11 @@ void openDebtDue(DebtsSource debts, String schedule) {
 Widget lifeReminderControls(PrototypeSession session, AgendaItem item) =>
     ReminderSummary(session: session, item: item);
 
-/// Reminders, on its tab; or as a page outside the shell.
+/// Reminders, on Settings › Notifications; or as a page outside the shell.
 void openLifeReminders(BuildContext context, PrototypeSession session) {
-  final open = lifeHubOf(session).openTab;
+  final open = lifeHubOf(session).openSettings;
   if (open != null) {
-    open('Reminders');
+    open('Notifications');
     return;
   }
   openDemoPage<void>(
@@ -383,9 +421,32 @@ LifeSource localLifeSource(BuildContext context, LocalSession session) {
     hidden: session.hideAmounts,
     amount: session.amount,
     records: c.records,
+    log: c.log,
     snapshot: finance.snapshot,
     writer: LocalLifeWriter(c),
-    visible: c.calendarVisible,
+    visible: (module) => module == 'Groceries'
+        ? groceriesOnCalendar(session)
+        : module == 'Meals'
+        ? mealsOnCalendar(session)
+        : module == 'Group tasks'
+        ? groupTasksOnCalendar(session)
+        : c.calendarVisible(module),
+    groceries: groceriesOf(session).lists,
+    meals: mealsOnCalendar(session)
+        ? (from, through) =>
+              mealsOf(session).calendarRows(from, through, civilToday())
+        : noMealRows,
+    groupTasks: (from, through) => [
+      for (final d in session.groupTasks.dues)
+        if (d.due.compareTo(from) >= 0 && d.due.compareTo(through) <= 0)
+          LifeRow.groupTask(
+            id: 'group-task:${d.id}',
+            group: d.groupId,
+            title: '${d.title} · ${d.group}',
+            date: d.due,
+            today: civilToday(),
+          ),
+    ],
     waiting: session.pendingCount,
     error: c.error,
     reviews: lifeReviewRows(c.intents, c.records),
@@ -446,6 +507,13 @@ void openLifeRow(BuildContext context, LocalSession session, LifeRow row) =>
         localDebtsSource(context, session.localFinance, session),
         row.sourceId,
       ),
+      'Groceries' => openGroceryList(context, session, row.sourceId),
+      'Meals' => openMealPlan(context, session, row.sourceId),
+      'Group tasks' => () {
+        SharedScope.maybeOf(context)?.choose(row.sourceId);
+        ShellNavigation.read(context)
+            ?.select(AppDestination.shared, tab: 'Tasks');
+      }(),
       'Cards' || 'Recurring' => localMoneySource(
         context,
         session.localFinance,

@@ -3,6 +3,7 @@ import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
 import 'package:salapiya/connected/financial_contract.dart';
 import 'package:salapiya/finance/money_data.dart';
+import 'package:salapiya/finance/money_formulas.dart';
 import 'package:salapiya/finance/planning_data.dart';
 import 'package:salapiya/finance/report_data.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -514,5 +515,86 @@ void main() {
         );
       }
     });
+  });
+
+  group('repeating budgets in a period', () {
+    test(
+      'each period that touches the dates is its own row, whole and uncut',
+      () {
+        final b = Book();
+        final a = b.account();
+        final id = b.post('budgetSeries', {
+          'date': '2026-10-15',
+          'name': 'Food',
+          'amount': '1000.00',
+          'category': 'category-food',
+          'basis': 'net',
+          'status': 'active',
+          'start': '2026-08-31',
+          'from': '2026-08-31',
+          'repeat': 'twiceMonthly',
+          'day': '',
+          'dayA': '15',
+          'dayB': '31',
+          'weekday': '',
+          'days': '',
+          'end': '',
+        });
+        b.expense(a, '200.00', '2026-09-20');
+        b.expense(a, '300.00', '2026-10-10');
+        b.expense(a, '50.00', '2026-10-15');
+        final rows = reportBudgets(
+          b.s,
+          '2026-10-01',
+          '2026-10-15',
+          '2026-10-15',
+        );
+        expect(
+          rows.map((r) => (r.$1, r.$2.start, r.$2.endExclusive, r.$2.spent)),
+          [
+            (BudgetWhen.current, '2026-10-15', '2026-10-31', php(50)),
+            (BudgetWhen.past, '2026-09-30', '2026-10-15', php(300)),
+          ],
+        );
+        expect(rows.every((r) => r.$2.budget.actionId == id), isTrue);
+        expect(
+          reportBudgets(
+            b.s,
+            '2026-10-01',
+            '2026-10-15',
+            '2026-10-15',
+            category: 'category-other',
+          ),
+          isEmpty,
+        );
+      },
+    );
+  });
+
+  // How it's worked out (14.5): the Spending tile's lines add its own
+  // categories up to its own figure.
+  test('the Spending tile explains itself with its categories', () {
+    final today = civilToday();
+    final s = demoSample(today);
+    final (from, to) = const ReportFilter().range(today);
+    final before = const ReportFilter().before(today);
+    final spent = spendingBetween(s, from, to);
+    final categories = spendingByCategory(s, from, to, (id) => '$id');
+    String a(BigInt v) => 'P$v';
+    final lines = reportTotalFormulas(
+      a,
+      name: 'Spending',
+      formula: 'Every expense in the period, refunds taken off',
+      why: '',
+      current: spent,
+      previous: spendingBetween(s, before.$1, before.$2),
+      versus: 'vs before',
+      parts: [for (final c in categories) c.$2],
+    );
+    expect(lines.first.result, a(spent));
+    // Early in a month there may be nothing to add up yet.
+    if (categories.isNotEmpty) {
+      expect(lines.first.worked, isNot('the records in this period'));
+    }
   });
 }

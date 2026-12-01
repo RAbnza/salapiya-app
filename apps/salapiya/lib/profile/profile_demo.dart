@@ -141,6 +141,9 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
 
   /// Null follows the demo's scenario.
   ConnectionPhase? phase;
+
+  /// Waiting for Google after Android's account list couldn't open.
+  bool fellBack = false;
   DemoDevices device = DemoDevices.several;
   DemoBackup backup = DemoBackup.changed;
 
@@ -182,7 +185,10 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
     return switch (shown) {
       ConnectionPhase.unavailable => const ConnectionFacts(configured: false),
       ConnectionPhase.local => const ConnectionFacts(),
-      ConnectionPhase.signingIn => const ConnectionFacts(signingIn: true),
+      ConnectionPhase.signingIn => ConnectionFacts(
+        signingIn: true,
+        signInOutcome: fellBack ? 'picker_unavailable_browser_opened' : null,
+      ),
       ConnectionPhase.chosen => const ConnectionFacts(
         signedIn: true,
         email: email,
@@ -256,6 +262,7 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
         moneyReview: 2,
         sharedReview: 1,
         lifeReview: 1,
+        listsReview: 1,
       ),
       ConnectionPhase.synced => ConnectionFacts(
         bound: 'connected',
@@ -303,6 +310,26 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
           ),
         ];
 
+  /// A sample refused list change, on Needs review only.
+  List<ListCheckRow> get listChecks => shown != ConnectionPhase.needsReview
+      ? const []
+      : const [
+          ListCheckRow(
+            id: '00000000-0000-4000-8000-000000000003',
+            title: 'Sunday market',
+            where: 'Grocery list',
+            reason:
+                'Someone changed this first, so yours wasn’t saved on the '
+                'service.',
+            changed: [
+              ('Name', 'Weekly groceries', 'Sunday market'),
+              ('Store', 'SM', 'Puregold'),
+            ],
+            same: [('Date', '9 Nov 2026')],
+            canUseMine: true,
+          ),
+        ];
+
   int get files => backup == DemoBackup.noFiles ? 0 : 3;
 
   @override
@@ -329,6 +356,11 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
   Future<void> signOut() async => said('This device signs out here.');
   @override
   Future<void> send(String id) async => said('The change goes out here.');
+  @override
+  Future<void> keepTheirs(String id) async =>
+      said('Their copy stays, and yours is dropped here.');
+  @override
+  Future<void> useMine(String id) async => said('Yours goes over theirs here.');
 
   @override
   Future<List<Map<String, dynamic>>> devices() async {
@@ -425,6 +457,8 @@ class DemoProfile extends ChangeNotifier implements ProfileActions {
     filesListed: files,
     connected: true,
     thisProfile: true,
+    lists: 3,
+    listItems: 45,
   );
   @override
   Future<BackupNote?> lastBackup() async => switch (backup) {
@@ -469,9 +503,20 @@ class DemoStateBar extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       switch (tab) {
-        'Connection' => picker<ConnectionPhase>(demo.shown, [
-          for (final e in _phaseNames.entries) (e.key, e.value),
-        ], (v) => demo.set(() => demo.phase = v)),
+        'Connection' => picker<(ConnectionPhase, bool)>(
+          (demo.shown, demo.fellBack),
+          [
+            for (final e in _phaseNames.entries) ((e.key, false), e.value),
+            (
+              (ConnectionPhase.signingIn, true),
+              'Waiting for Google: the account list couldn’t open',
+            ),
+          ],
+          (v) => demo.set(() {
+            demo.phase = v.$1;
+            demo.fellBack = v.$2;
+          }),
+        ),
         'Devices' => picker<DemoDevices>(demo.device, [
           for (final d in DemoDevices.values) (d, d.label),
         ], (v) => demo.set(() => demo.device = v)),

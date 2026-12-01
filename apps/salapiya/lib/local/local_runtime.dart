@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../connected/connected_runtime.dart';
 
@@ -13,7 +14,11 @@ import 'local_finance_controller.dart';
 import 'finance_domain.dart';
 import 'local_profiles.dart';
 import 'local_store.dart';
+import '../life/groceries_source.dart' show LocalGroceries;
+import '../shared/group_tools.dart' show GroupTaskDues;
+import '../life/meals_source.dart' show MealsSource;
 import '../life/life_controller.dart';
+import '../profile/picture_data.dart';
 
 class LocalRuntime extends ChangeNotifier {
   LocalRuntime(this.profiles, this.settings);
@@ -49,9 +54,30 @@ class LocalRuntime extends ChangeNotifier {
     if (store != null) await activate(store);
   }
 
-  Future<void> create(String name, ThemeMode mode) async {
-    final store = await profiles.create(name, {'theme': mode.name});
+  /// [show] and [lifeTabs] are what the question after the name chose. With
+  /// them the profile starts with Getting started open.
+  Future<void> create(
+    String name,
+    ThemeMode mode, {
+    Set<String>? show,
+    Map<String, bool>? lifeTabs,
+  }) async {
+    final store = await profiles.create(name, {
+      'theme': mode.name,
+      'show': ?show?.join(','),
+      if (show != null) 'started': 'open',
+    });
     await activate(store);
+    if (lifeTabs == null) return;
+    // Life keeps its own tabs. If this doesn't save, the profile still
+    // opens, with every Life tab on.
+    try {
+      final life = session!.life as DurableLifeController;
+      await life.saveViewPreferences({
+        ...life.viewPreferences,
+        'tabs': lifeTabs,
+      });
+    } catch (_) {}
   }
 
   Future<void> activate(LocalStore store) async {
@@ -91,6 +117,45 @@ class LocalRuntime extends ChangeNotifier {
         'Local only · encrypted storage';
     session!.hideAmounts = preferences['hideAmounts'] == 'true';
     session!.sharedDefaultGroup = preferences['sharedDefaultGroup'];
+    session!.sharedSeenOnBehalf = {
+      for (final id in (preferences['sharedSeenOnBehalf'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
+    session!.sharedDismissed = {
+      for (final id in (preferences['sharedDismissed'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
+    // No saved choice (a profile from before What to show) stays null.
+    session!.show = preferences['show'] == null
+        ? null
+        : {
+            for (final t in preferences['show']!.split(','))
+              if (t.isNotEmpty) t,
+          };
+    session!.calendarOff = {
+      for (final t in (preferences['calendarOff'] ?? '').split(','))
+        if (t.isNotEmpty) t,
+    };
+    // The picture: a built-in id, `photo` with its row, or the initial.
+    final photo = preferences['picture'] == 'photo'
+        ? await store.photo()
+        : null;
+    session!.profile.picture = photo != null
+        ? PhotoPicture(photo)
+        : parseBuiltIn(preferences['picture']) ?? const InitialPicture();
+    session!.profile.sharePicture = preferences['pictureShare'] == 'true';
+    session!.groceryNext = preferences['groceryNext'];
+    session!.started = preferences['started'];
+    session!.startedSkip = preferences['startedSkip'] == 'true';
+    // Cook days remind under Meals (off until turned on); the source
+    // exists from the start only when Meals is chosen.
+    life.extraAgenda = (from, through) => [
+      ...?session?._meals?.agenda(from, through),
+      // My group tasks remind under Group tasks, off until turned on (0.8).
+      ...?session?._groupTasks?.agenda(from, through),
+    ];
+    if (session!.show?.contains('meals') ?? false) session!.meals;
+    if (!session!.local) session!.groupTasks;
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
@@ -112,6 +177,23 @@ class LocalRuntime extends ChangeNotifier {
       'textScale': '${settings.textScale}',
       'hideAmounts': '${s.hideAmounts}',
       'sharedDefaultGroup': ?s.sharedDefaultGroup,
+      'sharedSeenOnBehalf': ?(s.sharedSeenOnBehalf.isEmpty
+          ? null
+          : s.sharedSeenOnBehalf.join(',')),
+      'sharedDismissed': ?(s.sharedDismissed.isEmpty
+          ? null
+          : s.sharedDismissed.join(',')),
+      // What to show, Getting started and the Calendar's newer sources. A
+      // build from before 0.8 doesn't know these keys and drops them at its
+      // next save, so everything shows there.
+      'show': ?s.show?.join(','),
+      'calendarOff': ?(s.calendarOff.isEmpty ? null : s.calendarOff.join(',')),
+      'groceryNext': ?s.groceryNext,
+      'started': ?s.started,
+      if (s.startedSkip) 'startedSkip': 'true',
+      // The profile picture (0.8). 0.7 drops these at its next save.
+      'picture': ?s.profile.picture.preference,
+      if (s.profile.sharePicture) 'pictureShare': 'true',
     };
     final name = s.profile.name;
     _preferences = _preferences
@@ -136,9 +218,70 @@ class LocalRuntime extends ChangeNotifier {
     session!.profile.changed();
   }
 
+  /// Saves the profile picture: the photo in `profile_picture` (any other
+  /// choice deletes it), the choice in the preferences, then what my groups
+  /// see when I share it.
+  Future<void> setPicture(ProfilePicture picture) async {
+    final s = session!;
+    final store = s.localFinance.store;
+    await flushPreferences();
+    if (picture is PhotoPicture) {
+      await store.savePhoto(picture.png);
+    } else {
+      await store.clearPhoto();
+    }
+    final wasShared = s.profile.sharePicture;
+    s.profile.picture = picture;
+    // The initial is what members see anyway; nothing stays shared.
+    if (picture is InitialPicture) s.profile.sharePicture = false;
+    _persist();
+    await flushPreferences();
+    s.profile.changed();
+    if (wasShared) await sharePicture(explicit: picture is InitialPicture);
+  }
+
+  /// Show my picture in my groups. Off deletes the copy on the service.
+  Future<void> setSharePicture(bool on) async {
+    final s = session!;
+    s.profile.sharePicture = on && s.profile.picture is! InitialPicture;
+    _persist();
+    await flushPreferences();
+    s.profile.changed();
+    await sharePicture(explicit: !on);
+  }
+
+  // The copy my groups get, made once per photo.
+  Uint8List? _sharedFor;
+  String? _shared;
+
+  /// Queues what my groups should see, when this profile is connected and
+  /// it differs from what was sent. A failure here never stops anything
+  /// else: the next change or sync tries again.
+  Future<void> sharePicture({bool explicit = false}) async {
+    final s = session;
+    if (s == null || s.local) return;
+    try {
+      final p = s.profile.picture;
+      String? want;
+      if (s.profile.sharePicture) {
+        if (p is BuiltInPicture) want = p.id;
+        if (p is PhotoPicture) {
+          if (!identical(_sharedFor, p.png)) {
+            _shared = sharedValue(p, await sharedCopy(p.png));
+            _sharedFor = p.png;
+          }
+          want = _shared;
+        }
+      }
+      // The upload picks it up like any other waiting change.
+      await s.localFinance.store.queuePicture(want, explicit: explicit);
+    } catch (_) {}
+  }
+
   Future<void> close() async {
     await flushPreferences();
     await (session?.life as DurableLifeController?)?.close();
+    await session?.closeSources();
     await connected.close();
     await profiles.close();
   }
@@ -153,6 +296,7 @@ class LocalRuntime extends ChangeNotifier {
     await (session!.life as DurableLifeController).device
         ?.removeOwnedNotifications();
     await (session!.life as DurableLifeController).close();
+    await session!.closeSources();
     await profiles.removeLocal(expectedOwner);
     final previous = session;
     session = null;
@@ -186,6 +330,56 @@ class LocalSession extends PrototypeSession {
   bool accountDeleted = false;
   LocalFinancialController get localFinance =>
       finance as LocalFinancialController;
+
+  /// Groceries, on this profile's lists tables. Made the first time a
+  /// screen asks, and stopped with the session.
+  LocalGroceries get groceries =>
+      _groceries ??= LocalGroceries(localFinance.store)
+        ..addListener(_groceriesChanged);
+  LocalGroceries? _groceries;
+  bool _groceriesUsed = false;
+
+  /// Meals, on the same lists tables through Groceries' source. Made the
+  /// first time a screen asks, or at start when Meals is chosen, so cook
+  /// days can remind.
+  MealsSource get meals =>
+      _meals ??= MealsSource(groceries)..addListener(_mealsChanged);
+  MealsSource? _meals;
+  bool _mealsUsed = false;
+
+  /// My group tasks with a due date (0.8), for Life's Calendar and the Group
+  /// tasks reminder type. Made at start on a profile that syncs.
+  GroupTaskDues get groupTasks => _groupTasks ??= GroupTaskDues(
+    localFinance.store,
+    () => runtime.connected.binding?['remote_owner'] as String?,
+  )..addListener(_groupTasksChanged);
+  GroupTaskDues? _groupTasks;
+
+  void _groupTasksChanged() {
+    final life = this.life;
+    if (life is DurableLifeController) unawaited(life.device?.reconcile());
+    notifyListeners();
+  }
+
+  void _mealsChanged() {
+    // A cook day added or moved changes what reminds.
+    final life = this.life;
+    if (life is DurableLifeController) unawaited(life.device?.reconcile());
+    final used = _meals?.inUse ?? false;
+    if (used == _mealsUsed) return;
+    _mealsUsed = used;
+    notifyListeners();
+  }
+
+  /// Life's tab row follows whether Groceries holds something, so the
+  /// session says when that changes, not on every tick.
+  void _groceriesChanged() {
+    final used = _groceries?.inUse ?? false;
+    if (used == _groceriesUsed) return;
+    _groceriesUsed = used;
+    notifyListeners();
+  }
+
   @override
   bool get empty => finance.accounts.isEmpty;
   @override
@@ -221,9 +415,21 @@ class LocalSession extends PrototypeSession {
   bool get lifeOnlyReview =>
       runtime.connected.reviewCount == 0 &&
       runtime.connected.lifeReviewCount > 0;
+
+  /// Stops Groceries, Meals and group tasks reading before the database
+  /// closes, so a read they started isn't cut off (and lost) by the close.
+  Future<void> closeSources() async {
+    await _meals?.close();
+    await _groceries?.close();
+    await _groupTasks?.close();
+  }
+
   @override
   void dispose() {
     runtime.connected.removeListener(notifyListeners);
+    _meals?.dispose();
+    _groceries?.dispose();
+    _groupTasks?.dispose();
     super.dispose();
   }
 
@@ -231,6 +437,30 @@ class LocalSession extends PrototypeSession {
   void togglePrivacy() {
     super.togglePrivacy();
     localFinance.changed();
+    runtime._persist();
+  }
+
+  @override
+  void setStarted(String? value, {bool? skip}) {
+    super.setStarted(value, skip: skip);
+    runtime._persist();
+  }
+
+  @override
+  void setShow(Set<String> value) {
+    super.setShow(value);
+    runtime._persist();
+  }
+
+  @override
+  void setCalendarOff(Set<String> value) {
+    super.setCalendarOff(value);
+    runtime._persist();
+  }
+
+  @override
+  void setGroceryNext(String? id) {
+    super.setGroceryNext(id);
     runtime._persist();
   }
 

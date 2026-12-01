@@ -58,6 +58,8 @@ void main() {
         await checkScreen('greeting');
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
         await checkScreen('welcome');
+        // Continue with Google and Restore from backup are folded away.
+        await localOpenOtherWays(tester);
         // A build that can't connect has nowhere to go from this row.
         if (runtime.connected.configured) {
           await localTap(tester, find.text('Continue with Google'));
@@ -68,7 +70,7 @@ void main() {
         await localTap(tester, find.text('Restore from backup'));
         await checkScreen('restore');
         await back();
-        await localTap(tester, find.text('Start on this device'));
+        await localTap(tester, find.byKey(const ValueKey('welcome-local')));
         await tester.enterText(
           find.byType(TextField),
           'P6 synthetic release check',
@@ -77,8 +79,7 @@ void main() {
         expect(find.text('Discard your changes?'), findsOneWidget);
         await localTap(tester, find.text('Keep editing'));
         await checkScreen('profile-setup');
-        await localTap(tester, find.text('Create profile'));
-        await localWait(tester, () => runtime.session != null);
+        await localCreateProfile(tester, runtime);
         await checkScreen('overview-empty');
         await localTap(tester, find.byKey(const ValueKey('nav-money')));
         await localTap(tester, find.text('Add account'));
@@ -110,8 +111,10 @@ void main() {
         );
         for (final mode in [ThemeMode.light, ThemeMode.dark]) {
           settings.change(() => settings.themeMode = mode);
-          await localTap(tester, find.byKey(const ValueKey('nav-overview')));
-          await checkScreen('${mode.name}-overview');
+          // Android has no Overview since 0.8 (R11); History takes its slot.
+          final first = Platform.isAndroid ? 'history' : 'overview';
+          await localTap(tester, find.byKey(ValueKey('nav-$first')));
+          await checkScreen('${mode.name}-$first');
           await localTap(tester, find.byKey(const ValueKey('nav-money')));
           for (final tab in [
             'Accounts',

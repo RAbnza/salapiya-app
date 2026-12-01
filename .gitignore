@@ -48,3 +48,11 @@ next-env.d.ts
 # Local Android emulator state must never enter the repository.
 **/.android/
 **/*.avd/
+
+# Plan for the version after 0.8, not committed yet
+docs/UPDATE_NEXT_PLAN.md
+
+# Local working notes at the repo root, never committed
+docs-handoff.md
+docs-frontend-audit.md
+docs-form-help-audit.md

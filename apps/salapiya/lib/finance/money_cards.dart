@@ -7,6 +7,7 @@ import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'debt_cards.dart' show civilDay, civilMonth;
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// Money cards (Chat 8). Each card shows values it is given; the screens read
 /// the source and `money_data.dart` derives the rest.
@@ -44,6 +45,7 @@ class AccountsCard extends StatefulWidget {
     this.cards,
     this.onCards,
     this.corner,
+    this.after = const [],
   });
   final List<AccountRow> rows, archived;
   final BigInt total;
@@ -56,6 +58,10 @@ class AccountsCard extends StatefulWidget {
   final (BigInt, BigInt)? cards;
   final VoidCallback? onCards;
   final Widget? corner;
+
+  /// Rows at the card's end, under the totals: a phone's Needs your
+  /// attention, so it isn't a card between the headline and the list.
+  final List<Widget> after;
   @override
   State<AccountsCard> createState() => _AccountsCardState();
 }
@@ -115,33 +121,58 @@ class _AccountsCardState extends State<AccountsCard> {
                 ),
       ],
       money: [if (!hidden) change, balance],
+      // A phone's row is two lines: the name and balance, then the kind
+      // (the share and this month are on the account's page).
       narrow: KeyedSubtree(
         key: ValueKey('row-account-${a.account.id}'),
-        child: AdaptiveRow(
-          leading: accountIcon(a.account.kind),
-          title: a.account.name,
-          subtitle: detailLine([
-            ..._accountParts(a),
-            if (!hidden && share != null) percentLabel(share),
-            if (!hidden) 'This month $change',
-          ]),
-          trailing: MoneyAmount(balance),
-          onTap: () => widget.onOpen(a.account.id),
-        ),
+        child: isDesktop(context)
+            ? AdaptiveRow(
+                leading: accountIcon(a.account.kind),
+                title: a.account.name,
+                subtitle: detailLine([
+                  ..._accountParts(a),
+                  if (!hidden && share != null) percentLabel(share),
+                  if (!hidden) 'This month $change',
+                ]),
+                trailing: MoneyAmount(balance),
+                onTap: () => widget.onOpen(a.account.id),
+              )
+            : AdaptiveRow(
+                amountUp: true,
+                leading: accountIcon(a.account.kind),
+                title: a.account.name,
+                subtitle: _account(a),
+                trailing: MoneyAmount(balance),
+                onTap: () => widget.onOpen(a.account.id),
+              ),
       ),
     );
   }
 
-  Widget line(String label, String value, {String? caption, Key? key}) {
+  Widget line(
+    String label,
+    String value, {
+    String? caption,
+    Key? key,
+    IconData? icon,
+    bool opens = false,
+  }) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.sm,
-        vertical: Space.xs,
-      ),
-      child: LabelAmount(
+    final phone = !isDesktop(context);
+    final size = ListRow.leadingSize(context);
+    final figures = LayoutBuilder(
+      builder: (context, box) => LabelAmount(
+        // On a phone the amount stays beside the label while a readable
+        // label fits next to it at its real width.
+        stackBelow: !phone
+            ? rowBase
+            : box.maxWidth <
+                  moneyColumnWidth(context, [value]) +
+                      Space.md +
+                      titleBase * MediaQuery.textScalerOf(context).scale(1)
+            ? double.infinity
+            : 0,
         label: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -156,6 +187,39 @@ class _AccountsCardState extends State<AccountsCard> {
         amount: MoneyAmount(value),
       ),
     );
+    if (!phone) {
+      return Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.sm,
+          vertical: Space.xs,
+        ),
+        child: figures,
+      );
+    }
+    // A phone's totals line up with its rows: the label with the account
+    // names (an icon in the icons' column when it has one), the amount with
+    // the balances, and a chevron where the line opens something.
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(
+        horizontal: ListRow.horizontalPadding,
+        vertical: Space.sm,
+      ),
+      child: Row(
+        children: [
+          icon == null
+              ? SizedBox(width: size)
+              : Icon(icon, size: size, color: c.secondary),
+          const SizedBox(width: ListRow.leadingGap),
+          Expanded(child: figures),
+          const SizedBox(width: Space.sm),
+          opens
+              ? Icon(Icons.chevron_right, size: size, color: c.secondary)
+              : SizedBox(width: size),
+        ],
+      ),
+    );
   }
 
   @override
@@ -167,10 +231,30 @@ class _AccountsCardState extends State<AccountsCard> {
     final held = sumMinor(widget.archived.map((a) => a.balance));
     return OverviewCard(
       title: 'Where your money is',
+      info: () => showFormulas(
+        context,
+        title: 'Where your money is',
+        hidden: hidden,
+        unavailable: !widget.available,
+        lines: accountsFormulas(
+          amount,
+          active: [
+            for (final r in widget.rows)
+              (r.account.name, r.balance, r.basisPoints),
+          ],
+          archived: [for (final r in widget.archived) r.balance],
+          total: widget.total,
+          cards: widget.cards,
+        ),
+      ),
       caption: showing
           ? 'Archived accounts keep their history'
           : 'Balances today · largest first',
-      stackBelow: Space.xxxl * 10,
+      // A phone keeps Add account beside the title, unless the archived
+      // switch needs the room.
+      stackBelow: !isDesktop(context) && widget.archived.isEmpty
+          ? rowBase
+          : Space.xxxl * 10,
       corner: widget.corner,
       trailing: widget.available
           ? Wrap(
@@ -195,52 +279,69 @@ class _AccountsCardState extends State<AccountsCard> {
               ],
             )
           : null,
-      child: !widget.available
-          ? const NotAvailable('Balances show once your records are complete.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppTable(
-                  key: const ValueKey('accounts-table'),
-                  columns: [
-                    (label: 'Account', flex: 3, width: null),
-                    if (!hidden) (label: 'Share', flex: 2, width: null),
-                  ],
-                  moneyColumns: [if (!hidden) 'This month', 'Balance'],
-                  rows: [for (final a in rows) row(a)],
-                ),
-                Divider(height: 1, color: c.divider),
-                if (!showing) ...[
-                  if (held != BigInt.zero)
-                    line(
-                      'Archived accounts',
-                      amount(held),
-                      caption: 'Counted in Available money',
-                      key: const ValueKey('accounts-archived-line'),
-                    ),
-                  line(
-                    'Available money',
-                    amount(widget.total),
-                    key: const ValueKey('accounts-total'),
+      child: SwipeChoices<bool>(
+        choices: widget.archived.isEmpty ? [showing] : const [false, true],
+        selected: showing,
+        onSelected: (v) => setState(() => archived = v),
+        child: !widget.available
+            ? const NotAvailable(
+                'Balances show once your records are complete.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppTable(
+                    key: const ValueKey('accounts-table'),
+                    columns: [
+                      (label: 'Account', flex: 3, width: null),
+                      if (!hidden) (label: 'Share', flex: 2, width: null),
+                    ],
+                    moneyColumns: [if (!hidden) 'This month', 'Balance'],
+                    rows: [for (final a in rows) row(a)],
                   ),
-                  if (widget.cards case (final debt, final credit)?)
-                    Semantics(
-                      button: true,
-                      child: Pressable(
-                        key: const ValueKey('accounts-card-debt'),
-                        onTap: widget.onCards,
-                        child: line(
-                          'Card debt',
-                          amount(debt),
-                          caption: credit > BigInt.zero
-                              ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
-                              : 'Not counted in Available money',
+                  Divider(height: 1, color: c.divider),
+                  if (!showing) ...[
+                    if (held != BigInt.zero)
+                      line(
+                        'Archived accounts',
+                        amount(held),
+                        caption: 'Counted in Available money',
+                        key: const ValueKey('accounts-archived-line'),
+                      ),
+                    line(
+                      'Available money',
+                      amount(widget.total),
+                      key: const ValueKey('accounts-total'),
+                    ),
+                    // A phone has Card debt as its own card under this one: it
+                    // isn't where my money is (24 November).
+                    if (widget.cards case (final debt, final credit)?
+                        when isDesktop(context)) ...[
+                      Semantics(
+                        button: true,
+                        child: Pressable(
+                          key: const ValueKey('accounts-card-debt'),
+                          onTap: widget.onCards,
+                          child: line(
+                            'Credit debt',
+                            amount(debt),
+                            caption: credit > BigInt.zero
+                                ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
+                                : 'Not counted in Available money',
+                            icon: Icons.credit_card_outlined,
+                            opens: widget.onCards != null,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
+                  ],
+                  if (widget.after.isNotEmpty) ...[
+                    Divider(height: 1, color: c.divider),
+                    ListGroup(leading: true, children: widget.after),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }
@@ -251,29 +352,33 @@ class AttentionCard extends StatelessWidget {
   const AttentionCard({super.key, required this.tasks, required this.onOpen});
   final List<MoneyTask> tasks;
   final ValueChanged<MoneyTask> onOpen;
+
+  /// Its rows, which a phone puts at the end of Where your money is.
+  static List<Widget> rows(
+    List<MoneyTask> tasks,
+    ValueChanged<MoneyTask> onOpen,
+  ) => [
+    for (final t in tasks)
+      AdaptiveRow(
+        key: ValueKey('attention-${t.need.name}-${t.id}'),
+        leading: switch (t.need) {
+          MoneyNeed.belowZero => Icons.error_outline,
+          MoneyNeed.balanceCheck => Icons.fact_check_outlined,
+          MoneyNeed.drafts => Icons.drafts_outlined,
+        },
+        title: t.title,
+        subtitle: t.subtitle,
+        onTap: () => onOpen(t),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) => OverviewCard(
     title: 'Needs your attention',
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListGroup(
-          leading: true,
-          children: [
-            for (final t in tasks)
-              AdaptiveRow(
-                key: ValueKey('attention-${t.need.name}-${t.id}'),
-                leading: switch (t.need) {
-                  MoneyNeed.belowZero => Icons.error_outline,
-                  MoneyNeed.balanceCheck => Icons.fact_check_outlined,
-                  MoneyNeed.drafts => Icons.drafts_outlined,
-                },
-                title: t.title,
-                subtitle: t.subtitle,
-                onTap: () => onOpen(t),
-              ),
-          ],
-        ),
+        ListGroup(leading: true, children: rows(tasks, onOpen)),
         const ListEnd(key: ValueKey('attention-end')),
       ],
     ),
@@ -303,10 +408,15 @@ class BalanceCard extends StatefulWidget {
     required this.empty,
     this.lead,
     this.stats = const [],
+    this.formulas,
     this.accent = false,
   });
   final String title, caption;
   final List<(String, BigInt)> days, months;
+
+  /// How it's worked out, for a card whose [stats] replace the chart's own
+  /// figures; without them the change, high and low explain themselves.
+  final List<FormulaLine>? formulas;
   final Amount amount;
   final bool available, hidden;
 
@@ -345,10 +455,24 @@ class _BalanceCardState extends State<BalanceCard> {
         : date.endsWith(monthEnd(date).substring(8))
         ? civilMonth(date)
         : 'Today';
+    final lines =
+        widget.formulas ??
+        (widget.stats.isEmpty
+            ? balanceChartFormulas(amount, values: values, period: view.label)
+            : null);
     return OverviewCard(
       title: widget.title,
       caption: widget.caption,
       accent: widget.accent,
+      info: lines == null || (widget.available && widget.empty)
+          ? null
+          : () => showFormulas(
+              context,
+              title: widget.title,
+              hidden: widget.hidden,
+              unavailable: !widget.available,
+              lines: lines,
+            ),
       centered: true,
       stackBelow: periodBase,
       trailing: widget.available && !widget.hidden && !widget.empty
@@ -360,72 +484,85 @@ class _BalanceCardState extends State<BalanceCard> {
               onSelected: (v) => setState(() => view = v),
             )
           : null,
-      child: !widget.available
-          ? const NotAvailable('Charts show once your records are complete.')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.lead != null) ...[
-                  widget.lead!,
-                  const SizedBox(height: Space.md),
-                ],
-                if (widget.hidden)
-                  const AmountsHidden()
-                else if (widget.empty)
-                  const EmptyState(
-                    icon: Icons.show_chart,
-                    title: 'Nothing to chart yet',
-                    message: 'Shows after your first activity.',
-                  )
-                else ...[
-                  OverviewLineChart(
-                    lines: [
-                      (
-                        values: values,
-                        color: c.chartSeries.first,
-                        dashed: false,
-                        fill: true,
-                      ),
-                    ],
-                    label: (i) => i % (daily ? 7 : 3) == 0 && i < points.length
-                        ? label(points[i].$1)
-                        : null,
-                    tooltip: (_, i) =>
-                        '${label(points[i].$1)}\n${amount(points[i].$2)}',
-                    semanticsLabel:
-                        '${widget.title}, ${view.label}. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}, lowest ${amount(low)}.',
-                  ),
-                  const SizedBox(height: Space.md),
-                  StatStrip(
-                    stats: widget.stats.isNotEmpty
-                        ? widget.stats
-                        : [
-                            (
-                              label: 'Highest',
-                              value: amount(high),
-                              detail: null,
-                            ),
-                            (label: 'Lowest', value: amount(low), detail: null),
-                            (
-                              label: 'Change',
-                              value: signedAmount(
-                                change,
-                                amount,
-                                hidden: false,
+      child: SwipeChoices<BalanceView>(
+        choices: widget.available && !widget.hidden && !widget.empty
+            ? BalanceView.values
+            : [view],
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: !widget.available
+            ? const NotAvailable('Charts show once your records are complete.')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.lead != null) ...[
+                    widget.lead!,
+                    const SizedBox(height: Space.md),
+                  ],
+                  if (widget.hidden)
+                    const AmountsHidden()
+                  else if (widget.empty)
+                    const EmptyState(
+                      icon: Icons.show_chart,
+                      title: 'Nothing to chart yet',
+                      message: 'Shows after your first activity.',
+                    )
+                  else ...[
+                    OverviewLineChart(
+                      lines: [
+                        (
+                          values: values,
+                          color: c.chartSeries.first,
+                          dashed: false,
+                          fill: true,
+                        ),
+                      ],
+                      label: (i) =>
+                          i % (daily ? 7 : 3) == 0 && i < points.length
+                          ? label(points[i].$1)
+                          : null,
+                      tooltip: (_, i) =>
+                          '${label(points[i].$1)}\n${amount(points[i].$2)}',
+                      semanticsLabel:
+                          '${widget.title}, ${view.label}. From ${amount(values.first)} to ${amount(values.last)}. Highest ${amount(high)}, lowest ${amount(low)}.',
+                    ),
+                    const SizedBox(height: Space.md),
+                    StatStrip(
+                      stats: widget.stats.isNotEmpty
+                          ? widget.stats
+                          : [
+                              (
+                                label: 'Highest',
+                                value: amount(high),
+                                detail: null,
                               ),
-                              detail: view.label,
-                            ),
-                          ],
-                  ),
-                  const SizedBox(height: Space.lg),
-                  ChartValues(
-                    rows: [
-                      for (final p in points) (civilLabel(p.$1), amount(p.$2)),
-                    ],
-                  ),
+                              (
+                                label: 'Lowest',
+                                value: amount(low),
+                                detail: null,
+                              ),
+                              (
+                                label: 'Change',
+                                value: signedAmount(
+                                  change,
+                                  amount,
+                                  hidden: false,
+                                ),
+                                detail: view.label,
+                              ),
+                            ],
+                    ),
+                    const SizedBox(height: Space.lg),
+                    ChartValues(
+                      rows: [
+                        for (final p in points)
+                          (civilLabel(p.$1), amount(p.$2)),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 }
@@ -452,7 +589,35 @@ String _states(MoneyRow r) => [
   if (r.waiting) 'Waiting to sync',
 ].join(' · ');
 
-/// One row of a dated list.
+/// A money row's ⋯ (0.8, S1): Log again and Open, on what can be logged
+/// again. Null for the rest, which keep the space empty.
+RowMenu? logAgainMenu(MoneySource source, LocalRevision record) {
+  final again = source.actions.logAgain;
+  if (again == null ||
+      !source.complete ||
+      logAgainAction(source.snapshot, record) == null) {
+    return null;
+  }
+  return RowMenu(
+    key: ValueKey('log-again-menu-${record.id}'),
+    items: [
+      MenuItemButton(
+        key: ValueKey('log-again-${record.id}'),
+        leadingIcon: const Icon(Icons.replay),
+        onPressed: () => again(record),
+        child: const Text('Log again'),
+      ),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.open_in_new),
+        onPressed: () => source.actions.openRecord(record.id),
+        child: const Text('Open'),
+      ),
+    ],
+  );
+}
+
+/// One row of a dated list. With [menus], each row has a ⋯ slot at its end:
+/// [menu], or the same space empty.
 AppTableRow activityRow(
   BuildContext context,
   MoneyRow r, {
@@ -460,6 +625,8 @@ AppTableRow activityRow(
   required bool hidden,
   required ValueChanged<String> onOpen,
   String? account,
+  bool menus = false,
+  Widget? menu,
 }) {
   final c = CraftTheme.of(context);
   final text = Theme.of(context).textTheme;
@@ -504,20 +671,24 @@ AppTableRow activityRow(
       Text(kind, style: muted),
     ],
     money: [shown],
-    narrow: KeyedSubtree(
-      key: ValueKey('row-${r.id}'),
-      child: AdaptiveRow(
-        leading: moneyIcon(r),
-        title: r.title,
-        subtitle: [
-          if (where.isNotEmpty) where,
-          kind,
-          if (states.isNotEmpty) states,
-        ].join(' · '),
-        trailing: MoneyAmount(shown),
-        onTap: () => onOpen(r.id),
-      ),
-    ),
+    action: menus ? menu : null,
+    narrow: () {
+      final row = KeyedSubtree(
+        key: ValueKey('row-${r.id}'),
+        child: AdaptiveRow(
+          leading: moneyIcon(r),
+          title: r.title,
+          subtitle: [
+            if (where.isNotEmpty) where,
+            kind,
+            if (states.isNotEmpty) states,
+          ].join(' · '),
+          trailing: MoneyAmount(shown),
+          onTap: () => onOpen(r.id),
+        ),
+      );
+      return menus ? RowWithMenu(row: row, menu: menu) : row;
+    }(),
   );
 }
 
@@ -536,10 +707,18 @@ class ActivityListCard extends StatefulWidget {
     this.corner,
     this.account,
     this.pageSize = 50,
+    this.menu,
+    this.info,
   });
   final String title;
   final String? caption;
   final List<MoneyRow> rows;
+
+  /// How it's worked out: the figures above the list.
+  final VoidCallback? info;
+
+  /// Each row's ⋯ (Log again); null keeps the rows without one.
+  final Widget? Function(MoneyRow row)? menu;
   final String today;
   final Amount amount;
   final bool hidden;
@@ -625,6 +804,8 @@ class _ActivityListCardState extends State<ActivityListCard> {
           hidden: widget.hidden,
           onOpen: widget.onOpen,
           account: account,
+          menus: widget.menu != null,
+          menu: widget.menu?.call(r),
         ),
       );
     }
@@ -632,6 +813,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
       title: widget.title,
       caption: widget.caption,
       corner: widget.corner,
+      info: rows.isEmpty ? null : widget.info,
       child: rows.isEmpty
           ? widget.empty
           : Column(
@@ -647,6 +829,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
                     (label: 'Category', flex: 2, width: null),
                   ],
                   moneyColumns: const ['Amount'],
+                  actionSlot: widget.menu == null ? null : RowMenu.slot,
                   rows: entries,
                 ),
                 if (rows.length > shown) ...[
@@ -769,105 +952,6 @@ class _RecordListCardState extends State<RecordListCard> {
                   const ListEnd(key: ValueKey('record-list-end')),
               ],
             ),
-    );
-  }
-}
-
-/// Every record of some kinds and its earlier versions, newest first. Keeps
-/// records no list shows, such as a match, within reach.
-class RecordHistoryPage extends StatefulWidget {
-  const RecordHistoryPage({
-    super.key,
-    required this.source,
-    required this.title,
-    required this.empty,
-    required this.types,
-  });
-  final MoneySource source;
-  final String title, empty;
-  final Set<String> types;
-  @override
-  State<RecordHistoryPage> createState() => _RecordHistoryPageState();
-}
-
-class _RecordHistoryPageState extends State<RecordHistoryPage> {
-  int shown = 25;
-
-  @override
-  Widget build(BuildContext context) {
-    final source = widget.source;
-    final s = source.snapshot;
-    final text = Theme.of(context).textTheme;
-    final records = s.revisions.reversed
-        .where((r) => widget.types.contains(financeType(r)))
-        .toList();
-    final current = s.current.map((r) => r.id).toSet();
-    return SectionPage(
-      title: widget.title,
-      caption: 'Earlier versions stay here',
-      child: SurfaceCard(
-        child: records.isEmpty
-            ? EmptyState(
-                icon: Icons.history,
-                title: 'No history yet',
-                message: widget.empty,
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTable(
-                    key: const ValueKey('history-table'),
-                    dense: true,
-                    columns: const [
-                      (label: 'Date', flex: 0, width: dateColumn),
-                      (label: 'Record', flex: 3, width: null),
-                      (label: 'Type', flex: 2, width: null),
-                    ],
-                    moneyColumns: const ['Amount'],
-                    rows: [
-                      for (final r in records.take(shown))
-                        AppTableRow(
-                          id: 'history-${r.id}',
-                          spoken: [
-                            civilDay(r.date),
-                            recordTitle(r),
-                            moneyLabel(r),
-                          ].join(', '),
-                          onTap: () => source.actions.openRecord(r.id),
-                          cells: [
-                            Text(civilDay(r.date), style: text.bodyMedium),
-                            Text(recordTitle(r), style: text.bodyMedium),
-                            Text(
-                              current.contains(r.id)
-                                  ? moneyLabel(r)
-                                  : '${moneyLabel(r)} · Earlier version',
-                              style: text.bodySmall,
-                            ),
-                          ],
-                          money: [source.amount(r.amount)],
-                          narrow: AdaptiveRow(
-                            title: recordTitle(r),
-                            subtitle: [
-                              civilDay(r.date),
-                              moneyLabel(r),
-                            ].join(' · '),
-                            trailing: MoneyAmount(source.amount(r.amount)),
-                            onTap: () => source.actions.openRecord(r.id),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (records.length > shown) ...[
-                    const SizedBox(height: Space.sm),
-                    ShowMore(
-                      left: records.length - shown,
-                      onPressed: () => setState(() => shown += 25),
-                    ),
-                  ] else
-                    const ListEnd(key: ValueKey('history-end')),
-                ],
-              ),
-      ),
     );
   }
 }

@@ -737,7 +737,7 @@ void main() {
       expect(can.blocked, contains('Reverse that first'));
     });
 
-    test('a Shared-linked record is changed in Shared Expenses', () {
+    test('a Shared-linked record is changed in Groups', () {
       final revision = LocalRevision(
         id: 'shared',
         actionId: 'shared',

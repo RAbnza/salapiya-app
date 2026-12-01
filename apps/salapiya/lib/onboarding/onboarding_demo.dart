@@ -26,10 +26,12 @@ enum DemoFirstRun {
   resumed('Welcome: a sign-in that carried over a restart'),
   partWay('Welcome: a first run or restore that stopped part-way'),
   setup('Local setup'),
+  setupQuestion('Local setup: what to keep track of'),
   setupResume('Local setup: a first try stopped part-way'),
   opening('Opening'),
   googleReady('Google: what happens next'),
   googleWaiting('Google: waiting for the browser'),
+  googleFellBack('Google: the account list couldn’t open (Android)'),
   googleChosenNew('Google: account chosen, no profile yet'),
   googleChosenFound('Google: account chosen, a profile found'),
   googleBrowser('Google: the browser didn’t open'),
@@ -98,6 +100,10 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
     DemoFirstRun.noGoogle => const ConnectionFacts(configured: false),
     DemoFirstRun.resumed ||
     DemoFirstRun.googleWaiting => const ConnectionFacts(signingIn: true),
+    DemoFirstRun.googleFellBack => const ConnectionFacts(
+      signingIn: true,
+      signInOutcome: 'picker_unavailable_browser_opened',
+    ),
     DemoFirstRun.googleChosenNew => const ConnectionFacts(
       signedIn: true,
       email: 'amihan@example.com',
@@ -157,7 +163,11 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
   }
 
   @override
-  Future<void> create(String name, ThemeMode theme) async {}
+  Future<void> create(
+    String name,
+    ThemeMode theme,
+    StartChoices choices,
+  ) async {}
   @override
   Future<void> resume() async {}
   @override
@@ -203,6 +213,8 @@ class DemoOnboarding extends ChangeNotifier implements OnboardingActions {
         thisProfile: false,
         email: connected ? 'amihan@example.com' : null,
         toCheck: connected ? 6 : 0,
+        lists: older ? null : 3,
+        listItems: older ? null : 45,
       ),
       alreadyHere: state == DemoFirstRun.restoreHere,
     );
@@ -273,6 +285,7 @@ class _FirstRunPreviewState extends State<FirstRunPreview> {
         DemoFirstRun.greeting => GreetingPage(actions: demo, onStart: home),
         _ when state.isSetup => ProfileSetupPage(
           actions: demo,
+          question: state == DemoFirstRun.setupQuestion,
           onDone: () {
             home();
             demo.said('No profile was created.');

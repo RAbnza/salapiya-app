@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
 import 'package:salapiya/connected/financial_contract.dart';
+import 'package:salapiya/finance/money_data.dart' show periodHeading;
 import 'package:salapiya/finance/planning_data.dart';
 import 'package:salapiya/local/finance_domain.dart';
 
@@ -595,4 +596,169 @@ void main() {
       expect(book.s.balance(bank, through: today), php(1000));
     });
   });
+
+  group('repeating budgets', () {
+    test('one row for the period it is in, with that period’s spending', () {
+      final book = Book();
+      final bank = book.account('Bank', '50000.00');
+      final id = book.post('budgetSeries', repeating('Food', '2026-08-31'));
+      book.expense(bank, '300.00', '2026-10-14');
+      book.expense(bank, '200.00', '2026-10-15');
+      final (applies, row) = budgetRows(book.s, today).single;
+      expect(applies, BudgetWhen.current);
+      expect(row.repeats, isTrue);
+      expect(row.budget.actionId, id);
+      expect((row.start, row.endExclusive), ('2026-10-15', '2026-10-31'));
+      expect(row.spent, php(200));
+      expect(
+        progressPeriodLabel(row),
+        periodHeading('2026-10-15', '2026-10-30'),
+      );
+      expect(activeBudgets(book.s, today).single.start, '2026-10-15');
+      expect(
+        budgetRepeatLabel(row.period!.terms),
+        'Twice a month, on the 15th and the last day',
+      );
+      expect(
+        budgetRepeatLabel(row.period!.terms, short: true),
+        'twice a month',
+      );
+    });
+
+    test('past periods stand alone, newest first: nothing rolls over', () {
+      final book = Book();
+      final bank = book.account('Bank', '50000.00');
+      final id = book.post('budgetSeries', repeating('Food', '2026-08-31'));
+      book.expense(bank, '1200.00', '2026-10-02');
+      book.expense(bank, '400.00', '2026-09-20');
+      final past = pastBudgetPeriods(book.s, id, today);
+      expect(past.map((p) => p.start), [
+        '2026-09-30',
+        '2026-09-15',
+        '2026-08-31',
+      ]);
+      expect(past[0].over, php(200));
+      expect(past[1].remaining, php(600));
+      // 200 over last period and 600 left before it: this one still has its
+      // whole 1,000.
+      final now = budgetRows(book.s, today).single.$2;
+      expect(now.limit, php(1000));
+      expect(now.remaining, php(1000));
+    });
+
+    test(
+      'before it starts it shows its first period; once stopped, its last',
+      () {
+        final book = Book();
+        book.post(
+          'budgetSeries',
+          repeating('Later', '2026-11-01', repeat: 'monthly', day: '1'),
+        );
+        book.post(
+          'budgetSeries',
+          repeating(
+            'Stopped',
+            '2026-08-01',
+            category: 'transport',
+            repeat: 'monthly',
+            day: '1',
+            end: '2026-09-30',
+          ),
+        );
+        final rows = budgetRows(book.s, today);
+        expect(rows.map((r) => (r.$2.budget.title, r.$1, r.$2.start)), [
+          ('Later', BudgetWhen.later, '2026-11-01'),
+          ('Stopped', BudgetWhen.past, '2026-09-01'),
+        ]);
+        expect(activeBudgets(book.s, today), isEmpty);
+      },
+    );
+
+    test('an archived one leaves the active budgets', () {
+      final book = Book();
+      book.post(
+        'budgetSeries',
+        repeating('Food', '2026-08-31', status: 'archived'),
+      );
+      expect(budgetRows(book.s, today).single.$1, BudgetWhen.archived);
+      expect(activeBudgets(book.s, today), isEmpty);
+    });
+
+    test(
+      'a different period from a monthly budget can’t be added up with it',
+      () {
+        final book = Book();
+        book.budget(category: 'transport');
+        book.post('budgetSeries', repeating('Food', '2026-08-31'));
+        expect(sameBudgetTerms(activeBudgets(book.s, today)), isFalse);
+        final same = Book();
+        same.budget(category: 'transport');
+        same.post(
+          'budgetSeries',
+          repeating('Food', '2026-08-01', repeat: 'monthly', day: '1'),
+        );
+        expect(sameBudgetTerms(activeBudgets(same.s, today)), isTrue);
+      },
+    );
+
+    test('labels for each pattern', () {
+      LocalRevision terms(Map<String, String> v) => LocalRevision(
+        id: 'x',
+        actionId: 'x',
+        kind: 'adjustment',
+        change: 'create',
+        date: today,
+        title: 'x',
+        amount: BigInt.zero,
+        values: v,
+        postings: const [],
+        number: 1,
+      );
+      expect(
+        budgetRepeatLabel(terms({'repeat': 'monthly', 'day': '31'})),
+        'Every month, on the last day',
+      );
+      expect(
+        budgetRepeatLabel(terms({'repeat': 'monthly', 'day': '22'})),
+        'Every month, on the 22nd',
+      );
+      expect(
+        budgetRepeatLabel(terms({'repeat': 'weekly', 'weekday': '5'})),
+        'Every week, from Friday',
+      );
+      expect(
+        budgetRepeatLabel(terms({'repeat': 'everyDays', 'days': '14'})),
+        'Every 14 days',
+      );
+    });
+  });
 }
+
+Map<String, String> repeating(
+  String name,
+  String start, {
+  String amount = '1000.00',
+  String category = 'food',
+  String repeat = 'twiceMonthly',
+  String day = '',
+  String dayA = '15',
+  String dayB = '31',
+  String end = '',
+  String status = 'active',
+}) => {
+  'date': '2026-10-15',
+  'name': name,
+  'amount': amount,
+  'category': 'category-$category',
+  'basis': 'net',
+  'status': status,
+  'start': start,
+  'from': start,
+  'repeat': repeat,
+  'day': day,
+  'dayA': repeat == 'twiceMonthly' ? dayA : '',
+  'dayB': repeat == 'twiceMonthly' ? dayB : '',
+  'weekday': '',
+  'days': '',
+  'end': end,
+};

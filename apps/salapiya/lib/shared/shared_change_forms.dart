@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
+import 'join_codes.dart';
 import 'shared_bill_form.dart' show lostResponseMessage, lostResponseTitle;
 import 'shared_data.dart';
 import 'shared_domain.dart';
@@ -85,10 +86,19 @@ class _ChangeForm extends StatefulWidget {
 }
 
 class _TextAnswer {
-  const _TextAnswer(this.label, this.check, {this.helper, this.fieldKey});
+  const _TextAnswer(
+    this.label,
+    this.check, {
+    this.helper,
+    this.fieldKey,
+    this.initial = '',
+  });
   final String label;
   final String? helper;
   final String? fieldKey;
+
+  /// What the field starts with, such as the name being changed.
+  final String initial;
 
   /// What's wrong with [value], or null when it's fine.
   final String? Function(String value) check;
@@ -104,7 +114,8 @@ class _Answers {
 class _ChangeFormState extends State<_ChangeForm> {
   /// Made when the form opens. A refusal is the only thing that replaces it.
   String command = newLocalId();
-  final reason = TextEditingController(), text = TextEditingController();
+  final reason = TextEditingController();
+  late final text = TextEditingController(text: widget.text?.initial);
   String? person;
   String? reasonError, textError, personError, problem;
   bool lost = false, stale = false;
@@ -265,7 +276,7 @@ Future<bool> _open(
   return done == true;
 }
 
-/// Add a person: someone with no account, who the owner answers for.
+/// Add a person: someone with no account, who an admin answers for.
 Future<bool> showAddPerson(BuildContext context, SharedHub hub, SharedGroup g) {
   // One id for this person, so a lost answer can't add them twice.
   final participant = newLocalId();
@@ -333,6 +344,207 @@ Future<void> showInvite(
   if (sent && context.mounted) {
     await _showCode(context, '${g.id}.$token', hub.source().demo);
   }
+}
+
+/// Invite someone (16.6, R18): a code and a link that let anyone signed in
+/// join at once, for 7 days. The code is made here and shown once; the
+/// group's document and the server keep only who made it and its hash.
+/// The code stays the same for the whole form, so a lost answer sends the
+/// same one again.
+///
+/// With [person] (16.6 review), the code is for someone who isn't
+/// registered: whoever joins with it takes their place at once, and an admin
+/// can undo it for 7 days. It works once.
+Future<void> showMakeCode(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g, {
+  String? person,
+}) async {
+  final code = newJoinCode();
+  final name = person == null ? null : g.personName(person);
+  final made = await _open(
+    context,
+    title: name == null ? 'Invite someone' : 'Invite $name with a code',
+    action: 'Make invite code',
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'code',
+      effects: name == null
+          ? const _Effects(
+              changes: 'You get a code and a link. Anyone signed in who has them joins this group at once, as a member, for 7 days.',
+              stays: 'You or another admin can turn it off any time, and remove anyone, as today. Their own money stays private.',
+            )
+          : _Effects(
+              changes:
+                  'You get a code and a link that work once, for 7 days. Whoever joins with them takes $name’s place at once: their bills, balance and history. Send it only to $name.',
+              stays:
+                  'You or another admin see their Google email, and can undo it for 7 days. Payments you confirmed for $name stay marked that way.',
+            ),
+      values: (_) => {'hash': joinCodeHash(code), 'participant': ?person},
+    ),
+  );
+  if (made && context.mounted) {
+    await showCodeSheet(context, code, demo: hub.source().demo, forName: name);
+  }
+}
+
+/// The invite code sheet: the code large, the link under it, Copy code and
+/// Copy link. It shows once: the app keeps only the code's hash.
+Future<void> showCodeSheet(
+  BuildContext context,
+  String code, {
+  bool demo = false,
+  String? forName,
+}) async {
+  final link = joinLink(code);
+  await showAdaptiveModal<void>(
+    context,
+    title: forName == null
+        ? 'Share this code'
+        : 'Share this code with $forName',
+    body: Builder(
+      builder: (context) {
+        final c = CraftTheme.of(context);
+        final text = Theme.of(context).textTheme;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              label: 'Invite code ${code.split('').join(' ')}',
+              excludeSemantics: true,
+              child: Center(
+                child: SelectableText(
+                  spacedJoinCode(code),
+                  key: const ValueKey('join-code'),
+                  style: text.displaySmall?.copyWith(color: c.text),
+                ),
+              ),
+            ),
+            const SizedBox(height: Space.sm),
+            Center(
+              child: SelectableText(
+                link,
+                key: const ValueKey('join-link'),
+                textAlign: TextAlign.center,
+                style: text.bodySmall?.copyWith(color: c.secondary),
+              ),
+            ),
+            const SizedBox(height: Space.md),
+            Text(
+              demo
+                  ? 'This is the demo, so this code won’t work.'
+                  : forName != null
+                  ? 'Works once, for 7 days. Whoever uses it takes $forName’s place. It won’t show again: make another any time.'
+                  : 'Lasts 7 days. Anyone signed in who has it joins at once. It won’t show again: make another any time.',
+              style: text.bodyMedium,
+            ),
+            const SizedBox(height: Space.md),
+            AppButton.secondary(
+              'Copy link',
+              key: const ValueKey('join-copy-link'),
+              icon: Icons.link,
+              expand: true,
+              onPressed: () => Clipboard.setData(ClipboardData(text: link)),
+            ),
+          ],
+        );
+      },
+    ),
+    primary: ModalAction<void>(
+      'Copy code',
+      onPressed: () async {
+        await Clipboard.setData(ClipboardData(text: code));
+        return false;
+      },
+    ),
+    secondary: const ModalAction.cancel(label: 'Done'),
+  );
+}
+
+/// Turn off an invite code: it stops letting anyone in, at once.
+Future<bool> showTurnOffCode(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g,
+  OpenCode code,
+) => _open(
+  context,
+  title: 'Turn off this code?',
+  action: 'Turn off code',
+  destructive: true,
+  form: (key) => _ChangeForm(
+    key: key,
+    hub: hub,
+    group: g,
+    op: 'codeoff',
+    effects: const _Effects(
+      changes: 'The code and its link stop working at once.',
+      stays: 'Everyone who joined with it, and every record. You can make a new one.',
+    ),
+    values: (_) => {'code': code.id},
+  ),
+);
+
+/// That's them (16.6 review): an admin says the right person took the place,
+/// and the undo goes.
+Future<bool> showPlaceOk(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g,
+  PlaceClaim claim,
+) {
+  final place = g.personName(claim.person);
+  return _open(
+    context,
+    title: 'Is this $place?',
+    action: 'That’s them',
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'claimok',
+      effects: _Effects(
+        changes: 'The place stays theirs, and Undo goes.',
+        stays:
+            'Everything $place had. An admin can still remove them from the group, as anyone.',
+      ),
+      values: (_) => {'claim': claim.id},
+    ),
+  );
+}
+
+/// Undo a taken place (16.6 review): it goes back to someone who isn't
+/// registered, and the account loses the group.
+Future<bool> showUndoPlace(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g,
+  PlaceClaim claim,
+) {
+  final place = g.personName(claim.person);
+  return _open(
+    context,
+    title: 'Undo taking $place’s place?',
+    action: 'Undo',
+    destructive: true,
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'unclaim',
+      effects: _Effects(
+        changes:
+            '$place is someone who isn’t registered again, and that account no longer sees this group.',
+        stays:
+            'Every bill and payment on $place, including any they added. What they already saw can’t be taken back.',
+      ),
+      values: (_) => {'claim': claim.id},
+    ),
+  );
 }
 
 /// The code, once. The app keeps only its hash.
@@ -403,7 +615,8 @@ String _balance(SharedGroup g, String person, SharedHub hub) {
       : 'They still owe ${amount(-b.position)}.';
 }
 
-/// Leave the group. The owner can't: the tab says so and doesn't offer this.
+/// Leave the group. The main admin can't: the tab says so and doesn't offer
+/// this.
 Future<bool> showLeave(
   BuildContext context,
   SharedHub hub,
@@ -472,7 +685,7 @@ Future<bool> showRemove(
   );
 }
 
-/// Make someone else the owner. Without [person] it asks who.
+/// Make someone else the main admin. Without [person] it asks who.
 Future<bool> showTransfer(
   BuildContext context,
   SharedHub hub,
@@ -481,25 +694,94 @@ Future<bool> showTransfer(
 }) => _open(
   context,
   title: person == null
-      ? 'Make someone else the owner'
-      : 'Make ${g.personName(person)} the owner?',
-  action: 'Make owner',
+      ? 'Make someone else the main admin'
+      : 'Make ${g.personName(person)} the main admin?',
+  action: 'Make main admin',
   form: (key) => _ChangeForm(
     key: key,
     hub: hub,
     group: g,
     op: 'transfer',
     people: person == null ? ownerCandidates(g) : null,
-    peopleLabel: 'New owner',
+    peopleLabel: 'New main admin',
     effects: const _Effects(
-      changes: 'They add people, send invitations and archive the group. You become a member, and only they can make you the owner again.',
-      stays: 'Every bill, payment and balance.',
+      changes: 'They make admins, remove people and archive the group. You become a member, and only they can make you an admin or the main admin again.',
+      stays: 'Every bill, payment and balance. The other admins stay admins.',
     ),
     reason: true,
-    reasonLabel: 'Why you’re changing the owner',
+    reasonLabel: 'Why you’re changing the main admin',
     values: (a) => {'reason': a.reason, 'participant': person ?? a.person},
   ),
 );
+
+/// Make someone an admin, or stop them being one. Without [person] it asks
+/// who. The server takes no reason for this.
+Future<bool> showRole(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g, {
+  required bool admin,
+  String? person,
+}) {
+  final name = person == null ? null : g.personName(person);
+  return _open(
+    context,
+    title: admin
+        ? (name == null ? 'Make someone an admin' : 'Make $name an admin?')
+        : 'Remove $name as an admin?',
+    action: admin ? 'Make admin' : 'Remove admin',
+    destructive: !admin,
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'role',
+      people: person == null ? adminCandidates(g) : null,
+      peopleLabel: 'Who',
+      effects: _Effects(
+        changes: admin
+            ? 'They can invite and add people, rename the group and people who aren’t registered, and confirm a payment for the person who received it.'
+            : '${name ?? 'They'} can’t do what only admins do. They stay in the group as a member.',
+        stays: 'Every bill, payment and balance. Payments they confirmed for someone stay marked that way.',
+      ),
+      values: (a) => {'participant': person ?? a.person, 'admin': admin},
+    ),
+  );
+}
+
+/// Rename the group, or [person] when they aren't registered. The earlier
+/// name stays in the history.
+Future<bool> showRename(
+  BuildContext context,
+  SharedHub hub,
+  SharedGroup g, {
+  String? person,
+}) {
+  final was = person == null ? g.name : g.personName(person);
+  return _open(
+    context,
+    title: person == null ? 'Rename this group' : 'Rename $was',
+    action: 'Rename',
+    form: (key) => _ChangeForm(
+      key: key,
+      hub: hub,
+      group: g,
+      op: 'rename',
+      text: _TextAnswer(
+        'Name',
+        (v) => v.isEmpty
+            ? 'Enter a name.'
+            : v == was
+            ? 'That’s already the name.'
+            : null,
+        helper: 'Everyone in the group sees the new name. History keeps the old one.',
+        fieldKey: 'rename-name',
+        initial: was,
+      ),
+      values: (a) => {'name': a.text, 'participant': ?person},
+    ),
+  );
+}
 
 /// Archive a group, or restore it. The action follows from where it stands,
 /// so this can't send the state the group is already in.

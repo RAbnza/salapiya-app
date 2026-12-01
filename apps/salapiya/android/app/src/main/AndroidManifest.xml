@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Updates (0.8): hand a checked APK to Android's installer, which still asks me. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -37,12 +39,31 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Launcher shortcuts (0.8): Log expense, Groceries, Add task. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dev.salapiya.p0" android:host="auth" android:path="/callback" />
+            </intent-filter>
+            <!-- Invite links (0.8, 16.6): the app's own link, which the web
+                 page's button opens, works on every phone. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="salapiya" android:host="join" />
+            </intent-filter>
+            <!-- The web link opens the app directly once
+                 https://rabnza.github.io/.well-known/assetlinks.json lists this
+                 app's signing keys; until then it opens the page. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="rabnza.github.io" android:pathPrefix="/salapiya-app/join" />
             </intent-filter>
         </activity>
         <provider

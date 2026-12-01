@@ -8,6 +8,7 @@ import '../finance/bounded_file_read.dart';
 import '../local/finance_domain.dart';
 import '../local/local_profiles.dart';
 import '../local/local_runtime.dart';
+import '../local/local_store.dart' show ListsStore;
 import '../p0/portable_recovery.dart';
 import 'profile_data.dart';
 
@@ -27,6 +28,10 @@ abstract interface class ProfileActions {
   Future<void> setPaused(bool paused);
   Future<void> signOut();
   Future<void> send(String id);
+
+  /// A refused list change: drop mine, or put mine over theirs.
+  Future<void> keepTheirs(String id);
+  Future<void> useMine(String id);
   Future<List<Map<String, dynamic>>> devices();
   Future<void> revoke(DeviceRow device);
 
@@ -125,6 +130,8 @@ class LocalProfileActions implements ProfileActions {
       sharedReview: c.sharedReviewCount,
       lifeWaiting: c.lifePendingCount,
       lifeReview: c.lifeReviewCount,
+      listsWaiting: c.listPendingCount,
+      listsReview: c.listReviewCount,
     );
   }
 
@@ -156,6 +163,18 @@ class LocalProfileActions implements ProfileActions {
   Future<void> signOut() => c.signOut();
   @override
   Future<void> send(String id) => c.resumeMissing(id);
+  @override
+  Future<void> keepTheirs(String id) async {
+    await session.localFinance.store.keepTheirs(id);
+    await c.refresh();
+  }
+
+  @override
+  Future<void> useMine(String id) async {
+    await session.localFinance.store.useMine(id);
+    await c.refresh();
+  }
+
   @override
   Future<List<Map<String, dynamic>>> devices() => c.authorizedDevices();
   @override

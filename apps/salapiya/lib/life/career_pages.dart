@@ -518,15 +518,25 @@ class _LifeApplicationPageState extends State<LifeApplicationPage>
                       (history, 12, 12),
                     ]
                   : null,
-              stacked: [
-                standing,
-                steps,
-                about,
-                documents,
-                ?job,
-                reminder,
-                history,
-              ],
+              // A phone folds About into Details, last (F16, picked 24
+              // November); a narrow Windows window keeps its order.
+              stacked: isDesktop(context)
+                  ? [standing, steps, about, documents, ?job, reminder, history]
+                  : [
+                      standing,
+                      steps,
+                      documents,
+                      ?job,
+                      reminder,
+                      history,
+                      FoldCard(
+                        key: const ValueKey('life-application-details'),
+                        icon: Icons.info_outline,
+                        title: 'Details',
+                        summary: detailLine([r.company, ?r.stage]),
+                        children: [about],
+                      ),
+                    ],
             ),
           ],
         ),

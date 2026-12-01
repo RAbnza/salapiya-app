@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/overview_data.dart' show budgetPeriodOn;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/features/finance/contracts/financial_models.dart';
@@ -120,7 +121,7 @@ void main() {
     await localTap(tester, submit());
     expect(find.textContaining('Step 2 of 2'), findsOneWidget);
     await localTap(tester, submit());
-    expect(find.text('Saved securely on this device.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
   }
 
   String? errorOn(WidgetTester tester, String key) {
@@ -478,6 +479,10 @@ void main() {
         expect(r.values['endExclusive'], '2026-11-01');
         expect(r.values.containsKey('lastDay'), isFalse);
         expect(r.values['basis'], 'net');
+        // A budget that doesn't repeat stores nothing about repeating.
+        expect(r.values.containsKey('repeat'), isFalse);
+        expect(r.values.containsKey('dayA'), isFalse);
+        expect(r.values.containsKey('end'), isFalse);
       } finally {
         await close(tester);
       }
@@ -624,7 +629,7 @@ void main() {
         await localTap(tester, submit());
         expect(find.textContaining('next 90 days'), findsOneWidget);
         await localTap(tester, submit());
-        expect(find.text('Dates added'), findsOneWidget);
+        expect(find.textContaining('Dates added'), findsOneWidget);
         final dates = saved('recurrenceGenerate');
         expect(dates.values['rule'], saved('recurrence').id);
         expect(dates.values['from'], civilToday());
@@ -645,7 +650,7 @@ void main() {
         await enter(tester, 'start', '2199-12-15');
         await localTap(tester, submit());
         await localTap(tester, submit());
-        expect(find.text('Dates not added'), findsOneWidget);
+        expect(find.textContaining('Dates not added'), findsOneWidget);
         expect(find.textContaining('Add to Upcoming'), findsOneWidget);
         expect(saved('recurrence').title, 'Far away');
         expect(
@@ -742,6 +747,388 @@ void main() {
         expect(r.values['state'], 'skipped');
         expect(r.values['due'], '2026-10-20');
         expect(r.values['logicalDate'], '2026-10-20');
+      } finally {
+        await close(tester);
+      }
+    });
+  });
+
+  group('Repeating budgets', () {
+    Map<String, String> series({String category = 'food'}) => {
+      'name': 'Food allowance',
+      'date': '2026-02-01',
+      'amount': '4500.00',
+      'category': 'category-$category',
+      'basis': 'net',
+      'status': 'active',
+      'start': '2026-01-31',
+      'from': '2026-01-31',
+      'repeat': 'twiceMonthly',
+      'day': '',
+      'dayA': '15',
+      'dayB': '31',
+      'weekday': '',
+      'days': '',
+      'end': '',
+    };
+
+    testWidgets(
+      'Repeats swaps Last day for the pattern’s fields and saves one repeating budget',
+      (tester) async {
+        await open(tester);
+        try {
+          await form(tester, 'budget');
+          expect(pickerOf(tester, 'repeat').value, '');
+          expect(field('lastDay'), findsOneWidget);
+          expect(picker('dayA'), findsNothing);
+          expect(field('end'), findsNothing);
+          await enter(tester, 'name', 'Food allowance');
+          await pick(tester, 'category', 'category-food');
+          await enter(tester, 'amount', '4500.00');
+          await pick(tester, 'repeat', 'twiceMonthly');
+          expect(field('lastDay'), findsNothing);
+          expect(pickerOf(tester, 'dayA').value, '15');
+          expect(pickerOf(tester, 'dayB').value, '31');
+          expect(picker('day'), findsNothing);
+          expect(picker('weekday'), findsNothing);
+          expect(field('end'), findsOneWidget);
+          await enter(tester, 'start', '2026-11-16');
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('native-first-period')),
+              matching: find.textContaining('First period: 16'),
+            ),
+            findsOneWidget,
+          );
+          await save(tester);
+          final r = saved('budgetSeries');
+          expect(r.values['repeat'], 'twiceMonthly');
+          expect((r.values['dayA'], r.values['dayB']), ('15', '31'));
+          expect(
+            (r.values['day'], r.values['weekday'], r.values['days']),
+            ('', '', ''),
+          );
+          expect(r.values['from'], '2026-11-16');
+          expect(r.values['end'], '');
+          expect(r.values.containsKey('endExclusive'), isFalse);
+          expect(r.values.containsKey('lastDay'), isFalse);
+          expect(
+            budgetPeriods(
+              c.snapshot,
+              r.actionId,
+              '2026-12-01',
+            ).map((p) => (p.start, p.endExclusive)),
+            [('2026-11-16', '2026-11-30'), ('2026-11-30', '2026-12-15')],
+          );
+        } finally {
+          await close(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'a one-off budget inside a repeating one is refused on First day, naming it',
+      (tester) async {
+        await open(tester);
+        try {
+          await book(tester, 'budgetSeries', series());
+          await form(tester, 'budget');
+          await enter(tester, 'name', 'Food in March');
+          await pick(tester, 'category', 'category-food');
+          await enter(tester, 'amount', '100.00');
+          await enter(tester, 'start', '2027-03-01');
+          await enter(tester, 'lastDay', '2027-03-31');
+          await localTap(tester, submit());
+          expect(errorOn(tester, 'start'), contains('Food allowance'));
+          expect(errorOn(tester, 'start'), contains('repeating budget'));
+        } finally {
+          await close(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'an edit asks Starting when, and a new pattern starts with the next period',
+      (tester) async {
+        await open(tester);
+        try {
+          final id = await book(tester, 'budgetSeries', series());
+          final now = budgetPeriodOn(c.snapshot, id, civilToday())!;
+          await form(
+            tester,
+            'financeCorrection',
+            replacing: c.snapshot.revision(id),
+          );
+          // This period first, then the next.
+          expect(pickerOf(tester, 'from').value, now.start);
+          expect(pickerOf(tester, 'from').options.map((o) => o.value), [
+            now.start,
+            now.endExclusive,
+          ]);
+          expect(field('start'), findsNothing);
+          await pick(tester, 'repeat', 'weekly');
+          expect(pickerOf(tester, 'weekday').value, '1');
+          expect(pickerOf(tester, 'from').options.map((o) => o.value), [
+            now.endExclusive,
+          ]);
+          await enter(tester, 'reason', 'Paid weekly now');
+          await save(tester);
+          final r = saved('budgetSeries');
+          expect(r.number, 2);
+          expect(r.values['from'], now.endExclusive);
+          expect(r.values['repeat'], 'weekly');
+          expect((r.values['dayA'], r.values['dayB']), ('', ''));
+          // The period it's in keeps the old pattern.
+          expect(
+            budgetPeriodOn(c.snapshot, id, civilToday())!.endExclusive,
+            now.endExclusive,
+          );
+        } finally {
+          await close(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'a new limit can start with this period, and earlier ones keep theirs',
+      (tester) async {
+        await open(tester);
+        try {
+          final id = await book(tester, 'budgetSeries', series());
+          final now = budgetPeriodOn(c.snapshot, id, civilToday())!;
+          await form(
+            tester,
+            'financeCorrection',
+            replacing: c.snapshot.revision(id),
+          );
+          await enter(tester, 'amount', '5000.00');
+          await enter(tester, 'reason', 'Prices went up');
+          await save(tester);
+          final periods = budgetPeriods(c.snapshot, id, civilToday());
+          expect(periods.last.start, now.start);
+          expect(periods.last.limit, BigInt.from(500000));
+          expect(periods[periods.length - 2].limit, BigInt.from(450000));
+        } finally {
+          await close(tester);
+        }
+      },
+    );
+
+    testWidgets('Change only this period saves that period’s own limit', (
+      tester,
+    ) async {
+      await open(tester);
+      try {
+        final id = await book(tester, 'budgetSeries', series());
+        final now = budgetPeriodOn(c.snapshot, id, civilToday())!;
+        await form(
+          tester,
+          'budgetPeriod',
+          initial: {
+            'series': id,
+            'periodStart': now.start,
+            'amount': '4500.00',
+          },
+        );
+        expect(find.text('Change only this period'), findsWidgets);
+        await enter(tester, 'amount', '6000.00');
+        await localTap(tester, submit());
+        // It needs a reason.
+        expect(errorOn(tester, 'reason'), isNotNull);
+        await enter(tester, 'reason', 'Birthday dinner');
+        await save(tester);
+        final r = saved('budgetPeriod');
+        expect(r.values['series'], id);
+        expect(r.values['periodStart'], now.start);
+        expect(r.title, startsWith('Food allowance · '));
+        final again = budgetPeriodOn(c.snapshot, id, civilToday())!;
+        expect(again.limit, BigInt.from(600000));
+        expect(again.terms.amount, BigInt.from(450000));
+      } finally {
+        await close(tester);
+      }
+    });
+
+    testWidgets('Stop repeating ends it with the current period', (
+      tester,
+    ) async {
+      await open(tester);
+      try {
+        final id = await book(tester, 'budgetSeries', series());
+        final now = budgetPeriodOn(c.snapshot, id, civilToday())!;
+        final last = DateTime.parse(now.endExclusive)
+            .subtract(const Duration(days: 1))
+            .toIso8601String()
+            .substring(0, 10);
+        await form(
+          tester,
+          'financeCorrection',
+          replacing: c.snapshot.revision(id),
+          overrides: {'end': last},
+        );
+        await enter(tester, 'reason', 'Done with it');
+        await save(tester);
+        final r = saved('budgetSeries');
+        expect(r.values['end'], last);
+        // Nothing about the periods changed, so the version's start stays.
+        expect(r.values['from'], '2026-01-31');
+        expect(
+          budgetPeriods(c.snapshot, id, '2099-01-01').last.endExclusive,
+          now.endExclusive,
+        );
+      } finally {
+        await close(tester);
+      }
+    });
+  });
+
+  group('Edit details', () {
+    Future<String> debt(WidgetTester tester) => book(tester, 'debtImport', {
+      'debtComponentContract': '1',
+      'name': 'Home Credit loan',
+      'date': '2026-02-01',
+      'lender': 'Home Credit',
+      'debtType': 'personal_loan',
+      'amount': '1000.00',
+      'outstandingPrincipal': '800.00',
+    });
+
+    testWidgets(
+      'a debt with a payment: only its labels, was and now on Review, and the new name everywhere',
+      (tester) async {
+        await open(tester);
+        try {
+          final id = await debt(tester);
+          await book(tester, 'debtPayment', {
+            'debtComponentContract': '1',
+            'name': 'First payment',
+            'date': '2026-03-01',
+            'debt': id,
+            'account': bank,
+            'amount': '200.00',
+            'reduction': '200.00',
+            'interest': '0.00',
+            'fee': '0.00',
+            'externalFee': '0.00',
+            'clearing': '0.00',
+            'certainty': 'confirmed_total',
+            'unapplied': '200.00',
+          });
+          await form(
+            tester,
+            'recordDetails',
+            initial: detailsInitial(c.snapshot, 'debt', id),
+          );
+          // The labels and a reason, and nothing about money or dates.
+          expect(field('name'), findsOneWidget);
+          expect(field('lender'), findsOneWidget);
+          expect(pickerOf(tester, 'debtType').value, 'personal_loan');
+          expect(field('notes'), findsOneWidget);
+          expect(field('reason'), findsOneWidget);
+          expect(field('amount'), findsNothing);
+          expect(field('date'), findsNothing);
+          expect(field('reference'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('native-details-help')),
+            findsOneWidget,
+          );
+          // Nothing changed yet.
+          await localTap(tester, submit());
+          expect(find.textContaining('Nothing changed'), findsOneWidget);
+          await enter(tester, 'name', 'HC phone loan');
+          await pick(tester, 'debtType', 'installment_loan');
+          await localTap(tester, submit());
+          expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+          expect(find.text('Home Credit loan → HC phone loan'), findsOneWidget);
+          expect(find.text('Personal loan → Installment loan'), findsOneWidget);
+          await localTap(tester, submit());
+          expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
+          // Screens read the new labels; the record underneath is as it was.
+          expect(c.snapshot.revision(id).title, 'HC phone loan');
+          expect(
+            c.snapshot.revision(id).values['debtType'],
+            'installment_loan',
+          );
+          expect(c.snapshot.stored.revision(id).title, 'Home Credit loan');
+          expect(c.snapshot.revision(id).amount, BigInt.from(100000));
+          final change = saved('recordDetails');
+          expect(change.values.keys.toSet(), {
+            'date',
+            'recordKind',
+            'record',
+            'version',
+            'name',
+            'lender',
+            'debtType',
+            'notes',
+            'financeType',
+            'financeContract',
+          });
+          // The next edit starts from this one.
+          expect(detailsInitial(c.snapshot, 'debt', id)['version'], '1');
+          expect(
+            detailsInitial(c.snapshot, 'debt', id)['name'],
+            'HC phone loan',
+          );
+        } finally {
+          await close(tester);
+        }
+      },
+    );
+
+    testWidgets('a category name another one has is refused on its field', (
+      tester,
+    ) async {
+      await open(tester);
+      try {
+        await form(
+          tester,
+          'recordDetails',
+          initial: detailsInitial(c.snapshot, 'category', 'category-food'),
+        );
+        expect(field('name'), findsOneWidget);
+        expect(field('notes'), findsNothing);
+        await enter(tester, 'name', 'transport');
+        await localTap(tester, submit());
+        expect(errorOn(tester, 'name'), contains('already have a category'));
+        await enter(tester, 'name', 'Food and drinks');
+        await enter(tester, 'reason', 'Clearer');
+        await save(tester);
+        expect(
+          c.snapshot.category('category-food', 'expense').name,
+          'Food and drinks',
+        );
+        expect(saved('recordDetails').values['reason'], 'Clearer');
+      } finally {
+        await close(tester);
+      }
+    });
+
+    testWidgets('an account and a card keep their own labels', (tester) async {
+      await open(tester);
+      try {
+        await form(
+          tester,
+          'recordDetails',
+          initial: detailsInitial(c.snapshot, 'account', bank),
+        );
+        expect(field('institution'), findsOneWidget);
+        expect(field('lender'), findsNothing);
+        await enter(tester, 'name', 'Everyday bank');
+        await save(tester);
+        expect(c.snapshot.account(bank).name, 'Everyday bank');
+        final id = await card(tester);
+        // A fresh form: the first one's fields belong to the account.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await form(
+          tester,
+          'recordDetails',
+          initial: detailsInitial(c.snapshot, 'card', id),
+        );
+        expect(field('issuer'), findsOneWidget);
+        await enter(tester, 'name', 'Points card');
+        await save(tester);
+        expect(c.snapshot.revision(id).title, 'Points card');
       } finally {
         await close(tester);
       }

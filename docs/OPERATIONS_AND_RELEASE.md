@@ -129,6 +129,15 @@ Before updating, save an encrypted archive, keep its recovery secret separately,
 and retain original attached documents and the previous package. Verify downloaded
 or copied package hashes with `Get-FileHash -Algorithm SHA256` on Windows.
 
+**In-app updates (from 0.8).** When the bell or Help › About says a newer
+version is available, Install downloads it and checks it against my signed
+manifest ([update key](#update-signing-key-and-release-manifest-08)). On Windows,
+Install and restart starts setup silently and Salapiya opens again on the same
+profile. On Android, the system installer asks me to confirm; the first time,
+Android asks me to allow installs from Salapiya under Install unknown apps. The
+steps below still work for installing by hand. 0.7.0 has no updater, so the
+step from 0.7.0 to 0.8.0 is the last one done by hand.
+
 #### Windows
 
 1. Use the unsigned x64 setup EXE above on the target Windows 11 x64 installation.
@@ -168,7 +177,7 @@ reset scripts or test-account deletion against real user records.
 
 ### Existing backup and recovery
 
-In **Profile → Backup & recovery**, generate a recovery secret, save it separately,
+In **Settings › Backup & Recovery**, generate a recovery secret, save it separately,
 confirm it is stored safely, and choose **Save encrypted backup**. Keep protected
 copies after meaningful changes and before updates. The accepted retention policy
 is seven recent generations plus four weekly generations in two independent
@@ -206,7 +215,10 @@ and the detailed fail-closed security reconciliation procedure remain in the
 - Permanent sole-owner identity loss has no automatic or privileged takeover path.
   Same-identity recovery and already-authorized ownership transfer remain available.
 - Original attachments stay local, encrypted and unscanned; metadata synchronization
-  and financial archives do not transfer original bytes.
+  and financial archives do not transfer original bytes. Since 0.8 (R14) group
+  pictures and PDFs are my exception: they go to a private bucket only the group's
+  members read, without a scanner, and every PDF says "Not scanned"
+  ([PRODUCT_AND_FEATURES §12.1](PRODUCT_AND_FEATURES.md#121-attachments)).
 - Recorded engineering support is my Windows 11 x64 build 26200 host and
   Android 17/API 37 x86_64 emulators. APK ARMv7/ARM64 packaging and minAPI 24 are
   compatibility configuration, not physical-device certification. Device evaluation
@@ -217,9 +229,15 @@ and the detailed fail-closed security reconciliation procedure remain in the
   exhaustion, installed release performance and complete provider recovery were
   not run again. Historical partial/not-run results stay as they were recorded. Existing
   financial/authentication/sync/device evaluation is accepted as sufficient for this release.
+- In-app updates (0.8, R7) read GitHub Releases, so the repository stays public;
+  a device that can't reach GitHub keeps working and updates by hand. The
+  Windows setup stays unsigned; one the app downloads carries no browser mark,
+  so SmartScreen usually doesn't ask. An update on the emulator isn't a
+  physical-phone check, and a Windows setup cut off midway relies on Inno's
+  rollback, which keeps the old install.
 
 These are accepted operating limitations and optional future work. Public stores,
-friends/general-audience distribution, custom updater, arbitrary tracker builder,
+friends/general-audience distribution, arbitrary tracker builder,
 external calendar synchronization and cloud attachment transfer/scanning remain
 outside the completed private-release scope.
 
@@ -268,6 +286,39 @@ release, infrastructure deployment, service purchase or record migration occurs.
 maintenance/product decisions and do not reopen this approved full release.
 
 ## Salapiya release history
+
+### 0.8.0+20 — December 2026
+
+The first release with the in-app updater (R7), tagged `salapiya-v0.8.0`. It's
+the 0.8 update: Shared Expenses became Groups, with admins, invite codes and
+links, and a group's own tools (lists, tasks, plans that can be paid over time,
+notes, and polls and questions); Money gained repeating budgets, Edit details,
+and Credit & Installments (pay-later accounts, purchases over months, a month's
+payment, the monthly report and Change months); Debts gained one-payment debts;
+Life gained Groceries and Meals; History came to both platforms, and Android
+dropped the Overview and opens on Money. First steps, What to show (a
+groups-only setup too), profile and group pictures, Log again, logging
+suggestions, Quick split, launcher shortcuts, "How it's worked out" on every
+worked-out figure, and Google's own sign-in dialog on Android came with it. The
+rules are R1–R3, R5–R9 and R11–R20; R4 and R10 moved to the next version with
+Notifications and App lock. The plan, with every milestone's "As built", is
+archived as [the 0.8 update plan](archive/UPDATE_0.8_PLAN.md).
+
+**Updating from 0.7.0 is by hand,** because 0.7.0 has no updater: install the
+0.8.0 setup or APK over it, the same way as before. From 0.8.0 on, the app
+offers newer releases itself. Save a backup first: once 0.8 opens a profile,
+its local schema is 9, and 0.7 can't open it again
+([DATABASE](DATABASE.md#profile-picture-local-schema-9-and-shared-pictures)).
+The hosted migrations were all applied before the release, the last two on
+30 November and 1 December 2026; 0.7.0 keeps syncing until a profile holds a
+record only 0.8 makes.
+
+The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
+`Salapiya-0.8.0-windows-x64-setup.exe` (unsigned), `Salapiya-0.8.0-android.apk`
+and `Salapiya-0.8.0-android-arm64.apk` (signed with the existing release key,
+versionCode `20`), `SHA256SUMS.txt`, and `salapiya-release.json` with its `.sig`,
+signed with my update key. Build 20 is above 0.7.0's 9 and the updater's test
+builds (10 and 11).
 
 ### 0.7.0+9 — 3 November 2026
 
@@ -355,6 +406,30 @@ The normal app validates the paired Supabase project and PowerSync instance:
 `SALAPIYA_EXPECTED_SYNC_INSTANCE`, both different from development, with matching HTTPS
 URLs. Unknown or mixed environments fail closed for connection; local use remains available.
 
+#### Google sign-in on Android (0.8)
+
+Android opens Google's account list over the app; Windows and the browser fallback keep
+`dev.salapiya.p0://auth/callback`. Setup, once per signing key:
+
+1. Read each key's SHA-1 (PowerShell; neither prints a password):
+   - debug: `keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android | Select-String SHA1`
+     (`android` is the public default of every debug keystore; on my machine the keystore
+     is in `$env:ANDROID_USER_HOME`, `E:\Softwares\Dev\Android\Home\debug.keystore`, and
+     `keytool` is in Android Studio's `jbr\bin`);
+   - release: `keytool -list -v -keystore "$env:SALAPIYA_KEYSTORE" -alias "$env:SALAPIYA_KEY_ALIAS" | Select-String SHA1`
+     (it asks for the store password).
+2. Google Cloud: an Android OAuth client for `dev.salapiya.salapiya` per SHA-1 (release and
+   debug), and the consent screen's app name set to Salapiya.
+3. Supabase › Auth › Google › Client IDs: the web client ID first, then the Android ones,
+   comma-separated. Leave **Skip nonce check** off.
+4. Set `SALAPIYA_GOOGLE_WEB_CLIENT_ID` to the web client ID (a public value) and run
+   `node prepare-p2.mjs`, which writes it into `p2-public-defines.json`. A build without it
+   signs in through the browser.
+
+A SHA-1 that isn't registered doesn't give a clear error: Google's dialog closes at once
+("Sign-in cancelled") or sign-in goes straight to the browser. A debug build logs the kind
+of failure, and nothing else, under the `SalapiyaGoogle` tag.
+
 No separate pilot has been provisioned. The final release uses the existing
 accepted development-labelled pair; do not change its environment
 identity or bypass the pairing guards. Never run destructive fixtures/reset or
@@ -419,6 +494,20 @@ synthetic-profile installed upgrades, failure/interruption, cold activation and 
 are not newly certified; their remaining evidence gaps are accepted for this release.
 The final local staging run installed/compared all 49 payload files, upgraded to 0.6.1+8,
 rejected a downgrade, uninstalled and verified protected profile/key bytes unchanged.
+Since 0.8 it takes `-BaselineVersion` and `-CandidateVersion` (for the updater's
+test builds, 0.7.80+10 and 0.7.81+11) instead of assuming 0.6.0+7 and 0.6.1+8.
+`-CheckRelaunch` runs the candidate with `/RELAUNCH`, as the app does, checks
+that setup opened the installed app, and closes it; it needs an account with no
+Salapiya profile. The script still refuses an account where Salapiya is
+installed, so I run it in the spare Windows account. `salapiya.iss` has the
+`[Run]` entry for `/RELAUNCH`, and `CloseApplications=yes` stays as the backstop
+if the app hasn't closed yet.
+Since 16.6 `salapiya.iss` also registers `salapiya:` for the current user (invite
+links, [below](#invite-links-the-link-page-and-opening-the-app-08)), removed on
+uninstall like `dev.salapiya.p0`. Since Releasing 0.8, `test-windows-installer.ps1`
+backs that key up and puts it back the same way, and checks that the candidate's
+registration targets the installed app. The updater's test builds predate invite
+links, so it checks `salapiya:` only when the candidate registered it.
 
 ### Android signing and updates
 
@@ -456,6 +545,140 @@ IDs/payloads; a fresh temporary Android user also activated the build-7 archive 
 separate OS keystore and re-exported matching records. These local-only archive results do
 not certify nonempty connected pending/accepted receipts or interrupted updates.
 
+### Update signing key and release manifest (0.8)
+
+Since 0.8 (R7) the app checks GitHub Releases and installs only what a manifest signed with my update key lists. The key is Ed25519 and separate from the Android keystore.
+
+**Where it lives.** `E:\My Files\Personal Projects\IMPORTANT_FILES\salapiya-update-key\`, outside every repository:
+
+- `salapiya-update-private.pem`: PKCS8, encrypted (AES-256-CBC) with a passphrase that's only in my password manager;
+- `salapiya-update-public.pem`: the public half. The app carries its raw 32 bytes in `apps/salapiya/lib/app/update_key.dart`.
+
+The key I made on 26 November 2026 has the fingerprint (SHA-256 of the raw public key) `3b91b7296c50b687150b88f3ae1e7dc85eecc5396d49783ed08697b8e32f8b7b`.
+
+**How it was made.** `node scripts/salapiya/new-update-key.mjs`, once, in a local PowerShell console with no transcript. It uses Node's built-in Ed25519, refuses a folder inside a git work tree, never writes over a key that's there, asks for the passphrase twice at a hidden prompt (a `*` per character, console only, never argv, environment, a file or a log), checks the new pair signs and verifies, and prints only the public key. `secret-prompt.mjs` and `update-key.mjs` are its helpers.
+
+**Backing it up.** The passphrase in my password manager; an offline copy of the whole `salapiya-update-key` folder kept apart from it. Either alone can't sign.
+
+**Release conventions.**
+
+- Tag `salapiya-vX.Y.Z`; the build number always goes up.
+- Assets: `Salapiya-X.Y.Z-android.apk`, `Salapiya-X.Y.Z-android-arm64.apk`, `Salapiya-X.Y.Z-windows-x64-setup.exe`, `SHA256SUMS.txt`, `salapiya-release.json` and `salapiya-release.json.sig`.
+- The two APKs have the same versionCode: `sign-android-interactive.ps1` builds the universal one, then `--target-platform android-arm64`, and checks both signatures (and both versionCodes when `aapt2` is in the build-tools). Not `--split-per-abi`, which gives each ABI its own versionCode.
+- A release isn't marked latest until every asset is uploaded. Drafts and pre-releases are never offered: the app asks `releases/latest`.
+
+**The manifest.** `salapiya-release.json`, signed as its exact bytes:
+
+```json
+{
+  "schema": 1,
+  "app": "dev.salapiya.salapiya",
+  "tag": "salapiya-v0.8.1",
+  "version": "0.8.1",
+  "build": 21,
+  "published": "2026-12-01T00:00:00Z",
+  "notes": "Plain text, shown as it is.",
+  "assets": [
+    {"name": "Salapiya-0.8.1-android.apk", "platform": "android", "abi": "universal", "size": 0, "sha256": "…"},
+    {"name": "Salapiya-0.8.1-android-arm64.apk", "platform": "android", "abi": "arm64-v8a", "size": 0, "sha256": "…"},
+    {"name": "Salapiya-0.8.1-windows-x64-setup.exe", "platform": "windows", "abi": "x64", "size": 0, "sha256": "…"}
+  ]
+}
+```
+
+`salapiya-release.json.sig` is the 64-byte signature, base64, on one line. The app shows nothing for a release whose signature doesn't verify with its key, whose `tag` isn't the release's own, whose build isn't above the running one, or that has no file for the device, or whose file is missing from the release or listed there at another size. It installs nothing whose size and SHA-256 don't match the manifest.
+
+**Signing a release.** After the Windows setup and both APKs are built and named in one folder, with the notes in a text file:
+
+```powershell
+node scripts/salapiya/sign-release.mjs --version 0.8.1 --build 21 --notes <notes.txt> --assets <folder>
+```
+
+It hashes and sizes the files it finds, writes the manifest, asks for the passphrase the same hidden way, signs, verifies, and writes `salapiya-release.json`, `.sig` and `SHA256SUMS.txt` into the folder. It refuses a key that isn't the one in `update_key.dart`. Then upload every file in the folder and mark the release latest last.
+
+**If I lose the key** (or the passphrase), the app can't verify a new release. I make a new pair, put its public key into the app, and publish that release with a manifest signed by the new key; every device installs that one release by hand, the old way. From then on the new key signs. **If the key leaks**, the same, and the old public key is never put back.
+
+**Updater test builds.** They prove the updater against a real GitHub pre-release and never go over my real installs:
+
+- versions below 0.8.0's: 0.7.80+10 and 0.7.81+11, through `--build-name`, `--build-number` and `--dart-define=SALAPIYA_VERSION_OVERRIDE=…`;
+- `--dart-define=SALAPIYA_UPDATE_FEED=<the pre-release's releases/tags API URL>`. About then says "Test updates from …". A build that doesn't name it never contains the branch;
+- Windows: `package-windows.ps1 -Test -TestVersion 0.7.80 -TestBuild 10`, which names the output `…-TEST-…`; without `-Test` it refuses a build that reads a test feed. Installed only in a spare Windows account;
+- Android: debug-signed APKs, installed only on the `Medium_Phone_API_37.0` emulator;
+- delete the pre-release afterwards.
+
+### Invite links: the link page and opening the app (0.8)
+
+Built in 16.6 (R18, approved 29 November 2026). An invite link is
+`https://rabnza.github.io/salapiya-app/join/#‹code›`. The code is after the `#`,
+so browsers never send it to GitHub or in a referrer. Nothing in the page is
+secret: without the code it says the link is missing its code.
+
+**The page** is `site/join/index.html`: the code in large type, Open in Salapiya,
+and where to get the app. No scripts, fonts or images from elsewhere; it uses the
+app's colours for light, dark and high contrast. Open in Salapiya opens
+`salapiya://join/‹code›`; on Android it's an `intent:` link to
+`dev.salapiya.salapiya` that falls back to the latest release page. On Windows
+(not Firefox) the page tries the app once on load; the browser asks first, and
+nothing happens if Salapiya isn't installed.
+
+**Publishing it** (mine; nothing was published for me):
+1. Pin the three Pages actions in `.github/workflows/salapiya-pages.yml` to commit
+   SHAs, as the Flutter workflow does.
+2. Repository Settings › Pages › Source: GitHub Actions.
+3. Merge to `main`, or run the workflow by hand. It copies `site/` and the two
+   horizontal logos from `apps/salapiya/assets/branding/horizontal/` and adds
+   `.nojekyll`.
+4. Open `https://rabnza.github.io/salapiya-app/join/#K7M2QXP` and check the code
+   shows and Open in Salapiya opens the app.
+
+**Windows.** The installer registers `salapiya:` (HKCU, like the OAuth callback).
+The runner already hands a second launch's argument to the open window
+(`SendAppLinkToInstance`, the app_links plugin), so a link never opens a second
+window. For a review build that isn't installed:
+
+```powershell
+# Repository root, after building build/windows/x64/runner/Release:
+.\scripts\salapiya\join-protocol.ps1            # point salapiya:// at the Release build
+.\scripts\salapiya\join-protocol.ps1 -Remove    # undo it
+```
+
+It refuses to touch a `salapiya:` key that points anywhere else.
+
+**Android.** `AndroidManifest.xml` has two filters on `MainActivity`:
+`salapiya://join` (works on every phone, from the page's button) and an App Links
+filter with `autoVerify` for `https://rabnza.github.io/salapiya-app/join`. App
+Links are verified against `/.well-known/assetlinks.json` at the root of the
+host, and for a project site that root is my user site, not this repository. So
+the https link opens the page until I add, in a repository `RAbnza/RAbnza.github.io`
+with Pages on:
+
+```text
+.nojekyll
+.well-known/assetlinks.json
+```
+
+```json
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "dev.salapiya.salapiya",
+    "sha256_cert_fingerprints": ["‹release key SHA-256›", "‹debug key SHA-256›"]
+  }
+}]
+```
+
+The fingerprints come from `keytool -list -v -keystore ‹keystore›` (the release
+key) and `~/.android/debug.keystore` (the debug key). After installing, `adb shell
+pm get-app-links dev.salapiya.salapiya` should say `verified` for
+`rabnza.github.io`. Until then nothing breaks: the page and its button do the job.
+
+**In the app.** `LaunchActions` reads `salapiya://join/‹code›` and the web link on
+both platforms (app_links, already a dependency); anything else, the OAuth
+callback included, isn't a join link. A link waits until a profile's shell is
+open, then opens Groups and Join with a code with the code filled in; Continue
+looks it up.
+
 ### Local profile, device and account lifecycle
 
 These are separate operations in Profile / Devices:
@@ -473,7 +696,7 @@ These are separate operations in Profile / Devices:
   provider `session_id`; a caller-selected UUID or label cannot grant authority. Revocation
   records that session, deletes its provider refresh-session chain and leaves peers intact.
   Already-issued commands finish before the revocation transaction commits; subsequent RPCs
-  and RLS reads reject it. PowerSync filters all eight data streams through a restricted CDC
+  and RLS reads reject it. PowerSync filters all thirteen data streams through a restricted CDC
   session-entitlement index using signed `sub` and `session_id`, independently of RLS.
   Stream revocation follows the source/replication checkpoint; no instantaneous deadline is
   promised during lag/outage. Copied offline records cannot be erased remotely. Fresh Google
@@ -628,6 +851,11 @@ entitlements and billed usage must still be verified; do not create paid resourc
 artificial keep-alive traffic. Alert/review at 70%, investigate at 85%, and pause audience
 expansion at 90% of each relevant quota. These are operator policies, not provider enforcement.
 
+Lists (0.8) keep `p8_apply` receipts and delete markers for 30 days. Each request prunes the
+caller's own older receipts and the older delete markers in the profile or group it writes, so
+there's no scheduler, extension or extra cost; an idle account's old receipts wait for its next
+request. List rows are a few hundred bytes, and PowerSync sends only changed rows.
+
 Read-only checks: `node release-provider-inventory.mjs`,
 `SALAPIYA_AUDIT_DIRECTORY=release-gate` with `node p6-audit.mjs` (set the environment in
 PowerShell syntax), `node p2-inspect-health.mjs`, `node inspect-health.mjs` and
@@ -665,7 +893,7 @@ and [suppressible installer errors](https://jrsoftware.org/ishelp/topic_isxfunc_
 
 Initial distribution is a signed Windows installer and signed Android private build. Public Microsoft Store/Google Play listing is deferred. Select installer/update tooling during G5 based on supported Windows versions, Android devices and plugin requirements. Minimum OS versions and CPU architectures remain unverified until the real device inventory is collected; official framework support is only an upper bound on what the whole dependency stack can support.
 
-Protect and back up signing keys. Retain stable application IDs/signatures so updates replace the intended installation and preserve data. Provide a visible version/build and a simple private release channel. Manual installation of signed updates is acceptable initially; do not build a custom updater before demonstrating a need. Verify update packages and schema compatibility, and tell users how to recover from a failed upgrade.
+Protect and back up signing keys. Retain stable application IDs/signatures so updates replace the intended installation and preserve data. Provide a visible version/build and a simple private release channel. Manual installation of signed updates was enough at first. Since 0.8 (R7) the app checks GitHub Releases once a day and installs only what my signed manifest lists, never a downgrade; installing by hand still works. Verify update packages and schema compatibility, and tell users how to recover from a failed upgrade.
 
 Maintain separate development/test and real pilot environments. No test fixtures or destructive test cleanup may run against pilot data. Cloud administration belongs to the operator, never to every user through app roles.
 

@@ -7,6 +7,7 @@ import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'money_cards.dart' show signedAmount;
 import 'planning_data.dart';
+import 'planning_formulas.dart';
 
 /// Planning cards (Chat 9). Each card shows values it is given; the screens
 /// read the source and `planning_data.dart` derives the rest.
@@ -83,11 +84,20 @@ class BudgetsCard extends StatelessWidget {
           );
     Widget row(BudgetProgress b, int i) {
       final tap = onBudget;
+      // Each budget names its own period: they aren't always the same one.
+      // Planning has room for how it repeats too.
+      final period = [
+        progressPeriodLabel(b),
+        if (b.repeats && tap != null)
+          budgetRepeatLabel(b.period!.terms, short: true),
+      ].join(' · ');
       final body = Semantics(
         button: tap != null,
-        label: hidden
-            ? b.budget.title
-            : '${b.budget.title}: ${line(b, amount)}',
+        label: [
+          hidden ? b.budget.title : '${b.budget.title}: ${line(b, amount)}',
+          if (b.repeats) 'Repeats',
+          period,
+        ].join(', '),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,6 +108,7 @@ class BudgetsCard extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(b.budget.title, style: text.titleSmall),
+                if (b.repeats) const StatusPill('Repeats', icon: Icons.repeat),
                 if (b.overLimit)
                   const StatusPill(
                     'Over the limit',
@@ -124,6 +135,12 @@ class BudgetsCard extends StatelessWidget {
                 style: text.bodySmall?.copyWith(color: c.secondary),
               ),
             ],
+            const SizedBox(height: Space.xs),
+            Text(
+              period,
+              key: ValueKey('budget-period-${b.budget.actionId}'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
           ],
         ),
       );
@@ -151,6 +168,33 @@ class BudgetsCard extends StatelessWidget {
       centered: onBudget == null,
       fill: onBudget != null,
       caption: 'Active budgets covering today',
+      info: available && budgets.isEmpty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Budgets',
+              hidden: hidden,
+              unavailable: !available,
+              // One budget's page is every step.
+              seeAll: budgets.length == 1 && onBudget != null
+                  ? () => onBudget!(budgets.single.budget)
+                  : null,
+              lines: budgetsFormulas(
+                amount,
+                budgets: [
+                  for (final b in budgets)
+                    (b.budget.title, b.spent, b.limit, b.basisPoints, b.over),
+                ],
+                percent: percent,
+                gauge: gauge == null
+                    ? null
+                    : (
+                        spent: totals.spent,
+                        limit: totals.limit,
+                        basisPoints: bp!,
+                      ),
+              ),
+            ),
       trailing: action ?? CardLink('View budgets', onPressed: onOpen),
       corner: corner,
       child: !available
@@ -314,6 +358,25 @@ class GoalsCard extends StatelessWidget {
     title: 'Savings goals',
     caption: 'Money set aside stays in your accounts',
     corner: corner,
+    info: available && goals.isEmpty
+        ? null
+        : () => showFormulas(
+            context,
+            title: 'Savings goals',
+            hidden: hidden,
+            unavailable: !available,
+            lines: [
+              for (final g in goals.take(6))
+                goalFormula(
+                  amount,
+                  title: g.goal.title,
+                  reserved: g.reserved,
+                  target: g.target,
+                  basisPoints: g.basisPoints,
+                  excess: g.excess,
+                ),
+            ],
+          ),
     trailing: available
         ? CardLink(
             'Add a goal',
@@ -542,6 +605,18 @@ class ForecastCard extends StatelessWidget {
       title: 'Cash forecast',
       caption: 'Estimate, not money you have',
       centered: true,
+      info: available && days.isEmpty
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Cash forecast',
+              hidden: hidden,
+              unavailable: !available || f == null,
+              seeAll: onOpen,
+              lines: f == null
+                  ? const []
+                  : forecastFormulas(amount, forecast: f, day: civilLabel),
+            ),
       trailing: CardLink(
         'Open forecast',
         key: const ValueKey('forecast-open'),
