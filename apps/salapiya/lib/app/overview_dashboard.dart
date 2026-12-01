@@ -109,10 +109,7 @@ class OverviewSource {
 }
 
 /// The Overview's source for a real profile.
-OverviewSource localOverviewSource(
-  BuildContext context,
-  LocalSession session,
-) {
+OverviewSource localOverviewSource(BuildContext context, LocalSession session) {
   final c = session.localFinance;
   final today = civilToday();
   final hasCards = c.snapshot.current.any(
@@ -428,8 +425,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           tileFormulas(
             amount,
             name: 'Available money',
-            formula:
-                'Every cash and bank balance added up; card credit isn’t counted',
+            formula: 'Every cash and bank balance added up; card credit isn’t counted',
             words: 'every account’s balance',
             why: 'What your wallets and accounts hold today, archived ones too. A card’s balance isn’t money you have, so card debt and card credit stay out.',
             total: source.available ?? BigInt.zero,
@@ -548,8 +544,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           tileFormulas(
             amount,
             name: 'What you owe',
-            formula:
-                'Every debt’s balance through today, added up; cards are separate',
+            formula: 'Every debt’s balance through today, added up; cards are separate',
             words: 'each debt’s balance',
             why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
             total: owed.last.$2,

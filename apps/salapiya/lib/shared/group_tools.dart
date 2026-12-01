@@ -134,8 +134,10 @@ String groupTabFor(String tab, List<String> tabs) {
   final now = switch (tab) {
     'Bills' || 'Balances' => 'Home',
     'People' => 'Manage Group',
-    'Lists' || 'Plan' || 'Plans' || 'Shopping' =>
-      tabs.contains('Plans') ? 'Plans' : 'Shopping',
+    'Lists' ||
+    'Plan' ||
+    'Plans' ||
+    'Shopping' => tabs.contains('Plans') ? 'Plans' : 'Shopping',
     'Polls' || 'Questions' => GroupTool.polls.label,
     _ => tab,
   };

@@ -144,9 +144,7 @@ class StartQuestion extends StatelessWidget {
                   key: ValueKey('start-preset-${p.name}'),
                   label: p.label,
                   selected: p == preset,
-                  onPressed: busy
-                      ? null
-                      : () => onChanged(StartChoices.of(p)),
+                  onPressed: busy ? null : () => onChanged(StartChoices.of(p)),
                 ),
             ],
           ),
@@ -338,7 +336,8 @@ class _Sample extends StatelessWidget {
             ].join(' · '),
           ),
           FactRow('Opens on', opens),
-          if (ch.money) FactRow('Money', ch.moneyTabs.map(tabLabel).join(' · ')),
+          if (ch.money)
+            FactRow('Money', ch.moneyTabs.map(tabLabel).join(' · ')),
           if (life) FactRow('Life', ch.lifeShown.join(' · ')),
           FactRow(
             'New',
@@ -365,9 +364,8 @@ class _Sample extends StatelessWidget {
               'A section or tab with something in it always shows. The rest '
                   'are in Settings › General › What to show.',
             ].join(' '),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: c.secondary),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.secondary),
           ),
         ],
       ),

@@ -55,9 +55,8 @@ class GroupFile {
   String path(String group) => '$group/$object';
 
   static GroupFile? parse(String line) {
-    final m = RegExp(
-      r'^([0-9a-f-]{36})\.(png|pdf)\|([0-9]+)\|(.+)$',
-    ).firstMatch(line);
+    final m = RegExp(r'^([0-9a-f-]{36})\.(png|pdf)\|([0-9]+)\|(.+)$')
+        .firstMatch(line);
     if (m == null) return null;
     return GroupFile(
       id: m.group(1)!,
@@ -78,7 +77,8 @@ String writeFiles(Iterable<GroupFile> files) =>
 /// A name the field can hold: no `|` or control characters, at most 120
 /// characters, ending in what the file now is.
 String fileName(String picked, String ext) {
-  var base = p.basenameWithoutExtension(picked)
+  var base = p
+      .basenameWithoutExtension(picked)
       .replaceAll(RegExp(r'[|\x00-\x1f\x7f]'), ' ')
       .replaceFirst(RegExp(r'^\.+'), '')
       .trim();
@@ -97,14 +97,21 @@ bool isPdf(Uint8List b) =>
     b[4] == 0x2d;
 
 bool isPng(Uint8List b) =>
-    b.length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47;
+    b.length > 8 &&
+    b[0] == 0x89 &&
+    b[1] == 0x50 &&
+    b[2] == 0x4e &&
+    b[3] == 0x47;
 
 bool isJpeg(Uint8List b) =>
     b.length > 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff;
 
 /// A picture drawn again as a PNG, its longest side at most [side]. Only
 /// pixels survive, whatever else the original carried.
-Future<Uint8List> redrawPicture(Uint8List bytes, {int side = maxPictureSide}) async {
+Future<Uint8List> redrawPicture(
+  Uint8List bytes, {
+  int side = maxPictureSide,
+}) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
   final descriptor = await ui.ImageDescriptor.encoded(buffer);
   try {
@@ -140,7 +147,9 @@ Future<(Uint8List, String)> prepareFile(Uint8List bytes) async {
   if (isPng(bytes) || isJpeg(bytes)) {
     final png = await redrawPicture(bytes);
     if (png.length > maxFileBytes) {
-      reject('This picture is still over 5 MB once made smaller. Choose another.');
+      reject(
+        'This picture is still over 5 MB once made smaller. Choose another.',
+      );
     }
     return (png, 'png');
   }
@@ -306,8 +315,14 @@ class FileGallery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pictures = [for (final f in files) if (f.picture) f];
-    final pdfs = [for (final f in files) if (!f.picture) f];
+    final pictures = [
+      for (final f in files)
+        if (f.picture) f,
+    ];
+    final pdfs = [
+      for (final f in files)
+        if (!f.picture) f,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -454,7 +469,9 @@ class _PdfCard extends StatelessWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (bytes == null) {
       messenger?.showSnackBar(
-        const SnackBar(content: Text('This file needs a connection the first time.')),
+        const SnackBar(
+          content: Text('This file needs a connection the first time.'),
+        ),
       );
       return;
     }
@@ -462,9 +479,7 @@ class _PdfCard extends StatelessWidget {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          uri == null
-              ? 'Copy cancelled.'
-              : 'Copy saved. It isn’t scanned, so open it only if you trust who sent it.',
+          uri == null ? 'Copy cancelled.' : 'Copy saved. It isn’t scanned, so open it only if you trust who sent it.',
         ),
       ),
     );

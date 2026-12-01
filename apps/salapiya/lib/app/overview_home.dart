@@ -369,9 +369,7 @@ class AtHomeCard extends StatelessWidget {
               title: 'At home',
               // Calories aren't amounts: only the trip's lines are hidden.
               hidden: session.hideAmounts && food == null,
-              lines: session.hideAmounts && food != null
-                  ? food
-                  : lines,
+              lines: session.hideAmounts && food != null ? food : lines,
             ),
       caption: groceries && meals
           ? 'Groceries and food'

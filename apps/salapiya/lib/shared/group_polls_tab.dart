@@ -255,8 +255,7 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
                   const EmptyState(
                     icon: Icons.forum_outlined,
                     title: 'Nothing to decide yet',
-                    message:
-                        'Ask the group something, or start a poll everyone votes on.',
+                    message: 'Ask the group something, or start a poll everyone votes on.',
                   )
                 else
                   ListGroup(
@@ -321,7 +320,14 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
             4,
             12,
           ),
-          (ConstrainedBox(constraints: BoxConstraints(minHeight: h), child: thread), 8, 12),
+          (
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: h),
+              child: thread,
+            ),
+            8,
+            12,
+          ),
         ],
         stacked: [?composer, threads, thread],
       ),
@@ -614,6 +620,7 @@ class _PollFormState extends State<_PollForm> {
     for (var i = poll?.options.length ?? 0; i < 2; i++)
       (null, TextEditingController()),
   ];
+
   /// Options taken out in this form, deleted on save.
   final removed = <ListItem>[];
   late bool multi = poll?.multi ?? false;
@@ -623,8 +630,7 @@ class _PollFormState extends State<_PollForm> {
   late final files = parseFiles(poll?.doc.fields['files'] ?? '');
   late final pictures = <TextEditingController, GroupFile>{
     for (final (o, c) in options)
-      if (o != null)
-        c: ?parseFiles(o.fields['files'] ?? '').firstOrNull,
+      if (o != null) c: ?parseFiles(o.fields['files'] ?? '').firstOrNull,
   };
 
   Future<GroupFile?> pick({bool picture = false}) async {
@@ -639,6 +645,7 @@ class _PollFormState extends State<_PollForm> {
       return null;
     }
   }
+
   late DateTime? closes = (poll?.closes ?? '').isEmpty
       ? null
       : DateTime.parse(poll!.closes);
@@ -784,7 +791,8 @@ class _PollFormState extends State<_PollForm> {
                     group: widget.flows.group.id,
                     files: [f],
                     thumb: Space.xxxl,
-                    onRemove: (_) => setState(() => pictures.remove(controller)),
+                    onRemove: (_) =>
+                        setState(() => pictures.remove(controller)),
                   )
                 else
                   AppIconButton(
@@ -818,7 +826,9 @@ class _PollFormState extends State<_PollForm> {
           if (optionsError != null)
             Text(
               optionsError!,
-              style: text.bodySmall?.copyWith(color: c.tone(NoticeTone.error).$1),
+              style: text.bodySmall?.copyWith(
+                color: c.tone(NoticeTone.error).$1,
+              ),
             ),
           if (options.length < 10)
             Align(
@@ -858,9 +868,7 @@ class _PollFormState extends State<_PollForm> {
             label: 'Show who voted',
             switchKey: const ValueKey('poll-shown'),
             value: shown,
-            note: shown
-                ? 'Everyone sees who voted for what.'
-                : 'Votes show as counts only. Each vote is still saved with the group’s records, so this isn’t a secret ballot.',
+            note: shown ? 'Everyone sees who voted for what.' : 'Votes show as counts only. Each vote is still saved with the group’s records, so this isn’t a secret ballot.',
             onChanged: (v) => setState(() => shown = v),
           ),
           gap,

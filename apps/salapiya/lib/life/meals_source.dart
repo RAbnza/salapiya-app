@@ -725,7 +725,8 @@ class MealsSource extends ChangeNotifier {
         );
       }
       if (!found && add != null) {
-        final next = slots.toList()..sort((a, b) => order(a).compareTo(order(b)));
+        final next = slots.toList()
+          ..sort((a, b) => order(a).compareTo(order(b)));
         await groceries.writeItem(p.id, {
           'dish': add,
           'batches': '${batchesFor(dish(add), next.length)}',

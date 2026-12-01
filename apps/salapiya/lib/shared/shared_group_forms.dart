@@ -225,7 +225,11 @@ class _JoinGroupState extends State<_JoinGroup> {
   /// group's name and what joining shares are shown, and it joins at once if
   /// the user agrees. The code's lost answer goes again with the same id.
   bool codeLost = false;
-  Future<bool> joinByCode(BuildContext context, String short, String name) async {
+  Future<bool> joinByCode(
+    BuildContext context,
+    String short,
+    String name,
+  ) async {
     final writer = widget.hub.source().writer;
     Future<bool> send() async {
       final r = await writer.joinWithCode(
@@ -307,8 +311,7 @@ class _JoinGroupState extends State<_JoinGroup> {
           if (codeLost) {
             lost = true;
           } else {
-            problem =
-                'Couldn’t reach Salapiya’s server. Check the connection and try again.';
+            problem = 'Couldn’t reach Salapiya’s server. Check the connection and try again.';
           }
         });
       }
@@ -386,8 +389,7 @@ class _JoinGroupState extends State<_JoinGroup> {
           required: true,
           readOnly: lost,
           hintText: 'Example: K7M 2QXP',
-          helper:
-              'The 7 letters and numbers an admin shared, or the whole code from an email invitation.',
+          helper: 'The 7 letters and numbers an admin shared, or the whole code from an email invitation.',
           errorText: codeError,
         ),
         SizedBox(height: CompactForm.fieldGap(context)),

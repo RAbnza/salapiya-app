@@ -63,6 +63,7 @@ class LocalFinancialController extends FinancialController {
     }
     return last?.values['category'] ?? choices.keys.firstOrNull ?? '';
   }
+
   String operation(FinancialAction action, String? source) =>
       '${action.name}:${source ?? ''}';
   @override

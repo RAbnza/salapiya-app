@@ -24,25 +24,32 @@ void main() {
           if (g.complete) g,
       ];
 
-      test('a pair\'s three lines add up to due(a, b), and so do its steps', () {
-        for (final g in groups) {
-          final me = g.participant(demoActor);
-          for (final x in g.people.keys) {
-            for (final y in g.people.keys.where((p) => p != x)) {
-              final pair = pairBreakdown(g, x, y, me, date)!;
-              final sum = pairSum(pair);
-              expect(
-                sum.aOwes - sum.bOwes + sum.payments,
-                g.due(x, y),
-                reason: '${g.name}: $x and $y',
-              );
-              expect(sum.net, g.due(x, y));
-              expect(sum.aBills + sum.bBills + sum.paymentCount, pair.rows.length);
-              if (pair.rows.isNotEmpty) expect(pair.rows.last.net, g.due(x, y));
+      test(
+        'a pair\'s three lines add up to due(a, b), and so do its steps',
+        () {
+          for (final g in groups) {
+            final me = g.participant(demoActor);
+            for (final x in g.people.keys) {
+              for (final y in g.people.keys.where((p) => p != x)) {
+                final pair = pairBreakdown(g, x, y, me, date)!;
+                final sum = pairSum(pair);
+                expect(
+                  sum.aOwes - sum.bOwes + sum.payments,
+                  g.due(x, y),
+                  reason: '${g.name}: $x and $y',
+                );
+                expect(sum.net, g.due(x, y));
+                expect(
+                  sum.aBills + sum.bBills + sum.paymentCount,
+                  pair.rows.length,
+                );
+                if (pair.rows.isNotEmpty)
+                  expect(pair.rows.last.net, g.due(x, y));
+              }
             }
           }
-        }
-      });
+        },
+      );
 
       test('my summary: what I owe less what I\'m owed is my position, and so '
           'is the sum of my pairs', () {
@@ -119,7 +126,9 @@ void main() {
           expect(sumMinor(rows.map((r) => r.total)), g.spending);
           for (final p in peopleTotals(g, me)) {
             expect(
-              sumMinor([for (final r in rows) r.parts[p.person] ?? BigInt.zero]),
+              sumMinor([
+                for (final r in rows) r.parts[p.person] ?? BigInt.zero,
+              ]),
               p.part,
               reason: '${g.name}: ${p.name}',
             );

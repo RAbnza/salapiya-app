@@ -138,7 +138,8 @@ class _RecordPage extends StatelessWidget {
       PrivateKind.bill =>
         'The group says your part of ${r.title} is ${shown(r.part)}.',
       PrivateKind.refund => 'The group says ${shown(r.paid)} came back to you.',
-      PrivateKind.payment => 'The group says this payment is ${shown(r.group)}.',
+      PrivateKind.payment =>
+        'The group says this payment is ${shown(r.group)}.',
     };
     final mineSays = record == null
         ? 'It isn’t in your Money yet.'

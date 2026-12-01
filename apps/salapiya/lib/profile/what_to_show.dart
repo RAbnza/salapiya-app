@@ -18,7 +18,9 @@ const showEverything = {...moneyOptionalTabs, 'debts', 'groups'};
 /// be turned off, and First steps' Just groups turns all three off; Groups,
 /// History and Windows' Overview always show. They're keys that hide, so a
 /// profile from before keeps every section, and 0.7 ignores them.
-const hideMoney = 'hide:money', hideDebts = 'hide:debts', hideLife = 'hide:life';
+const hideMoney = 'hide:money',
+    hideDebts = 'hide:debts',
+    hideLife = 'hide:life';
 
 /// The three keys of a groups-only setup.
 const groupsOnlyKeys = {hideMoney, hideDebts, hideLife};
@@ -42,9 +44,11 @@ Set<AppDestination> sectionsOff(PrototypeSession session) {
   final show = session.show;
   if (show == null || !show.any(groupsOnlyKeys.contains)) return const {};
   return {
-    if (show.contains(hideMoney) && !moneyHoldsRecords(session)) AppDestination.money,
+    if (show.contains(hideMoney) && !moneyHoldsRecords(session))
+      AppDestination.money,
     if (show.contains(hideDebts) && !debtsInUse(session)) AppDestination.debts,
-    if (show.contains(hideLife) && !lifeHoldsRecords(session)) AppDestination.life,
+    if (show.contains(hideLife) && !lifeHoldsRecords(session))
+      AppDestination.life,
   };
 }
 

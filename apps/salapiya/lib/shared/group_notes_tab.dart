@@ -114,7 +114,8 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
           title: n.title,
           subtitle: detailLine([
             'edited ${day(n.updatedAt)}',
-            if (files > 0) '$files ${files == 1 ? 'attachment' : 'attachments'}',
+            if (files > 0)
+              '$files ${files == 1 ? 'attachment' : 'attachments'}',
           ]),
           onTap: () => wide
               ? setState(() => GroupNotesTab.open[g.id] = n.id)
@@ -212,8 +213,22 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
       builder: (context, h) => DashboardGrid(
         key: const ValueKey('group-notes-grid'),
         cards: [
-          (ConstrainedBox(constraints: BoxConstraints(minHeight: h), child: pages), 4, 12),
-          (ConstrainedBox(constraints: BoxConstraints(minHeight: h), child: page), 8, 12),
+          (
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: h),
+              child: pages,
+            ),
+            4,
+            12,
+          ),
+          (
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: h),
+              child: page,
+            ),
+            8,
+            12,
+          ),
         ],
         stacked: [pages, page],
       ),

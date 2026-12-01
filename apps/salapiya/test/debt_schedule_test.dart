@@ -292,10 +292,7 @@ void main() {
       expect(due.next!.$1.date, '2026-12-03');
       expect(due.next!.$2, BigInt.from(960000));
       expect(due.status, DebtDueStatus.dueSoon);
-      expect(
-        (await summary('2026-12-04')).status,
-        DebtDueStatus.overdue,
-      );
+      expect((await summary('2026-12-04')).status, DebtDueStatus.overdue);
     });
 
     test('payment split is validated and stored with the cadence', () async {

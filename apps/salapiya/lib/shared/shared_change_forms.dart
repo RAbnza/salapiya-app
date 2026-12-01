@@ -374,10 +374,8 @@ Future<void> showMakeCode(
       op: 'code',
       effects: name == null
           ? const _Effects(
-              changes:
-                  'You get a code and a link. Anyone signed in who has them joins this group at once, as a member, for 7 days.',
-              stays:
-                  'You or another admin can turn it off any time, and remove anyone, as today. Their own money stays private.',
+              changes: 'You get a code and a link. Anyone signed in who has them joins this group at once, as a member, for 7 days.',
+              stays: 'You or another admin can turn it off any time, and remove anyone, as today. Their own money stays private.',
             )
           : _Effects(
               changes:
@@ -404,7 +402,9 @@ Future<void> showCodeSheet(
   final link = joinLink(code);
   await showAdaptiveModal<void>(
     context,
-    title: forName == null ? 'Share this code' : 'Share this code with $forName',
+    title: forName == null
+        ? 'Share this code'
+        : 'Share this code with $forName',
     body: Builder(
       builder: (context) {
         final c = CraftTheme.of(context);
@@ -483,8 +483,7 @@ Future<bool> showTurnOffCode(
     op: 'codeoff',
     effects: const _Effects(
       changes: 'The code and its link stop working at once.',
-      stays:
-          'Everyone who joined with it, and every record. You can make a new one.',
+      stays: 'Everyone who joined with it, and every record. You can make a new one.',
     ),
     values: (_) => {'code': code.id},
   ),

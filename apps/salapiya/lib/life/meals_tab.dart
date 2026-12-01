@@ -272,9 +272,7 @@ VoidCallback? weekFormulasOf(
     title: title,
     seeAll: seeAll,
     lines: weekFormulas(
-      counted: [
-        for (final d in days) ?d?.value,
-      ],
+      counted: [for (final d in days) ?d?.value],
       average: average,
       leftOut: avg.leftOut,
     ),
@@ -1924,11 +1922,9 @@ class _FoodWeekPageState extends State<FoodWeekPage> {
           key: const ValueKey('meals-week-average-card'),
           title: 'Average',
           accent: true,
-          info: weekFormulasOf(
-            context,
-            [for (final d in days) totals[d]?['calories']],
-            title: 'Average',
-          ),
+          info: weekFormulasOf(context, [
+            for (final d in days) totals[d]?['calories'],
+          ], title: 'Average'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

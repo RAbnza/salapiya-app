@@ -257,15 +257,15 @@ class _EveryoneCardState extends State<EveryoneCard> {
                   choices: EveryoneView.values,
                   selected: view,
                   onSelected: (v) => setState(() => view = v),
-                  child: view == EveryoneView.pairs ? pairsList() : peopleList(),
+                  child: view == EveryoneView.pairs
+                      ? pairsList()
+                      : peopleList(),
                 ),
                 () {
                   final count = view == EveryoneView.pairs
                       ? pairs.length
                       : people.length;
-                  final more = widget.limit == null
-                      ? 0
-                      : count - widget.limit!;
+                  final more = widget.limit == null ? 0 : count - widget.limit!;
                   final open = view == EveryoneView.pairs
                       ? widget.onPage
                       : widget.onGroupSum;
@@ -284,8 +284,8 @@ class _EveryoneCardState extends State<EveryoneCard> {
 }
 
 /// Where someone stands, in words: "Is owed", "Owes the group", "All square".
-String standingWords(BigInt position, {bool you = false}) => position >
-        BigInt.zero
+String standingWords(BigInt position, {bool you = false}) =>
+    position > BigInt.zero
     ? (you ? 'You’re owed' : 'Is owed')
     : position < BigInt.zero
     ? (you ? 'You owe the group' : 'Owes the group')

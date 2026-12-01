@@ -356,25 +356,26 @@ void _seedRenovation(
       'position': '$i',
     }, by: user(_amihan));
   }
-  String lineOf(String name) => lines[switch (name) {
-    'Meralco' ||
-    'Association dues' ||
-    'Internet connection' ||
-    'Processing fee' => 'Utilities and fees',
-    'Dining set' ||
-    'Sofa bed' ||
-    'Living room cabinet' ||
-    'Kitchen mirror' ||
-    'Lamp stand' => 'Furniture',
-    'Aircon transfer' ||
-    'Trash can' ||
-    'Wall clock' ||
-    'Lalamove' ||
-    'Delivery fee' ||
-    'Toothbrush rack' ||
-    'Solignum' => 'Moving day',
-    _ => 'Kitchen and the gate',
-  }]!;
+  String lineOf(String name) =>
+      lines[switch (name) {
+        'Meralco' ||
+        'Association dues' ||
+        'Internet connection' ||
+        'Processing fee' => 'Utilities and fees',
+        'Dining set' ||
+        'Sofa bed' ||
+        'Living room cabinet' ||
+        'Kitchen mirror' ||
+        'Lamp stand' => 'Furniture',
+        'Aircon transfer' ||
+        'Trash can' ||
+        'Wall clock' ||
+        'Lalamove' ||
+        'Delivery fee' ||
+        'Toothbrush rack' ||
+        'Solignum' => 'Moving day',
+        _ => 'Kitchen and the gate',
+      }]!;
   void item(String list, Map<String, String> f, {String status = 'toBuy'}) =>
       m.seedItem(
         list,

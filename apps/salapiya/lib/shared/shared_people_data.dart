@@ -890,13 +890,16 @@ List<HistoryRow> historyRows(SharedGroup g, String? me, String today) {
         title = '$who turned off an invite code';
       case 'claim':
         kind = HistoryKind.people;
-        title = 'Someone took ${named(e['participant'] as String?)}’s place with a code';
+        title =
+            'Someone took ${named(e['participant'] as String?)}’s place with a code';
       case 'claimok':
         kind = HistoryKind.people;
-        title = '$who checked who took ${named(e['participant'] as String?)}’s place';
+        title =
+            '$who checked who took ${named(e['participant'] as String?)}’s place';
       case 'unclaim':
         kind = HistoryKind.people;
-        title = '$who undid taking ${named(e['participant'] as String?)}’s place';
+        title =
+            '$who undid taking ${named(e['participant'] as String?)}’s place';
       case 'join':
         kind = HistoryKind.people;
         final person = e['participant'] as String?;
@@ -1136,14 +1139,12 @@ List<SharedEdge> pairsOf(SharedGroup g, String person) => [
 
 /// Payments still waiting between two people, each way: what [a] logged to
 /// [b], and what [b] logged to [a]. Not counted in any balance.
-({BigInt aToB, BigInt bToA}) waitingBetween(
-  SharedGroup g,
-  String a,
-  String b,
-) {
+({BigInt aToB, BigInt bToA}) waitingBetween(SharedGroup g, String a, String b) {
   BigInt sum(String from, String to) => sumMinor([
     for (final s in g.settlements.values)
-      if (s['state'] == 'pending' && s['sender'] == from && s['recipient'] == to)
+      if (s['state'] == 'pending' &&
+          s['sender'] == from &&
+          s['recipient'] == to)
         sharedMinor(s['amount']),
   ]);
   return (aToB: sum(a, b), bToA: sum(b, a));

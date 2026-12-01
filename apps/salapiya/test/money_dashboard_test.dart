@@ -1002,9 +1002,14 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const ValueKey('formula-why-Available money')));
+      await tester.tap(
+        find.byKey(const ValueKey('formula-why-Available money')),
+      );
       await tester.pumpAndSettle();
-      expect(find.textContaining('card debt and card credit stay out'), findsOneWidget);
+      expect(
+        find.textContaining('card debt and card credit stay out'),
+        findsOneWidget,
+      );
       await close(tester);
     });
 
@@ -1031,7 +1036,13 @@ void main() {
     ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      await show(tester, session, platform: windows, width: 1440, tab: 'Activity');
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: 'Activity',
+      );
       final info = find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&
@@ -1081,7 +1092,10 @@ void main() {
         width: 1440,
       );
       await open(tester, 'What this did');
-      expect(find.textContaining('= ${session.amount(r.amount)}'), findsOneWidget);
+      expect(
+        find.textContaining('= ${session.amount(r.amount)}'),
+        findsOneWidget,
+      );
       await close(tester);
     });
   });

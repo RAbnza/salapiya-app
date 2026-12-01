@@ -188,7 +188,11 @@ class BudgetsCard extends StatelessWidget {
                 percent: percent,
                 gauge: gauge == null
                     ? null
-                    : (spent: totals.spent, limit: totals.limit, basisPoints: bp!),
+                    : (
+                        spent: totals.spent,
+                        limit: totals.limit,
+                        basisPoints: bp!,
+                      ),
               ),
             ),
       trailing: action ?? CardLink('View budgets', onPressed: onOpen),

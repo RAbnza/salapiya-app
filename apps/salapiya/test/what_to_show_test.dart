@@ -299,8 +299,7 @@ void main() {
     // Sections (16.6, R19; picked by default while I was away).
     testWidgets('Money, Debts and Life can be off; Groups and History '
         'always show', (tester) async {
-      final session = PrototypeSession()
-        ..show = {'groups', ...groupsOnlyKeys};
+      final session = PrototypeSession()..show = {'groups', ...groupsOnlyKeys};
       addTearDown(session.dispose);
       await pump(tester, session);
       expect(find.text('SECTIONS'), findsOneWidget);

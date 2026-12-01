@@ -448,11 +448,7 @@ class GroupPlanPage extends StatelessWidget {
                       final notes = [
                         if ((ownPart > BigInt.zero || loanPart > BigInt.zero) &&
                             !s.hidden)
-                          'Received: ${[
-                            '${amount(fromMembers)} from members',
-                            if (ownPart > BigInt.zero) '${amount(ownPart)} their own',
-                            if (loanPart > BigInt.zero) '${amount(loanPart)} the loan',
-                          ].join(' \u00b7 ')}',
+                          'Received: ${['${amount(fromMembers)} from members', if (ownPart > BigInt.zero) '${amount(ownPart)} their own', if (loanPart > BigInt.zero) '${amount(loanPart)} the loan'].join(' \u00b7 ')}',
                         if (ownMoney > BigInt.zero && !s.hidden)
                           'spent ${amount(ownMoney)} more than received',
                         if (h.waiting > BigInt.zero && !s.hidden)
@@ -552,8 +548,8 @@ class GroupPlanPage extends StatelessWidget {
                   should == null
                       ? 'Set a target to see what each keeper should hold. Has now is the plan’s cash on hand: what they received less what they spent on the plan.'
                       : over.loans.isEmpty
-                          ? 'Should hold is each keeper’s part of the target. Received counts what members gave them and their own. Has now is the plan’s cash on hand: what they received less what they spent on the plan.'
-                          : 'Should hold is each keeper’s part of what comes in, the loan included. Received counts what members gave them, their own and the loan. Has now is the plan’s cash on hand: what they received less what they spent on the plan.',
+                      ? 'Should hold is each keeper’s part of the target. Received counts what members gave them and their own. Has now is the plan’s cash on hand: what they received less what they spent on the plan.'
+                      : 'Should hold is each keeper’s part of what comes in, the loan included. Received counts what members gave them, their own and the loan. Has now is the plan’s cash on hand: what they received less what they spent on the plan.',
                   style: text.bodySmall?.copyWith(color: c.secondary),
                 ),
               ),
@@ -712,7 +708,8 @@ class GroupPlanPage extends StatelessWidget {
                     AdaptiveRow(
                       key: ValueKey('plan-line-${l.id}'),
                       title: l.title,
-                      status: (lineSpent[l.id]?.left?.isNegative ?? false) &&
+                      status:
+                          (lineSpent[l.id]?.left?.isNegative ?? false) &&
                               !s.hidden
                           ? 'Over by ${amount(-lineSpent[l.id]!.left!)}'
                           : null,

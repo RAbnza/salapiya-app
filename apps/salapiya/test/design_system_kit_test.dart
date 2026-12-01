@@ -1639,9 +1639,7 @@ void main() {
   });
 
   testWidgets('a KPI tile with its info button is as tall as without it, '
-      'on a phone and on Windows, and hovers and taps cleanly', (
-    tester,
-  ) async {
+      'on a phone and on Windows, and hovers and taps cleanly', (tester) async {
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
       var opened = 0;
       await tester.pumpWidget(

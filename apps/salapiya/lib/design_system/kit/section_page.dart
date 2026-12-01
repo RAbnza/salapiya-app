@@ -131,35 +131,35 @@ class SectionPage extends StatelessWidget {
                   ),
                 )
               else
-              Expanded(
-                // Tabs on the page (Profile, Settings) swipe from anywhere
-                // on it, not only on their content.
-                child: SwipeArea(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      gutter,
-                      android ? Space.xs : Space.pageTop(width),
-                      gutter,
-                      Space.pageBottom(width),
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: maxWidth),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (info.isNotEmpty || actions.isNotEmpty) ...[
-                              heading,
-                              SizedBox(height: Space.cardGapOf(context)),
+                Expanded(
+                  // Tabs on the page (Profile, Settings) swipe from anywhere
+                  // on it, not only on their content.
+                  child: SwipeArea(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        android ? Space.xs : Space.pageTop(width),
+                        gutter,
+                        Space.pageBottom(width),
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxWidth),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (info.isNotEmpty || actions.isNotEmpty) ...[
+                                heading,
+                                SizedBox(height: Space.cardGapOf(context)),
+                              ],
+                              child,
                             ],
-                            child,
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

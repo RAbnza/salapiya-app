@@ -77,9 +77,17 @@ void main() {
     final saved = plan(
       '500000',
       'equal',
-      sharesText(ShareMode.equal, equalPlanShares(p('500000.00'), [a, b, c]), const {}),
+      sharesText(
+        ShareMode.equal,
+        equalPlanShares(p('500000.00'), [a, b, c]),
+        const {},
+      ),
     );
-    expect(saved.shares, {a: p('166666.67'), b: p('166666.67'), c: p('166666.66')});
+    expect(saved.shares, {
+      a: p('166666.67'),
+      b: p('166666.67'),
+      c: p('166666.66'),
+    });
     expect(saved.extra, [a, b]);
   });
 
@@ -93,7 +101,11 @@ void main() {
     final odd = percentPlanShares(p('1000.01'), {a: '50', b: '50'})!;
     expect(odd, {a: p('500.01'), b: p('500.00')});
     expect(odd.values.reduce((x, y) => x + y), p('1000.01'));
-    final thirds = percentPlanShares(p('0.10'), {a: '33.33', b: '33.33', c: '33.34'})!;
+    final thirds = percentPlanShares(p('0.10'), {
+      a: '33.33',
+      b: '33.33',
+      c: '33.34',
+    })!;
     expect(thirds.values.reduce((x, y) => x + y), p('0.10'));
     expect(thirds, {a: p('0.04'), b: p('0.03'), c: p('0.03')});
     final saved = plan('1000.01', 'percent', writeShares({a: '50', b: '50'}));
@@ -102,21 +114,34 @@ void main() {
     // Not 100.00, or not a percentage: no shares, nothing guessed.
     expect(percentPlanShares(p('100.00'), {a: '50', b: '49.99'}), isNull);
     expect(percentPlanShares(p('100.00'), {a: '50.001', b: '50'}), isNull);
-    expect(plan('100', 'percent', writeShares({a: '60', b: '30'})).shares, isNull);
+    expect(
+      plan('100', 'percent', writeShares({a: '60', b: '30'})).shares,
+      isNull,
+    );
   });
 
   test('exact amounts count only when they add up to the target', () {
+    expect(plan('300', 'exact', writeShares({a: '100', b: '200'})).shares, {
+      a: p('100.00'),
+      b: p('200.00'),
+    });
     expect(
-      plan('300', 'exact', writeShares({a: '100', b: '200'})).shares,
-      {a: p('100.00'), b: p('200.00')},
+      plan('300', 'exact', writeShares({a: '100', b: '150'})).shares,
+      isNull,
     );
-    expect(plan('300', 'exact', writeShares({a: '100', b: '150'})).shares, isNull);
-    expect(plan('300', 'exact', writeShares({a: '100', b: '200'})).extra, isEmpty);
+    expect(
+      plan('300', 'exact', writeShares({a: '100', b: '200'})).extra,
+      isEmpty,
+    );
     expect(plan('300', 'equal', '').shares, isEmpty);
   });
 
   test('spent and contributions come from tagged records only; an untagged bill doesn\'t count', () {
-    Map<String, dynamic> bill(String total, {String? tag, List<String> refunds = const []}) => {
+    Map<String, dynamic> bill(
+      String total, {
+      String? tag,
+      List<String> refunds = const [],
+    }) => {
       'creator': a,
       'revisions': [
         {
@@ -132,7 +157,12 @@ void main() {
         for (final f in refunds) {'total': f},
       ],
     };
-    Map<String, dynamic> payment(String sender, String amount, String state, {String? tag}) => {
+    Map<String, dynamic> payment(
+      String sender,
+      String amount,
+      String state, {
+      String? tag,
+    }) => {
       'sender': sender,
       'recipient': a,
       'amount': amount,
@@ -150,7 +180,10 @@ void main() {
         'tiles': bill('3000000', tag: planId, refunds: ['50000']),
         'paint': bill('450075', tag: planId),
         'groceries': bill('250000'),
-        'elsewhere': bill('999900', tag: '30000000-0000-4000-8000-000000000002'),
+        'elsewhere': bill(
+          '999900',
+          tag: '30000000-0000-4000-8000-000000000002',
+        ),
       },
       'settlements': {
         's1': payment(b, '2000000', 'confirmed', tag: planId),
@@ -160,10 +193,27 @@ void main() {
         's5': payment(a, '300000', 'cancelled', tag: planId),
       },
     });
-    final list = doc('groupList', {'name': 'Appliances', 'notes': '', 'plan': planId}, id: 'l1');
-    final other = doc('groupList', {'name': 'Furniture', 'notes': '', 'plan': ''}, id: 'l2');
-    Map<String, String> thing(String name, String price, String status, {String amount = ''}) =>
-        thingFields({'name': name, 'price': price, 'status': status, 'amount': amount});
+    final list = doc('groupList', {
+      'name': 'Appliances',
+      'notes': '',
+      'plan': planId,
+    }, id: 'l1');
+    final other = doc('groupList', {
+      'name': 'Furniture',
+      'notes': '',
+      'plan': '',
+    }, id: 'l2');
+    Map<String, String> thing(
+      String name,
+      String price,
+      String status, {
+      String amount = '',
+    }) => thingFields({
+      'name': name,
+      'price': price,
+      'status': status,
+      'amount': amount,
+    });
     final lists = [
       ThingsList(list, [
         item('l1', 'groupList', thing('Fridge', '45999', 'toBuy')),
@@ -172,7 +222,9 @@ void main() {
         item('l1', 'groupList', thing('Oven', '', 'toBuy')),
         item('l1', 'groupList', thing('TV', '30000', 'notDoing')),
       ]),
-      ThingsList(other, [item('l2', 'groupList', thing('Sofa', '20000', 'toBuy'))]),
+      ThingsList(other, [
+        item('l2', 'groupList', thing('Sofa', '20000', 'toBuy')),
+      ]),
     ];
     final f = planFigures(g, plan('500000', 'equal', ''), lists);
     expect(f.spent, BigInt.from(2950000 + 450075));
@@ -203,20 +255,29 @@ void main() {
 
   test('a contribution split between keepers always adds up to the amount, to the centavo', () {
     final even = kept(writeShares({a: '1', b: '1'}), 'equal');
-    expect(contributionSplit(p('100.01'), even), {a: p('50.01'), b: p('50.00')});
+    expect(contributionSplit(p('100.01'), even), {
+      a: p('50.01'),
+      b: p('50.00'),
+    });
     // A keeper's own money is already with them: only the others get a part.
     expect(contributionSplit(p('100.01'), even, from: a), {b: p('100.01')});
     // Given to some keepers only: the plan's split between them (review 3).
     final three0 = kept(writeShares({a: '1', b: '1', c: '1'}), 'equal');
-    expect(
-      contributionSplit(p('100.01'), three0, to: {a, c}),
-      {a: p('50.01'), c: p('50.00')},
-    );
+    expect(contributionSplit(p('100.01'), three0, to: {a, c}), {
+      a: p('50.01'),
+      c: p('50.00'),
+    });
     expect(contributionSplit(p('100.00'), three0, to: {b}), {b: p('100.00')});
     final pct = kept(writeShares({b: '60', a: '40'}), 'percent');
-    expect(contributionSplit(p('1000.01'), pct), {b: p('600.00'), a: p('400.01')});
+    expect(contributionSplit(p('1000.01'), pct), {
+      b: p('600.00'),
+      a: p('400.01'),
+    });
     final exact = kept(writeShares({a: '7500', b: '2500'}), 'exact');
-    expect(contributionSplit(p('100.00'), exact), {a: p('75.00'), b: p('25.00')});
+    expect(contributionSplit(p('100.00'), exact), {
+      a: p('75.00'),
+      b: p('25.00'),
+    });
     final three = kept(writeShares({a: '1', b: '1', c: '1'}), 'equal');
     for (final plan in [even, pct, exact, three]) {
       for (final cents in [1, 2, 3, 99, 100, 101, 333333, 1000001]) {
@@ -226,9 +287,22 @@ void main() {
       }
     }
     // No keeper left, nothing to split, or weights that aren't valid.
-    expect(contributionSplit(p('100.00'), kept(writeShares({a: '1'}), 'equal'), from: a), isNull);
+    expect(
+      contributionSplit(
+        p('100.00'),
+        kept(writeShares({a: '1'}), 'equal'),
+        from: a,
+      ),
+      isNull,
+    );
     expect(contributionSplit(BigInt.zero, even), isNull);
-    expect(contributionSplit(p('1.00'), kept(writeShares({a: '0', b: '5'}), 'exact')), isNull);
+    expect(
+      contributionSplit(
+        p('1.00'),
+        kept(writeShares({a: '0', b: '5'}), 'exact'),
+      ),
+      isNull,
+    );
   });
 
   test('not decided yet: no shares and no extra centavo, and it never splits keepers', () {
@@ -241,17 +315,45 @@ void main() {
   });
 
   test('what a keeper holds: confirmed contributions they got, less what they paid on the plan', () {
-    Map<String, dynamic> bill(String total, Map<String, String> paid, {String? tag, Map<String, String> back = const {}}) => {
+    Map<String, dynamic> bill(
+      String total,
+      Map<String, String> paid, {
+      String? tag,
+      Map<String, String> back = const {},
+    }) => {
       'creator': a,
       'revisions': [
-        {'id': 'r-$total', 'total': total, 'paid': paid, 'shares': {a: total}, 'method': 'exact', 'plan': ?tag},
+        {
+          'id': 'r-$total',
+          'total': total,
+          'paid': paid,
+          'shares': {a: total},
+          'method': 'exact',
+          'plan': ?tag,
+        },
       ],
       'refunds': [
-        if (back.isNotEmpty) {'total': back.values.first, 'received': back, 'credits': <String, String>{}},
+        if (back.isNotEmpty)
+          {
+            'total': back.values.first,
+            'received': back,
+            'credits': <String, String>{},
+          },
       ],
     };
-    Map<String, dynamic> pay(String from, String to, String amount, String state, {String? tag}) =>
-        {'sender': from, 'recipient': to, 'amount': amount, 'state': state, 'plan': ?tag};
+    Map<String, dynamic> pay(
+      String from,
+      String to,
+      String amount,
+      String state, {
+      String? tag,
+    }) => {
+      'sender': from,
+      'recipient': to,
+      'amount': amount,
+      'state': state,
+      'plan': ?tag,
+    };
     final g = SharedGroup({
       'id': 'g',
       'name': 'Lola',
@@ -299,24 +401,30 @@ void main() {
     expect(keeperShould(three)!.values.reduce((x, y) => x + y), p('10000.00'));
   });
 
-  test('spending from a plan is split by the planned shares, to the centavo', () {
-    GroupPlan shares(String mode, String stored) => GroupPlan(
-      doc('groupPlan', {
-        'name': 'Lola',
-        'target': '100',
-        'shareMode': mode,
-        'shares': stored,
-      }),
-      const [],
-    );
-    final exact = shares('exact', writeShares({a: '30', b: '20', c: '50'}));
-    final (m1, parts1) = splitByShares(p('10.01'), exact, [a, b, c]);
-    expect(m1, 'exact');
-    expect(parts1.values.reduce((x, y) => x + y), p('10.01'));
-    expect(parts1, {a: p('3.01'), b: p('2.00'), c: p('5.00')});
-    // Equal, or not decided yet: equally between the plan's people.
-    final (m2, parts2) = splitByShares(p('10.00'), shares('later', ''), [a, b]);
-    expect(m2, 'equal');
-    expect(parts2, {a: p('5.00'), b: p('5.00')});
-  });
+  test(
+    'spending from a plan is split by the planned shares, to the centavo',
+    () {
+      GroupPlan shares(String mode, String stored) => GroupPlan(
+        doc('groupPlan', {
+          'name': 'Lola',
+          'target': '100',
+          'shareMode': mode,
+          'shares': stored,
+        }),
+        const [],
+      );
+      final exact = shares('exact', writeShares({a: '30', b: '20', c: '50'}));
+      final (m1, parts1) = splitByShares(p('10.01'), exact, [a, b, c]);
+      expect(m1, 'exact');
+      expect(parts1.values.reduce((x, y) => x + y), p('10.01'));
+      expect(parts1, {a: p('3.01'), b: p('2.00'), c: p('5.00')});
+      // Equal, or not decided yet: equally between the plan's people.
+      final (m2, parts2) = splitByShares(p('10.00'), shares('later', ''), [
+        a,
+        b,
+      ]);
+      expect(m2, 'equal');
+      expect(parts2, {a: p('5.00'), b: p('5.00')});
+    },
+  );
 }

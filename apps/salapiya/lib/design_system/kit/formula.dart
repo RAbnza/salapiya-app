@@ -164,9 +164,8 @@ class InfoBeside extends StatelessWidget {
     builder: (context, box) {
       final target = hitTarget(context);
       final icon =
-          Theme.of(context).iconButtonTheme.style?.iconSize?.resolve(
-            const {},
-          ) ??
+          Theme.of(context).iconButtonTheme.style?.iconSize
+              ?.resolve(const {}) ??
           Space.lg + Space.sm;
       const gap = Space.sm;
       final slot = gap + icon;

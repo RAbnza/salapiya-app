@@ -187,9 +187,11 @@ void main() {
           findsOneWidget,
         );
         expect(
-          tester.widget<Text>(
-            find.descendant(of: submit(), matching: find.byType(Text)),
-          ).data,
+          tester
+              .widget<Text>(
+                find.descendant(of: submit(), matching: find.byType(Text)),
+              )
+              .data,
           'Log expense',
         );
         expect(find.textContaining('Step 1 of 2'), findsNothing);
@@ -1050,9 +1052,11 @@ void main() {
   });
 
   group('Log again', () {
-    String yesterday() => DateTime.parse(
-      civilToday(),
-    ).subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+    String yesterday() =>
+        DateTime.parse(civilToday())
+            .subtract(const Duration(days: 1))
+            .toIso8601String()
+            .substring(0, 10);
 
     testWidgets('fills in the record, dated today, and goes through Review', (
       tester,
@@ -1113,7 +1117,8 @@ void main() {
           '13.00',
         );
         expect(
-          tester.widget<DateField>(find.byKey(const ValueKey('native-date')))
+          tester
+              .widget<DateField>(find.byKey(const ValueKey('native-date')))
               .value,
           DateTime.parse(civilToday()),
         );
@@ -1194,60 +1199,60 @@ void main() {
   });
 
   group('suggestions and the last category', () {
-    testWidgets('a past title is suggested from two letters; only a tap fills', (
-      tester,
-    ) async {
-      sized(tester);
-      final (f, c, wallet, bank) = await open(tester);
-      try {
-        await tester.runAsync(() async {
-          await f.post('expense', {
-            'name': 'Jeepney fare',
-            'account': bank,
-            'amount': '13.00',
-            'category': 'category-transport',
+    testWidgets(
+      'a past title is suggested from two letters; only a tap fills',
+      (tester) async {
+        sized(tester);
+        final (f, c, wallet, bank) = await open(tester);
+        try {
+          await tester.runAsync(() async {
+            await f.post('expense', {
+              'name': 'Jeepney fare',
+              'account': bank,
+              'amount': '13.00',
+              'category': 'category-transport',
+            });
+            await c.reload();
           });
-          await c.reload();
-        });
-        await tester.pumpWidget(app(c, FinancialAction.expense));
-        await localSettle(tester);
-        Finder chip() => find.byKey(const ValueKey('money-suggestion'));
-        String text(String key) => tester
-            .widget<EditableText>(
-              find.descendant(
-                of: find.byKey(ValueKey('native-$key')),
-                matching: find.byType(EditableText),
-              ),
-            )
-            .controller
-            .text;
-        await enter(tester, 'name', 'J');
-        expect(chip(), findsNothing);
-        await enter(tester, 'name', 'jee');
-        expect(chip(), findsOneWidget);
-        expect(
-          find.text('Jeepney fare · Transport · Bank'),
-          findsOneWidget,
-        );
-        // Nothing is filled until the chip is tapped.
-        expect(text('name'), 'jee');
-        await enter(tester, 'amount', '15.00');
-        await localTap(tester, find.text('Jeepney fare · Transport · Bank'));
-        expect(text('name'), 'Jeepney fare');
-        expect(text('amount'), '15.00');
-        // It goes once the form matches it.
-        expect(chip(), findsNothing);
-        await saveNow(tester);
-        final saved = c.snapshot.current.lastWhere(
-          (r) => r.title == 'Jeepney fare' && r.amount.abs() == BigInt.from(1500),
-        );
-        expect(saved.values['account'], bank);
-        expect(saved.values['category'], 'category-transport');
-        expect(wallet, isNot(bank));
-      } finally {
-        await close(tester, f, c);
-      }
-    });
+          await tester.pumpWidget(app(c, FinancialAction.expense));
+          await localSettle(tester);
+          Finder chip() => find.byKey(const ValueKey('money-suggestion'));
+          String text(String key) => tester
+              .widget<EditableText>(
+                find.descendant(
+                  of: find.byKey(ValueKey('native-$key')),
+                  matching: find.byType(EditableText),
+                ),
+              )
+              .controller
+              .text;
+          await enter(tester, 'name', 'J');
+          expect(chip(), findsNothing);
+          await enter(tester, 'name', 'jee');
+          expect(chip(), findsOneWidget);
+          expect(find.text('Jeepney fare · Transport · Bank'), findsOneWidget);
+          // Nothing is filled until the chip is tapped.
+          expect(text('name'), 'jee');
+          await enter(tester, 'amount', '15.00');
+          await localTap(tester, find.text('Jeepney fare · Transport · Bank'));
+          expect(text('name'), 'Jeepney fare');
+          expect(text('amount'), '15.00');
+          // It goes once the form matches it.
+          expect(chip(), findsNothing);
+          await saveNow(tester);
+          final saved = c.snapshot.current.lastWhere(
+            (r) =>
+                r.title == 'Jeepney fare' &&
+                r.amount.abs() == BigInt.from(1500),
+          );
+          expect(saved.values['account'], bank);
+          expect(saved.values['category'], 'category-transport');
+          expect(wallet, isNot(bank));
+        } finally {
+          await close(tester, f, c);
+        }
+      },
+    );
 
     testWidgets('a new expense starts on the category used last', (
       tester,
@@ -1268,9 +1273,15 @@ void main() {
           });
           await c.reload();
         });
-        expect(c.defaults(FinancialAction.expense)['category'], 'category-bills');
+        expect(
+          c.defaults(FinancialAction.expense)['category'],
+          'category-bills',
+        );
         // Income keeps its own.
-        expect(c.defaults(FinancialAction.income)['category'], 'category-income');
+        expect(
+          c.defaults(FinancialAction.income)['category'],
+          'category-income',
+        );
       } finally {
         await close(tester, f, c);
       }

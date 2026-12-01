@@ -543,16 +543,29 @@ void choiceTests() {
           if (logged) 'loggedBy': 'recipient',
         },
         if (state == 'confirmed')
-          {'state': 'confirmed', 'actor': 'ben', 'at': '2026-11-27 01:00:00+00'},
+          {
+            'state': 'confirmed',
+            'actor': 'ben',
+            'at': '2026-11-27 01:00:00+00',
+          },
       ];
       final g = group(
         people: people,
-        settlements: {'p': {...s, 'events': events}},
+        settlements: {
+          'p': {...s, 'events': events},
+        },
       );
       return paymentChoices(g, 'p', me);
     }
 
-    expect(loggedByRecipient({'events': [{'loggedBy': 'recipient'}]}), isTrue);
+    expect(
+      loggedByRecipient({
+        'events': [
+          {'loggedBy': 'recipient'},
+        ],
+      }),
+      isTrue,
+    );
     expect(loggedByRecipient({'events': []}), isFalse);
     // Ana gave it, Ben logged it: Ana may dispute it, even confirmed.
     expect(choices('confirmed', a).dispute, isTrue);

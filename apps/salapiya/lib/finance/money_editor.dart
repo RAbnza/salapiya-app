@@ -640,9 +640,8 @@ class _MoneyEditorState extends State<MoneyEditor>
       subtitle: switch (formHelp(key, label)) {
         final help? => Text(
           help,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: CraftTheme.of(context).secondary,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: CraftTheme.of(context).secondary),
         ),
         null => null,
       },
