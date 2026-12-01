@@ -215,6 +215,13 @@ void main() {
   );
 
   Future<void> choose(WidgetTester tester, String label) async {
+    // A new schedule asks "One payment or several?" first (0.8, R6), and how
+    // often only for several.
+    final frequency = find.byKey(const ValueKey('native-select-frequency'));
+    if (frequency.evaluate().isEmpty &&
+        find.text('Several').evaluate().isNotEmpty) {
+      await localTap(tester, find.text('Several'));
+    }
     await localTap(
       tester,
       find.byKey(const ValueKey('native-select-frequency')),

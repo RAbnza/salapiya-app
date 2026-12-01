@@ -309,10 +309,14 @@ void main() {
       'Log a transfer',
       'Log a card payment',
       'Log a debt payment',
+      // Quick split (14) while groups are on.
+      'Split a bill',
       'Add a budget',
       'Add a goal',
       'Add a recurring item',
       'Add a card',
+      // Credit & Installments (16.7).
+      'Add a pay-later account',
       'Add account',
       'Import a file',
       'Attach a file',
@@ -324,8 +328,9 @@ void main() {
     expect(find.text('IMPORT AND FILES'), findsOneWidget);
     expect(find.byType(Divider).evaluate().length - dividers, 3);
     expect(focused('Log expense'), isTrue);
-    // The arrow keys go past the headings to the next items.
-    for (var i = 0; i < 5; i++) {
+    // The arrow keys go past the headings to the next items: Split a bill
+    // (14) sits between Log a debt payment and Add a budget.
+    for (var i = 0; i < 6; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     }
     await tester.pumpAndSettle();
@@ -541,7 +546,9 @@ void main() {
     await tester.tap(bell);
     await tester.pumpAndSettle();
     expect(find.text('NEEDS YOU'), findsOneWidget);
-    expect(find.text('Groups › Payments'), findsOneWidget);
+    // A payment to confirm, and one an admin confirmed for me (Group
+    // admins): both open Groups › Payments.
+    expect(find.text('Groups › Payments'), findsNWidgets(2));
     await tapKey(tester, 'notice-1 payment to confirm');
     expect(shellOf(tester).destination, AppDestination.shared);
     expect(shellOf(tester).tab, 'Payments');

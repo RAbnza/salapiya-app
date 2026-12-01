@@ -77,6 +77,13 @@ void main() {
           await tester.ensureVisible(find.text('Career').first);
           await localTap(tester, find.text('Career').first);
           await localTap(tester, find.text('Synthetic salary employer'));
+          // A phone folds About this application into Details (11).
+          if (mobile) {
+            await localTap(
+              tester,
+              find.byKey(const ValueKey('life-application-details')),
+            );
+          }
           expect(find.text('12345.67'), findsNothing);
           expect(find.text('Amount hidden'), findsWidgets);
           await tester.runAsync(() async {

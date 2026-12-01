@@ -116,7 +116,8 @@ void main() {
       await tester.pumpAndSettle();
       final original = controller.offset;
       final footerTop = tester.getTopLeft(find.byType(ShellBottomBar)).dy;
-      final last = find.byKey(const ValueKey('money-balance'));
+      // A phone's Money ends on Charts, with Balance folded in it (11).
+      final last = find.byKey(const ValueKey('money-charts'));
       expect(tester.getBottomLeft(last).dy, lessThan(footerTop));
       await tester.tap(find.byKey(const ValueKey('nav-life')));
       await tester.pumpAndSettle();
@@ -133,7 +134,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(moneyPoint);
       await tester.pumpAndSettle();
-      expect(find.text('Available money'), findsOneWidget);
+      // A phone's Money says it twice: its tile and its accent card's title.
+      expect(find.text('Available money'), findsWidgets);
       expect(newItem('Log expense'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -188,6 +190,8 @@ void main() {
       }
       await tapVisible(tester, find.text('First-run preview'));
       await tapVisible(tester, find.text('Get started'));
+      // Restore is under "I've used Salapiya before" (First steps, 0.8).
+      await tapVisible(tester, find.text('I’ve used Salapiya before'));
       await tapVisible(tester, find.text('Restore from backup'));
       expect(find.text('Choose backup file'), findsOneWidget);
       await tester.binding.handlePopRoute();

@@ -116,7 +116,8 @@ Future<void> shellJourney(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
   }
   await tester.pumpAndSettle();
-  expect(find.text('Available money'), findsOneWidget);
+  // A phone's Money says it twice: its tile and its accent card's title.
+  expect(find.text('Available money'), findsWidgets);
 
   final newAction = find.byKey(const ValueKey('shell-new'));
   await tester.tap(newAction);
@@ -172,9 +173,15 @@ Future<void> shellJourney(WidgetTester tester) async {
       expect(find.text('₱29,300.75'), findsNothing);
     }
     if (scenario == OverviewScenario.empty) {
-      expect(find.text('₱0.00'), findsWidgets);
+      // A profile with no account starts with Getting started (First
+      // steps, 0.8).
+      expect(
+        find.byKey(ValueKey(android ? 'money-start' : 'overview-start')),
+        findsOneWidget,
+      );
     }
-    if (scenario == OverviewScenario.pending) {
+    // The Overview shows what's left after pending; Android has none (R11).
+    if (scenario == OverviewScenario.pending && !android) {
       expect(find.textContaining('₱29,115.25'), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
