@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../connected/connected_runtime.dart';
 import '../connected/connection_view.dart';
 import '../finance/bounded_file_read.dart';
 import '../local/local_profiles.dart';
@@ -51,7 +52,9 @@ abstract interface class OnboardingActions {
 
   /// Shows [mode] straight away. Only a new profile keeps it.
   void showTheme(ThemeMode mode);
-  Future<void> create(String name, ThemeMode theme);
+
+  /// Creates the profile with what the question after the name chose.
+  Future<void> create(String name, ThemeMode theme, StartChoices choices);
 
   /// Carries on a first run or restore that stopped part-way. Doing it again
   /// would be refused by the check the first try set.
@@ -109,6 +112,7 @@ class LocalOnboardingActions implements OnboardingActions {
       error: c.error,
       signInOutcome: flow?.outcome,
       cloudName: c.cloud?['name'] as String?,
+      accountList: ConnectedRuntime.usesAccountList,
     );
   }
 
@@ -122,8 +126,13 @@ class LocalOnboardingActions implements OnboardingActions {
   void showTheme(ThemeMode mode) =>
       runtime.settings.change(() => runtime.settings.themeMode = mode);
   @override
-  Future<void> create(String name, ThemeMode theme) =>
-      runtime.create(name, theme);
+  Future<void> create(String name, ThemeMode theme, StartChoices choices) =>
+      runtime.create(
+        name,
+        theme,
+        show: choices.show,
+        lifeTabs: choices.lifeTabs,
+      );
   @override
   Future<void> resume() => runtime.reopen();
   @override

@@ -64,10 +64,7 @@ void main() {
         );
         await localSettle(tester);
         await localTap(tester, find.byKey(const ValueKey('greeting-start')));
-        await localTap(tester, find.text('Start on this device'));
-        await tester.enterText(find.byType(TextField), 'P4 portability owner');
-        await localTap(tester, find.text('Create profile'));
-        await localWait(tester, () => runtime.session != null);
+        await localStartProfile(tester, runtime, 'P4 portability owner');
         await localTap(tester, find.byKey(const ValueKey('nav-money')));
         await localTap(tester, find.text('Add account'));
         await localEnter(tester, 'name', 'Portability wallet');

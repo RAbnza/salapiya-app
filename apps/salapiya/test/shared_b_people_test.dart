@@ -13,7 +13,10 @@ import 'package:salapiya/shared/shared_demo.dart';
 import 'package:salapiya/shared/shared_domain.dart';
 import 'package:salapiya/shared/shared_history_tab.dart';
 import 'package:salapiya/shared/shared_hub.dart';
+import 'package:salapiya/shared/join_codes.dart';
 import 'package:salapiya/shared/shared_people_data.dart';
+import 'package:salapiya/shared/shared_people_tab.dart'
+    show InviteCodesCard, TookPlaceCard;
 import 'package:salapiya/shared/shared_person_pages.dart';
 import 'package:salapiya/shared/shared_repository.dart';
 
@@ -136,6 +139,123 @@ void main() {
       expect(memberChoices(g, a, e).any, isFalse);
       expect(memberChoices(g, b, c).any, isFalse, reason: 'Not the owner');
       expect(memberChoices(crew(archived: true), a, c).any, isFalse);
+    });
+  });
+
+  group('admins', () {
+    SharedGroup run({List<String> admins = const [b], bool archived = false}) =>
+        crew(archived: archived)..data['admins'] = admins;
+
+    test(
+      'an admin shares people and the name; the rest stays the main admin’s',
+      () {
+        final x = groupChoices(run(), b);
+        expect(x.addPeople && x.rename && x.leave, isTrue);
+        expect(x.remove || x.transfer || x.archive || x.roles, isFalse);
+        expect(memberChoices(run(), b, c).claim, isTrue);
+        expect(memberChoices(run(), b, c).rename, isTrue);
+        expect(memberChoices(run(), b, a).any, isFalse);
+        expect(
+          canLogFor(run(), c, b),
+          isTrue,
+          reason: 'For someone unregistered',
+        );
+        expect(canLogFor(crew(), c, b), isFalse);
+        expect(groupChoices(run(archived: true), b).rename, isFalse);
+      },
+    );
+
+    test('only the main admin makes or removes admins, of registered members still in', () {
+      expect(adminCandidates(crew()).map((m) => m.person), [b]);
+      expect(adminCandidates(run()), isEmpty);
+      expect(memberChoices(crew(), a, b).makeAdmin, isTrue);
+      expect(memberChoices(run(), a, b).removeAdmin, isTrue);
+      expect(memberChoices(run(), a, b).makeAdmin, isFalse);
+      expect(
+        memberChoices(crew(), a, c).makeAdmin,
+        isFalse,
+        reason: 'Unregistered',
+      );
+      expect(memberChoices(crew(), a, d).makeAdmin, isFalse, reason: 'Left');
+      expect(memberChoices(run(archived: true), a, b).removeAdmin, isFalse);
+      expect(groupChoices(crew(), a).roles, isTrue);
+    });
+
+    test('roles read as Main admin and Admin; someone who left isn’t one', () {
+      expect(sharedMember(run(), a).role.label, 'Main admin');
+      expect(sharedMember(run(), b).role, MemberRole.admin);
+      expect(sharedMember(run(), b).role.label, 'Admin');
+      expect(sharedMember(run(admins: [d]), d).role, MemberRole.member);
+      expect(groupAdmins(run()).map((m) => m.person), [a, b]);
+      expect(sharedMembers(run(), null).take(2).map((m) => m.person), [a, b]);
+    });
+
+    test('history names roles and renames, and keeps the old name', () {
+      final g = SharedGroup({
+        ...run().data,
+        'activity': [
+          {
+            'id': '1',
+            'op': 'role',
+            'actor': 'me',
+            'at': '2026-11-01 01:00:00+00',
+            'participant': b,
+            'admin': true,
+          },
+          {
+            'id': '2',
+            'op': 'role',
+            'actor': 'me',
+            'at': '2026-11-02 01:00:00+00',
+            'participant': b,
+            'admin': false,
+          },
+          {
+            'id': '3',
+            'op': 'rename',
+            'actor': 'ben',
+            'at': '2026-11-03 01:00:00+00',
+            'participant': null,
+            'from': 'Crew',
+            'to': 'Our crew',
+          },
+          {
+            'id': '4',
+            'op': 'rename',
+            'actor': 'ben',
+            'at': '2026-11-04 01:00:00+00',
+            'participant': c,
+            'from': 'Cy',
+            'to': 'Cyrus',
+          },
+        ],
+      });
+      final rows = historyRows(g, a, '2026-11-07');
+      expect(rows.map((r) => r.title), [
+        'Ben renamed Cy to Cyrus',
+        'Ben renamed the group to Our crew',
+        'You removed Ben as an admin',
+        'You made Ben an admin',
+      ]);
+      expect(rows[1].reason, 'Was Crew');
+      final made = SharedGroup({
+        ...run().data,
+        'people': {
+          ...run().people,
+          b: person(
+            'Ben',
+            user: 'ben',
+            intervals: [
+              {'joined': '2026-10-01 01:00:00+00', 'role': 'member'},
+              {'adminAt': '2026-11-01 01:00:00+00', 'admin': true},
+            ],
+          ),
+        },
+      });
+      expect(memberHistory(made, b).map((e) => e.title), [
+        'Made an admin',
+        'Joined',
+      ]);
     });
   });
 
@@ -335,7 +455,7 @@ void main() {
       });
       expect(historyRows(g, a, today).map((r) => r.title), [
         'You removed Cy',
-        'You made Ben the owner',
+        'You made Ben the main admin',
         'Ben joined',
       ]);
     });
@@ -386,8 +506,8 @@ void main() {
         (HistoryFilter.all, 4),
         (HistoryFilter.bills, 1),
         (HistoryFilter.payments, 1),
-        (HistoryFilter.people, 1),
-        (HistoryFilter.group, 1),
+        // People and the group's own changes are one filter (Simpler groups).
+        (HistoryFilter.people, 2),
       ]) {
         expect(rows.where(f.matches).length, n, reason: f.name);
       }
@@ -395,7 +515,12 @@ void main() {
   });
 
   group('work by tab', () {
-    SharedSource source(String op, {String group = 'g'}) => SharedSource(
+    SharedSource source(
+      String op, {
+      String group = 'g',
+      Set<String> dismissed = const {},
+    }) => SharedSource(
+      dismissed: dismissed,
       today: today,
       groups: [crew()],
       loaded: true,
@@ -438,6 +563,22 @@ void main() {
           sharedTasks(source(op, group: 'other'), crew(), scope: scope),
           isEmpty,
         );
+      }
+    });
+
+    test('a refused change dismissed on this device isn’t listed any more '
+        '(Simpler groups)', () {
+      for (final op in const ['bill', 'report', 'invite', 'leave']) {
+        final all = [
+          for (final tab in SharedTaskScope.values)
+            ...sharedTasks(source(op), crew(), scope: tab),
+        ];
+        expect(all, hasLength(1));
+        final dismissed = [
+          for (final tab in SharedTaskScope.values)
+            ...sharedTasks(source(op, dismissed: {'work'}), crew(), scope: tab),
+        ];
+        expect(dismissed, isEmpty, reason: op);
       }
     });
   });
@@ -653,6 +794,63 @@ void main() {
       });
     }
 
+    testWidgets('Make admin offers registered members, and takes no reason', (
+      tester,
+    ) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRole(x, h, g, admin: true),
+      );
+      expect(
+        tester
+            .widget<OptionPicker<String>>(
+              find.byKey(const ValueKey('change-person')),
+            )
+            .options
+            .map((o) => o.value),
+        {b},
+      );
+      expect(find.byKey(const ValueKey('change-reason')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(writer.sent, isEmpty);
+    });
+
+    testWidgets('Remove admin sends who and false', (tester) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRole(x, h, g, admin: false, person: b),
+        g: crew()..data['admins'] = [b],
+      );
+      expect(find.text('Remove Ben as an admin?'), findsOneWidget);
+      await press(tester, 'Remove admin');
+      expect(writer.sent.single.$2, 'role');
+      expect(writer.sent.single.$3, {'participant': b, 'admin': false});
+    });
+
+    testWidgets('Rename starts from the name and refuses the same one', (
+      tester,
+    ) async {
+      final writer = await open(
+        tester,
+        (x, h, g) => showRename(x, h, g, person: c),
+      );
+      expect(find.text('Rename Cy'), findsOneWidget);
+      await press(tester, 'Rename');
+      expect(find.text('That’s already the name.'), findsOneWidget);
+      expect(writer.sent, isEmpty);
+      await type(tester, 'rename-name', 'Cyrus');
+      await press(tester, 'Rename');
+      expect(writer.sent.single.$2, 'rename');
+      expect(writer.sent.single.$3, {'name': 'Cyrus', 'participant': c});
+    });
+
+    testWidgets('Rename the group sends only the name', (tester) async {
+      final writer = await open(tester, (x, h, g) => showRename(x, h, g));
+      await type(tester, 'rename-name', 'Our crew');
+      await press(tester, 'Rename');
+      expect(writer.sent.single.$3, {'name': 'Our crew'});
+    });
+
     testWidgets('Revoke sends the invitation, with no reason', (tester) async {
       final writer = await open(
         tester,
@@ -696,7 +894,10 @@ void main() {
       await type(tester, 'change-reason', 'Because');
       writer.failNext = const LocalRuleException('Owner required');
       await press(tester, 'Archive group');
-      expect(find.text('Only the group’s owner can do this.'), findsOneWidget);
+      expect(
+        find.text('Only the group’s main admin can do this.'),
+        findsOneWidget,
+      );
       await press(tester, 'Archive group');
       expect(writer.sent.first.$5, isNot(writer.sent.last.$5));
     });
@@ -839,6 +1040,77 @@ void main() {
       }
     }
 
+    for (final (platform, width) in const [
+      (windows, 1200.0),
+      (android, 412.0),
+    ]) {
+      testWidgets('the group picture: an admin changes it, and it shows on '
+          'the header and This group (${platform.name})', (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        await tab(
+          tester,
+          session,
+          'Manage Group',
+          platform: platform,
+          width: width,
+        );
+        // A phone's header has the picture at 64, its own button.
+        if (platform == android) {
+          expect(
+            tester
+                .getSize(find.byKey(const ValueKey('shared-group-picture')))
+                .width,
+            greaterThanOrEqualTo(Space.xxxl + Space.lg),
+          );
+        }
+        await tester.tap(
+          find.byKey(const ValueKey('lifecycle-change-picture')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Group picture'), findsOneWidget);
+        await tester.tap(find.text('Built-in'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('picture-icon-house')));
+        await tester.tap(find.byKey(const ValueKey('picture-colour-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save picture'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('lifecycle-about')),
+            matching: find.byIcon(Icons.home),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.home), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the group picture: a member sees it but can’t change it', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      // Boracay trip is a member's view.
+      final index = demoSharedGroups(civilToday())
+          .indexWhere((g) => g.name == 'Boracay trip');
+      await tab(
+        tester,
+        session,
+        'Manage Group',
+        platform: android,
+        width: 412,
+        index: index,
+      );
+      expect(
+        find.byKey(const ValueKey('lifecycle-change-picture')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('shared-group-picture')), findsNothing);
+    });
+
     testWidgets(
       'Manage Group: an owner sees theirs, and why they can’t leave',
       (tester) async {
@@ -855,9 +1127,32 @@ void main() {
         expect(find.byKey(const ValueKey('lifecycle-leave')), findsNothing);
         expect(find.byKey(const ValueKey('lifecycle-restore')), findsNothing);
         expect(
-          find.textContaining('As the owner, you can’t leave.'),
+          find.textContaining('As the main admin, you can’t leave.'),
           findsOneWidget,
         );
+        // The demo's Household has Nico as an admin.
+        expect(find.byKey(const ValueKey('lifecycle-rename')), findsOneWidget);
+        expect(find.byKey(const ValueKey('lifecycle-admins')), findsOneWidget);
+        expect(find.text('Main admin'), findsWidgets);
+        // People are on Manage Group too now, so the role shows twice.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('lifecycle-admins')),
+            matching: find.text('Admin'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('owner'), findsNothing);
+        final admins = find.byKey(const ValueKey('lifecycle-admins'));
+        final remove = find.descendant(
+          of: admins,
+          matching: find.textContaining('Remove'),
+        );
+        expect(remove, findsOneWidget);
+        await tester.ensureVisible(remove);
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(find.text('Remove Nico as an admin?'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
@@ -917,6 +1212,188 @@ void main() {
         expect(find.byKey(const ValueKey('people-invitations')), findsNothing);
         await tester.pumpWidget(const SizedBox.shrink());
       }
+    });
+
+    // Invite codes (16.6, picked by default while I was away).
+    testWidgets('Manage Group: Invite someone and Add a person are their own '
+        'cards on Windows, card-sized buttons on a phone', (tester) async {
+      for (final brightness in Brightness.values) {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        await tab(tester, session, 'Manage Group', brightness: brightness);
+        expect(find.byKey(const ValueKey('people-codes')), findsOneWidget);
+        expect(find.byKey(const ValueKey('people-add-card')), findsOneWidget);
+        expect(find.byKey(const ValueKey('people-make-code')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('people-invite-email')),
+          findsOneWidget,
+        );
+        expect(find.byType(ActionCardButton), findsNothing);
+        // Invite someone beside Add a person, at the top.
+        final invite = tester.getRect(
+          find.byKey(const ValueKey('people-codes')),
+        );
+        final add = tester.getRect(
+          find.byKey(const ValueKey('people-add-card')),
+        );
+        expect(invite.top, add.top);
+        expect(invite.left, lessThan(add.left));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        await tab(
+          tester,
+          session,
+          'Manage Group',
+          platform: android,
+          width: 412,
+          brightness: brightness,
+        );
+        expect(find.byType(ActionCardButton), findsNWidgets(2));
+        final a = tester.getRect(find.byKey(const ValueKey('people-invite')));
+        final b = tester.getRect(find.byKey(const ValueKey('people-add')));
+        expect(a.top, b.top);
+        expect(a.height, b.height);
+        expect(a.height, greaterThanOrEqualTo(Space.target * 2));
+        // No codes open: no codes card on a phone.
+        expect(find.byKey(const ValueKey('people-codes')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      // Members don't get them.
+      final member = PrototypeSession();
+      addTearDown(member.dispose);
+      await tab(tester, member, 'Manage Group', index: 1);
+      expect(find.byKey(const ValueKey('people-codes')), findsNothing);
+      expect(find.byKey(const ValueKey('people-add-card')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('open codes list who made them, when they end and who joined, '
+        'with Turn off', (tester) async {
+      final now = DateTime.now().toUtc();
+      String at(int days) => now.add(Duration(days: days)).toIso8601String();
+      final g = SharedGroup({
+        'id': 'g',
+        'name': 'Household',
+        'owner': 'ana',
+        'people': {
+          'ana': {
+            'user': 'u1',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Ana',
+          },
+          'cy': {
+            'user': 'u3',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Cy',
+          },
+        },
+        'codes': {
+          'c1': {
+            'by': 'ana',
+            'made': at(-1),
+            'expires': at(6),
+            'joined': ['cy'],
+          },
+          'c2': {'by': 'ana', 'made': at(-2), 'expires': at(5), 'off': at(-1)},
+        },
+      });
+      final off = <String>[];
+      await app(
+        tester,
+        Scaffold(
+          body: InviteCodesCard(
+            group: g,
+            codes: codesOf(g, open: true),
+            today: civilToday(),
+            onTurnOff: (c) => off.add(c.id),
+          ),
+        ),
+        platform: android,
+        width: 412,
+      );
+      expect(find.text('Open invite codes'), findsOneWidget);
+      expect(find.text('Code from Ana'), findsOneWidget);
+      expect(
+        find.textContaining('Cy joined', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('code-c2')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('code-off-c1')));
+      expect(off, ['c1']);
+    });
+
+    testWidgets('Took a place: the name they typed, their Google email from '
+        'the server, That\'s them and Undo', (tester) async {
+      final now = DateTime.now().toUtc();
+      String at(int days) => now.add(Duration(days: days)).toIso8601String();
+      final g = SharedGroup({
+        'id': 'g',
+        'name': 'Household',
+        'owner': 'ana',
+        'people': {
+          'ana': {
+            'user': 'me',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Ana',
+          },
+          'lola': {
+            'user': 'u2',
+            'kind': 'registered',
+            'active': true,
+            'name': 'Lola',
+          },
+        },
+        'claims': {
+          'c1': {
+            'participant': 'lola',
+            'name': 'Lola Santos',
+            'at': at(0),
+            'until': at(7),
+          },
+        },
+      });
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final writer = FakeWriter()
+        ..claims = [
+          {'claim': 'c1', 'email': 'lola.s@gmail.com', 'name': 'Lola Santos'},
+        ];
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      final ok = <String>[], undo = <String>[];
+      for (final brightness in Brightness.values) {
+        await app(
+          tester,
+          Scaffold(
+            body: TookPlaceCard(
+              source: hub.source(),
+              group: g,
+              claims: openClaims(g),
+              onOk: (c) => ok.add(c.id),
+              onUndo: (c) => undo.add(c.id),
+            ),
+          ),
+          platform: android,
+          width: 412,
+          brightness: brightness,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Lola Santos took Lola’s place'), findsOneWidget);
+        expect(
+          find.textContaining('lola.s@gmail.com', findRichText: true),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byKey(const ValueKey('took-ok-c1')));
+      await tester.tap(find.byKey(const ValueKey('took-undo-c1')));
+      expect(ok, ['c1']);
+      expect(undo, ['c1']);
     });
 
     testWidgets('People: plain words, and no ids or JSON', (tester) async {

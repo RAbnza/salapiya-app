@@ -1,0 +1,43 @@
+name: Salapiya link page
+# Invite links (0.8, milestone 16.6): publishes site/ (the join page) with
+# the brand's horizontal logos to GitHub Pages. Turn on Pages with Source
+# "GitHub Actions" first. The page holds no secrets; codes travel after the
+# # in each link.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/salapiya-pages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: salapiya-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Gather the page and the logos
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -R site/. "$RUNNER_TEMP/site/"
+          cp apps/salapiya/assets/branding/horizontal/salapiya_horizontal_on_light.svg "$RUNNER_TEMP/site/"
+          cp apps/salapiya/assets/branding/horizontal/salapiya_horizontal_on_dark.svg "$RUNNER_TEMP/site/"
+          touch "$RUNNER_TEMP/site/.nojekyll"
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

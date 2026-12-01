@@ -70,13 +70,17 @@ void main() {
     String tab = 'Profile',
     SharedHub? hub,
     ProfileGoToLog? log,
+    ValueChanged<String>? onOtherPage,
   }) => ProfilePage(
     key: UniqueKey(),
     session: session,
     settings: settings,
+    // Settings' tabs are on Settings; the rest are on Profile.
+    settingsPage: settingsTabs.contains(tab),
     tab: ValueNotifier(tab),
     hub: hub,
     goTo: log?.add,
+    onOtherPage: onOtherPage,
   );
 
   void clean(WidgetTester tester, String label) {
@@ -113,9 +117,12 @@ void main() {
       for (final link in entries.map((e) => e.link).nonNulls) {
         final tab = link.tab;
         if (tab == null) continue;
-        final known = link.destination == AppDestination.life
-            ? lifeTabs
-            : tabs[link.destination];
+        final known = switch (link.destination) {
+          // No destination: one of Settings' own tabs.
+          null => settingsTabs,
+          AppDestination.life => lifeTabs,
+          final d => tabs[d],
+        };
         expect(known, contains(tab), reason: link.label);
       }
     });
@@ -179,7 +186,7 @@ void main() {
   });
 
   group('sweep', () {
-    testWidgets('Profile and Help at every size, text size and theme', (
+    testWidgets('Profile and Settings at every size, text size and theme', (
       tester,
     ) async {
       final session = PrototypeSession();
@@ -190,7 +197,7 @@ void main() {
         session.dispose();
         settings.dispose();
       });
-      for (final tab in const ['Profile', 'Help']) {
+      for (final tab in const ['Profile', 'General', 'Notifications', 'Help']) {
         for (final (platform, width) in sizes) {
           for (final text in [1.0, 2.0]) {
             for (final brightness in Brightness.values) {
@@ -283,7 +290,7 @@ void main() {
       });
       await app(
         tester,
-        page(session, settings),
+        page(session, settings, tab: 'General'),
         platform: windows,
         width: 1200,
       );
@@ -334,11 +341,44 @@ void main() {
           width: 1200,
         );
         expect(find.byKey(const ValueKey('demo-tools')), findsNothing);
-        expect(find.textContaining('effects'), findsNothing);
-        expect(find.text('Reduce motion'), findsOneWidget);
         expect(find.text('Philippine peso (PHP)'), findsOneWidget);
         expect(find.text('On this device only'), findsWidgets);
+        // How the app behaves is on Settings, not Profile.
+        expect(find.text('Reduce motion'), findsNothing);
+        await app(
+          tester,
+          page(runtime.session!, settings, tab: 'General'),
+          platform: windows,
+          width: 1200,
+        );
+        expect(find.textContaining('effects'), findsNothing);
+        expect(find.text('Reduce motion'), findsOneWidget);
+        expect(find.byKey(const ValueKey('demo-tools')), findsNothing);
       });
+    });
+
+    testWidgets('At a glance hands Backup & Recovery to Settings', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      final settings = GallerySettings();
+      addTearDown(() {
+        session.dispose();
+        settings.dispose();
+      });
+      final other = <String>[];
+      await app(
+        tester,
+        page(session, settings, onOtherPage: other.add),
+        platform: windows,
+        width: 1200,
+      );
+      expect(find.byKey(const ValueKey('Backup & Recovery')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('glance-backup')));
+      await tester.pumpAndSettle();
+      // It isn't one of Profile's tabs, so the shell opens it on Settings.
+      expect(other, ['Backup & Recovery']);
+      expect(find.byKey(const ValueKey('profile-glance')), findsOneWidget);
     });
 
     testWidgets('At a glance moves to the tab it names', (tester) async {
@@ -373,7 +413,7 @@ void main() {
       });
       await app(
         tester,
-        page(session, settings, hub: hub),
+        page(session, settings, hub: hub, tab: 'General'),
         platform: windows,
         width: 1200,
       );
@@ -398,7 +438,43 @@ void main() {
       expect(session.sharedDefaultGroup, isNull);
     });
 
-    testWidgets('Reminders goes to Life’s tab', (tester) async {
+    testWidgets('Profile and Settings keep their own tabs', (tester) async {
+      final session = PrototypeSession();
+      final settings = GallerySettings();
+      addTearDown(() {
+        session.dispose();
+        settings.dispose();
+      });
+      await app(
+        tester,
+        page(session, settings),
+        platform: windows,
+        width: 1200,
+      );
+      expect(find.text('Profile'), findsWidgets);
+      for (final tab in settingsTabs) {
+        expect(find.byKey(ValueKey(tab)), findsNothing, reason: tab);
+      }
+      expect(find.byKey(const ValueKey('profile-defaults')), findsNothing);
+
+      await app(
+        tester,
+        page(session, settings, tab: 'General'),
+        platform: windows,
+        width: 1200,
+      );
+      expect(find.text('Settings'), findsWidgets);
+      for (final tab in profileTabs) {
+        expect(find.byKey(ValueKey(tab)), findsNothing, reason: tab);
+      }
+      // Notifications is a tab beside General, so Defaults has no row for it.
+      expect(find.byKey(const ValueKey('profile-reminders')), findsNothing);
+      expect(find.byKey(const ValueKey('profile-life-settings')), findsOne);
+    });
+
+    testWidgets('Notifications and its Help link stay on Settings', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       final settings = GallerySettings();
       final log = ProfileGoToLog();
@@ -408,19 +484,36 @@ void main() {
       });
       await app(
         tester,
-        page(session, settings, log: log),
+        page(session, settings, tab: 'Notifications', log: log),
         platform: windows,
         width: 1200,
       );
-      await tester.tap(find.byKey(const ValueKey('profile-reminders')));
-      await tester.pump();
-      expect(log.calls, [(AppDestination.life, 'Reminders')]);
+      expect(find.byKey(const ValueKey('life-reminders')), findsOneWidget);
+      expect(find.textContaining('set on this device'), findsOneWidget);
+
+      await app(
+        tester,
+        page(session, settings, tab: 'Help', log: log),
+        platform: windows,
+        width: 1200,
+      );
+      final question = find.text('Do reminders turn on by themselves?');
+      await tester.ensureVisible(question);
+      await tester.pumpAndSettle();
+      await tester.tap(question);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Open Notifications'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Notifications'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('life-reminders')), findsOneWidget);
+      expect(log.calls, isEmpty);
     });
 
     testWidgets('a failed preference save shows on every tab', (tester) async {
       await withProfile(tester, (runtime, settings) async {
         runtime.preferenceError = 'Preferences could not be saved.';
-        for (final tab in profileTabs) {
+        for (final tab in [...profileTabs, ...settingsTabs]) {
           await app(
             tester,
             page(runtime.session!, settings, tab: tab),

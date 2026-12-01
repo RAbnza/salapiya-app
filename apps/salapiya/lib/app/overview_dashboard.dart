@@ -8,19 +8,28 @@ import '../features/finance/presentation/financial_editor.dart';
 import '../finance/money_data.dart';
 import '../finance/money_details.dart' show localMoneySource, openMoneyRecord;
 import '../finance/planning_cards.dart';
-import '../features/life/application/life_controller.dart' show AgendaItem;
-import '../features/life/presentation/life_screen.dart';
-import '../life/life_cards.dart' show nextUpRow;
-import '../life/life_controller.dart';
-import '../life/life_data.dart' show LifeRow;
-import '../life/life_hub.dart' show lifeHubOf;
+import '../features/finance/presentation/money_screen.dart' show groupsShown;
+import '../life/life_hub.dart' show lifeHubOf, lifeSource;
 import '../local/finance_domain.dart';
 import '../local/local_runtime.dart';
+import '../profile/what_to_show.dart' show sectionsOff;
 import '../prototype/scenarios.dart';
+import '../shared/group_lists_tab.dart' show openPlanPage;
+import '../shared/shared_pages.dart' show SharedFlows;
+import '../shared/group_tools.dart' show groupTasksShown;
+import '../shared/shared_hub.dart';
+import 'getting_started.dart';
+import 'history_page.dart' show HistoryFeed, HistoryRecentCard;
 import 'overview_cards.dart';
 import 'overview_controls.dart';
 import 'overview_data.dart';
 import 'overview_demo.dart';
+import 'overview_formulas.dart' show tileFormulas;
+import 'overview_groups.dart';
+import 'overview_home.dart';
+import 'overview_life.dart';
+import 'update_controller.dart';
+import 'update_views.dart';
 
 const _weekdays = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
@@ -56,8 +65,6 @@ class OverviewSource {
     required this.available,
     required this.amount,
     required this.categoryName,
-    required this.shared,
-    required this.life,
     required this.recent,
     required this.openRecord,
     required this.openItem,
@@ -66,7 +73,6 @@ class OverviewSource {
     this.pendingCount = 0,
     this.projected,
     this.needsReview = false,
-    this.lifeMore = 0,
     this.activityCount = 0,
     this.syncLabel = '',
     this.onReview,
@@ -79,9 +85,6 @@ class OverviewSource {
   final LocalSnapshot accepted, current;
   final bool complete, hidden, pending, needsReview;
 
-  /// How many more of Life's next items there are than [life] shows.
-  final int lifeMore;
-
   /// How many rows Activity holds through today, so a list of [recent]
   /// can say how many more there are.
   final int activityCount;
@@ -93,7 +96,6 @@ class OverviewSource {
 
   /// Card debt and available credit, when the profile has a card.
   final (BigInt, BigInt)? cards;
-  final List<OverviewRow> shared, life;
 
   /// The newest activity, newest first (up to 10).
   final List<ActivityRow> recent;
@@ -107,30 +109,12 @@ class OverviewSource {
 }
 
 /// The Overview's source for a real profile.
-OverviewSource localOverviewSource(
-  BuildContext context,
-  LocalSession session,
-  ValueChanged<PreviewSource> open,
-) {
+OverviewSource localOverviewSource(BuildContext context, LocalSession session) {
   final c = session.localFinance;
   final today = civilToday();
   final hasCards = c.snapshot.current.any(
     (r) => financeType(r) == 'creditCard',
   );
-  final connected = session.runtime.connected;
-  final life = session.life;
-  final agenda = life is DurableLifeController
-      ? [
-          for (final item in life.agendaWindow(
-            session.finance,
-            today,
-            addCivilDays(today, 30),
-            financial: false,
-            timezone: life.displayTimezone,
-          ))
-            if (life.calendarVisible(item.kind)) item,
-        ]
-      : const <AgendaItem>[];
   // Activity's rows through today, newest first, as Money lists them.
   final logged = moneyActivity(
     c.snapshot,
@@ -159,62 +143,6 @@ OverviewSource localOverviewSource(
     openRecord: openRecord,
     openItem: (id) =>
         localMoneySource(context, c, session).actions.openItem(id),
-    shared: [
-      for (final (count, one, many, source) in [
-        (
-          connected.needMyConfirmation,
-          'payment to confirm',
-          'payments to confirm',
-          PreviewSource.settlement,
-        ),
-        (
-          connected.waitingForOthers,
-          'payment waiting for others',
-          'payments waiting for others',
-          PreviewSource.settlement,
-        ),
-        (
-          connected.sharedPendingCount,
-          'change waiting for the group',
-          'changes waiting for the group',
-          PreviewSource.group,
-        ),
-        (
-          connected.sharedReviewCount,
-          'change was rejected or restored',
-          'changes were rejected or restored',
-          PreviewSource.group,
-        ),
-        (
-          connected.changedPrivateSources,
-          'linked record changed',
-          'linked records changed',
-          PreviewSource.privateReview,
-        ),
-      ])
-        if (count > 0)
-          (
-            icon: Icons.people_outline,
-            title: '$count ${count == 1 ? one : many}',
-            subtitle: null,
-            amount: null,
-            onTap: () => open(source),
-          ),
-    ],
-    life: [
-      for (final item in agenda.take(3))
-        nextUpRow(
-          context,
-          LifeRow.record(
-            item,
-            (life as DurableLifeController).records,
-            today,
-            life.displayTimezone,
-          ),
-          () => openLifeSource(context, session, item),
-        ),
-    ],
-    lifeMore: agenda.length > 3 ? agenda.length - 3 : 0,
     activityCount: logged.length,
     recent: [
       for (final r in logged.take(10))
@@ -235,7 +163,12 @@ enum OverviewTab {
   summary('Summary'),
   spending('Spending'),
   debts('Debts & Dues'),
-  accounts('Accounts & Activity');
+  accounts('Accounts & Activity'),
+
+  /// Windows only, since 0.8 (milestone 13): each shows when I chose
+  /// something it holds, or it holds records.
+  life('Life'),
+  groups('Groups');
 
   const OverviewTab(this.label);
   final String label;
@@ -249,13 +182,31 @@ class OverviewDashboard extends StatefulWidget {
     required this.session,
     required this.open,
     this.actions = const [],
+    this.onNew,
+    this.history,
+    this.onHistory,
+    this.groups,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
 
-  /// Quick actions in the header: the shell's first New items. Windows
-  /// only; Android has the + button above the dock for the same actions.
+  /// Quick actions in the header: the shell's first New items.
   final List<QuickAction> actions;
+
+  /// History, for Summary's Recent: every part, with "See all in History"
+  /// ([onHistory]). Without it (outside the shell), Recent lists money.
+  final HistoryFeed? history;
+  final VoidCallback? onHistory;
+
+  /// The shell's groups, for Summary's Groups card and the Groups tab. It's
+  /// already open in the shell; the Overview only reads it
+  /// (`SharedHub.overview()`). Without it, neither shows.
+  final SharedHub? groups;
+
+  /// Opens one of the shell's create actions by its label, for Getting
+  /// started and the empty cards' buttons. Outside the shell they fall back
+  /// to what the dashboard can open itself.
+  final ValueChanged<String>? onNew;
   @override
   State<OverviewDashboard> createState() => _OverviewDashboardState();
 }
@@ -265,45 +216,40 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
 
   ValueChanged<PreviewSource> get open => widget.open;
 
+  /// A create action by its label: the shell's, or the nearest thing this
+  /// dashboard can open by itself.
+  void _new(OverviewSource source, String label) {
+    if (widget.onNew case final run?) return run(label);
+    switch (label) {
+      case 'Add account':
+        source.onAddAccount?.call();
+      case 'Add a debt':
+        open(PreviewSource.debt);
+      default:
+        open(PreviewSource.activity);
+    }
+  }
+
+  /// Getting started is finished: remember it, so it doesn't come back
+  /// when a record is reversed.
+  void _finish() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && widget.session.started == 'open') {
+      widget.session.setStarted('done');
+    }
+  });
+
   void _openDue(OverviewSource source, FinancialReminderSource s) =>
       s.kind == 'Debt due'
       ? open(PreviewSource.debt)
       : source.openItem(s.source);
 
-  Future<void> _calendar(BuildContext context, String today) async {
-    var picked = today;
-    final go = await showAppSheet<bool>(
-      context,
-      title: 'Calendar',
-      body: CalendarDatePicker(
-        key: const ValueKey('overview-calendar'),
-        initialDate: DateTime.parse(today),
-        currentDate: DateTime.parse(today),
-        firstDate: DateTime(2000),
-        lastDate: DateTime(2100),
-        onDateChanged: (d) => picked = DateTime.utc(
-          d.year,
-          d.month,
-          d.day,
-        ).toIso8601String().substring(0, 10),
-      ),
-      primary: const ModalAction('Open Life › Calendar', value: true),
-      secondary: const ModalAction.cancel(label: 'Close'),
-    );
-    if (go == true) {
-      lifeHubOf(widget.session).select(picked);
-      open(PreviewSource.agenda);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final source = session is LocalSession
-        ? localOverviewSource(context, session, open)
+        ? localOverviewSource(context, session)
         : demoOverviewSource(context, session, open);
     final android = !isDesktop(context);
-    final theme = CraftTheme.of(context);
     final accepted = source.accepted, current = source.current;
     final complete = source.complete, hidden = source.hidden;
     final today = source.today, start = monthStart(today);
@@ -349,151 +295,52 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       today,
     );
 
-    // Android: one compact row, the date (it opens the calendar) and, at
-    // the end, a pill for what is overdue or due this week, which opens the
-    // Debts & Dues tab.
-    final duesCount = week.overdue.isNotEmpty
-        ? week.overdue.length
-        : week.upcoming.length;
-    final duesPill = !complete || duesCount == 0
-        ? null
-        : week.overdue.isNotEmpty
-        ? StatusPill(
-            '$duesCount overdue',
-            icon: Icons.error_outline,
-            tone: PillTone.overdue,
-          )
-        : StatusPill(
-            '$duesCount due this week',
-            icon: Icons.event_outlined,
-            tone: PillTone.information,
-          );
-    final dateButton = Semantics(
-      container: true,
-      button: true,
-      label: '${overviewLongDate(today)}. Open the calendar',
-      onTap: () => _calendar(context, today),
-      excludeSemantics: true,
-      child: Pressable(
-        key: const ValueKey('overview-date'),
-        onTap: () => _calendar(context, today),
-        padding: const EdgeInsets.symmetric(horizontal: Space.xxs),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: Space.target),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.calendar_today_outlined,
-                size: Space.lg + Space.xxs,
-                color: theme.primary,
-              ),
-              const SizedBox(width: Space.sm),
-              Flexible(
-                child: Text(
-                  overviewLongDate(today),
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              const SizedBox(width: Space.xxs),
-              Icon(
-                Icons.chevron_right,
-                size: Space.lg + Space.xxs,
-                color: theme.secondary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    final pillButton = duesPill == null
-        ? null
-        : Semantics(
-            container: true,
-            button: true,
-            label: '${duesPill.label}. Open Debts & Dues',
-            onTap: () => setState(() => tab = OverviewTab.debts),
-            excludeSemantics: true,
-            child: TouchArea(
-              onTap: () => setState(() => tab = OverviewTab.debts),
-              child: Pressable(
-                key: const ValueKey('overview-dues-pill'),
-                onTap: () => setState(() => tab = OverviewTab.debts),
-                radius: Radii.pill,
-                child: duesPill,
-              ),
-            ),
-          );
-    final header = android
-        ? LayoutBuilder(
-            // The pill drops under the date when large text can't hold both.
-            builder: (context, box) => narrowAt(context, box.maxWidth)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [dateButton, ?pillButton],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: dateButton,
-                        ),
+    // Windows only since 0.8: Android has no Overview (R11), so its date
+    // row, dues pill and calendar sheet went with it.
+    final header = LayoutBuilder(
+      builder: (context, box) {
+        final title = PageHeader('Overview', caption: overviewLongDate(today));
+        final quick = QuickActions(
+          key: const ValueKey('overview-quick-actions'),
+          actions: widget.actions,
+        );
+        if (widget.actions.isEmpty) return title;
+        // Beside the title when wide, ending at the content's right
+        // edge (the cards' edge), wrapping from the end if needed.
+        return box.maxWidth >= DashboardGrid.four
+            ? Row(
+                children: [
+                  Expanded(flex: 2, child: title),
+                  const SizedBox(width: Space.lg),
+                  Expanded(
+                    flex: 3,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: QuickActions(
+                        key: const ValueKey('overview-quick-actions'),
+                        actions: widget.actions,
+                        alignment: WrapAlignment.end,
                       ),
-                      if (pillButton != null) ...[
-                        const SizedBox(width: Space.sm),
-                        pillButton,
-                      ],
-                    ],
+                    ),
                   ),
-          )
-        : LayoutBuilder(
-            builder: (context, box) {
-              final title = PageHeader(
-                'Overview',
-                caption: overviewLongDate(today),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  title,
+                  const SizedBox(height: Space.md),
+                  quick,
+                ],
               );
-              final quick = QuickActions(
-                key: const ValueKey('overview-quick-actions'),
-                actions: widget.actions,
-              );
-              if (widget.actions.isEmpty) return title;
-              // Beside the title when wide, ending at the content's right
-              // edge (the cards' edge), wrapping from the end if needed.
-              return box.maxWidth >= DashboardGrid.four
-                  ? Row(
-                      children: [
-                        Expanded(flex: 2, child: title),
-                        const SizedBox(width: Space.lg),
-                        Expanded(
-                          flex: 3,
-                          child: Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: QuickActions(
-                              key: const ValueKey('overview-quick-actions'),
-                              actions: widget.actions,
-                              alignment: WrapAlignment.end,
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        title,
-                        const SizedBox(height: Space.md),
-                        quick,
-                      ],
-                    );
-            },
-          );
+      },
+    );
 
     final notices = [
       if (!complete)
         const InlineNotice(
           'Money totals show once all your records have downloaded.',
-          title: 'Your first download isn’t finished',
+          title: 'Still getting your records from your other device',
           tone: NoticeTone.warning,
         ),
       if (source.pending)
@@ -503,6 +350,10 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           live: true,
         ),
       if (source.needsReview) SyncReviewNotice(onReview: source.onReview),
+      // A newer version, after the sync notices, until Not now (0.8, 3.19).
+      if (UpdateScope.maybeOf(context) case final updates?
+          when updates.noticeShown)
+        UpdateNotice(updates: updates),
     ];
 
     // KPI tiles: value, change and sparkline (hidden with amounts).
@@ -514,6 +365,37 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       'What you owe',
     ];
     final income = incomeBetween(accepted, start, today);
+    final availableBefore = sumMinor(
+      balanceByDay(
+        accepted,
+        accountIds,
+        lastMonthEnd,
+        lastMonthEnd,
+      ).map((d) => d.$2),
+    );
+    final incomeBefore = comparison == null
+        ? null
+        : incomeBetween(
+            accepted,
+            comparison.previousStart,
+            comparison.previousEnd,
+          );
+    final versus = comparison == null
+        ? null
+        : overviewSpan(comparison.previousStart, comparison.previousEnd);
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+      bool unavailable = false,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete || unavailable,
+      lines: lines,
+      seeAll: seeAll,
+    );
     final tiles = [
       KpiTile(
         labels: kpiLabels,
@@ -527,18 +409,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           textAlign: TextAlign.start,
         ),
         change: showTrend && source.available != null
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  balances.last.$2,
-                  sumMinor(
-                    balanceByDay(
-                      accepted,
-                      accountIds,
-                      lastMonthEnd,
-                      lastMonthEnd,
-                    ).map((d) => d.$2),
-                  ),
-                ),
+            ? ChangeLine.between(
+                balances.last.$2,
+                availableBefore,
                 versus: 'since ${_dayMonth(lastMonthEnd)}',
                 meaning: ChangeMeaning.riseIsGood,
               )
@@ -546,6 +419,23 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         spark: showTrend ? [for (final b in balances) b.$2] : const [],
         caption: 'Cash and bank · card credit excluded',
         onTap: () => open(PreviewSource.accounts),
+        // Each account's part is on Money's Where your money is.
+        formulas: () => explain(
+          'Available money',
+          tileFormulas(
+            amount,
+            name: 'Available money',
+            formula: 'Every cash and bank balance added up; card credit isn’t counted',
+            words: 'every account’s balance',
+            why: 'What your wallets and accounts hold today, archived ones too. A card’s balance isn’t money you have, so card debt and card credit stay out.',
+            total: source.available ?? BigInt.zero,
+            now: balances.last.$2,
+            before: availableBefore,
+            since: _dayMonth(lastMonthEnd),
+          ),
+          unavailable: source.available == null,
+          seeAll: () => open(PreviewSource.accounts),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -558,11 +448,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           textAlign: TextAlign.start,
         ),
         change: showTrend && comparison != null
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  comparison.currentTotal,
-                  comparison.previousTotal,
-                ),
+            ? ChangeLine.between(
+                comparison.currentTotal,
+                comparison.previousTotal,
                 versus:
                     'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
                 meaning: ChangeMeaning.riseIsBad,
@@ -572,6 +460,21 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             ? SpendingComparison.running(comparison.current)
             : const [],
         caption: 'Refunds subtracted',
+        formulas: () => explain(
+          'Spent this month',
+          tileFormulas(
+            amount,
+            name: 'Spent this month',
+            formula: 'The sum of each category’s spending, refunds taken off',
+            why: 'Every expense this month counts on its own date, whatever paid for it. A refund lowers the spending it was for.',
+            total: spent,
+            parts: [for (final c in categories) c.$2],
+            now: comparison?.currentTotal,
+            before: comparison?.previousTotal,
+            since: versus,
+          ),
+          seeAll: () => open(PreviewSource.reports),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -584,14 +487,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           textAlign: TextAlign.start,
         ),
         change: showTrend && comparison != null
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  income,
-                  incomeBetween(
-                    accepted,
-                    comparison.previousStart,
-                    comparison.previousEnd,
-                  ),
+            ? ChangeLine.between(
+                income,
+                incomeBetween(
+                  accepted,
+                  comparison.previousStart,
+                  comparison.previousEnd,
                 ),
                 versus:
                     'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
@@ -602,6 +503,19 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             ? SpendingComparison.running(dailyIncome(accepted, start, today))
             : const [],
         caption: 'Borrowed money isn’t income',
+        formulas: () => explain(
+          'Income this month',
+          tileFormulas(
+            amount,
+            name: 'Income this month',
+            formula: 'Every income record this month',
+            why: 'What you earned or received. Borrowed money isn’t income, and neither is a transfer between your accounts.',
+            total: income,
+            before: incomeBefore,
+            since: versus,
+          ),
+          seeAll: () => open(PreviewSource.activity),
+        ),
       ),
       KpiTile(
         labels: kpiLabels,
@@ -614,11 +528,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           textAlign: TextAlign.start,
         ),
         change: showTrend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  owed.last.$2,
-                  owed[owed.length - 2].$2,
-                ),
+            ? ChangeLine.between(
+                owed.last.$2,
+                owed[owed.length - 2].$2,
                 versus: 'since ${_dayMonth(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -626,6 +538,21 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         spark: showTrend ? [for (final p in owed) p.$2] : const [],
         caption: 'Debts through today · cards are separate',
         onTap: () => open(PreviewSource.debt),
+        // Each debt's part is on Debts' What you owe.
+        formulas: () => explain(
+          'What you owe',
+          tileFormulas(
+            amount,
+            name: 'What you owe',
+            formula: 'Every debt’s balance through today, added up; cards are separate',
+            words: 'each debt’s balance',
+            why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
+            total: owed.last.$2,
+            before: owed[owed.length - 2].$2,
+            since: _dayMonth(owed[owed.length - 2].$1),
+          ),
+          seeAll: () => open(PreviewSource.debt),
+        ),
       ),
     ];
 
@@ -654,49 +581,67 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       hidden: hidden,
     );
 
-    final sharedCard = source.shared.isEmpty
+    // Summary's fourth row (milestone 13): Today, Groups and At home, each
+    // only for what I chose in What to show.
+    final lifeNow = lifeSource(context, session);
+    final groceriesOn = lifeChosen(session, 'Groceries');
+    final mealsOn = lifeChosen(session, 'Meals');
+    final todayOn =
+        lifeChosen(session, 'Calendar') ||
+        lifeChosen(session, 'Tasks') ||
+        mealsOn ||
+        groupTasksShown(session);
+    final groupsHub = widget.groups;
+    final glance = groupsHub == null || !groupsShown(session)
         ? null
-        : RowsCard(
-            key: const ValueKey('overview-shared'),
-            title: 'Shared Expenses',
-            caption: 'What needs you in your groups',
-            rows: source.shared,
-            action: CardLink(
-              'Open',
-              onPressed: () => open(PreviewSource.group),
-            ),
-            empty: const SizedBox.shrink(),
-          );
+        : groupsHub.overview();
+    void lifeTab(String tab) {
+      final go = lifeHubOf(session).openTab;
+      go == null ? open(PreviewSource.agenda) : go(tab);
+    }
 
-    final lifeCard = RowsCard(
-      key: const ValueKey('overview-life'),
-      title: 'Next up in Life',
-      caption: 'What’s coming up in the next 30 days',
-      rows: source.life,
-      action: CardLink(
-        'Open Life',
-        onPressed: () => open(PreviewSource.agenda),
-      ),
-      footer: source.lifeMore > 0
-          ? ListEnd(
-              label: '${source.lifeMore} more on the Calendar',
-              onPressed: () => open(PreviewSource.agenda),
-            )
-          : const ListEnd(),
-      empty: EmptyState(
-        icon: Icons.event_outlined,
-        title: 'Nothing planned',
-        message: 'Tasks and events for the next 30 days show here.',
-        action: AppButton.secondary(
-          'Open Life',
-          onPressed: () => open(PreviewSource.agenda),
+    final todayCard = !todayOn
+        ? null
+        : TodayCard(
+            key: const ValueKey('overview-today'),
+            source: lifeNow,
+            onCalendar: () => open(PreviewSource.agenda),
+          );
+    final groupsCard = glance == null || glance.groups.isEmpty
+        ? null
+        : GroupsSummaryCard(
+            key: const ValueKey('overview-groups'),
+            glance: glance,
+            onConfirm: () => open(PreviewSource.settlement),
+            onPlan: (g, p) => openPlanPage(context, groupsHub!, g.group, p),
+            onAll: () => setState(() => tab = OverviewTab.groups),
+          );
+    final homeCard = !groceriesOn && !mealsOn
+        ? null
+        : AtHomeCard(
+            key: const ValueKey('overview-home'),
+            session: session,
+            today: today,
+            groceries: groceriesOn,
+            meals: mealsOn,
+            onGroceries: () => lifeTab('Groceries'),
+            onMeals: () => lifeTab('Meals'),
+          );
+    // Three share the row; two take half each; one takes it all. A medium
+    // window puts two side by side and the third under them.
+    final home = [?todayCard, ?groupsCard, ?homeCard];
+    final homeRow = <GridCard>[
+      for (final (i, card) in home.indexed)
+        (
+          card,
+          12 ~/ home.length,
+          home.length == 1 || (home.length == 3 && i == 2) ? 12 : 6,
         ),
-      ),
-    );
+    ];
 
     ActivityCard activity(Key key, int count) => ActivityCard(
       key: key,
-      title: 'Recent activity',
+      title: 'Recent',
       rows: complete ? source.recent.take(count).toList() : const [],
       action: CardLink(
         'View all',
@@ -710,12 +655,36 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           : const ListEnd(),
       empty: !complete
           ? const NotAvailable('Activity shows once your records are complete.')
-          : const EmptyState(
+          : EmptyState(
               icon: Icons.receipt_long_outlined,
               title: 'No activity yet',
               message: 'Expenses, income and transfers you log show here.',
+              action: AppButton.secondary(
+                'Log expense',
+                onPressed: () => _new(source, 'Log expense'),
+              ),
             ),
     );
+
+    // Summary's Recent: what I did in every part, from History.
+    final history = widget.history, onHistory = widget.onHistory;
+    final Widget recent = history == null || onHistory == null
+        ? activity(const ValueKey('overview-recent'), 5)
+        : HistoryRecentCard(
+            key: const ValueKey('overview-recent'),
+            feed: history,
+            count: 5,
+            onSeeAll: onHistory,
+            empty: EmptyState(
+              icon: Icons.history,
+              title: 'Nothing yet',
+              message: 'What you log and change, in every part, shows here.',
+              action: AppButton.secondary(
+                'Log expense',
+                onPressed: () => _new(source, 'Log expense'),
+              ),
+            ),
+          );
 
     // Every expense this month, largest first; the card shows five.
     final spending = complete
@@ -757,10 +726,14 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           : const ListEnd(),
       empty: !complete
           ? const NotAvailable('Spending shows once your records are complete.')
-          : const EmptyState(
+          : EmptyState(
               icon: Icons.receipt_long_outlined,
               title: 'No spending this month',
               message: 'Your largest expenses this month show here.',
+              action: AppButton.secondary(
+                'Log expense',
+                onPressed: () => _new(source, 'Log expense'),
+              ),
             ),
     );
 
@@ -771,7 +744,10 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       amount: amount,
       onOpen: (due) => _openDue(source, due),
       available: complete,
+      hidden: hidden,
       shown: tab == OverviewTab.summary ? 4 : 6,
+      // This month steps up to twelve months ahead (review of 13).
+      monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
     );
     final progress = DebtProgressCard(
       key: const ValueKey('overview-debts'),
@@ -795,6 +771,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       budgets: budgets,
       amount: amount,
       onOpen: () => open(PreviewSource.planning),
+      // Missing until 14.5: the gauge showed with amounts hidden.
+      available: complete,
+      hidden: hidden,
     );
     final insightsCard = insights.isEmpty
         ? null
@@ -834,8 +813,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         AccountMiniCard(
           key: const ValueKey('overview-card-debt'),
           icon: Icons.credit_card_outlined,
-          name: 'Card debt',
-          kind: 'Credit cards',
+          name: 'Credit debt',
+          kind: 'Cards and pay later',
           balance: amount(source.cards!.$1),
           caption:
               'Available credit ${amount(source.cards!.$2)}, not money you have',
@@ -860,32 +839,125 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             ),
     );
 
+    // Getting started: the only thing on Summary until the first account,
+    // then above the dashboard until its steps are done or it's dismissed.
+    final hasAccount = current.accounts.any((a) => !a.archived);
+    final show = session.show;
+    final starting = GettingStarted(
+      saved: session.started,
+      skipped: session.startedSkip,
+      complete: complete,
+      account: hasAccount,
+      expense: current.current.any((r) => r.kind == 'expense'),
+      debt: debts.isNotEmpty,
+      debtStep: show == null || show.contains('debts') || debts.isNotEmpty,
+    );
+    if (starting.finished) _finish();
+    final life = lifeHubOf(session);
+    final startCard = !starting.shows
+        ? null
+        : GettingStartedCard(
+            key: const ValueKey('overview-start'),
+            state: starting,
+            onStep: (label) => _new(source, label),
+            // The shell rebuilds on the session; on its own, the dashboard
+            // has to.
+            onSkip: () =>
+                setState(() => session.setStarted(session.started, skip: true)),
+            onDismiss: () => setState(() => session.setStarted('dismissed')),
+          );
+    final chose = WhatYouChoseCard(
+      key: const ValueKey('overview-chose'),
+      chosen: [
+        ('Everyday spending', true),
+        ('Debts and loans', starting.debtStep),
+        ('Credit & Installments', show == null || show.contains('Cards')),
+        ('Bills shared with others', show == null || show.contains('groups')),
+        ('Tasks and calendar', life.tabShown('Tasks')),
+      ],
+      onChange: life.openSettings == null
+          ? null
+          : () => life.openSettings!('General'),
+    );
+    // No account yet: no ₱0.00 tiles and no column of empty cards.
+    final bare = complete && !hasAccount;
+
+    // The Life and Groups tabs (milestone 13), each only when it has
+    // something I chose.
+    final lifeView = OverviewLife(context, session, lifeNow);
+    // A groups-only setup (16.6, R19): Money is off, so the Overview is the
+    // group cards alone, with a way in when there are none yet.
+    final off = sectionsOff(session);
+    final moneyOff = off.contains(AppDestination.money);
+    final groupsView = glance == null
+        ? null
+        : OverviewGroups(
+            context,
+            groupsHub!,
+            glance,
+            onGroup: (id) {
+              groupsHub.choose(id);
+              open(PreviewSource.group);
+            },
+            onCreate: moneyOff
+                ? () => SharedFlows(groupsHub).createGroup(context)
+                : null,
+            onJoin: moneyOff
+                ? () => SharedFlows(groupsHub).joinGroup(context)
+                : null,
+          );
+    // Without Money (R19), only the tabs that apply: Life when it holds
+    // something chosen, Groups when chosen or holding a group; with neither,
+    // Groups with its way in.
+    final groupsApply =
+        groupsView != null &&
+        ((session.show?.contains('groups') ?? false) ||
+            glance!.groups.isNotEmpty);
+    final lifeApplies = lifeView.any && !off.contains(AppDestination.life);
+    final shownTabs = moneyOff && groupsView != null
+        ? [
+            if (lifeApplies) OverviewTab.life,
+            if (groupsApply || !lifeApplies) OverviewTab.groups,
+          ]
+        : [
+            for (final t in OverviewTab.values)
+              if (switch (t) {
+                OverviewTab.life => lifeView.any,
+                OverviewTab.groups => groupsView != null,
+                _ => true,
+              })
+                t,
+          ];
+    final showing = shownTabs.contains(tab) ? tab : shownTabs.first;
+
     // Each card with its span on the 12-column grid when wide and when
     // medium, in reading order. Phones and narrow windows stack [stacked]
     // in priority order instead (§2).
-    final (List<GridCard> wide, List<Widget> stacked) = switch (tab) {
+    final (List<GridCard> wide, List<Widget> stacked) = switch (showing) {
+      OverviewTab.summary when bare => (
+        startCard == null
+            ? [(noAccounts, 12, 12)]
+            : [(startCard, 8, 12), (chose, 4, 12)],
+        [startCard ?? noAccounts],
+      ),
       OverviewTab.summary => (
         [
+          if (startCard != null) ...[(startCard, 8, 12), (chose, 4, 12)],
           for (final t in tiles) (t, 3, 6),
           (spendingCard, 8, 12),
           (dues, 4, 12),
-          (
-            activity(const ValueKey('overview-recent'), 5),
-            insightsCard == null ? 12 : 8,
-            12,
-          ),
+          (recent, insightsCard == null ? 12 : 8, 12),
           ?(insightsCard == null ? null : (insightsCard, 4, 12)),
-          (lifeCard, sharedCard == null ? 12 : 6, sharedCard == null ? 12 : 6),
-          ?(sharedCard == null ? null : (sharedCard, 6, 6)),
+          ...homeRow,
         ],
         [
+          ?startCard,
           ...tiles,
           ?insightsCard,
           dues,
           spendingCard,
-          activity(const ValueKey('overview-recent'), 5),
-          lifeCard,
-          ?sharedCard,
+          recent,
+          ...home,
         ],
       ),
       OverviewTab.spending => (
@@ -896,6 +968,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         [(dues, 6, 12), (owedCard, 6, 12), (progress, 12, 12)],
         [dues, progress, owedCard],
       ),
+      OverviewTab.life => lifeView.cards(),
+      OverviewTab.groups => groupsView!.cards(),
       OverviewTab.accounts => (
         [
           if (accountCards.isEmpty)
@@ -911,27 +985,55 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       ),
     };
 
+    final grid = DashboardGrid(
+      key: ValueKey(('overview-grid', showing)),
+      cards: android ? null : wide,
+      stacked: stacked,
+    );
+    // One tab needs no tab row.
+    if (shownTabs.length == 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          SizedBox(height: android ? Space.xs : Space.lg),
+          for (final n in notices) ...[
+            n,
+            SizedBox(height: Space.cardGapOf(context)),
+          ],
+          grid,
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         header,
         // Android's header row is already a 48 target; keep the tabs close.
         SizedBox(height: android ? Space.xs : Space.lg),
-        AppTabs<OverviewTab>(
-          key: const ValueKey('overview-tabs'),
-          tabs: [for (final t in OverviewTab.values) (t, t.label)],
-          selected: tab,
-          onSelected: (t) => setState(() => tab = t),
-        ),
-        SizedBox(height: Space.cardGapOf(context) + Space.xs),
-        for (final n in notices) ...[
-          n,
-          SizedBox(height: Space.cardGapOf(context)),
-        ],
-        DashboardGrid(
-          key: ValueKey(('overview-grid', tab)),
-          cards: android ? null : wide,
-          stacked: stacked,
+        PinnedTabs(
+          tabs: AppTabs<OverviewTab>(
+            key: const ValueKey('overview-tabs'),
+            tabs: [for (final t in shownTabs) (t, t.label)],
+            selected: showing,
+            onSelected: (t) => setState(() => tab = t),
+          ),
+          gap: Space.cardGapOf(context) + Space.xs,
+          child: SwipeTabs<OverviewTab>(
+            tabs: shownTabs,
+            selected: showing,
+            onSelected: (t) => setState(() => tab = t),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final n in notices) ...[
+                  n,
+                  SizedBox(height: Space.cardGapOf(context)),
+                ],
+                grid,
+              ],
+            ),
+          ),
         ),
       ],
     );

@@ -74,6 +74,8 @@ void main() {
         );
         await settle();
         for (final destination in AppDestination.values) {
+          // Android has no Overview since 0.8 (R11).
+          if (android && destination == AppDestination.overview) continue;
           await open(destination);
           await capture('$prefix-${mode.name}-${destination.name}', ratio);
         }
@@ -81,6 +83,26 @@ void main() {
         await settle();
         settings.dispose();
       }
+      // Getting started on a new profile (0.8): the empty demo, which opens
+      // on the Overview on Windows and on Money on a phone. Light only.
+      final fresh = PrototypeSession()..select(OverviewScenario.empty);
+      final settings = GallerySettings()..themeMode = ThemeMode.light;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: SalapiyaApp(settings: settings, session: fresh),
+        ),
+      );
+      await settle();
+      expect(
+        find.byKey(ValueKey(android ? 'money-start' : 'overview-start')),
+        findsOneWidget,
+      );
+      await capture('$prefix-light-getting-started', ratio);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle();
+      settings.dispose();
+      fresh.dispose();
     }
     debugDefaultTargetPlatformOverride = null;
     await binding.setSurfaceSize(null);

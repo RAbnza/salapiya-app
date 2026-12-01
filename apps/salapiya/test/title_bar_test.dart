@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/profile/profile_data.dart' show profileCaption;
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
@@ -167,7 +168,7 @@ void main() {
     // The status opens the sync details (the demo has one settings page).
     await tester.tap(sync);
     await tester.pumpAndSettle();
-    expect(shellOf(tester).pages.single.title, 'Profile and settings');
+    expect(shellOf(tester).pages.single.title, 'Profile');
     expect(tester.takeException(), isNull);
     semantics.dispose();
   }, variant: windows);
@@ -176,8 +177,9 @@ void main() {
     await pumpApp(tester, const Size(400, 800));
     expect(bar, findsNothing);
     expect(sync, findsNothing);
-    // The Android header keeps its own sync pill.
-    expect(find.textContaining('Demo · '), findsWidgets);
+    // The Android header has its own sync pill, shown only when it has
+    // something to say; the demo is on this device only (F6).
+    expect(find.textContaining('Demo · '), findsNothing);
     expect(tester.takeException(), isNull);
   }, variant: android);
 
@@ -276,6 +278,76 @@ void main() {
     expect(fillOf(tester, 'Close'), CraftTheme.windowCloseHover);
     expect(tester.takeException(), isNull);
     semantics.dispose();
+  }, variant: windows);
+
+  testWidgets('New shows Money’s sections; Ctrl+N focuses the first item', (
+    tester,
+  ) async {
+    await pumpApp(tester, const Size(1440, 900));
+    await tapKey(tester, 'nav-money');
+    final dividers = find.byType(Divider).evaluate().length;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    bool focused(String label) {
+      final context = FocusManager.instance.primaryFocus?.context;
+      if (context == null) return false;
+      final item = tester.element(find.widgetWithText(MenuItemButton, label));
+      var found = context == item;
+      context.visitAncestorElements((e) => !(found = found || e == item));
+      return found;
+    }
+
+    final items = [
+      for (final e in find.byType(MenuItemButton).evaluate())
+        ((e.widget as MenuItemButton).child as Text).data!,
+    ];
+    expect(items, [
+      'Log expense',
+      'Log income',
+      'Log a transfer',
+      'Log a card payment',
+      'Log a debt payment',
+      // Quick split (14) while groups are on.
+      'Split a bill',
+      'Add a budget',
+      'Add a goal',
+      'Add a recurring item',
+      'Add a card',
+      // Credit & Installments (16.7).
+      'Add a pay-later account',
+      'Add account',
+      'Import a file',
+      'Attach a file',
+    ]);
+    // A heading above each section, a divider between them.
+    for (final heading in ['Log', 'Plan', 'Cards and accounts']) {
+      expect(find.text(heading.toUpperCase()), findsOneWidget);
+    }
+    expect(find.text('IMPORT AND FILES'), findsOneWidget);
+    expect(find.byType(Divider).evaluate().length - dividers, 3);
+    expect(focused('Log expense'), isTrue);
+    // The arrow keys go past the headings to the next items: Split a bill
+    // (14) sits between Log a debt payment and Add a budget.
+    for (var i = 0; i < 6; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    }
+    await tester.pumpAndSettle();
+    expect(focused('Add a budget'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+
+    // Quick create keeps the first three.
+    for (final label in ['Log expense', 'Log income', 'Log a transfer']) {
+      expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
+    }
+    expect(
+      find.byKey(const ValueKey('quick-Log a card payment')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
   }, variant: windows);
 
   testWidgets('Tab goes through the bar in reading order, then the app', (
@@ -473,20 +545,44 @@ void main() {
     );
     await tester.tap(bell);
     await tester.pumpAndSettle();
-    expect(find.text('NEEDS ATTENTION'), findsOneWidget);
+    expect(find.text('NEEDS YOU'), findsOneWidget);
+    // A payment to confirm, and one an admin confirmed for me (Group
+    // admins): both open Groups › Payments.
+    expect(find.text('Groups › Payments'), findsNWidgets(2));
     await tapKey(tester, 'notice-1 payment to confirm');
     expect(shellOf(tester).destination, AppDestination.shared);
     expect(shellOf(tester).tab, 'Payments');
 
-    // Quick create follows the section: Debts, then Overview.
+    // The panel's gear opens Settings › Notifications; the profile card's
+    // menu opens Profile in its place, and the footer's Settings swaps back.
+    await tester.tap(bell);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'notices-settings');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.byKey(const ValueKey('life-reminders')), findsOneWidget);
+    await tapKey(tester, 'shell-profile');
+    await tapKey(tester, 'profile-menu-Profile');
+    expect(shellOf(tester).pages.single.title, 'Profile');
+    // Backup & Recovery is on Settings, so At a glance's row swaps pages.
+    await tapKey(tester, 'glance-backup');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.text(profileCaption('Backup & Recovery')), findsOneWidget);
+    await tapKey(tester, 'shell-profile');
+    await tapKey(tester, 'profile-menu-Profile');
+    expect(shellOf(tester).pages.single.title, 'Profile');
+    await tapKey(tester, 'shell-settings');
+    expect(shellOf(tester).pages.single.title, 'Settings');
+    expect(find.text('Appearance'), findsOneWidget);
+    shellOf(tester).select(AppDestination.shared);
+    await tester.pumpAndSettle();
+
+    // Quick create follows the section: Debts, then Overview. Since 0.8
+    // every New starts with Log expense and Log income.
     await tapKey(tester, 'nav-debts');
-    for (final label in [
-      'Log a debt payment',
-      'Add a debt',
-      'Log a new loan',
-    ]) {
+    for (final label in ['Log expense', 'Log income', 'Log a debt payment']) {
       expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
     }
+    expect(find.byKey(const ValueKey('quick-Add a debt')), findsNothing);
     await tapKey(tester, 'nav-overview');
     expect(find.byKey(const ValueKey('quick-Log a transfer')), findsOneWidget);
     await tapVisible(tester, find.byKey(const ValueKey('quick-Log expense')));

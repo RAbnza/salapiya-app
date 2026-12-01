@@ -63,51 +63,80 @@ class _WelcomePageState extends State<WelcomePage> {
       final held = start ?? DeviceStart.fresh;
       final free = !f.busy && !held.unfinished;
       final kept = held.keptName;
+      final c = CraftTheme.of(context);
+      final text = Theme.of(context).textTheme;
+      final canStart = (held.canCreate && free) || (held.unfinished && !f.busy);
       final choices = OverviewCard(
         key: const ValueKey('welcome-choices'),
-        title: 'Choose how to start',
-        child: ListGroup(
+        title: 'Start here',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // The one main way in: a new profile on this device.
             choice(
               RecordsView.local,
-              AdaptiveRow(
-                key: const ValueKey('welcome-local'),
-                title: 'Start on this device',
-                subtitle: held.keptFiles
-                    ? '${kept ?? 'An earlier profile'}’s files '
-                          'are still here, kept safe, so a new profile can’t '
-                          'start on this device.'
-                    : 'Best if you’re new. No account or internet needed.',
-                leading: isDesktop(context)
-                    ? Icons.laptop_windows_outlined
-                    : Icons.smartphone_outlined,
-                onTap: (held.canCreate && free) || (held.unfinished && !f.busy)
-                    ? widget.onStart
-                    : null,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppButton(
+                    'Start',
+                    key: const ValueKey('welcome-local'),
+                    icon: Icons.arrow_forward,
+                    expand: !isDesktop(context),
+                    onPressed: canStart ? widget.onStart : null,
+                  ),
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    held.keptFiles
+                        ? '${kept ?? 'An earlier profile'}’s files are still '
+                              'here, kept safe, so a new profile can’t start '
+                              'on this device.'
+                        : 'On this device. No account or internet needed.',
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                  ),
+                ],
               ),
             ),
-            choice(
-              RecordsView.google,
-              AdaptiveRow(
-                key: const ValueKey('welcome-google'),
-                title: 'Continue with Google',
-                subtitle: f.configured
-                    ? 'Best if you use Salapiya on another device. Needs '
-                          'internet.'
-                    : 'This version of Salapiya can’t connect to Google.',
-                leading: Icons.cloud_outlined,
-                onTap: f.configured && free ? widget.onGoogle : null,
-              ),
-            ),
-            choice(
-              RecordsView.restore,
-              AdaptiveRow(
-                key: const ValueKey('welcome-restore'),
-                title: 'Restore from backup',
-                subtitle:
-                    'Best if you have a backup file and its recovery secret.',
-                leading: Icons.restore,
-                onTap: free ? widget.onRestore : null,
+            const SizedBox(height: Space.sm),
+            // The other two ways are for someone who has records already.
+            // They open in place, and start open when Start can't be used.
+            KeyedSubtree(
+              key: const ValueKey('welcome-before'),
+              child: FormMoreDetails(
+                label: 'I’ve used Salapiya before',
+                open: held.keptFiles,
+                children: [
+                  ListGroup(
+                    children: [
+                      choice(
+                        RecordsView.google,
+                        AdaptiveRow(
+                          key: const ValueKey('welcome-google'),
+                          title: 'Continue with Google',
+                          subtitle: f.configured
+                              ? 'Best if you use Salapiya on another device. '
+                                    'Needs internet.'
+                              : 'This version of Salapiya can’t connect to '
+                                    'Google.',
+                          leading: Icons.cloud_outlined,
+                          onTap: f.configured && free ? widget.onGoogle : null,
+                        ),
+                      ),
+                      choice(
+                        RecordsView.restore,
+                        AdaptiveRow(
+                          key: const ValueKey('welcome-restore'),
+                          title: 'Restore from backup',
+                          subtitle:
+                              'Best if you have a backup file and its '
+                              'recovery secret.',
+                          leading: Icons.restore,
+                          onTap: free ? widget.onRestore : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -133,8 +162,12 @@ class _WelcomePageState extends State<WelcomePage> {
             'Pick what fits you. If you start on this device, you can connect '
             'Google later.',
         aside: recordsCard(view),
-        lead: RecordsMap(view: view, slim: true),
-        stacked: [top, const _Privacy()],
+        // In one column the way to start comes first; the map and the facts
+        // fold away under "Where are my records kept?".
+        stacked: [
+          top,
+          RecordsFold(view: view, more: const [_Privacy()]),
+        ],
         child: SideStack(top: top, rest: const _Privacy()),
       );
     },
@@ -159,7 +192,7 @@ class _WelcomePageState extends State<WelcomePage> {
       ),
     if (held.unfinished)
       const InlineNotice(
-        'A profile is part-way set up here. Start on this device carries on.',
+        'A profile is part-way set up here. Start carries on.',
       ),
     if (held.removedLast)
       const InlineNotice(

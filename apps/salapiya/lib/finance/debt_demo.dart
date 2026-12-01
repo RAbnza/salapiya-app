@@ -7,7 +7,9 @@ import '../features/finance/contracts/financial_models.dart';
 import '../features/finance/presentation/financial_editor.dart';
 import '../local/finance_domain.dart';
 import '../prototype/scenarios.dart';
+import 'card_cards.dart' show payMonth;
 import 'debt_data.dart';
+import 'money_demo.dart' show demoMoneySource;
 import 'debt_screen.dart';
 
 /// The Debts screens in the demo build: the Overview's sample profile, so
@@ -44,6 +46,7 @@ DebtsSource demoDebtsSource(BuildContext context, PrototypeSession session) {
       breakDown: (_, _) => demo('Break down a payment'),
       lenderCharge: (_) => demo('Log a lender charge or waiver'),
       earlyPayoff: (_) => demo('Log an early payoff'),
+      editDetails: (_) => demo('Edit details'),
       openDebt: (d) => openDemoPage<void>(
         context,
         DebtDetailView(
@@ -55,6 +58,10 @@ DebtsSource demoDebtsSource(BuildContext context, PrototypeSession session) {
         title: d.debt.title,
       ),
       openRecord: (_) => demo('View record'),
+      openCredit: (id) =>
+          demoMoneySource(context, session).actions.openItem(id),
+      payCredit: (a) =>
+          payMonth(demoMoneySource(context, session).actions, a, today),
     ),
   );
 }

@@ -4,11 +4,14 @@ import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart' show LocalRuleException;
-import '../prototype/scenarios.dart' show AppDestination;
+import 'picture_chooser.dart';
+import 'picture_data.dart';
+import 'picture_view.dart';
 import 'profile_data.dart';
 import 'profile_source.dart';
 
-/// "Who is this profile, and how is it set up?"
+/// Profile: "Who is this profile, and where is it kept?" How the app behaves
+/// is on Settings' General tab ([GeneralTab]).
 class ProfileTab extends StatelessWidget {
   const ProfileTab({
     super.key,
@@ -27,6 +30,40 @@ class ProfileTab extends StatelessWidget {
 
   /// The demo's scenario controls. They're no part of a real profile.
   final Widget? demoTools;
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = _ThisProfile(source: source);
+    final glance = _AtAGlance(
+      source: source,
+      onTab: onTab,
+      backup: !noteLoaded
+          ? 'Not available yet'
+          : note == null
+          ? 'No backup on this device yet'
+          : 'Last backup ${manilaWhen(note!.at)}',
+    );
+    return DashboardGrid(
+      key: const ValueKey('profile-grid'),
+      cards: isDesktop(context)
+          ? [
+              (profile, 8, 12),
+              (glance, 4, 12),
+              ?(demoTools == null ? null : (demoTools!, 12, 12)),
+            ]
+          : null,
+      stacked: [profile, glance, ?demoTools],
+    );
+  }
+}
+
+/// Settings › General: "How does the app look and behave on this device?"
+class GeneralTab extends StatelessWidget {
+  const GeneralTab({super.key, required this.source, this.whatToShow});
+  final ProfileSource source;
+
+  /// What to show, the last card: which tabs Money and Life show.
+  final Widget? whatToShow;
 
   Future<void> chooseGroup(
     BuildContext context,
@@ -62,21 +99,12 @@ class ProfileTab extends StatelessWidget {
     final groups = hub == null
         ? null
         : defaultGroupChoices(hub.source(), hub.defaultGroup);
-    final profile = _ThisProfile(source: source);
-    final glance = _AtAGlance(
-      source: source,
-      onTab: onTab,
-      backup: !noteLoaded
-          ? 'Not available yet'
-          : note == null
-          ? 'No backup on this device yet'
-          : 'Last backup ${manilaWhen(note!.at)}',
-    );
     final appearance = _Appearance(source: source);
     final privacy = _Privacy(source: source);
+    // Notifications is a tab beside this one, so it has no row here.
     final defaults = OverviewCard(
       key: const ValueKey('profile-defaults'),
-      title: 'Defaults and more settings',
+      title: 'Defaults',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -95,16 +123,9 @@ class ProfileTab extends StatelessWidget {
               AdaptiveRow(
                 key: const ValueKey('profile-life-settings'),
                 title: 'Life preferences',
-                subtitle: 'What shows in Life and on the Calendar',
+                subtitle: 'What shows on the Calendar, and its timezone',
                 onTap: source.openLifeSettings,
               ),
-              if (source.goTo case final go?)
-                AdaptiveRow(
-                  key: const ValueKey('profile-reminders'),
-                  title: 'Reminders',
-                  subtitle: 'What reminds you on this device',
-                  onTap: () => go(AppDestination.life, 'Reminders'),
-                ),
             ],
           ),
           const ListEnd(),
@@ -112,18 +133,15 @@ class ProfileTab extends StatelessWidget {
       ),
     );
     return DashboardGrid(
-      key: const ValueKey('profile-grid'),
+      key: const ValueKey('settings-grid'),
       cards: isDesktop(context)
           ? [
-              (profile, 8, 12),
-              (glance, 4, 12),
-              (appearance, 6, 12),
-              (privacy, 6, 12),
-              (defaults, 12, 12),
-              ?(demoTools == null ? null : (demoTools!, 12, 12)),
+              (appearance, 8, 12),
+              (SideStack(top: privacy, rest: defaults), 4, 12),
+              ?(whatToShow == null ? null : (whatToShow!, 12, 12)),
             ]
           : null,
-      stacked: [profile, glance, appearance, privacy, defaults, ?demoTools],
+      stacked: [appearance, privacy, defaults, ?whatToShow],
     );
   }
 }
@@ -134,6 +152,8 @@ class _ThisProfile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final save = source.setPicture;
+    final share = source.setSharePicture;
     return OverviewCard(
       key: const ValueKey('profile-this'),
       title: 'This profile',
@@ -143,30 +163,64 @@ class _ThisProfile extends StatelessWidget {
         children: [
           LayoutBuilder(
             builder: (context, box) {
-              final edit = CardLink(
-                'Edit name',
-                key: const ValueKey('profile-edit-name'),
-                onPressed: () => showEditName(context, source),
+              void change() => showPictureChooser(
+                context,
+                name: source.name,
+                current: source.picture,
+                save: save!,
               );
-              final narrow = narrowAt(context, box.maxWidth, Space.xxxl * 5);
+              // Change picture beside Edit name, and the picture itself with
+              // its pencil (my review, 27 November).
+              final links = Wrap(
+                spacing: Space.md,
+                children: [
+                  if (save != null)
+                    CardLink(
+                      'Change picture',
+                      key: const ValueKey('profile-change-picture'),
+                      onPressed: change,
+                    ),
+                  CardLink(
+                    'Edit name',
+                    key: const ValueKey('profile-edit-name'),
+                    onPressed: () => showEditName(context, source),
+                  ),
+                ],
+              );
+              // Room for the picture, a short name and both links.
+              final narrow = narrowAt(context, box.maxWidth, Space.xxxl * 10);
+              final size = Space.xxxl + Space.lg;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      ProfileInitial(
-                        name: source.name,
-                        size: Space.target,
-                        onAccent: true,
-                      ),
+                      if (save != null)
+                        EditablePicture(
+                          key: const ValueKey('profile-picture-button'),
+                          pictureKey: const ValueKey('profile-picture'),
+                          name: source.name,
+                          picture: source.picture,
+                          size: size,
+                          onAccent: true,
+                          onTap: change,
+                        )
+                      else
+                        ProfileInitial(
+                          key: const ValueKey('profile-picture'),
+                          name: source.name,
+                          picture: source.picture,
+                          size: size,
+                          onAccent: true,
+                        ),
                       const SizedBox(width: Space.md),
                       Expanded(
                         child: Text(source.name, style: text.titleLarge),
                       ),
-                      if (!narrow) ...[const SizedBox(width: Space.sm), edit],
+                      if (!narrow) ...[const SizedBox(width: Space.sm), links],
                     ],
                   ),
-                  if (narrow) edit,
+                  if (narrow) ...[const SizedBox(height: Space.xs), links],
                 ],
               );
             },
@@ -176,10 +230,51 @@ class _ThisProfile extends StatelessWidget {
           const FactRow('Timezone', 'Asia/Manila'),
           FactRow('Where it’s kept', keptLine(connected: source.connected)),
           const FactRow('Protection', 'Encrypted on this device'),
+          if (share != null) _SharePicture(source: source, share: share),
           const SizedBox(height: Space.xs),
           FormMoreDetails(
             label: 'View details',
             children: [FactRow('Profile ID', source.profileId)],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Show my picture in my groups: off until I turn it on, and only on a
+/// profile signed in with Google, which is what can be in a group.
+class _SharePicture extends StatelessWidget {
+  const _SharePicture({required this.source, required this.share});
+  final ProfileSource source;
+  final Future<void> Function(bool on) share;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final initial = source.picture is InitialPicture;
+    final on = source.sharePicture && !initial;
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchRow(
+            label: 'Show my picture in my groups',
+            switchKey: const ValueKey('profile-share-picture'),
+            value: on,
+            note: initial ? 'Choose a picture first' : null,
+            onChanged: initial ? null : (v) => share(v),
+          ),
+          Text(
+            on
+                ? 'Members of your groups see it in People and History. '
+                      'Turning this off deletes the copy on the service. '
+                      'Removing this profile from a device doesn’t, so turn '
+                      'this off first.'
+                : 'Members see your initial. Nothing is shared until you '
+                      'turn this on.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.secondary),
           ),
         ],
       ),
@@ -231,9 +326,9 @@ class _AtAGlance extends StatelessWidget {
             AdaptiveRow(
               key: const ValueKey('glance-backup'),
               leading: Icons.restore,
-              title: 'Backup & recovery',
+              title: 'Backup & Recovery',
               subtitle: backup,
-              onTap: () => onTab('Backup & recovery'),
+              onTap: () => onTab('Backup & Recovery'),
             ),
           ],
         ),

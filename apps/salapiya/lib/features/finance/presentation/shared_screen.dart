@@ -2,8 +2,15 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../../../shared/shared_balances_tab.dart';
-import '../../../shared/shared_bills_tab.dart';
+import '../../../profile/picture_chooser.dart';
+import '../../../profile/picture_data.dart';
+import '../../../shared/group_home_tab.dart';
+import '../../../shared/group_lists_tab.dart';
+import '../../../shared/group_notes_tab.dart';
+import '../../../shared/group_polls_tab.dart';
+import '../../../shared/group_tasks_tab.dart';
+import '../../../shared/group_tool_forms.dart';
+import '../../../shared/group_tools.dart';
 import '../../../shared/shared_chooser.dart';
 import '../../../shared/shared_data.dart';
 import '../../../shared/shared_domain.dart';
@@ -14,7 +21,7 @@ import '../../../shared/shared_lifecycle_tab.dart';
 import '../../../shared/shared_pages.dart';
 import '../../../shared/shared_payment_form.dart';
 import '../../../shared/shared_payments_tab.dart';
-import '../../../shared/shared_people_tab.dart';
+import '../../../shared/shared_people_data.dart' show groupChoices;
 import '../../../shared/shared_records_tab.dart';
 
 import '../../../app/shell_navigation.dart';
@@ -23,16 +30,10 @@ import '../../../design_system/theme.dart';
 import '../../../prototype/scenarios.dart';
 import '../application/financial_controller.dart';
 
-/// Shared Expenses' tabs, as the shell lists them.
-const sharedTabs = [
-  'Bills',
-  'Payments',
-  'Balances',
-  'People',
-  'My Records',
-  'History',
-  'Manage Group',
-];
+/// A bill-splitting group's tabs (Simpler groups): Home, Payments, History, My
+/// Records and Manage Group. A group with tools adds a tab per tool
+/// (`groupTabs`).
+const sharedTabs = billTabs;
 
 /// The section's frame, on both builds: the header, the tabs and the notices.
 /// Every tab is the same on both; only the private forms need a real profile.
@@ -40,11 +41,13 @@ class SharedScreen extends StatefulWidget {
   const SharedScreen({
     super.key,
     required this.session,
-    this.initial = 'Bills',
+    this.initial = 'Home',
     this.hub,
   });
   final PrototypeSession session;
-  final String initial;
+
+  /// Null opens on the group's first tab: Home when it has tools (0.8).
+  final String? initial;
 
   /// The shell's, so what the section shows survives a change of tab.
   final SharedHub? hub;
@@ -53,7 +56,7 @@ class SharedScreen extends StatefulWidget {
 }
 
 class _SharedScreenState extends State<SharedScreen> {
-  late String tab = widget.initial;
+  late String tab = widget.initial ?? '';
   SharedHub? own;
   SharedHub get hub => widget.hub ?? (own ??= SharedHub(widget.session));
   SharedFlows get flows => SharedFlows(hub);
@@ -69,6 +72,19 @@ class _SharedScreenState extends State<SharedScreen> {
   void select(String next) {
     ShellNavigation.reportTab(context, next);
     setState(() => tab = next);
+  }
+
+  /// The tab to show for [g]: Home until one is chosen; a tab from before
+  /// Simpler groups lands where its content went (Bills and Balances on
+  /// Home, People in Manage Group, Lists and Plan in Plans); a tab the group
+  /// doesn't have (a tool turned off, another group) falls back to Home.
+  String shownFor(SharedGroup? g) {
+    if (g == null) return tab;
+    final tabs = groupTabs(
+      g,
+      member: g.active(g.participant(hub.source().actor ?? '')),
+    );
+    return groupTabFor(tab, tabs);
   }
 
   List<QuickAction> headerActions(SharedSource source, SharedGroup? g) {
@@ -113,7 +129,7 @@ class _SharedScreenState extends State<SharedScreen> {
       if (!source.complete)
         const InlineNotice(
           'Amounts show once all your records have downloaded.',
-          title: 'Your first download isn’t finished',
+          title: 'Still getting your records from your other device',
           tone: NoticeTone.warning,
         ),
       if (source.connected && !source.online)
@@ -151,12 +167,14 @@ class _SharedScreenState extends State<SharedScreen> {
         key: const ValueKey('shared-connect'),
         child: EmptyState(
           icon: Icons.cloud_off_outlined,
-          title: 'Shared groups need a connected profile',
-          message: 'Other people are in them, so they need a connection. Your own records stay available offline.',
+          title: 'Groups need a Google sign-in',
+          message:
+              'Other people are in a group, so Salapiya has to know who’s '
+              'who. Everything else keeps working without it.',
           action: source.onConnect == null
               ? null
               : AppButton(
-                  'Connect',
+                  'Set up sign-in',
                   key: const ValueKey('shared-connect-action'),
                   icon: Icons.cloud_outlined,
                   onPressed: source.onConnect!,
@@ -222,25 +240,51 @@ class _SharedScreenState extends State<SharedScreen> {
   }
 
   Widget body(SharedSource source, SharedGroup g) {
-    if (tab == 'Bills') {
-      return SharedBillsTab(
-        key: ValueKey('shared-bills-tab-${g.id}'),
+    final tools = GroupToolFlows(hub, g);
+    if (tab == 'Home') {
+      return GroupHomeTab(
+        key: ValueKey('group-home-tab-${g.id}'),
         source: source,
         group: g,
-        onOpenBill: (r) => r.waiting
-            ? flows.openWork(context, r.id)
-            : flows.openBill(context, g, r.id),
-        onTask: (t) => flows.openTask(context, g, t),
-        onAdd: cantAdd(source, g) == null
-            ? () => flows.addBill(context, group: g)
-            : null,
-        onPeople: () => select('People'),
-        onPayments: () => select('Payments'),
-        onPage: () => flows.openBillsList(context, g),
+        flows: flows,
+        tools: tools,
+        onSelect: select,
+      );
+    }
+    if (tab == 'Plans' || tab == 'Shopping') {
+      return GroupPlansTab(
+        key: ValueKey('group-lists-tab-${g.id}'),
+        hub: hub,
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
+    if (tab == 'Tasks') {
+      return GroupTasksTab(
+        key: ValueKey('group-tasks-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
+    if (tab == GroupTool.polls.label) {
+      return GroupPollsTab(
+        key: ValueKey('group-polls-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
+      );
+    }
+    if (tab == 'Notes') {
+      return GroupNotesTab(
+        key: ValueKey('group-notes-tab-${g.id}'),
+        source: source,
+        group: g,
+        flows: tools,
       );
     }
     if (tab == 'Payments') {
-      final open = cantAdd(source, g) == null && g.people.length > 1;
       return SharedPaymentsTab(
         key: ValueKey('shared-payments-tab-${g.id}'),
         source: source,
@@ -249,37 +293,13 @@ class _SharedScreenState extends State<SharedScreen> {
         onConfirm: source.online
             ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirm)
             : null,
-        onLog: open
-            ? (person) => flows.logPayment(context, g, recipient: person)
+        onConfirmFor: source.online
+            ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirmFor)
             : null,
-        onTask: (t) => flows.openTask(context, g, t),
-        onBalances: () => select('Balances'),
+        onConfirmMyself: source.online
+            ? (p) => flows.answer(context, g, p.id, PaymentAnswer.confirmMyself)
+            : null,
         onPage: () => flows.openPaymentsList(context, g),
-        onPair: (person) {
-          final me = g.participant(source.actor ?? '');
-          if (me != null) flows.openPair(context, g, me, person);
-        },
-      );
-    }
-    if (tab == 'Balances') {
-      final open = cantAdd(source, g) == null && g.people.length > 1;
-      return SharedBalancesTab(
-        key: ValueKey('shared-balances-tab-${g.id}'),
-        source: source,
-        group: g,
-        onPair: (a, b) => flows.openPair(context, g, a, b),
-        onPerson: (person) => flows.openPerson(context, g, person),
-        onLog: open
-            ? (sender, recipient) => flows.logPayment(
-                context,
-                g,
-                sender: sender,
-                recipient: recipient,
-              )
-            : null,
-        onPayments: () => select('Payments'),
-        onPeople: () => select('People'),
-        onPage: () => flows.openWhoOwes(context, g),
       );
     }
     if (tab == 'My Records') {
@@ -290,19 +310,8 @@ class _SharedScreenState extends State<SharedScreen> {
         onOpen: (r) => flows.openRecord(context, g, r),
       );
     }
-    if (tab == 'People') {
-      return SharedPeopleTab(
-        key: ValueKey('shared-people-tab-${g.id}'),
-        source: source,
-        group: g,
-        onPerson: (person) => flows.openPerson(context, g, person),
-        onAdd: () => flows.addPerson(context, g),
-        onInvite: () => flows.invite(context, g),
-        onRevoke: (i) => flows.revoke(context, g, i),
-        onTask: (t) => flows.openTask(context, g, t),
-      );
-    }
     if (tab == 'History') {
+      final me = g.participant(source.actor ?? '');
       return SharedHistoryTab(
         key: ValueKey('shared-history-tab-${g.id}'),
         source: source,
@@ -315,8 +324,12 @@ class _SharedScreenState extends State<SharedScreen> {
           }
         },
         onPage: () => flows.openHistoryList(context, g),
+        tools: groupTools(g).isEmpty
+            ? null
+            : toolHistoryRows(tools.tools, g, me),
       );
     }
+    // Manage Group, with People merged in (Simpler groups).
     return SharedLifecycleTab(
       key: ValueKey('shared-lifecycle-tab-${g.id}'),
       source: source,
@@ -329,6 +342,41 @@ class _SharedScreenState extends State<SharedScreen> {
         if (me != null) flows.leave(context, g, me);
       },
       onTask: (t) => flows.openTask(context, g, t),
+      onRename: () => flows.rename(context, g),
+      onMakeAdmin: () => flows.role(context, g, admin: true),
+      onRemoveAdmin: (p) => flows.role(context, g, admin: false, person: p),
+      onPerson: (p) => flows.openPerson(context, g, p),
+      onAdd: () => flows.addPerson(context, g),
+      onInvite: () => flows.makeCode(context, g),
+      onInviteEmail: () => flows.invite(context, g),
+      onTurnOff: (c) => flows.turnOffCode(context, g, c),
+      onPlaceOk: (c) => flows.placeOk(context, g, c),
+      onUndoPlace: (c) => flows.undoPlace(context, g, c),
+      onRevoke: (i) => flows.revoke(context, g, i),
+      onDismiss: hub.dismiss,
+      tools: tools,
+      onPicture: groupPicture(context, source, g),
+    );
+  }
+
+  /// Changes a group's picture, for the main admin and admins while the
+  /// group is open (Profile picture review 1); null for everyone else.
+  VoidCallback? groupPicture(
+    BuildContext context,
+    SharedSource source,
+    SharedGroup g,
+  ) {
+    if (!groupChoices(g, g.participant(source.actor ?? '')).rename) {
+      return null;
+    }
+    return () => showPictureChooser(
+      context,
+      name: g.name,
+      current: source.groupPictures[g.id] ?? const InitialPicture(),
+      save: (p) => hub.setGroupPicture(g, p),
+      title: 'Group picture',
+      photoNote:
+          'Everyone in this group sees it. Adding a photo needs a connection.',
     );
   }
 
@@ -338,6 +386,15 @@ class _SharedScreenState extends State<SharedScreen> {
     builder: (context, _) {
       final source = hub.source();
       final g = hub.group(source);
+      final shown = shownFor(g);
+      if (shown != tab) {
+        tab = shown;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ShellNavigation.reportTab(context, shown);
+        });
+      }
+      final member = g == null || g.active(g.participant(source.actor ?? ''));
+      final tabs = groupTabs(g, member: member);
       // Asked to choose, or several groups and none to open by itself.
       final chooser = g == null && source.loaded && source.groups.isNotEmpty;
       final me = g?.participant(source.actor ?? '');
@@ -347,54 +404,79 @@ class _SharedScreenState extends State<SharedScreen> {
                 .where((s) => s['state'] == 'pending' && s['recipient'] == me)
                 .length;
       final gap = SizedBox(height: Space.cardGapOf(context));
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SharedHeader(
-            key: const ValueKey('shared-header'),
-            source: source,
-            group: g,
-            actions: headerActions(source, g),
-            toConfirm: toConfirm,
-            onToConfirm: () => select('Payments'),
-            onChoose: hub.choose,
-            onCreate: () => flows.createGroup(context),
-            onJoin: () => flows.joinGroup(context),
-            onAll: hub.showChooser,
-            onAbout: () {
-              if (g != null) flows.openGroup(context, g);
-            },
-            count: chooser ? source.groups.length : 0,
-          ),
-          if (g != null) ...[
-            // Android's header row is already a 48 target; keep the tabs close.
-            SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
-            AppTabs<String>(
-              key: const ValueKey('shared-tabs'),
-              tabs: [for (final t in sharedTabs) (t, t)],
-              selected: tab,
-              onSelected: select,
-            ),
-            SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          ] else if (isDesktop(context))
-            SizedBox(height: Space.cardGapOf(context) + Space.xs),
-          for (final n in notices(source, g)) ...[n, gap],
-          if (chooser)
-            SharedGroupChooser(
-              key: const ValueKey('shared-group-chooser'),
+      // Buttons a step smaller on a phone (review 5).
+      return (isDesktop(context)
+          ? (Widget w) => w
+          : (Widget w) => CompactButtons(child: w))(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SharedHeader(
+              key: const ValueKey('shared-header'),
               source: source,
-              defaultGroup: hub.defaultGroup,
-              onOpen: hub.choose,
-              onAbout: (r) => flows.openGroup(context, r.group),
-              onDefault: hub.setDefault,
+              group: g,
+              actions: headerActions(source, g),
+              toConfirm: toConfirm,
+              onToConfirm: () => select('Payments'),
+              onChoose: hub.choose,
               onCreate: () => flows.createGroup(context),
               onJoin: () => flows.joinGroup(context),
-            )
-          else if (g == null)
-            noGroup(source)
-          else
-            body(source, g),
-        ],
+              onAll: hub.showChooser,
+              onAbout: () {
+                if (g != null) flows.openGroup(context, g);
+              },
+              count: chooser ? source.groups.length : 0,
+              onPicture: g == null ? null : groupPicture(context, source, g),
+            ),
+            if (g != null) ...[
+              // Android's header row is already a 48 target; keep the tabs close.
+              SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
+              // The tab row stays in view on a phone while the group's tab
+              // scrolls under it.
+              PinnedTabs(
+                // The tabs in their groups: expenses, the tools, the group's
+                // own, with a short divider between (picked 25 November).
+                tabs: AppTabs<String>(
+                  key: const ValueKey('shared-tabs'),
+                  tabs: [for (final t in tabs) (t, t)],
+                  breaks: groupTabBreaks(g, member: member),
+                  selected: tab,
+                  onSelected: select,
+                ),
+                gap: Space.cardGapOf(context) + Space.xs,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final n in notices(source, g)) ...[n, gap],
+                    SwipeTabs<String>(
+                      tabs: tabs,
+                      selected: tab,
+                      onSelected: select,
+                      child: body(source, g),
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              if (isDesktop(context))
+                SizedBox(height: Space.cardGapOf(context) + Space.xs),
+              for (final n in notices(source, g)) ...[n, gap],
+              if (chooser)
+                SharedGroupChooser(
+                  key: const ValueKey('shared-group-chooser'),
+                  source: source,
+                  defaultGroup: hub.defaultGroup,
+                  onOpen: hub.choose,
+                  onAbout: (r) => flows.openGroup(context, r.group),
+                  onDefault: hub.setDefault,
+                  onCreate: () => flows.createGroup(context),
+                  onJoin: () => flows.joinGroup(context),
+                )
+              else
+                noGroup(source),
+            ],
+          ],
+        ),
       );
     },
   );

@@ -141,7 +141,7 @@ class GreetingPreview extends StatelessWidget {
       ),
     );
     const shared = OverviewCard(
-      title: 'Shared Expenses',
+      title: 'Groups',
       child: ListGroup(
         children: [
           AdaptiveRow(

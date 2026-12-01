@@ -12,8 +12,11 @@ import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
 import '../p0/exact_money.dart';
 import '../shared/shared_screen.dart' show sharePrivatePurchase;
-import 'card_data.dart' show pendingCharges;
+import '../shared/group_tool_forms.dart' show MonthYearField;
+import 'card_data.dart' show cardRecord, pendingCharges;
+import 'credit_data.dart';
 import 'form_mechanics.dart';
+import 'months_offered.dart' show MonthsChoice;
 import 'money_data.dart';
 
 /// The Money forms a real profile opens (§2 Money). Everything else
@@ -67,11 +70,33 @@ class MoneyEditor extends StatefulWidget {
     required this.action,
     this.sourceId,
     this.initial,
+    this.lead,
+    this.closeOnSave = false,
+    this.amountHelper,
+    this.again = false,
   });
+
+  /// Log again (0.8, S1): filled in from a record. It keeps no draft, so it
+  /// never replaces an unsent one of the same form, and it always goes
+  /// through the full Review step.
+  final bool again;
   final LocalFinancialController controller;
   final FinancialAction action;
   final String? sourceId;
   final Map<String, String>? initial;
+
+  /// One line above the fields, saying why this form opened: Add account,
+  /// when logging something needed an account first.
+  final String? lead;
+
+  /// The form is a step on the way to another one: once it has saved, the
+  /// page closes with the new record's id and shows no saved screen.
+  final bool closeOnSave;
+
+  /// A line under Amount, for a form opened from somewhere that has a
+  /// figure in mind: Groceries' Log this trip shows its estimate. It's only
+  /// words; the amount stays empty for the real figure.
+  final String? amountHelper;
 
   /// The form's title, for the page's route too.
   String get title => titleFor(action, initial?['mode']);
@@ -143,6 +168,10 @@ class _MoneyEditorState extends State<MoneyEditor>
   }
 
   Future<void> restore() async {
+    if (widget.again) {
+      if (mounted) setState(() => loading = false);
+      return;
+    }
     try {
       final draft = await c.restoreDraft(operation);
       if (draft != null) {
@@ -161,6 +190,7 @@ class _MoneyEditorState extends State<MoneyEditor>
   @override
   void retain() {
     setState(() => dirty = true);
+    if (widget.again) return;
     final frozen = Map<String, String>.from(values), command = id;
     writes = writes
         .then((_) => c.retainDraft(operation, command, frozen))
@@ -204,6 +234,51 @@ class _MoneyEditorState extends State<MoneyEditor>
     }
   }
 
+  /// One-step logging (0.8, F33): a plain expense from cash, bank or wallet,
+  /// or plain income, saves from its details, its review one line above a
+  /// button named for the action. A card, a split, a balance going below
+  /// zero, a change that needs the latest records and Log again keep the
+  /// Review step.
+  bool get oneStep =>
+      !widget.again &&
+      (action == FinancialAction.expense &&
+              answer('funding') != 'card' &&
+              values['split'] != 'true' ||
+          action == FinancialAction.income) &&
+      !needsConsent &&
+      !needsLatest;
+
+  /// The one line: "₱250.00 from Cash wallet · Food · today". Null until
+  /// the amount and account make sense.
+  String? get oneLine {
+    BigInt amount;
+    try {
+      amount = parsePhp(answer('amount'));
+    } on FormatException {
+      return null;
+    }
+    final account = activeAccounts[values['account']];
+    if (amount <= BigInt.zero || account == null) return null;
+    final category = c.categoryChoices(kind!)[values['category']];
+    final date = answer('date'), today = civilToday();
+    final yesterday = DateTime.parse(today)
+        .subtract(const Duration(days: 1))
+        .toIso8601String()
+        .substring(0, 10);
+    final when = date == today
+        ? 'today'
+        : date == yesterday
+        ? 'yesterday'
+        : DateTime.tryParse(date) == null
+        ? null
+        : DateField.format(DateTime.parse(date));
+    return [
+      '${shown(amount)} ${action == FinancialAction.income ? 'into' : 'from'} $account',
+      ?category,
+      ?when,
+    ].join(' · ');
+  }
+
   /// Masked with Hide amounts, unlike `c.amount`.
   String shown(BigInt value) =>
       c.amountsHidden ? 'Amount hidden' : c.amount(value);
@@ -227,6 +302,7 @@ class _MoneyEditorState extends State<MoneyEditor>
     String label, {
     String key = 'account',
     bool required = true,
+    String? helper,
   }) {
     final accounts = accountsFor(key);
     return Column(
@@ -237,6 +313,7 @@ class _MoneyEditorState extends State<MoneyEditor>
           label,
           accounts,
           required: required,
+          helper: helper,
           descriptions: balanceLines(accounts, key),
           onChanged: (_) => setState(() {}),
         ),
@@ -245,8 +322,18 @@ class _MoneyEditorState extends State<MoneyEditor>
     );
   }
 
-  Widget categoryInput(String key, String label, String classification) =>
-      pickInput(key, label, c.categoryChoices(classification), required: true);
+  Widget categoryInput(
+    String key,
+    String label,
+    String classification, {
+    String? helper,
+  }) => pickInput(
+    key,
+    label,
+    c.categoryChoices(classification),
+    required: true,
+    helper: helper,
+  );
 
   /// The fields of an expense or income, which a correction shows too.
   /// The chosen card's pending charges no purchase has used yet.
@@ -261,26 +348,38 @@ class _MoneyEditorState extends State<MoneyEditor>
       for (final r in local.current.where(
         (r) => financeType(r) == 'creditCard',
       ))
-        r.actionId: r.title,
+        r.actionId: isPayLater(r) ? '${r.title} · Pay later' : r.title,
     };
     final card = answer('funding') == 'card';
     return [
-      amountInput('amount', 'Amount', required: true),
-      textInput('name', 'Description', required: true),
+      amountInput(
+        'amount',
+        'Amount',
+        required: true,
+        helper: widget.amountHelper,
+      ),
+      textInput('name', 'What was it for?', required: true),
+      ?suggestion(kind),
       if (kind == 'expense') ...[
         if (cards.isNotEmpty)
-          pickInput('funding', 'Paid with', const {
-            'cash': 'Cash, bank or wallet',
-            'card': 'Credit card',
-          }, onChanged: (_) => setState(() {})),
+          // How it's paid first (16.7 review, picked 30 November): my
+          // money, or Credit & Installments, and the fields below follow.
+          pickInput(
+            'funding',
+            'How it’s paid',
+            const {'cash': 'My money', 'card': 'Credit & Installments'},
+            style: PickerStyle.segmented,
+            onChanged: (_) => setState(() {}),
+          ),
         if (card) ...[
           pickInput(
             'card',
-            'Credit card',
+            'Account',
             cards,
             required: true,
             onChanged: (_) => setState(() => values['authorization'] = ''),
           ),
+          ...monthsFields(),
           dateInput(
             'postingDate',
             'Date it posted',
@@ -314,12 +413,238 @@ class _MoneyEditorState extends State<MoneyEditor>
     ];
   }
 
+  /// The card or pay-later account the purchase is on.
+  LocalRevision? get chosenCard => cardRecord(c.snapshot, answer('card'));
+
+  /// The purchase's months (16.7, R20): null for a card purchase in full.
+  int? get purchaseMonths {
+    if (action != FinancialAction.expense || answer('funding') != 'card') {
+      return null;
+    }
+    return int.tryParse(answer('months'));
+  }
+
+  /// Months × monthly for the answers so far, and its interest and fees.
+  ({BigInt total, BigInt extra})? get overMonths {
+    final n = purchaseMonths;
+    return n == null
+        ? null
+        : monthsTotal(answer('amount'), '$n', answer('monthly'));
+  }
+
+  /// How the purchase is paid (picked 29 November): a Months dropdown with
+  /// the account's terms, In full first for a card (Custom is in the
+  /// account's details since my review, 1 December);
+  /// then the monthly payment as the provider shows it, the first month and
+  /// what it all comes to. Interest is never worked out from a rate.
+  List<Widget> monthsFields() {
+    final account = chosenCard;
+    final later = isPayLater(account);
+    final terms = offeredTerms(account);
+    // Only the account's own lengths: another is added in its details
+    // (my review, 1 December). A purchase saved with one it no longer
+    // offers keeps it, so an edit never loses its months.
+    final kept = int.tryParse(values['months'] ?? '');
+    final options = {
+      if (!later) '': 'In full',
+      for (final t in {
+        ...terms,
+        if (kept != null && kept >= 1 && kept <= 120) kept,
+      }.toList()..sort())
+        '$t': termLabel(t),
+    };
+    if (!options.containsKey(values['months'])) {
+      values['months'] = later ? '${terms.first}' : '';
+    }
+    final over = answer('months').isNotEmpty;
+    final sum = overMonths;
+    final text = Theme.of(context).textTheme;
+    return [
+      // Chips, as everywhere a purchase picks its months (my review, 1
+      // December).
+      Padding(
+        key: anchor('months'),
+        padding: gapAbove(),
+        child: MonthsChoice(
+          keyPrefix: 'native-months',
+          label: 'Months',
+          options: options,
+          value: values['months'],
+          helper: later
+              ? 'One of the months it offers. Add others in its details.'
+              : 'In full, or one of the months its installment plan offers.',
+          errorText: problemFor('months'),
+          onChanged: (v) => setState(() => changed('months', v)),
+        ),
+      ),
+      if (over) ...[
+        amountInput(
+          'monthly',
+          'Monthly payment',
+          required: true,
+          helper: 'As the provider’s app shows it.',
+        ),
+        Padding(
+          key: anchor('first'),
+          padding: gapAbove(),
+          child: MonthYearField(
+            helper:
+                'The month of the first installment; empty is the month after.',
+            key: const ValueKey('money-first'),
+            label: 'First payment',
+            value: values['first'] ?? '',
+            none: 'The month after it’s bought',
+            onChanged: (v) => setState(() => changed('first', v)),
+          ),
+        ),
+        if (sum != null)
+          Padding(
+            key: const ValueKey('money-months-total'),
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              c.amountsHidden
+                  ? 'The total shows here.'
+                  : [
+                      'Total ${c.amount(sum.total)}',
+                      sum.extra == BigInt.zero
+                          ? 'No interest'
+                          : 'Interest and fees ${c.amount(sum.extra)}, logged as its own charge',
+                    ].join(' · '),
+              style: text.bodySmall?.copyWith(
+                color: CraftTheme.of(context).secondary,
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  /// What's sent: a purchase over months names its months, monthly and
+  /// first month; anything else leaves them out.
+  Map<String, String> get commandValues {
+    final v = Map.of(values);
+    final n = purchaseMonths;
+    if (n != null) {
+      v['months'] = '$n';
+      v['monthly'] = answer('monthly');
+      v['first'] = values['first'] ?? '';
+    } else {
+      v
+        ..remove('months')
+        ..remove('monthly')
+        ..remove('first');
+    }
+    return v;
+  }
+
+  /// The interest-and-fees charge's own command id, kept across retries.
+  late final String interestId = newLocalId();
+
+  /// Logs a purchase's interest and fees (R20): its own charge on the same
+  /// account, dated the purchase day, naming the purchase.
+  Future<void> saveInterest() async {
+    final extra = overMonths?.extra;
+    if (extra == null || extra <= BigInt.zero) return;
+    if (await c.store.hasReceipt(interestId)) return;
+    await c.reload();
+    await c.store.commit(
+      LocalCommand(
+        id: interestId,
+        owner: c.store.owner,
+        expectedVersion: c.snapshot.version,
+        kind: 'cardInterest',
+        values: {
+          'name': 'Interest and fees · ${answer('name')}',
+          'amount': phpDecimal(extra),
+          'card': values['card'] ?? '',
+          'category': 'category-fees',
+          'date': answer('date'),
+          'postingDate': answer('postingDate'),
+          'chargeFor': id,
+          'reference': '',
+          'notes': '',
+          'acknowledge': 'false',
+        },
+      ),
+    );
+    await c.reload();
+  }
+
+  /// Logging suggestions (0.8, S2): one chip under the title for the newest
+  /// record whose title starts with what's typed. It fills the title, the
+  /// category and where it was paid from or into, and only on a tap; the
+  /// amount is never filled. Gone once the form already matches it.
+  Widget? suggestion(String kind) {
+    if (action != FinancialAction.expense && action != FinancialAction.income) {
+      return null;
+    }
+    final r = loggedBefore(c.snapshot, kind, answer('name'));
+    if (r == null) return null;
+    final v = r.values;
+    final card = financeType(r) == 'cardPurchase' || v['funding'] == 'card';
+    final cards = {
+      for (final x in c.snapshot.current.where(
+        (x) => financeType(x) == 'creditCard',
+      ))
+        x.actionId: x.title,
+    };
+    // Only what can still be chosen: an archived account or a card that's
+    // gone stays as it is in the form.
+    final account = card ? null : activeAccounts[v['account']];
+    final cardName = card ? cards[v['card']] : null;
+    final category = c.categoryChoices(kind)[v['category']];
+    final matches =
+        answer('name') == r.title &&
+        (category == null || values['category'] == v['category']) &&
+        (account == null ||
+            values['account'] == v['account'] && answer('funding') != 'card') &&
+        (cardName == null ||
+            answer('funding') == 'card' && values['card'] == v['card']);
+    if (matches) return null;
+    final label = [r.title, ?category, ?account, ?cardName].join(' · ');
+    return Padding(
+      key: const ValueKey('money-suggestion'),
+      padding: const EdgeInsets.only(top: Space.xs),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ChipButton(
+          label,
+          icon: Icons.history,
+          spoken: 'Fill in from last time: $label',
+          onPressed: () => setState(() {
+            controllerFor('name').text = r.title;
+            changed('name', r.title);
+            if (category != null) changed('category', v['category']!);
+            if (account != null) {
+              changed('funding', 'cash');
+              changed('account', v['account']!);
+            }
+            if (cardName != null) {
+              changed('funding', 'card');
+              changed('card', v['card']!);
+              values['authorization'] = '';
+            }
+          }),
+        ),
+      ),
+    );
+  }
+
   Widget toggle(String key, String label) => Padding(
     padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
     child: CheckboxListTile(
       key: ValueKey('native-$key'),
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+      // Every field's helper line (§6, 30 November).
+      subtitle: switch (formHelp(key, label)) {
+        final help? => Text(
+          help,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: CraftTheme.of(context).secondary),
+        ),
+        null => null,
+      },
       value: values[key] == 'true',
       controlAffinity: ListTileControlAffinity.leading,
       onChanged: (x) => setState(() => changed(key, '$x')),
@@ -346,8 +671,17 @@ class _MoneyEditorState extends State<MoneyEditor>
       if (values['split'] == 'true') ...[
         amountInput('splitAmount', 'First category amount', required: true),
         for (var i = 2; i < count; i++) ...[
-          amountInput('split${i}Amount', 'Category ${i + 1} amount'),
-          categoryInput('split${i}Category', 'Category ${i + 1}', 'expense'),
+          amountInput(
+            helper: 'How much of the total goes to this category.',
+            'split${i}Amount',
+            'Category ${i + 1} amount',
+          ),
+          categoryInput(
+            helper: 'Where this part counts in Reports and budgets.',
+            'split${i}Category',
+            'Category ${i + 1}',
+            'expense',
+          ),
         ],
         categoryInput('splitCategory', 'Category for the rest', 'expense'),
         formLink(
@@ -388,22 +722,40 @@ class _MoneyEditorState extends State<MoneyEditor>
         helper: 'Leave this empty to use the transfer date.',
       ),
       for (var i = 1; i < count; i++) ...[
-        textInput('extraFee${i}Label', 'Fee ${i + 1} name'),
-        amountInput('extraFee${i}Amount', 'Fee ${i + 1} amount'),
+        textInput(
+          helper: 'Optional. Like "Service fee".',
+          'extraFee${i}Label',
+          'Fee ${i + 1} name',
+        ),
+        amountInput(
+          helper: 'What this fee cost, in pesos.',
+          'extraFee${i}Amount',
+          'Fee ${i + 1} amount',
+        ),
         pickInput(
+          helper: 'Taken from the amount, or paid on top of it.',
           'extraFee${i}Treatment',
           'How fee ${i + 1} was paid',
           feeTreatments,
           onChanged: (_) => setState(() {}),
         ),
         if (values['extraFee${i}Treatment'] == 'separate')
-          accountInput('Fee ${i + 1} paid from', key: 'extraFee${i}Account'),
+          accountInput(
+            helper: 'The account this fee came from.',
+            'Fee ${i + 1} paid from',
+            key: 'extraFee${i}Account',
+          ),
         categoryInput(
+          helper: 'Where this fee counts in Reports.',
           'extraFee${i}Category',
           'Fee ${i + 1} category',
           'expense',
         ),
-        dateInput('extraFee${i}Date', 'Fee ${i + 1} date'),
+        dateInput(
+          helper: 'The day this fee was charged.',
+          'extraFee${i}Date',
+          'Fee ${i + 1} date',
+        ),
       ],
       formLink(
         'Add transfer fee',
@@ -464,7 +816,11 @@ class _MoneyEditorState extends State<MoneyEditor>
           amountInput('refundFirstAmount', 'First portion refund'),
           for (var i = 1; i < count; i++) ...[
             portionInput('refund${i}Posting'),
-            amountInput('refund${i}Amount', 'Portion ${i + 1} refund'),
+            amountInput(
+              helper: 'How much of that part of the purchase came back.',
+              'refund${i}Amount',
+              'Portion ${i + 1} refund',
+            ),
           ],
           formLink(
             'Add refund portion',
@@ -654,8 +1010,12 @@ class _MoneyEditorState extends State<MoneyEditor>
       case 'transfer':
         return [
           amountInput('amount', 'Amount received', required: true),
-          accountInput('From'),
-          accountInput('To', key: 'destination'),
+          accountInput(helper: 'The account the money left.', 'From'),
+          accountInput(
+            helper: 'The account the money went into.',
+            'To',
+            key: 'destination',
+          ),
           dateInput('date', 'Date', required: true),
           amountInput('fee', 'Transfer fee'),
           more([
@@ -744,8 +1104,15 @@ class _MoneyEditorState extends State<MoneyEditor>
         amount('amount', money);
         need('name', 'Enter a description.');
         if (answer('funding') == 'card' && kind == 'expense') {
-          need('card', 'Choose a credit card.');
+          need('card', 'Choose a card or pay-later account.');
           need('postingDate', 'Choose the date it posted.');
+          if (answer('months').isNotEmpty) {
+            final n = purchaseMonths;
+            if (n == null || n < 1 || n > 120) {
+              reject('Enter how many months, from 1 to 120.', field: 'months');
+            }
+            amount('monthly', 'Enter the monthly payment, like 1100.00.');
+          }
         } else {
           need('account', 'Choose an account.');
         }
@@ -881,18 +1248,33 @@ class _MoneyEditorState extends State<MoneyEditor>
       await writes;
       if (draftFailed) reject('Your draft needs saving before you continue.');
       if (reviewed == null) {
+        final direct = oneStep;
         check();
         await c.reload();
-        reviewed = c.command(action, Map.of(values), id, c.snapshot.version);
+        reviewed = c.command(action, commandValues, id, c.snapshot.version);
         reviewSnapshot = c.snapshot;
         plan = planLocal(reviewSnapshot!, reviewed!);
+        // One step (F33): the rules found nothing to stop on, so it saves
+        // now. Anything they raise lands on its field, as before.
+        if (direct) {
+          await c.store.commit(reviewed!);
+          await c.reload();
+          await c.discardDraft(operation);
+          saved = true;
+        }
       } else if (await refreshBeforeSaving()) {
         rechecked = true;
       } else {
         await c.store.commit(reviewed!);
         await c.reload();
-        await c.discardDraft(operation);
+        // Log again has no draft; an unsent one of this form stays.
+        if (!widget.again) await c.discardDraft(operation);
         saved = true;
+        try {
+          await saveInterest();
+        } catch (_) {
+          error = 'The purchase is saved, but its interest and fees weren’t. Log them from the account’s page with Log card interest.';
+        }
       }
     } catch (e) {
       // Stays on Review with everything kept, ready to try again.
@@ -931,6 +1313,15 @@ class _MoneyEditorState extends State<MoneyEditor>
       });
     }
     if (problem != null && mounted) await showProblem(problem, problemField);
+    handOn();
+  }
+
+  /// A saved step closes itself, so the form it was on the way to can open.
+  void handOn() {
+    if (!saved || !widget.closeOnSave) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context, id);
+    });
   }
 
   /// The save's answer was lost. Looks up the same command, and never
@@ -938,7 +1329,9 @@ class _MoneyEditorState extends State<MoneyEditor>
   Future<void> checkResult() async {
     setState(() => busy = true);
     final outcome = await c.resolveReceipt(id);
-    if (outcome == DemoOutcome.accepted) await c.discardDraft(operation);
+    if (outcome == DemoOutcome.accepted && !widget.again) {
+      await c.discardDraft(operation);
+    }
     if (!mounted) return;
     setState(() {
       busy = false;
@@ -952,6 +1345,7 @@ class _MoneyEditorState extends State<MoneyEditor>
             'It wasn’t saved. What you entered is kept, so you can save again.';
       }
     });
+    handOn();
   }
 
   Map<String, String> get reviewDetails => {
@@ -971,6 +1365,15 @@ class _MoneyEditorState extends State<MoneyEditor>
       ('reason', 'Reason'),
     ])
       if (answer(key).isNotEmpty) label: answer(key),
+    if (purchaseMonths case final n?) ...{
+      'Months': c.amountsHidden
+          ? termLabel(n)
+          : '${termLabel(n)} · ${c.amount(parsePhp(answer('monthly')))} a month',
+      if (overMonths case final sum? when sum.extra > BigInt.zero)
+        'Interest and fees': c.amountsHidden
+            ? 'Logged as its own charge'
+            : '${c.amount(sum.extra)}, logged as its own charge on the purchase day',
+    },
   };
 
   String get savedTitle => switch (action) {
@@ -1001,7 +1404,9 @@ class _MoneyEditorState extends State<MoneyEditor>
     }
   }
 
-  Widget review() => FinancialReview(
+  /// The Review step's summary, or after saving everything under View
+  /// details (24 November).
+  Widget review({bool receipt = false}) => FinancialReview(
     plan: plan!,
     snapshot: reviewSnapshot!,
     amount: c.amount,
@@ -1010,6 +1415,8 @@ class _MoneyEditorState extends State<MoneyEditor>
     details: reviewDetails,
     quietNotes: true,
     title: recordTitle,
+    summary: !receipt,
+    receipt: receipt,
   );
 
   Widget body() => Column(
@@ -1018,13 +1425,24 @@ class _MoneyEditorState extends State<MoneyEditor>
       if (loading)
         const LinearProgressIndicator()
       else if (saved) ...[
+        // One title card, sync as a small line, the rest under View details,
+        // so Done shows without scrolling (24 November).
         FormStatus(
+          key: const ValueKey('form-saved'),
           title: savedTitle,
-          message: 'Saved securely on this device.',
+          message:
+              FinancialReview.recordLine(
+                plan,
+                c.amount,
+                hidden: c.amountsHidden,
+                title: recordTitle,
+              ) ??
+              'Saved securely on this device.',
           tone: NoticeTone.success,
         ),
-        if (c.connected) FormSyncStatus(state: c.synchronizationStates[id]),
-        if (plan != null) review(),
+        if (c.connected)
+          FormSyncStatus(state: c.synchronizationStates[id], line: true),
+        if (plan != null) review(receipt: true),
         if (shareProblem != null) ...[
           SizedBox(height: CompactForm.fieldGap(context)),
           InlineNotice(shareProblem!, tone: NoticeTone.error, live: true),
@@ -1064,6 +1482,10 @@ class _MoneyEditorState extends State<MoneyEditor>
             busy: true,
           ),
         if (reviewed == null) ...[
+          if (widget.lead != null) ...[
+            InlineNotice(widget.lead!, key: const ValueKey('money-form-lead')),
+            SizedBox(height: CompactForm.fieldGap(context)),
+          ],
           if (restored) ...[
             const InlineNotice(
               'Your draft is back. Check it, then continue.',
@@ -1088,6 +1510,18 @@ class _MoneyEditorState extends State<MoneyEditor>
           review(),
           ...syncNotices(),
         ],
+        if (reviewed == null && oneStep && oneLine != null) ...[
+          SizedBox(height: CompactForm.groupGap(context)),
+          Text(
+            oneLine!,
+            key: const ValueKey('money-one-line'),
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          if (c.connected)
+            const FormNote(
+              'On a connected profile, this waits to sync after you save.',
+            ),
+        ],
         SizedBox(height: CompactForm.groupGap(context)),
         actions(
           unknown
@@ -1103,10 +1537,11 @@ class _MoneyEditorState extends State<MoneyEditor>
                     busy
                         ? 'Saving…'
                         : reviewed == null
-                        ? 'Review'
+                        ? (oneStep ? title : 'Review')
                         : syncBlocked
                         ? 'Sync and save'
-                        : 'Save reviewed values',
+                        // The form's own name: it says what it does.
+                        : title,
                   ),
                 ),
           reviewed == null
@@ -1132,17 +1567,19 @@ class _MoneyEditorState extends State<MoneyEditor>
     return FormExitGuard(
       dirty: dirty && !saved,
       busy: busy || loading || unknown,
-      keepDraft: () async {
-        await writes;
-        if (draftFailed) throw StateError('Draft not saved');
-      },
+      keepDraft: widget.again
+          ? null
+          : () async {
+              await writes;
+              if (draftFailed) throw StateError('Draft not saved');
+            },
       child: CompactForm(
         child: SectionPage(
           title: title,
           caption: loading || saved
               ? null
               : reviewed == null
-              ? 'Step 1 of 2 · Details · * Required'
+              ? (oneStep ? '* Required' : 'Step 1 of 2 · Details · * Required')
               : 'Step 2 of 2 · Review',
           maxWidth: Space.formMaxWidth,
           child: SurfaceCard(child: body()),

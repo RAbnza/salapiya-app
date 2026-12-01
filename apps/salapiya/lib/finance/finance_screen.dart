@@ -8,15 +8,29 @@ import 'package:flutter/material.dart';
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart'
-    show DebtProgress, addCivilDays, monthEnd, monthStart, overviewDebtProgress;
+    show
+        DebtProgress,
+        addCivilDays,
+        budgetPeriodOn,
+        monthEnd,
+        monthStart,
+        overviewDebtProgress;
 import 'card_data.dart';
+import 'credit_data.dart';
+import 'months_offered.dart';
+import '../shared/group_plan_money.dart' show PlanMonth;
 import 'debt_data.dart' show debtPaymentRows;
 import 'form_mechanics.dart';
 import 'money_details.dart' show openMoneyRecord;
 import '../design_system/kit/kit.dart'
     show
+        formHelp,
+        AdaptiveRow,
+        MoneyAmount,
         AmountField,
+        BesideFields,
         AppIconButton,
+        AppIconButtonVariant,
         CardLink,
         CompactForm,
         DateField,
@@ -29,6 +43,7 @@ import '../design_system/kit/kit.dart'
         SectionPage,
         SurfaceCard;
 import '../design_system/kit/review.dart';
+import 'money_data.dart' show periodHeading;
 import 'planning_data.dart' show lastDay;
 import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
@@ -80,9 +95,13 @@ const nativeRuleFields = [
   ('Put each payment on its own line', 'schedule'),
   ('List the payments in date order', 'schedule'),
   ('What’s already paid can’t be more', 'schedule'),
+  ('A one-time payment has exactly one date', 'schedule'),
   ('A budget covers 1 to 366 days', 'lastDay'),
   ('Choose what counts as spending', 'basis'),
   ('already has a budget for some of these dates', 'start'),
+  ('already has a repeating budget', 'start'),
+  ('for some of these dates, maybe an archived one', 'start'),
+  ('A new repeating budget starts on its first day', 'start'),
   ('Choose this goal’s status', 'status'),
   ('Release the money set aside', 'status'),
   ('Enter an amount to move', 'amount'),
@@ -174,13 +193,25 @@ List<FinanceInput> debtCadenceInputs({
   required bool editing,
   required bool embedded,
 }) => [
+  // A new schedule asks this first (0.8, R6): one payment needs only its
+  // date; several asks how often, how many and how they're split.
+  if (!editing)
+    FinanceInput(
+      'payBack',
+      'One payment or several?',
+      help: embedded ? 'Optional. You can add the schedule later.' : null,
+      options: {
+        'once': 'One payment',
+        'several': 'Several',
+        if (embedded) '': 'Not now',
+      },
+    ),
   FinanceInput(
     'frequency',
     'How often do you pay?',
-    help: embedded ? 'Optional. You can add the schedule later.' : null,
     options: {
-      if (embedded) '': 'Not now · I will set it later',
       if (editing) '': 'No repeating pattern · dates listed below',
+      if (editing) 'once': 'One payment',
       'weekly': 'Weekly',
       'monthly': 'Monthly',
       'yearly': 'Yearly',
@@ -223,6 +254,9 @@ Map<String, String> financeChoices(LocalSnapshot s, Set<String> types) => {
 /// Each form's title, where Money, Saved drafts and the pages open it.
 const formTitles = {
   'creditCard': 'Add a card',
+  // A pay-later account is a card underneath (16.7, R20); `payLater` opens
+  // Add a card's form as it.
+  'payLater': 'Add a pay-later account',
   'cardPayment': 'Log a card payment',
   'cardFee': 'Log a card fee',
   'cardInterest': 'Log card interest',
@@ -234,6 +268,8 @@ const formTitles = {
   'installment': 'Add an installment plan',
   'installmentApplication': 'Match a payment to an installment',
   'budget': 'Add a budget',
+  'budgetPeriod': 'Change only this period',
+  'recordDetails': 'Edit details',
   'savingsGoal': 'Add a goal',
   'reservation': 'Set money aside',
   'savingsReallocation': 'Move to another goal',
@@ -244,6 +280,10 @@ const formTitles = {
   'recurrenceUnlink': 'Remove a link',
   'fileDetach': 'Archive file link',
 };
+
+/// What `payLater` opens Add a card's form with: a pay-later account
+/// offering every quick choice of months until some are unticked.
+const payLaterInitial = {'cardKind': 'later', 'terms': '1,3,6,12,24'};
 
 /// The saved state's title, per form: the record in the past tense, as
 /// Money's forms say it (§7).
@@ -268,6 +308,8 @@ const savedTitles = {
   'installment': 'Installment plan added',
   'installmentApplication': 'Payment matched to an installment',
   'budget': 'Budget added',
+  'budgetPeriod': 'This period’s limit changed',
+  'recordDetails': 'Details changed',
   'savingsGoal': 'Goal added',
   'reservation': 'Money set aside',
   'savingsReallocation': 'Moved to another goal',
@@ -293,11 +335,85 @@ const recurringTimeZones = [
   'UTC',
 ];
 
+/// What a debt's type reads as.
+const debtTypeLabels = {
+  'personal_loan': 'Personal loan',
+  'installment_loan': 'Installment loan',
+  'bnpl': 'Buy now pay later',
+  'flexible_manual': 'Flexible credit',
+};
+
+/// What Edit details opens with (0.8, rule R5): the record, the version of
+/// its details it starts from, and its labels as they read now.
+Map<String, String> detailsInitial(
+  LocalSnapshot s,
+  String kind,
+  String record,
+) => {
+  'recordKind': kind,
+  'record': record,
+  'version': '${recordDetailsOf(s, kind, record)?.number ?? 0}',
+  'date': civilToday(),
+  for (final e in (recordLabels(s, kind, record) ?? const {}).entries)
+    e.key: e.value.trim(),
+  if (kind == 'card' && isPayLater(cardRecord(s, record))) 'cardKind': 'later',
+};
+
+/// A card's or a pay-later account's months offered and bill day (16.7,
+/// R20): in Add a pay-later account and in Edit details.
+const creditTermInputs = [
+  FinanceInput(
+    'terms',
+    'Months it offers',
+    help:
+        'Untick the ones it doesn’t offer, or add another with Custom. Each '
+        'purchase on it picks one of these.',
+  ),
+  FinanceInput(
+    'billDay',
+    'Bills due on day',
+    help: 'The day of the month. Leave it blank if it changes.',
+  ),
+];
+
+/// The Edit details form: only the labels this kind of record has.
+List<FinanceInput> detailsInputs(String kind, {bool later = false}) => [
+  FinanceInput('name', switch (kind) {
+    'debt' => 'Debt name',
+    'card' => 'Card name',
+    'account' => 'Account name',
+    _ => 'Category name',
+  }, required: true),
+  if (kind == 'debt') ...[
+    const FinanceInput('lender', 'Lender', required: true),
+    const FinanceInput(
+      'debtType',
+      'Type',
+      required: true,
+      options: debtTypeLabels,
+    ),
+  ],
+  if (kind == 'card') ...[
+    FinanceInput('issuer', later ? 'Provider' : 'Issuer', required: true),
+    ...creditTermInputs,
+  ],
+  if (kind == 'account') const FinanceInput('institution', 'Bank or provider'),
+  if (kind != 'category') const FinanceInput('notes', 'Notes', lines: 3),
+  const FinanceInput(
+    'reason',
+    'Why (optional)',
+    help: 'It shows in Edit history with the earlier details.',
+  ),
+];
+
 List<FinanceInput> financeInputs(
   LocalSnapshot s,
   String op, {
   bool editing = false,
+  String recordKind = '',
+  bool later = false,
 }) {
+  if (op == 'recordDetails') return detailsInputs(recordKind, later: later);
   FinanceInput ref(
     String key,
     String label,
@@ -368,6 +484,75 @@ List<FinanceInput> financeInputs(
     value: 'false',
     options: const {'false': 'Not yet', 'true': 'Yes'},
   );
+  const basis = FinanceInput(
+    'basis',
+    'What counts',
+    value: 'net',
+    more: true,
+    info: 'Refunds lower your spending in the first choice, not the second.',
+    options: {
+      'net': 'Spending after refunds',
+      'gross': 'Spending before refunds',
+    },
+  );
+  const budgetStatus = FinanceInput(
+    'status',
+    'Status',
+    value: 'active',
+    options: {'active': 'Active', 'archived': 'Archived'},
+  );
+  // How a budget repeats (0.8, rule R2). Each pattern shows its own fields.
+  const repeats = {
+    'monthly': 'Every month',
+    'twiceMonthly': 'Twice a month',
+    'weekly': 'Every week',
+    'everyDays': 'Every few days',
+  };
+  final monthDays = {
+    for (var d = 1; d <= 30; d++) '$d': '$d',
+    '31': 'Last day of the month',
+  };
+  final pattern = [
+    FinanceInput('day', 'On day', value: '1', options: monthDays),
+    FinanceInput(
+      'dayA',
+      'First day each month',
+      value: '15',
+      options: monthDays,
+    ),
+    FinanceInput(
+      'dayB',
+      'Second day each month',
+      value: '31',
+      options: monthDays,
+    ),
+    const FinanceInput(
+      'weekday',
+      'Starts each',
+      value: '1',
+      options: {
+        '1': 'Monday',
+        '2': 'Tuesday',
+        '3': 'Wednesday',
+        '4': 'Thursday',
+        '5': 'Friday',
+        '6': 'Saturday',
+        '7': 'Sunday',
+      },
+    ),
+    const FinanceInput(
+      'days',
+      'Every how many days',
+      value: '14',
+      help: 'For example, 14 for every two weeks. Up to 366.',
+    ),
+  ];
+  const ends = FinanceInput(
+    'end',
+    'Ends',
+    optional: true,
+    help: 'Leave this blank to keep it repeating.',
+  );
   final fields = switch (op) {
     'fileDetach' => [
       ref('file', 'File', {'financialFile'}, required: true),
@@ -376,6 +561,13 @@ List<FinanceInput> financeInputs(
     'budget' => [
       category.as('Category', required: true, value: ''),
       const FinanceInput('amount', 'Limit', required: true, money: true),
+      if (!editing)
+        const FinanceInput(
+          'repeat',
+          'Repeats',
+          info: 'A repeating budget starts each new period by itself. Every period is compared with its own limit, and nothing carries over.',
+          options: {'': 'Doesn’t repeat', ...repeats},
+        ),
       FinanceInput(
         'start',
         'First day',
@@ -388,24 +580,39 @@ List<FinanceInput> financeInputs(
         value: monthEnd(civilToday()),
         required: true,
       ),
+      if (!editing) ...[...pattern, ends],
+      basis,
+      budgetStatus,
+    ],
+    'budgetSeries' => [
+      const FinanceInput('amount', 'Limit', required: true, money: true),
       const FinanceInput(
-        'basis',
-        'What counts',
-        value: 'net',
-        more: true,
-        info:
-            'Refunds lower your spending in the first choice, not the second.',
-        options: {
-          'net': 'Spending after refunds',
-          'gross': 'Spending before refunds',
-        },
+        'repeat',
+        'Repeats',
+        required: true,
+        info: 'A new pattern starts with the next period. Periods that already ended keep theirs.',
+        options: repeats,
       ),
+      ...pattern,
       const FinanceInput(
-        'status',
-        'Status',
-        value: 'active',
-        options: {'active': 'Active', 'archived': 'Archived'},
+        'from',
+        'Starting when?',
+        required: true,
+        info: 'Earlier periods keep the limit they had. Nothing changes what already ended.',
+        options: {},
       ),
+      ends,
+      basis,
+      budgetStatus,
+    ],
+    'budgetPeriod' => [
+      const FinanceInput(
+        'amount',
+        'Limit for this period',
+        required: true,
+        money: true,
+      ),
+      const FinanceInput('reason', 'Why', required: true),
     ],
     'savingsGoal' => [
       const FinanceInput(
@@ -806,6 +1013,30 @@ List<FinanceInput> financeInputs(
       const FinanceInput('reason', 'What your lender said'),
       lenderConfirmed,
     ],
+    'creditCard' when later => [
+      const FinanceInput(
+        'issuer',
+        'Provider',
+        required: true,
+        help: 'Pick it, or Another provider… to type its name.',
+      ),
+      const FinanceInput(
+        'limit',
+        'Credit limit',
+        money: true,
+        help: 'Leave this blank if you don’t know it.',
+      ),
+      ...creditTermInputs,
+      const FinanceInput(
+        'amount',
+        'What you owe on it now',
+        value: '0.00',
+        required: true,
+        money: true,
+        signed: true,
+        help: 'Everything still to pay on it today, or 0.00.',
+      ),
+    ],
     'creditCard' => [
       const FinanceInput('issuer', 'Card issuer', required: true),
       const FinanceInput(
@@ -964,17 +1195,21 @@ List<FinanceInput> financeInputs(
       switch (op) {
         'debtImport' => 'Debt name',
         'borrowing' => 'Loan name',
+        'creditCard' when later => 'Name',
         'creditCard' => 'Card name',
-        'budget' => 'Budget name',
+        'budget' || 'budgetSeries' => 'Budget name',
         'savingsGoal' => 'Goal name',
         'recurrence' => 'Name',
         _ => 'Description',
       },
-      required: namedForms.contains(op),
+      required: namedForms.contains(op) && !later,
       more:
+          later ||
           const {'debtClassification', 'debtPayoff'}.contains(op) ||
           (!debtOp && !namedForms.contains(op)),
-      help: !debtOp && !namedForms.contains(op)
+      help: later
+          ? 'Leave this blank to use the provider’s name. A second account with the same provider needs its own.'
+          : !debtOp && !namedForms.contains(op)
           ? 'Leave this blank to name it for you.'
           : null,
     ),
@@ -1010,6 +1245,7 @@ const namedForms = {
   'borrowing',
   'creditCard',
   'budget',
+  'budgetSeries',
   'savingsGoal',
   'recurrence',
 };
@@ -1070,11 +1306,21 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ? widget.operation
         : financeType(widget.replacing!),
     editing: widget.replacing != null,
+    recordKind: widget.initial['recordKind'] ?? '',
+    later:
+        widget.initial['cardKind'] == 'later' ||
+        widget.replacing?.values['cardKind'] == 'later',
   );
   @override
   late final values = {
     for (final f in inputs) f.key: f.value,
     ...widget.initial,
+    // Opened with a frequency already chosen: "One payment or several?"
+    // answers itself (0.8).
+    if (inputs.any((i) => i.key == 'payBack') &&
+        !widget.initial.containsKey('payBack') &&
+        (widget.initial['frequency'] ?? '').isNotEmpty)
+      'payBack': widget.initial['frequency'] == 'once' ? 'once' : 'several',
     ...?widget.replacing?.values,
     if (widget.replacing?.values['endExclusive'] case final end?)
       'lastDay': lastDay(end),
@@ -1088,6 +1334,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (widget.replacing != null &&
         [
           'budget',
+          'budgetSeries',
+          'budgetPeriod',
           'savingsGoal',
           'recurrence',
         ].contains(financeType(widget.replacing!)))
@@ -1109,6 +1357,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       [
         'finance:${widget.operation}:${widget.replacing?.id ?? ''}',
         ?widget.initial['debt'],
+        ?widget.initial['record'],
         ?widget.initial['allocations'],
         ?widget.initial['payment'],
       ].join(':');
@@ -1121,8 +1370,31 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       dirty = false;
   @override
   LocalFinancialController get c => widget.controller;
-  Map<String, String> get reviewDetails =>
-      simplePayment ? paymentDetails : standardDetails;
+  Map<String, String> get reviewDetails => recordType == 'recordDetails'
+      ? detailsReview
+      : simplePayment
+      ? paymentDetails
+      : standardDetails;
+
+  /// Each detail that changes, as it was and as it will read.
+  Map<String, String> get detailsReview {
+    final kind = values['recordKind'] ?? '';
+    final was =
+        recordLabels(c.snapshot, kind, values['record'] ?? '') ?? const {};
+    String shown(String key, String value) => value.trim().isEmpty
+        ? 'None'
+        : key == 'debtType'
+        ? debtTypeLabels[value] ?? value
+        : value.trim();
+    return {
+      for (final input in inputs)
+        if (input.key != 'reason' &&
+            answer(input.key) != (was[input.key] ?? '').trim())
+          input.label:
+              '${shown(input.key, was[input.key] ?? '')} → ${shown(input.key, answer(input.key))}',
+      if (answer('reason').isNotEmpty) 'Why': answer('reason'),
+    };
+  }
 
   /// The operation behind the form, also when correcting a record.
   String get recordType => widget.replacing == null
@@ -1137,9 +1409,88 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             optionsFor(input)?[values[input.key]] ?? values[input.key]!,
     if ((values['reason'] ?? '').isNotEmpty) 'Reason': values['reason']!,
   };
+
+  /// The period a repeating budget is in today, while it's being edited.
+  late final BudgetPeriod? seriesNow =
+      widget.replacing != null &&
+          financeType(widget.replacing!) == 'budgetSeries' &&
+          civilToday().compareTo(widget.replacing!.values['start']!) >= 0
+      ? budgetPeriodOn(c.snapshot, widget.replacing!.actionId, civilToday())
+      : null;
+
+  /// The repeat pattern as the rules store it: only its own fields filled.
+  Map<String, String> get repeatPattern {
+    final repeat = answer('repeat');
+    return {
+      'repeat': repeat,
+      'day': repeat == 'monthly' ? answer('day') : '',
+      'dayA': repeat == 'twiceMonthly' ? answer('dayA') : '',
+      'dayB': repeat == 'twiceMonthly' ? answer('dayB') : '',
+      'weekday': repeat == 'weekly' ? answer('weekday') : '',
+      'days': repeat == 'everyDays' ? answer('days') : '',
+    };
+  }
+
+  /// Whether an edit changes how a repeating budget repeats: that starts
+  /// with the next period.
+  bool get patternChanged {
+    final old = widget.replacing?.values;
+    return old != null &&
+        repeatPattern.entries.any((e) => (old[e.key] ?? '') != e.value);
+  }
+
+  /// "Starting when?" on a repeating budget: this period or the next.
+  Map<String, String> get fromChoices {
+    final now = seriesNow;
+    if (now == null) return const {};
+    return {
+      if (!patternChanged)
+        now.start:
+            'This period (${periodHeading(now.start, lastDay(now.endExclusive))})',
+      now.endExclusive: 'The next period, from ${civilLabel(now.endExclusive)}',
+    };
+  }
+
+  /// "First period: 16 – 30 Nov 2026", once the pattern can be worked out.
+  String? get firstPeriod {
+    if (recordType != 'budget' || answer('repeat').isEmpty) return null;
+    try {
+      final start = planningDate(answer('start'));
+      var next = budgetBoundaryAfter(repeatPattern, start);
+      final end = answer('end');
+      if (end.isNotEmpty && end.compareTo(lastDay(next)) < 0) {
+        next = addCivilDays(planningDate(end), 1);
+      }
+      if (next.compareTo(start) <= 0) return null;
+      return 'First period: ${periodHeading(start, lastDay(next))}';
+    } on FormatException {
+      return null;
+    } on LocalRuleException {
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    if (recordType == 'budgetSeries') {
+      // A pattern's unused fields are stored empty; give them their usual
+      // start, so switching patterns doesn't open on blanks.
+      for (final input in inputs) {
+        if (const {
+              'day',
+              'dayA',
+              'dayB',
+              'weekday',
+              'days',
+            }.contains(input.key) &&
+            (values[input.key] ?? '').isEmpty) {
+          values[input.key] = input.value;
+        }
+      }
+      // An edit starts with this period unless I choose the next.
+      if (seriesNow case final now?) values['from'] = now.start;
+    }
     if (simplePayment) {
       final first = (values['allocations'] ?? '').split('\n').first;
       values['paymentRow'] = first.contains(',') ? first.split(',').first : '';
@@ -1156,9 +1507,19 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     try {
       final draft = await c.store.draft(draftKey);
       if (draft != null) {
-        values.addAll(Map<String, String>.from(draft['values'] as Map));
+        final kept = Map<String, String>.from(draft['values'] as Map);
+        values.addAll(kept);
         id = draft['command'] as String;
         dirty = true;
+        // A draft from before "One payment or several?" (0.8) keeps the
+        // schedule it was setting up.
+        if (!kept.containsKey('payBack') &&
+            inputs.any((i) => i.key == 'payBack') &&
+            (values['frequency'] ?? '').isNotEmpty) {
+          values['payBack'] = values['frequency'] == 'once'
+              ? 'once'
+              : 'several';
+        }
       }
     } catch (_) {
       error = 'Saved input could not be read. Reopen this profile.';
@@ -1211,7 +1572,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           id: id,
           owner: c.store.owner,
           expectedVersion: c.snapshot.version,
-          kind: widget.operation,
+          // Add a budget saves a repeating one when Repeats is set.
+          kind: widget.operation == 'budget' && answer('repeat').isNotEmpty
+              ? 'budgetSeries'
+              : widget.operation,
           values: Map.unmodifiable(commandValues(rows)),
         );
         reviewSnapshot = c.snapshot;
@@ -1308,6 +1672,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   }
 
   static const cadenceKeys = [
+    'payBack',
     'frequency',
     'intervalDays',
     'firstDue',
@@ -1325,7 +1690,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   bool get embeddedSchedule =>
       widget.replacing == null &&
       ['debtImport', 'borrowing'].contains(widget.operation) &&
-      (values['frequency'] ?? '').isNotEmpty;
+      (values['payBack'] ?? '').isNotEmpty;
+
+  /// One payment (0.8, R6): only its date, and its amount is the debt.
+  bool get oneSchedulePayment => values['frequency'] == 'once';
 
   /// How many payments are left, once a usable number has been entered.
   int? get paymentCount {
@@ -1356,6 +1724,14 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final varied = values['splitMode'] == 'varied';
     return switch (input.key) {
       'status' => widget.replacing != null,
+      'lastDay' when type == 'budget' => (values['repeat'] ?? '').isEmpty,
+      'end' when type == 'budget' => (values['repeat'] ?? '').isNotEmpty,
+      'day' => values['repeat'] == 'monthly',
+      'dayA' || 'dayB' => values['repeat'] == 'twiceMonthly',
+      'weekday' => values['repeat'] == 'weekly',
+      'days' => values['repeat'] == 'everyDays',
+      // Before it starts, or once it has stopped, there's nothing to choose.
+      'from' when type == 'budgetSeries' => seriesNow != null,
       'weekdays' => values['frequency'] == 'weekly',
       'monthDay' || 'monthPolicy' => values['frequency'] == 'monthly',
       'due' || 'amount' when type == 'occurrenceOverride' =>
@@ -1369,9 +1745,12 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'intervalDays' when type == 'installment' =>
         !varied && values['frequency'] == 'custom',
       'intervalDays' => values['frequency'] == 'custom',
-      'firstDue' ||
-      'installmentCount' ||
-      'splitMode' => (values['frequency'] ?? '').isNotEmpty,
+      // A new debt schedule asks how often only for several payments.
+      'frequency' when inputs.any((i) => i.key == 'payBack') =>
+        values['payBack'] == 'several',
+      'firstDue' => (values['frequency'] ?? '').isNotEmpty,
+      'installmentCount' || 'splitMode' =>
+        (values['frequency'] ?? '').isNotEmpty && !oneSchedulePayment,
       // Shown under the account it's about, once the rules ask.
       'acknowledge' => false,
       'providerPayoff' => false,
@@ -1390,6 +1769,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   /// Forms whose date stays today: their own dates say what matters.
   static const _noDate = {
     'budget',
+    'budgetSeries',
+    'budgetPeriod',
     'savingsGoal',
     'reservation',
     'savingsReallocation',
@@ -1407,6 +1788,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   static const _noReference = {
     'budget',
+    'budgetSeries',
+    'budgetPeriod',
     'savingsGoal',
     'reservation',
     'savingsReallocation',
@@ -1597,11 +1980,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   /// Fields that take one kind of value, besides dates and money.
   static const wholeNumberKeys = {
+    'billDay',
     'installmentCount',
     'intervalDays',
     'interval',
     'monthDay',
     'count',
+    'days',
   };
 
   /// Inputs that choose a money account.
@@ -1618,9 +2003,36 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'paymentAmounts',
       ]);
       values['splitMode'] = widget.replacing == null ? 'divide' : '';
+    } else if (values['frequency'] == 'once') {
+      // One payment has no interval, split or payment amount (R6).
+      clearCadence([
+        'intervalDays',
+        'installmentAmount',
+        'installmentCount',
+        'totalAmount',
+        'paymentAmounts',
+        'splitMode',
+      ]);
     } else if (values['frequency'] != 'custom') {
       clearCadence(['intervalDays']);
     }
+  }
+
+  /// "One payment or several?" sets the frequency for one payment, and
+  /// leaves how often to choose for several.
+  void payBackChanged(String choice) {
+    if (choice == 'once') {
+      values['frequency'] = 'once';
+      frequencyChanged('once');
+    } else if (choice == '') {
+      values['frequency'] = '';
+      frequencyChanged('');
+    } else if (values['frequency'] == 'once') {
+      // The date stays for when how often is chosen.
+      values['frequency'] = '';
+      values['splitMode'] = 'divide';
+    }
+    retain();
   }
 
   /// Payments on the chosen debt that still have no breakdown.
@@ -1646,6 +2058,27 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           through: civilToday(),
         );
         return 'What you owe now: ${c.amount(owed)}';
+      }
+    }
+    if (input.key == 'amount' && recordType == 'budgetPeriod') {
+      final first = values['periodStart'] ?? '';
+      final series = c.snapshot.current
+          .where(
+            (r) => r.id == values['series'] || r.actionId == values['series'],
+          )
+          .firstOrNull;
+      final period = series == null || first.isEmpty
+          ? null
+          : budgetPeriods(
+              c.snapshot,
+              series.actionId,
+              first,
+            ).where((p) => p.start == first).firstOrNull;
+      if (period != null) {
+        final name = periodHeading(period.start, lastDay(period.endExclusive));
+        return c.amountsHidden
+            ? 'For $name. Other periods keep their limit.'
+            : 'For $name. Other periods keep ${c.amount(period.terms.amount)}.';
       }
     }
     if (input.key == 'amount' && recordType == 'reservation') {
@@ -1904,6 +2337,132 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     setState(() {});
   }
 
+  /// The months an account offers (16.7, picked 29 November): a toggle per
+  /// length, and Custom for another (`MonthsOffered`; my review, 1 December:
+  /// Custom is set up here, a purchase only picks one of these).
+  Widget termsInput(FinanceInput input) {
+    List<int> chosen;
+    try {
+      chosen = parseTerms(answer('terms')) ?? const [];
+    } on FormatException {
+      chosen = const [];
+    }
+    return Padding(
+      key: anchor('terms'),
+      padding: gapAbove(),
+      child: MonthsOffered(
+        keyPrefix: 'native-term',
+        label: input.label,
+        chosen: chosen,
+        helper: input.help,
+        errorText: problemFor('terms'),
+        onChanged: (next) => setState(() => changed('terms', writeTerms(next))),
+      ),
+    );
+  }
+
+  /// Pay ‹month› (16.7, picked 29 November): the month's payments folded
+  /// under the amount, so the total can be checked against the provider's.
+  Widget monthItems() {
+    final month = PlanMonth.parse(values['month'] ?? '');
+    final account = creditAccounts(c.snapshot, civilToday())
+        .where((a) => a.card.id == values['card'] || a.id == values['card'])
+        .firstOrNull;
+    final m = month == null ? null : account?.at(month);
+    if (m == null || account == null) return const SizedBox.shrink();
+    final shown = c.amountsHidden ? null : c.amount;
+    final name = monthName(m.month, civilToday());
+    final lines = [
+      for (final st in m.statements)
+        ('Statement due ${civilLabel(st.due)}', 'Still due', st.stillDue),
+      for (final i in m.items)
+        (
+          i.title,
+          '${i.number} of ${i.term}${m.byStatement ? ' · on the statement' : ''}',
+          i.amount,
+        ),
+    ];
+    final text = Theme.of(context).textTheme;
+    final cc = CraftTheme.of(context);
+    return Padding(
+      key: const ValueKey('native-month-items'),
+      padding: gapAbove(),
+      child: FormMoreDetails(
+        label: m.byStatement
+            ? '$name’s statement'
+            : '$name’s ${m.items.length} ${m.items.length == 1 ? 'item' : 'items'}',
+        children: [
+          for (final (title, detail, amount) in lines)
+            AdaptiveRow(
+              title: title,
+              subtitle: detail,
+              trailing: MoneyAmount(shown?.call(amount)),
+            ),
+          if (m.paid > BigInt.zero)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                c.amountsHidden
+                    ? 'Part of it is paid already.'
+                    : '${c.amount(m.paid)} of ${c.amount(m.total)} is paid already.',
+                style: text.bodySmall?.copyWith(color: cc.secondary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Whether a pay-later account's provider is typed after Another provider….
+  bool otherProvider = false;
+
+  /// A pay-later account's provider (my review, 1 December: a dropdown, not
+  /// chips): the usual ones, then Another provider…, which opens a field for
+  /// its name. One anchor: the dropdown's, or the name's once it shows.
+  Widget providerInput(FinanceInput input) {
+    final now = answer('issuer');
+    final listed = payLaterProviders.contains(now);
+    final other = otherProvider || (now.isNotEmpty && !listed);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          key: other ? null : anchor('issuer'),
+          padding: gapAbove(),
+          child: OptionPicker<String>(
+            key: const ValueKey('native-provider'),
+            label: input.label,
+            style: PickerStyle.dropdown,
+            required: input.required,
+            helper:
+                input.help ?? 'Pick it, or Another provider… to type its name.',
+            errorText: other ? null : problemFor('issuer'),
+            value: other ? 'other' : (listed ? now : null),
+            options: [
+              for (final p in payLaterProviders)
+                PickerOption(value: p, label: p),
+              const PickerOption(value: 'other', label: 'Another provider…'),
+            ],
+            onChanged: (v) => setState(() {
+              otherProvider = v == 'other';
+              final name = otherProvider ? (listed ? '' : now) : v;
+              controllerFor('issuer').text = name;
+              changed('issuer', name);
+            }),
+          ),
+        ),
+        if (other)
+          textInput(
+            'issuer',
+            'Provider’s name',
+            required: input.required,
+            helper: 'As it shows in its app.',
+          ),
+      ],
+    );
+  }
+
   /// One toggle per weekday, stored as ISO numbers, Monday first.
   Widget weekdayInput() {
     const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -1918,6 +2477,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         children: [
           Text('On these days', style: text.labelMedium),
           const SizedBox(height: Space.xs),
+          if (problem == null) ...[
+            Text(
+              formHelp('weekdays', 'On these days')!,
+              style: text.bodySmall?.copyWith(
+                color: CraftTheme.of(context).secondary,
+              ),
+            ),
+            const SizedBox(height: Space.xs),
+          ],
           Wrap(
             spacing: Space.xs,
             runSpacing: Space.xs,
@@ -1958,12 +2526,44 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final key = input.key, label = input.label;
     if (key == 'acknowledge') return consentInput();
     if (key == 'weekdays') return weekdayInput();
+    if (key == 'terms') return termsInput(input);
+    if (key == 'issuer' && values['cardKind'] == 'later') {
+      return providerInput(input);
+    }
+    if (key == 'from' && recordType == 'budgetSeries') {
+      final choices = fromChoices;
+      // A new pattern leaves only the next period to choose.
+      if (!choices.containsKey(values['from']) && choices.isNotEmpty) {
+        values['from'] = choices.keys.first;
+      }
+      return pickInput(
+        key,
+        label,
+        choices,
+        required: true,
+        info: input.info,
+        helper: patternChanged
+            ? 'A new repeat pattern starts with the next period.'
+            : null,
+        onChanged: (_) => picked(key),
+      );
+    }
     if (dateKeys.contains(key)) {
       return dateInput(
         key,
-        label,
+        key == 'firstDue' && oneSchedulePayment ? 'When is it due?' : label,
         helper: input.help,
         required: !input.optional,
+      );
+    }
+    if (key == 'payBack') {
+      return pickInput(
+        key,
+        label,
+        input.options!,
+        helper: input.help,
+        style: PickerStyle.segmented,
+        onChanged: payBackChanged,
       );
     }
     if (input.options != null) {
@@ -2038,7 +2638,25 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ]),
       for (final input in shown.where((i) => !i.more)) ...[
         fieldFor(input),
+        if (input.key == 'amount' &&
+            recordType == 'cardPayment' &&
+            (values['month'] ?? '').isNotEmpty)
+          monthItems(),
+        if (input.key == 'end' && firstPeriod != null)
+          Padding(
+            key: const ValueKey('native-first-period'),
+            padding: gapAbove(),
+            child: Text(
+              firstPeriod!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: CraftTheme.of(context).secondary),
+            ),
+          ),
         if (input.key == 'account' && needsConsent) consentInput(),
+        if (input.key == 'firstDue' &&
+            oneSchedulePayment &&
+            recordType != 'installment')
+          onePaymentLine(),
         if (input.key == 'splitMode' &&
             recordType != 'installment' &&
             answer('frequency').isNotEmpty &&
@@ -2055,6 +2673,21 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ),
       ],
       if (needsConsent && !shown.any((i) => i.key == 'account')) consentInput(),
+      if (recordType == 'recordDetails')
+        Padding(
+          key: const ValueKey('native-details-help'),
+          padding: gapAbove(),
+          child: Text(
+            switch (values['recordKind']) {
+              'debt' => 'Amounts, dates and the schedule are changed from the debt’s other actions.',
+              'card' => 'The credit limit and statements are changed from the card’s other actions.',
+              'account' => 'The account type and the day its balance starts stay as they are.',
+              _ => 'Whether it’s for spending or income stays as it is.',
+            },
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: CraftTheme.of(context).secondary),
+          ),
+        ),
     ];
   }
 
@@ -2091,7 +2724,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         Padding(
           padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: OptionPicker<String>(
@@ -2123,19 +2756,22 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                   ]),
                 ),
               ),
-              AppIconButton(
-                icon: Icons.close,
-                tooltip: 'Remove this due date',
-                onPressed: () {
-                  final next = [
-                    for (final (n, row) in extras.indexed)
-                      if (n != i) row,
-                  ];
-                  for (final (n, row) in next.indexed) {
-                    controllerFor('extra-$n').text = row.$2;
-                  }
-                  setExtraRows(next);
-                },
+              BesideFields(
+                child: AppIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Remove this due date',
+                  variant: AppIconButtonVariant.destructive,
+                  onPressed: () {
+                    final next = [
+                      for (final (n, row) in extras.indexed)
+                        if (n != i) row,
+                    ];
+                    for (final (n, row) in next.indexed) {
+                      controllerFor('extra-$n').text = row.$2;
+                    }
+                    setExtraRows(next);
+                  },
+                ),
               ),
             ],
           ),
@@ -2212,6 +2848,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         key: anchor('certainty'),
         padding: gapAbove(info: true),
         child: OptionPicker<String>(
+          helper: 'Pick the first only if your lender confirmed it.',
           key: const ValueKey('native-select-certainty'),
           label: 'What does this payment cover?',
           style: PickerStyle.radio,
@@ -2379,6 +3016,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     } on FormatException catch (e) {
       reject(e.message, field: 'firstDue');
     }
+    if (oneSchedulePayment) {
+      return debtScheduleRows(
+        firstDue: answer('firstDue'),
+        frequency: 'once',
+        amounts: [debtTarget()],
+      );
+    }
     final count = paymentCount;
     if (count == null) {
       reject(
@@ -2443,6 +3087,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final same = amounts.every((a) => a == amounts.first);
     final lo = amounts.reduce((a, b) => a < b ? a : b);
     final hi = amounts.reduce((a, b) => a > b ? a : b);
+    if (answer('frequency') == 'once') {
+      return 'one payment of ${c.amount(total)} on ${DateField.format(DateTime.parse(list.first.date))}';
+    }
     final every = switch (answer('frequency')) {
       'custom' => 'every ${answer('intervalDays')} days',
       final f => f,
@@ -2455,6 +3102,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   /// Only the cadence facts worth keeping on the schedule record.
   Map<String, String> cadenceStored(String rows) {
+    if (answer('frequency') == 'once') {
+      return {
+        'frequency': 'once',
+        'firstDue': answer('firstDue'),
+        'splitMode': '',
+        'installmentAmount': '',
+        'intervalDays': '',
+      };
+    }
     final split = answer('splitMode');
     return {
       'frequency': answer('frequency'),
@@ -2526,12 +3182,35 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'recurrenceLink' => '${_record('rule')} linked',
       'recurrenceUnlink' => 'Link removed · ${_record('link')}',
       'fileDetach' => 'Archived link · ${_record('file')}',
+      'budgetPeriod' => () {
+        final first = values['periodStart'] ?? '';
+        final series = c.snapshot.current
+            .where(
+              (r) => r.id == values['series'] || r.actionId == values['series'],
+            )
+            .firstOrNull;
+        return '${series?.title ?? 'Budget'} · ${first.isEmpty ? 'one period' : civilLabel(first)}';
+      }(),
       _ => null,
     };
   }
 
   Map<String, String> commandValues(String? rows) {
+    if (recordType == 'recordDetails') {
+      // Only the record, the version it started from and its labels.
+      return {
+        for (final key in const ['recordKind', 'record', 'version'])
+          key: values[key] ?? '',
+        'date': civilToday(),
+        for (final key in recordDetailKeys[values['recordKind']] ?? const [])
+          key: answer(key),
+        for (final key in optionalDetailKeys[values['recordKind']] ?? const [])
+          key: answer(key),
+        if (answer('reason').isNotEmpty) 'reason': answer('reason'),
+      };
+    }
     final v = Map<String, String>.from(values)
+      ..remove('payBack')
       ..remove('installmentCount')
       ..remove('totalAmount')
       ..remove('paymentAmounts')
@@ -2542,6 +3221,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       final name = automaticName;
       if (name != null) v['name'] = name;
     }
+    if (recordType == 'creditCard' &&
+        values['cardKind'] == 'later' &&
+        answer('name').isEmpty) {
+      v['name'] = answer('issuer');
+    }
     if (widget.replacing == null &&
         answer('reference').isEmpty &&
         const {
@@ -2551,10 +3235,42 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         }.contains(widget.operation)) {
       v['reference'] = 'Entered by me';
     }
-    if (recordType == 'budget') {
+    if (recordType == 'budget' && answer('repeat').isNotEmpty) {
+      // A repeating budget: one record whose periods are worked out.
+      v
+        ..remove('lastDay')
+        ..remove('endExclusive')
+        ..addAll(repeatPattern);
+      v['from'] = answer('start');
+      v['end'] = answer('end');
+    } else if (recordType == 'budget') {
       final last = answer('lastDay');
       v['endExclusive'] = last.isEmpty ? '' : addCivilDays(last, 1);
-      v.remove('lastDay');
+      v.removeWhere(
+        (k, _) => const {
+          'lastDay',
+          'repeat',
+          'day',
+          'dayA',
+          'dayB',
+          'weekday',
+          'days',
+          'end',
+          'continues',
+        }.contains(k),
+      );
+    }
+    if (recordType == 'budgetSeries') {
+      v.addAll(repeatPattern);
+      final now = seriesNow, old = widget.replacing!.values;
+      v['from'] = now == null
+          // Not started: from its first day. Stopped: the rules keep it.
+          ? (civilToday().compareTo(old['start']!) < 0
+                ? old['start']!
+                : old['from']!)
+          : patternChanged
+          ? now.endExclusive
+          : answer('from');
     }
     if (recordType == 'installment') {
       if (builtPlan) v['schedule'] = rows!;
@@ -2634,7 +3350,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       planLocal(c.snapshot, schedule);
       await c.store.commit(schedule);
       await c.reload();
-      scheduleNote = 'Payment schedule saved: $schedulePreview.';
+      scheduleNote = '$schedulePreview.';
     } catch (e) {
       scheduleFailed = true;
       final why = isSyncBlock(e)
@@ -2688,7 +3404,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       planLocal(c.snapshot, dates);
       await c.store.commit(dates);
       await c.reload();
-      scheduleNote = 'The next 90 days are in Upcoming.';
+      scheduleNote = 'the next 90 days are in Upcoming.';
     } catch (e) {
       scheduleFailed = true;
       final why = isSyncBlock(e)
@@ -2821,6 +3537,29 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   }
 
   /// What "divide the debt evenly" will do, from the debt's own amount.
+  /// One payment's amount is the whole debt (the payments add up to it
+  /// exactly), so it's said, not asked.
+  Widget onePaymentLine() {
+    String text;
+    try {
+      final target = debtTarget();
+      text = c.amountsHidden
+          ? 'One payment of the whole debt.'
+          : 'One payment of ${c.amount(target)}: the whole debt.';
+    } on LocalRuleException catch (e) {
+      text = e.message;
+    }
+    return Padding(
+      key: const ValueKey('native-one-payment'),
+      padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: CraftTheme.of(context).secondary),
+      ),
+    );
+  }
+
   Widget divideSummary() {
     final count = paymentCount;
     String text;
@@ -2882,22 +3621,32 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       if (loading)
         const LinearProgressIndicator()
       else if (result != null) ...[
+        // One title card, what else happened as small lines, the rest under
+        // View details, so Done shows without scrolling (24 November).
         FormStatus(
+          key: const ValueKey('form-saved'),
           title: widget.replacing != null
               ? 'Changes saved'
               : savedTitles[widget.operation] ?? 'Saved',
-          message: 'Saved securely on this device.',
+          message:
+              FinancialReview.recordLine(
+                plan,
+                c.amount,
+                hidden: c.amountsHidden,
+              ) ??
+              'Saved securely on this device.',
           tone: NoticeTone.success,
         ),
         if (scheduleNote != null)
-          FormStatus(
-            title: addsDates
-                ? (scheduleFailed ? 'Dates not added' : 'Dates added')
-                : (scheduleFailed ? 'Schedule not saved' : 'Schedule saved'),
-            message: scheduleNote!,
+          FormNote(
+            // The outcome first: "Schedule saved: 10 payments of …".
+            scheduleFailed
+                ? '${addsDates ? 'Dates not added' : 'Schedule not saved'}. $scheduleNote'
+                : '${addsDates ? 'Dates added' : 'Schedule saved'}: $scheduleNote',
             tone: scheduleFailed ? NoticeTone.warning : NoticeTone.success,
           ),
-        if (c.connected) FormSyncStatus(state: c.synchronizationStates[id]),
+        if (c.connected)
+          FormSyncStatus(state: c.synchronizationStates[id], line: true),
         if (plan != null)
           FinancialReview(
             plan: plan!,
@@ -2907,6 +3656,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             commandId: id,
             details: reviewDetails,
             quietNotes: true,
+            receipt: true,
           ),
         if (plan == null)
           FormEvidence(children: [SelectableText('Change: $id')]),
@@ -2943,6 +3693,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         if (reviewed == null)
           ...(simplePayment ? paymentFields() : formFields())
         else ...[
+          // The record and its main rows, What changes folded, the notes as
+          // small lines (24 November).
           FinancialReview(
             plan: plan!,
             snapshot: reviewSnapshot!,
@@ -2951,21 +3703,18 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             commandId: id,
             details: reviewDetails,
             quietNotes: true,
+            summary: true,
           ),
-          if (schedulePreview != null) ...[
-            SizedBox(height: CompactForm.fieldGap(context)),
-            InlineNotice(
+          if (schedulePreview != null)
+            FormNote(
               recordType == 'installment'
-                  ? 'Installment plan to save: $schedulePreview.\nCheck these dates and amounts match your card issuer’s plan.'
-                  : 'Payment schedule to save: $schedulePreview.\nCheck these dates and amounts match your loan agreement or lender statement. A payment only counts toward a due date when you log it against that date.',
+                  ? 'Installment plan to save: $schedulePreview. Check these dates and amounts match your card issuer’s plan.'
+                  : 'Payment schedule to save: $schedulePreview. Check these dates and amounts match your loan agreement or lender statement. A payment only counts toward a due date when you log it against that date.',
             ),
-          ],
-          if (addsDates) ...[
-            SizedBox(height: CompactForm.fieldGap(context)),
-            const InlineNotice(
+          if (addsDates)
+            const FormNote(
               'Saving also adds the next 90 days to Upcoming. Nothing is logged when a date arrives.',
             ),
-          ],
           ...syncNotices(),
         ],
         SizedBox(height: CompactForm.groupGap(context)),
@@ -2980,7 +3729,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                   ? 'Review'
                   : syncBlocked
                   ? 'Sync and save'
-                  : 'Save reviewed values',
+                  // The form's own name: it says what it does.
+                  : widget.title,
             ),
           ),
           reviewed == null

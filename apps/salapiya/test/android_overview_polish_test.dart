@@ -79,17 +79,19 @@ Future<void> overviewPolishJourney(
       await runtime.activate(f.store);
     });
     final session = runtime.session!;
+    // Android has no Overview since 0.8 (R11): it opens on Money, whose
+    // tiles get the same checks.
     final overview = find.byType(OverviewDashboard);
-    Finder tile(String name) => find.descendant(
-      of: overview,
-      matching: find.byKey(ValueKey('overview-$name')),
-    );
-    final tiles = [
-      tile('available'),
-      tile('spent'),
-      tile('income'),
-      tile('owed'),
-    ];
+    Finder tile(String name) => android
+        ? find.byKey(ValueKey('money-$name'))
+        : find.descendant(
+            of: overview,
+            matching: find.byKey(ValueKey('overview-$name')),
+          );
+    // A phone keeps the one accent tile (Phone-first sections, 24 November).
+    final tiles = android
+        ? [tile('available')]
+        : [tile('available'), tile('spent'), tile('income'), tile('owed')];
     String? value(Finder tile) => tester
         .widget<MoneyAmount>(
           find.descendant(of: tile, matching: find.byType(MoneyAmount)),
@@ -100,30 +102,28 @@ Future<void> overviewPolishJourney(
         SalapiyaApp(session: session, settings: settings),
       );
       await localSettle(tester);
-      expect(overview, findsOneWidget);
+      expect(overview, android ? findsNothing : findsOneWidget);
       expect(value(tiles[0]), session.amount(session.accepted!));
-      expect(value(tiles[1]), session.amount(BigInt.from(123456789)));
-      expect(value(tiles[2]), session.amount(BigInt.zero));
-      expect(value(tiles[3]), session.amount(BigInt.zero));
-      expect(
-        [for (final t in tiles) tester.widget<KpiTile>(t).caption],
-        [
-          'Cash and bank · card credit excluded',
-          'Refunds subtracted',
-          'Borrowed money isn’t income',
-          'Debts through today · cards are separate',
-        ],
-      );
+      if (!android) {
+        expect(value(tiles[1]), session.amount(BigInt.from(123456789)));
+        expect(value(tiles[2]), session.amount(BigInt.zero));
+        expect(value(tiles[3]), session.amount(BigInt.zero));
+        expect(
+          [for (final t in tiles) tester.widget<KpiTile>(t).caption],
+          [
+            'Cash and bank · card credit excluded',
+            'Refunds subtracted',
+            'Borrowed money isn’t income',
+            'Debts through today · cards are separate',
+          ],
+        );
+      }
       expect(tester.widget<KpiTile>(tiles[0]).accent, isTrue);
       expect(find.byKey(const ValueKey('shell-new')), findsOneWidget);
       if (android) {
-        expect(find.byKey(const ValueKey('overview-date')), findsOneWidget);
         expect(find.byType(PageHeader), findsNothing);
-        // The + button above the dock replaces the header's quick actions.
-        expect(
-          find.byKey(const ValueKey('overview-quick-actions')),
-          findsNothing,
-        );
+        // New in the dock replaces the header's quick actions.
+        expect(find.byKey(const ValueKey('money-quick-actions')), findsNothing);
         expect(
           find.byKey(const ValueKey('floating-dock-surface')),
           findsOneWidget,

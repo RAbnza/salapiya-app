@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../connected/financial_contract.dart' show dependencySensitive;
 import '../design_system/kit/kit.dart';
+import '../design_system/kit/review.dart' show FormNote;
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
@@ -84,7 +85,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       controller: controllerFor(key),
       required: required,
       signed: signed,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       errorText: problemFor(key),
       onChanged: (x) => changed(key, x),
@@ -107,7 +108,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       label: label,
       input: input,
       controller: controllerFor(key),
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       required: required,
       maxLines: lines,
@@ -135,7 +136,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       label: label,
       style: style,
       required: required,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       info: info,
       disabledReason: disabledReason,
       errorText: problemFor(key),
@@ -169,7 +170,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       key: ValueKey('$fieldPrefix$key'),
       label: label,
       required: required,
-      helper: helper,
+      helper: helper ?? formHelp(key, label),
       value: DateTime.tryParse(answer(key)),
       errorText: problemFor(key),
       onChanged: (d) =>
@@ -253,12 +254,11 @@ mixin FinanceFormFields<T extends StatefulWidget> on FormInputs<T> {
 
   /// What Review says about syncing, under the review itself.
   List<Widget> syncNotices() => [
-    if (c.connected) ...[
-      SizedBox(height: CompactForm.fieldGap(context)),
-      const InlineNotice(
+    // A small line, not a card: it's true of every save (24 November).
+    if (c.connected)
+      const FormNote(
         'On a connected profile, this waits to sync after you save.',
       ),
-    ],
     if (syncBlocked || rechecked || needsLatest)
       SizedBox(height: CompactForm.fieldGap(context)),
     if (syncBlocked)
@@ -311,6 +311,7 @@ mixin FinanceFormFields<T extends StatefulWidget> on FormInputs<T> {
     child: OptionPicker<String>(
       key: const ValueKey('native-select-acknowledge'),
       label: 'This takes the account below zero',
+      helper: 'Say yes only if it really did go below zero.',
       style: PickerStyle.radio,
       value: answer('acknowledge'),
       options: const [

@@ -2,4 +2,6 @@
 <paths>
     <!-- Only the temporary copies opened in another app. -->
     <cache-path name="opened" path="salapiya-open/" />
+    <!-- A downloaded update, checked against the signed manifest (0.8). -->
+    <cache-path name="updates" path="salapiya-updates/" />
 </paths>

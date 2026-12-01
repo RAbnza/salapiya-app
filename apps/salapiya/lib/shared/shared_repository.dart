@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../local/finance_domain.dart';
 import '../local/local_runtime.dart';
 import '../local/local_store.dart';
+import '../profile/picture_data.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 
@@ -26,6 +27,15 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
   StreamSubscription<dynamic>? _reviews;
   List<SharedJson> reviews = [];
   String? error;
+
+  /// Members' shared pictures (0.8), by Google account. A picture that
+  /// didn't change keeps its bytes, so it isn't drawn again.
+  Map<String, ProfilePicture> pictures = {};
+  Map<String, String> _pictureValues = {};
+  StreamSubscription<dynamic>? _pictures, _looks;
+
+  /// Each group's picture fields (review 1), by group.
+  Map<String, Map<String, String>> looks = {};
 
   /// The first read has finished, so an empty list means there are no groups.
   bool loaded = false;
@@ -58,6 +68,16 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
         .watch('SELECT id,state FROM shared_intent')
         .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
         .listen((_) => unawaited(reload()));
+    _pictures = store.db
+        .watch('SELECT id,version FROM p8_avatar')
+        .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
+        .listen((_) => unawaited(_readPictures()));
+    _looks = store.db
+        .watch(
+          "SELECT id,version,change_no FROM list_doc WHERE kind='groupLook'",
+        )
+        .distinct((a, b) => jsonEncode(a) == jsonEncode(b))
+        .listen((_) => unawaited(_readLooks()));
     await reload();
   }
 
@@ -98,6 +118,32 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
       error = 'Couldn’t read your shared records. Nothing was lost. Try again.';
     }
     loaded = true;
+    if (!_closed) notifyListeners();
+  }
+
+  Future<void> _readPictures() async {
+    try {
+      final values = await store.groupPictures();
+      final kept = pictures;
+      pictures = {
+        for (final e in values.entries)
+          e.key:
+              ?(_pictureValues[e.key] == e.value ? kept[e.key] : null) ??
+              parseShared(e.value),
+      };
+      _pictureValues = values;
+    } catch (_) {
+      // Initials show until the next read.
+    }
+    if (!_closed) notifyListeners();
+  }
+
+  Future<void> _readLooks() async {
+    try {
+      looks = await store.groupLooks();
+    } catch (_) {
+      // Initials show until the next read.
+    }
     if (!_closed) notifyListeners();
   }
 
@@ -207,6 +253,62 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
     );
   }
 
+  /// Invite codes (0.8, R18). The server counts a code that didn't work, so
+  /// these go straight to it; nothing is queued and the code isn't kept.
+  @override
+  Future<SharedJson> lookUpCode(String code) async {
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = object(
+      await runtime.connected.flow!.client.rpc(
+        'p3_review_join_code',
+        params: {'code': code},
+      ),
+    );
+    if (r['outcome'] != 'found') {
+      reject(r['reason'] as String? ?? 'Invite code unavailable');
+    }
+    return r;
+  }
+
+  @override
+  Future<List<SharedJson>> placeClaims(String group) async {
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = await runtime.connected.flow!.client.rpc(
+      'p3_review_place_claims',
+      params: {'group_id': group},
+    );
+    return [for (final c in (r as List?) ?? const []) object(c)];
+  }
+
+  @override
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  }) async {
+    if (actor == null) {
+      reject('Connect this profile with Google to use shared groups.');
+    }
+    if (!online) reject('This needs a connection. Connect, then try again.');
+    final r = object(
+      await runtime.connected.flow!.client.rpc(
+        'p3_join_with_code',
+        params: {
+          'command_id': id,
+          'code': code,
+          'display_name': display,
+          'participant_id': participant,
+          'consent': true,
+        },
+      ),
+    );
+    if (r['outcome'] != 'accepted') {
+      reject(r['reason'] as String? ?? 'Invite code unavailable');
+    }
+    return r;
+  }
+
   static String invitationToken() => List.generate(
     32,
     (_) => Random.secure().nextInt(256),
@@ -300,6 +402,8 @@ class SharedRepository extends ChangeNotifier implements SharedWriter {
     unawaited(_drafts?.cancel());
     unawaited(_resources?.cancel());
     unawaited(_reviews?.cancel());
+    unawaited(_pictures?.cancel());
+    unawaited(_looks?.cancel());
     super.dispose();
   }
 }

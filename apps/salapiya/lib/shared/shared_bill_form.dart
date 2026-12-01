@@ -11,7 +11,11 @@ import '../local/finance_domain.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_plan_data.dart' show GroupPlan;
+import 'group_templates.dart' show weekdays;
+import 'group_tools.dart';
 import 'shared_hub.dart';
+import 'shared_pages.dart' show SharedFlows;
 
 /// What a group form does when its answer doesn't come back.
 const lostResponseTitle = 'We couldn’t tell if this reached the group';
@@ -454,6 +458,14 @@ class BillResult extends StatelessWidget {
   }
 }
 
+/// What Quick split's More choices carries to Add shared expense: the group
+/// and the answers so far, as the full form's own keys.
+class QuickSplitMore {
+  const QuickSplitMore(this.group, this.prefill);
+  final SharedGroup group;
+  final Map<String, String> prefill;
+}
+
 /// A purchase already in Money, being shared. Its amount, date and payer are
 /// settled, so only what the group needs is asked.
 class SharedPurchase {
@@ -479,18 +491,42 @@ class SharedBillForm extends StatefulWidget {
     this.bill,
     this.draftId,
     this.purchase,
+    this.prefill,
+    this.template,
+    this.onSaved,
+    this.quick = false,
   });
   final SharedHub hub;
+
+  /// Quick split (0.8, S4): How much, What for and Who paid, split equally
+  /// among everyone in [group], in a sheet. The same rules, review and
+  /// `bill` command as Add shared expense; More choices closes it with the
+  /// answers (`QuickSplitMore`) for the full form. It keeps no draft.
+  final bool quick;
 
   /// Null when the form should ask which group.
   final SharedGroup? group;
   final SharedPurchase? purchase;
 
+  /// What a list item or a repeating bill fills in (0.8): the form's own
+  /// keys ("name", "total", "date", "payer", "method", "include:‹id›",
+  /// "share:‹id›", "plan").
+  final Map<String, String>? prefill;
+
+  /// The tag of the repeating bill's period this adds (`‹id›:‹due›`).
+  final String? template;
+
+  /// After the group has it, or it's waiting for the group, with the bill's
+  /// id: a list item marks itself bought with it.
+  final ValueChanged<String>? onSaved;
+
   /// The bill being corrected.
   final String? bill;
   final String? draftId;
 
-  String get title => purchase != null
+  String get title => quick
+      ? 'Split a bill'
+      : purchase != null
       ? 'Share your saved purchase'
       : bill == null
       ? 'Add shared expense'
@@ -548,6 +584,8 @@ class _SharedBillFormState extends State<SharedBillForm>
       // A correction keeps the bill's own split; it used to turn into Exact.
       'method': r?['method'] as String? ?? 'equal',
       'reason': '',
+      'plan': r?['plan'] as String? ?? '',
+      'repeat': '',
       if (widget.group == null) 'group': group.id,
     };
     final payers = <String>[];
@@ -566,7 +604,129 @@ class _SharedBillFormState extends State<SharedBillForm>
     }
     many = payers.length > 1;
     out['payer'] = payers.length == 1 ? payers.single : me ?? '';
+    for (final e in (widget.prefill ?? const <String, String>{}).entries) {
+      if (out.containsKey(e.key)) out[e.key] = e.value;
+    }
     return out;
+  }
+
+  /// The group's open plans while Plan is on, and the bill's own even if
+  /// it has finished since (0.8).
+  List<GroupPlan> get plans => !groupHas(group, GroupTool.plan)
+      ? const []
+      : [
+          for (final d in hub.toolsFor(group).docs('groupPlan', archived: true))
+            if (!d.archived || d.id == (revision?['plan'] ?? ''))
+              GroupPlan(d, const []),
+        ];
+  String planName(String id) =>
+      plans.where((p) => p.id == id).firstOrNull?.name ?? 'A plan';
+
+  /// Repeats is offered on a new bill with one payer (0.8, S3).
+  bool get canRepeat =>
+      bill == null &&
+      widget.purchase == null &&
+      widget.template == null &&
+      !many;
+
+  String repeatWords(String repeat) {
+    final date = DateTime.tryParse(values['date'] ?? '');
+    if (repeat.isEmpty || date == null) return 'Doesn’t repeat';
+    return repeat == 'weekly'
+        ? 'Every week on ${weekdays[date.weekday - 1]}'
+        : 'Every month on day ${date.day}';
+  }
+
+  /// "Part of a plan" and "Repeats", for what most bills skip.
+  Widget moreDetails() {
+    final open = plans;
+    // From a plan's list, the plan is said where it can't be missed
+    // (review 1 of Simpler groups), not folded away.
+    final fromPlan =
+        (widget.prefill?['plan'] ?? '').isNotEmpty && open.isNotEmpty;
+    final plan = open.isEmpty
+        ? null
+        : pickInput('plan', 'Part of a plan', {
+            '': 'None',
+            for (final p in open) p.id: p.name,
+          }, helper: 'Counts as spent on the plan. Balances don’t change.');
+    if (fromPlan) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          plan!,
+          if (canRepeat)
+            Padding(
+              padding: gapAbove(),
+              child: FormMoreDetails(
+                key: const ValueKey('bill-more-details'),
+                children: [
+                  pickInput(
+                    'repeat',
+                    'Repeats',
+                    {
+                      '': 'Doesn’t repeat',
+                      'monthly': repeatWords('monthly'),
+                      'weekly': repeatWords('weekly'),
+                    },
+                    helper: 'Each time it’s due it shows as ready to add. Nothing adds itself.',
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+    return Padding(
+      padding: gapAbove(),
+      child: FormMoreDetails(
+        key: const ValueKey('bill-more-details'),
+        open: (values['plan'] ?? '').isNotEmpty,
+        children: [
+          if (open.isNotEmpty)
+            pickInput('plan', 'Part of a plan', {
+              '': 'None',
+              for (final p in open) p.id: p.name,
+            }, helper: 'Counts as spent on the plan. Balances don’t change.'),
+          if (canRepeat)
+            pickInput(
+              'repeat',
+              'Repeats',
+              {
+                '': 'Doesn’t repeat',
+                'monthly': repeatWords('monthly'),
+                'weekly': repeatWords('weekly'),
+              },
+              helper: 'Each time it’s due it shows as ready to add. Nothing adds itself.',
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// A repeating bill like this one, from the day after its date, so this
+  /// bill isn't asked for again.
+  Future<void> saveRepeat() async {
+    final repeat = values['repeat'] ?? '';
+    if (repeat.isEmpty || source.demo) return;
+    final t = total!, date = DateTime.parse(values['date']!);
+    final shares = shareAxis(t);
+    final next = date.add(const Duration(days: 1));
+    await hub.toolsFor(group).saveList('billTemplate', {
+      'title': answer('name'),
+      'amount': phpDecimal(t),
+      'payer': values['payer'] ?? '',
+      'split': values['method'] == 'equal' ? 'equal' : 'exact',
+      'repeat': repeat,
+      'day': '${repeat == 'weekly' ? date.weekday : date.day}',
+      'category': '',
+      'notes': '',
+      'start': next.toIso8601String().substring(0, 10),
+      'shares': [
+        for (final e in shares.entries)
+          '${e.key}=${phpDecimal(sharedMinor(e.value))}',
+      ].join(','),
+    });
   }
 
   @override
@@ -753,8 +913,9 @@ class _SharedBillFormState extends State<SharedBillForm>
 
   @override
   void retain() {
-    // A shared purchase keeps no draft: it's already saved in Money.
-    if (widget.purchase == null) {
+    // A shared purchase keeps no draft: it's already saved in Money. Quick
+    // split keeps none either; More choices carries its answers.
+    if (widget.purchase == null && !widget.quick) {
       super.retain();
     } else {
       setState(() => dirty = true);
@@ -766,6 +927,14 @@ class _SharedBillFormState extends State<SharedBillForm>
     final shared = widget.purchase;
     if (shared != null) await hub.repo?.linkPurchase(id, group.id, shared.id);
     await super.send();
+    if (!saved) return;
+    widget.onSaved?.call(id);
+    try {
+      await saveRepeat();
+    } catch (_) {
+      // The bill is saved; the repeating bill can be set up again.
+      error = 'Saved, but it isn’t set to repeat. Add it again with Repeats.';
+    }
   }
 
   @override
@@ -784,6 +953,13 @@ class _SharedBillFormState extends State<SharedBillForm>
         'revision': revision!['id'],
         'reason': answer('reason'),
       },
+      // A tag only when there's one to set or take off: a correction that
+      // leaves it out keeps the bill's own (0.8).
+      if (bill == null && (values['plan'] ?? '').isNotEmpty)
+        'plan': values['plan'],
+      if (bill != null && values['plan'] != (revision!['plan'] ?? ''))
+        'plan': values['plan'],
+      if (widget.template != null) 'template': widget.template,
     };
   }
 
@@ -874,7 +1050,11 @@ class _SharedBillFormState extends State<SharedBillForm>
           ),
         if (exact)
           for (final p in included)
-            amountInput('share:$p', '${personLabel(group, p, me)}’s part'),
+            amountInput(
+              helper: 'This person’s share of the bill.',
+              'share:$p',
+              '${personLabel(group, p, me)}’s part',
+            ),
         if (exact)
           FormRunningTotal(label: 'Parts', sum: sum, total: total, amount: a),
         if (extra.isNotEmpty)
@@ -924,9 +1104,9 @@ class _SharedBillFormState extends State<SharedBillForm>
             });
           },
         ),
-      textInput('name', 'Description', required: true),
+      textInput('name', 'What was it for?', required: true),
       if (widget.purchase == null) ...[
-        amountInput('total', 'Total', required: true),
+        amountInput('total', 'Amount', required: true),
         dateInput('date', 'Date', required: true),
         FormGroupLabel(
           'Who paid',
@@ -943,7 +1123,7 @@ class _SharedBillFormState extends State<SharedBillForm>
         FactRow('Date', civilDay(widget.purchase!.date)),
         const FactRow('Who paid', 'You'),
       ],
-      const FormGroupLabel('Who’s in'),
+      const FormGroupLabel('Split between'),
       pickInput(
         'method',
         'How to split',
@@ -956,6 +1136,7 @@ class _SharedBillFormState extends State<SharedBillForm>
         onChanged: (_) => setState(() {}),
       ),
       whosIn(),
+      if (plans.isNotEmpty || canRepeat) moreDetails(),
       if (bill != null)
         textInput(
           'reason',
@@ -982,14 +1163,65 @@ class _SharedBillFormState extends State<SharedBillForm>
           ),
     ];
     final extra = extraCentavo({'method': values['method'], 'shares': shares});
+    // What this expense leaves between people, by the rules' own matching of
+    // each person's paid less their part (as the saved expense's page will
+    // say). A correction of an expense with refunds leaves it out, because
+    // its refunds come on top.
+    final refunded =
+        bill != null &&
+        ((group.bills[bill]?['refunds'] as List?)?.isNotEmpty ?? false);
+    final leaves = refunded
+        ? const <SharedEdge>[]
+        : guarded(
+                () => matchSharedPositions({
+                  for (final p in {...paid.keys, ...shares.keys})
+                    p:
+                        sharedMinor(paid[p] ?? '0') -
+                        sharedMinor(shares[p] ?? '0'),
+                }, source: 'review'),
+              ) ??
+              const <SharedEdge>[];
+    final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FactRow('Description', answer('name')),
+        if (!refunded) ...[
+          Text(
+            leaves.isEmpty
+                ? 'This leaves nothing between anyone.'
+                : 'This leaves:',
+            key: const ValueKey('shared-review-leaves'),
+            style: text.titleSmall,
+          ),
+          for (final e in leaves)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: LabelAmount(
+                key: ValueKey(
+                  'shared-review-leaves-${e.sender}-${e.recipient}',
+                ),
+                label: Text(
+                  e.sender == me
+                      ? 'You owe ${personLabel(group, e.recipient, me)}'
+                      : e.recipient == me
+                      ? '${personLabel(group, e.sender, me)} owes you'
+                      : '${personLabel(group, e.sender, me)} owes ${personLabel(group, e.recipient, me)}',
+                  style: text.bodyMedium,
+                ),
+                amount: MoneyAmount(a(e.amount)),
+              ),
+            ),
+          SizedBox(height: CompactForm.fieldGap(context)),
+        ],
+        FactRow('What was it for?', answer('name')),
         FactRow('Group', group.name),
         FactRow('Date', civilDay(values['date']!)),
-        FactRow('Total', a(t)),
+        FactRow('Amount', a(t)),
         if (bill != null) FactRow('Why', answer('reason')),
+        if ((values['plan'] ?? '').isNotEmpty)
+          FactRow('Part of a plan', planName(values['plan']!)),
+        if (canRepeat && (values['repeat'] ?? '').isNotEmpty)
+          FactRow('Repeats', repeatWords(values['repeat']!)),
         SizedBox(height: CompactForm.fieldGap(context)),
         SharedMoneyTable(
           key: const ValueKey('shared-review-table'),
@@ -1014,8 +1246,113 @@ class _SharedBillFormState extends State<SharedBillForm>
     );
   }
 
+  /// Quick split's split, as a line: "Barkada · 4 people · ₱250.00 each".
+  /// Every figure is exact, so an extra centavo shows as two amounts.
+  String splitLine() {
+    final a = source.amount, n = included.length;
+    final parts = [group.name, '$n ${n == 1 ? 'person' : 'people'}'];
+    final shares = liveShares;
+    if (shares != null) {
+      final each = {for (final v in shares.values) sharedMinor(v)}.toList()
+        ..sort();
+      parts.add('${each.map(a).join(' or ')} each');
+    }
+    return parts.join(' · ');
+  }
+
+  /// Another of my groups for Quick split: the answers stay, the people
+  /// are the new group's.
+  Future<void> changeGroup() async {
+    final chosen = await SharedFlows(hub).pickGroup(context);
+    if (chosen == null || chosen.id == group.id || !mounted) return;
+    setState(() {
+      final kept = {
+        for (final key in ['name', 'date', 'total']) key: values[key]!,
+      };
+      group = chosen;
+      values
+        ..clear()
+        ..addAll(startingValues())
+        ..addAll(kept);
+    });
+    retain();
+  }
+
+  /// Closes Quick split with its answers, for the full form.
+  void moreChoices() => Navigator.pop(
+    context,
+    QuickSplitMore(group, {
+      for (final key in ['name', 'date', 'total', 'payer'])
+        key: values[key] ?? '',
+    }),
+  );
+
+  List<Widget> quickDetails() {
+    firstField = true;
+    final text = Theme.of(context).textTheme;
+    final c = CraftTheme.of(context);
+    final many = currentGroups.length > 1;
+    return [
+      amountInput('total', 'How much?', required: true),
+      textInput('name', 'What for?', required: true),
+      pickInput('payer', 'Who paid?', {
+        for (final p in people) p.key: personLabel(group, p.key, me),
+      }, required: true),
+      Padding(
+        key: const ValueKey('quick-split-line'),
+        padding: gapAbove(),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                splitLine(),
+                style: text.bodyMedium?.copyWith(color: c.secondary),
+              ),
+            ),
+            if (many)
+              CardLink(
+                'Change',
+                key: const ValueKey('quick-split-group'),
+                chevron: false,
+                onPressed: changeGroup,
+              ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: gapAbove(),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: CardLink(
+            'More choices',
+            key: const ValueKey('quick-split-more'),
+            onPressed: moreChoices,
+          ),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.quick) {
+      final body = saved
+          ? savedPanel('Shared expense added')
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                errorNotices(),
+                if (reviewing) review() else ...quickDetails(),
+                SizedBox(height: CompactForm.groupGap(context)),
+                stepActions('Save'),
+              ],
+            );
+      return FormExitGuard(
+        dirty: dirty && !saved,
+        busy: busy || unknown,
+        child: CompactForm(child: body),
+      );
+    }
     final body = loading
         ? const LoadingSkeleton.lines(label: 'your draft', lines: 4)
         : saved

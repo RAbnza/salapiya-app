@@ -10,6 +10,7 @@ import 'package:salapiya/app/profile_utilities.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/app/title_bar.dart';
+import 'package:salapiya/design_system/craft.dart' show BrandMark;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -80,16 +81,30 @@ Future<void> tapKey(WidgetTester tester, String value) async {
 
 void main() {
   group('Android app bar and status row', () {
-    androidTest('three actions, then the pill and the eye', (tester) async {
+    androidTest('four actions; the pill and its row only with news', (
+      tester,
+    ) async {
       final semantics = tester.ensureSemantics();
-      await pumpDemo(tester);
+      final session = await pumpDemo(tester);
       final row = tester.getCenter(key('shell-profile')).dy;
-      for (final action in ['shell-goto', 'shell-notifications']) {
+      // On this device only: nothing to report, so no status row, and the
+      // eye sits in the app bar (F6).
+      expect(key('shell-sync'), findsNothing);
+      for (final action in [
+        'shell-goto',
+        'shell-notifications',
+        'shell-hide-amounts',
+      ]) {
         expect(tester.getCenter(key(action)).dy, closeTo(row, 1));
         expect(tester.getSize(key(action)).height, greaterThanOrEqualTo(48));
       }
       expect(tester.getSize(key('shell-profile')), const Size(48, 48));
-      expect(find.text('Overview'), findsWidgets);
+      // Android opens on Money (R11).
+      expect(find.text('Money'), findsWidgets);
+
+      // Something to say: the row comes back with the pill and the eye.
+      session.select(OverviewScenario.waiting);
+      await tester.pumpAndSettle();
       final status = tester.getCenter(key('shell-hide-amounts')).dy;
       expect(status, greaterThan(row));
       expect(tester.getCenter(key('shell-sync')).dy, closeTo(status, 1));
@@ -112,7 +127,7 @@ void main() {
       expect(profile.label, 'Profile and settings');
       expect(profile.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
       final pill = tester.getSemantics(key('shell-sync'));
-      expect(pill.label, 'Sync status, Demo · On this device only');
+      expect(pill.label, 'Sync status, Demo · Waiting for connection');
       expect(pill.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
       expect(
         tester
@@ -126,7 +141,7 @@ void main() {
       semantics.dispose();
     });
 
-    androidTest('Hide amounts works from the status row', (tester) async {
+    androidTest('Hide amounts works from the header', (tester) async {
       final session = await pumpDemo(tester);
       expect(session.hideAmounts, isFalse);
       await tapKey(tester, 'shell-hide-amounts');
@@ -137,25 +152,26 @@ void main() {
       expect(find.byTooltip('Hide amounts'), findsOneWidget);
     });
 
-    androidTest('phones use the dock names; wider screens the full name', (
+    androidTest('Groups keeps its name on phones and wider screens', (
       tester,
     ) async {
       await pumpDemo(tester);
       await tapKey(tester, 'nav-shared');
       final heading = find.descendant(
         of: find.byType(SalapiyaShell),
-        matching: find.text('Shared'),
+        matching: find.text('Groups'),
       );
       expect(heading, findsWidgets);
-      tester.view.physicalSize = const Size(720, 900);
-      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(SalapiyaShell),
-          matching: find.text('Shared Expenses'),
+          matching: find.text('Shared'),
         ),
-        findsWidgets,
+        findsNothing,
       );
+      tester.view.physicalSize = const Size(720, 900);
+      await tester.pumpAndSettle();
+      expect(heading, findsWidgets);
     });
 
     androidTest('at large text the title drops under the actions', (
@@ -164,7 +180,7 @@ void main() {
       await pumpDemo(tester, size: const Size(320, 780), scale: 2);
       final title = find.descendant(
         of: find.byType(SalapiyaShell),
-        matching: find.text('Overview'),
+        matching: find.text('Money'),
       );
       final heading = title.first;
       expect(
@@ -185,9 +201,16 @@ void main() {
 
     androidTest('the demo pill names its state in plain words', (tester) async {
       final session = await pumpDemo(tester);
+      // On this device only and Synced have nothing to report: no pill.
+      for (final scenario in [
+        OverviewScenario.local,
+        OverviewScenario.current,
+      ]) {
+        session.select(scenario);
+        await tester.pumpAndSettle();
+        expect(key('shell-sync'), findsNothing, reason: '$scenario');
+      }
       for (final (scenario, label) in [
-        (OverviewScenario.local, 'Demo · On this device only'),
-        (OverviewScenario.current, 'Demo · Synced'),
         (OverviewScenario.waiting, 'Demo · Waiting for connection'),
         (OverviewScenario.pending, 'Demo · Waiting for connection'),
         (OverviewScenario.incomplete, 'Demo · First download not finished'),
@@ -203,10 +226,8 @@ void main() {
       }
     });
 
-    androidTest('the pill opens Profile and settings in the demo', (
-      tester,
-    ) async {
-      await pumpDemo(tester);
+    androidTest('the pill opens Settings in the demo', (tester) async {
+      await pumpDemo(tester, scenario: OverviewScenario.waiting);
       await tapKey(tester, 'shell-sync');
       await tester.pump();
       expect(find.byType(ProfileUtilities), findsOneWidget);
@@ -216,13 +237,82 @@ void main() {
     });
   });
 
+  group('Back on Android', () {
+    // Picked 24 November: Back goes to the section's start, then Money's,
+    // then leaves; the ← shows only away from a start, the logo on one.
+    Finder logo() => find.descendant(
+      of: find.byType(SalapiyaShell),
+      matching: find.byType(BrandMark),
+    );
+
+    androidTest('a section start has the logo and no ←; a tab away from it '
+        'has the ←, which goes to the start', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      final shell = shellOf(tester);
+      expect(shell.destination, AppDestination.money);
+      expect(key('shell-back'), findsNothing);
+      expect(logo(), findsWidgets);
+
+      await tapKey(tester, 'nav-life');
+      // Life's start: no ←, even though Money is behind it.
+      expect(shell.destination, AppDestination.life);
+      expect(key('shell-back'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
+      await tester.pumpAndSettle();
+      expect(shell.tab, 'Tasks');
+      expect(key('shell-back'), findsOneWidget);
+
+      await tapKey(tester, 'shell-back');
+      expect(shell.destination, AppDestination.life);
+      expect(shell.tab, 'Calendar');
+      expect(key('shell-back'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('the gesture: the section start, then Money’s, never '
+        'another section', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      final shell = shellOf(tester);
+      await tapKey(tester, 'nav-debts');
+      await tapKey(tester, 'nav-life');
+      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect((shell.destination, shell.tab), (AppDestination.life, 'Calendar'));
+      // Not back into Debts: straight to Money's start.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        (shell.destination, shell.tab),
+        (AppDestination.money, 'Accounts'),
+      );
+      expect(key('shell-back'), findsNothing);
+      expect(key('shell-forward'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('History says only "History", whatever the chip', (
+      tester,
+    ) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'nav-history');
+      await shellOf(tester).select(AppDestination.history, tab: 'Money');
+      await tester.pumpAndSettle();
+      expect(find.text('History · Money'), findsNothing);
+      // The chip is away from History's start, so the ← is there.
+      expect(key('shell-back'), findsOneWidget);
+    });
+  });
+
   group('Go to', () {
     androidTest('a full-screen page that filters and opens', (tester) async {
       await pumpDemo(tester);
       await tapKey(tester, 'shell-goto');
       await tester.pump();
       expect(key('goto-field'), findsOneWidget);
-      for (final group in ['Sections', 'Tabs', 'New', 'Profile and settings']) {
+      for (final group in ['Sections', 'Tabs', 'New', 'Profile', 'Settings']) {
         expect(key('goto-group-$group'), findsOneWidget, reason: group);
       }
       expect(find.byType(ListEnd), findsOneWidget);
@@ -263,33 +353,59 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(key('goto-field'), findsNothing);
-      expect(shellOf(tester).destination, AppDestination.overview);
+      expect(shellOf(tester).destination, AppDestination.money);
     });
   });
 
   group('the bell', () {
     androidTest('a sheet whose rows go where each is handled', (tester) async {
       await pumpDemo(tester);
-      expect(find.byTooltip('Notifications, 1 need attention'), findsOneWidget);
+      expect(find.byTooltip('Notifications, 2 need attention'), findsOneWidget);
       await tapKey(tester, 'shell-notifications');
-      expect(find.text('Needs attention'), findsOneWidget);
+      expect(find.text('NEEDS YOU'), findsOneWidget);
       await tapKey(tester, 'notice-1 payment to confirm');
-      expect(find.text('Needs attention'), findsNothing);
+      expect(find.text('NEEDS YOU'), findsNothing);
       final shell = shellOf(tester);
       expect(shell.destination, AppDestination.shared);
       expect(shell.tab, 'Payments');
     });
 
+    androidTest('Coming up lists what is due soon; See all opens Life', (
+      tester,
+    ) async {
+      await pumpDemo(tester);
+      await tapKey(tester, 'shell-notifications');
+      // The demo's sample is dated from today, so something is due soon.
+      expect(find.text('COMING UP'), findsOneWidget);
+      expect(key('coming-0'), findsOneWidget);
+      expect(key('coming-6'), findsNothing);
+      await tester.ensureVisible(key('notices-see-all'));
+      await tapKey(tester, 'notices-see-all');
+      expect(shellOf(tester).destination, AppDestination.life);
+    });
+
+    androidTest('its settings row opens Settings › Notifications', (
+      tester,
+    ) async {
+      await pumpDemo(tester);
+      await tapKey(tester, 'shell-notifications');
+      await tester.ensureVisible(key('notices-settings'));
+      await tapKey(tester, 'notices-settings');
+      expect(shellOf(tester).pages.single.title, 'Settings');
+      expect(key('life-reminders'), findsOneWidget);
+    });
+
     androidTest('many rows, then Close', (tester) async {
       await pumpDemo(tester, scenario: OverviewScenario.review);
-      expect(find.byTooltip('Notifications, 2 need attention'), findsOneWidget);
+      expect(find.byTooltip('Notifications, 3 need attention'), findsOneWidget);
       await tapKey(tester, 'shell-notifications');
       expect(key('notice-1 payment to confirm'), findsOneWidget);
+      expect(key('notice-Nico confirmed a payment for you'), findsOneWidget);
       expect(key('notice-Sync needs review'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      expect(find.text('Needs attention'), findsNothing);
-      expect(shellOf(tester).destination, AppDestination.overview);
+      expect(find.text('NEEDS YOU'), findsNothing);
+      expect(shellOf(tester).destination, AppDestination.money);
     });
   });
 
@@ -339,13 +455,8 @@ void main() {
       tester,
     ) async {
       final session = await pumpDemo(tester);
-      const refused = [
-        'Log expense',
-        'Log income',
-        'Log a transfer',
-        'Add shared expense',
-      ];
-      Future<List<String>> offered() async {
+      Future<List<String>> offered(String destination) async {
+        await tapKey(tester, destination);
         await tapKey(tester, 'shell-new');
         final titles = [
           for (final row in tester.widgetList<ListRow>(
@@ -361,17 +472,24 @@ void main() {
         return titles;
       }
 
-      expect(await offered(), containsAll(refused));
+      const refused = [
+        'Log expense',
+        'Log income',
+        'Add shared expense',
+        'Log a payment between members',
+      ];
+      expect(await offered('nav-shared'), containsAll(refused));
       session.select(OverviewScenario.incomplete);
       await tester.pumpAndSettle();
-      final now = await offered();
+      final groups = await offered('nav-shared');
       for (final label in refused) {
-        expect(now, isNot(contains(label)));
+        expect(groups, isNot(contains(label)));
       }
-      expect(
-        now,
-        containsAll(['Log a debt payment', 'Add task', 'Calculator']),
-      );
+      expect(groups, contains('Calculator'));
+      expect(await offered('nav-debts'), contains('Log a debt payment'));
+      final life = await offered('nav-life');
+      expect(life, containsAll(['Add task', 'Calculator']));
+      expect(life, isNot(contains('Log expense')));
 
       // Go to doesn't offer them either.
       await tapKey(tester, 'shell-goto');
@@ -381,6 +499,125 @@ void main() {
       expect(find.text('Log a payment between members'), findsNothing);
       // Once, though Money and Debts both offer it.
       expect(find.text('Log a debt payment'), findsOneWidget);
+    });
+
+    List<String> sheetRows(WidgetTester tester) => [
+      for (final row in tester.widgetList<ListRow>(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ListRow),
+        ),
+      ))
+        row.title,
+    ];
+
+    androidTest('Money’s New: Log first, then the rest under More', (
+      tester,
+    ) async {
+      final session = await pumpDemo(tester);
+      await tapKey(tester, 'nav-money');
+      await tapKey(tester, 'shell-new');
+      expect(sheetRows(tester), [
+        'Log expense',
+        'Log income',
+        'Log a transfer',
+        'Add account',
+        'More',
+        'Calculator',
+      ]);
+      // Each short-list row sits under its own group's heading.
+      expect(find.text('LOG'), findsOneWidget);
+      expect(find.text('CARDS AND ACCOUNTS'), findsOneWidget);
+      expect(find.text('UTILITIES'), findsOneWidget);
+      // More shows the whole list in place, nothing twice (24 November).
+      await tapKey(tester, 'new-more');
+      expect(sheetRows(tester), [
+        'Log expense',
+        'Log income',
+        'Log a transfer',
+        'Log a card payment',
+        'Log a debt payment',
+        // Quick split (14) while groups are on.
+        'Split a bill',
+        'Add a budget',
+        'Add a goal',
+        'Add a recurring item',
+        'Add a card',
+        // Credit & Installments (16.7).
+        'Add a pay-later account',
+        'Add account',
+        'Import a file',
+        'Attach a file',
+        'Fewer',
+        'Calculator',
+      ]);
+      // Each heading sits between its group and the one before.
+      for (final (heading, after, first) in [
+        ('Plan', 'Log a debt payment', 'Add a budget'),
+        ('Cards and accounts', 'Add a recurring item', 'Add a card'),
+        ('Import and files', 'Add account', 'Import a file'),
+        ('Utilities', 'more', 'calculator'),
+      ]) {
+        final top = tester.getTopLeft(key('new-heading-$heading')).dy;
+        expect(top, lessThan(tester.getTopLeft(key('new-$first')).dy));
+        expect(top, greaterThan(tester.getTopLeft(key('new-$after')).dy));
+        expect(find.text(heading.toUpperCase()), findsOneWidget);
+      }
+      // A row opens its form: the demo's page for it.
+      await tester.ensureVisible(key('new-Add a budget'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'new-Add a budget');
+      expect(shellOf(tester).pages.last.title, 'Add a budget');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // History's New is one group, so no heading but Utilities.
+      await tapKey(tester, 'nav-history');
+      await tapKey(tester, 'shell-new');
+      expect(find.byKey(const ValueKey('new-heading-Log')), findsNothing);
+      expect(sheetRows(tester).first, 'Log expense');
+      expect(sheetRows(tester).last, 'Calculator');
+      expect(sheetRows(tester), isNot(contains('Add a budget')));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Debts: Log expense and Log income first, under Log, then its own.
+      await tapKey(tester, 'nav-debts');
+      await tapKey(tester, 'shell-new');
+      expect(sheetRows(tester), [
+        'Log expense',
+        'Log income',
+        'Log a debt payment',
+        'Add a debt',
+        'Log a new loan',
+        'Calculator',
+      ]);
+      expect(find.text('DEBTS'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Before the first download: no account, import or file rows, and
+      // their heading goes with them. Plans and cards stay, as on Money.
+      session.select(OverviewScenario.incomplete);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'nav-money');
+      await tapKey(tester, 'shell-new');
+      final now = sheetRows(tester);
+      for (final label in [
+        'Log expense',
+        'Add account',
+        'Import a file',
+        'Attach a file',
+      ]) {
+        expect(now, isNot(contains(label)));
+      }
+      expect(
+        now,
+        containsAll(['Log a card payment', 'Add a budget', 'Add a card']),
+      );
+      expect(key('new-heading-Import and files'), findsNothing);
+      expect(key('new-heading-Log'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -442,7 +679,7 @@ void main() {
       await shell(tester, (runtime) async {
         expect(find.byTooltip('Notifications'), findsOneWidget);
         await tapKey(tester, 'shell-notifications');
-        expect(find.text('Nothing needs attention'), findsOneWidget);
+        expect(key('notices-empty'), findsOneWidget);
         await tester.tap(find.text('Close'));
         await tester.pumpAndSettle();
         expect(pill(runtime.connected.label), findsOneWidget);
@@ -530,7 +767,7 @@ void main() {
               expect(rect.left, greaterThanOrEqualTo(0), reason: action);
               expect(rect.right, lessThanOrEqualTo(width), reason: action);
             }
-            for (final destination in ['nav-shared', 'nav-overview']) {
+            for (final destination in ['nav-shared', 'nav-history']) {
               await tapKey(tester, destination);
               expect(tester.takeException(), isNull);
             }

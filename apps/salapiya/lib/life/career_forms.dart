@@ -190,6 +190,7 @@ class _LifeApplicationFormState extends State<LifeApplicationForm>
         SizedBox(height: CompactForm.fieldGap(context)),
         SwitchRow(
           label: 'This is a separate application',
+          note: 'Keep it apart from an earlier one to the same company.',
           switchKey: const ValueKey('life-field-duplicateConsent'),
           value: values['duplicateConsent'] == 'true',
           onChanged: (on) => changed('duplicateConsent', '$on'),

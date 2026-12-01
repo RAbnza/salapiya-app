@@ -66,6 +66,36 @@ class FakeWriter implements SharedWriter {
     return invitation!;
   }
 
+  /// Invite codes (16.6): what the last lookup and join were asked.
+  SharedJson? lookup;
+  final looked = <String>[];
+  final joins = <(String, String, String, String)>[];
+  Object? joinFail;
+  @override
+  Future<SharedJson> lookUpCode(String code) async {
+    looked.add(code);
+    if (lookup == null) {
+      throw const LocalRuleException('Invite code unavailable');
+    }
+    return lookup!;
+  }
+
+  /// Places taken with a code for one person, as the server lists them.
+  List<SharedJson> claims = const [];
+  @override
+  Future<List<SharedJson>> placeClaims(String group) async => claims;
+  @override
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  }) async {
+    joins.add((id, code, display, participant));
+    if (joinFail != null) throw joinFail!;
+    return {'outcome': 'accepted', 'group_id': 'joined-group', 'id': id};
+  }
+
   @override
   Future<void> draft(String id, String group, SharedJson values) async =>
       drafts[id] = {...values, 'group': group};
@@ -586,6 +616,74 @@ void main() {
       expect(writer.sent.single.$3['acknowledge'], true);
     });
 
+    testWidgets('$name: Confirm for them needs a note and the tick', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final g = paying();
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      await answer(tester, hub, g, 'manual', PaymentAnswer.confirmFor);
+      expect(find.text('Confirm for Cy'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('payment-for-them-note')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Confirm for Cy').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Add a short note, so everyone can see why.'),
+        findsOneWidget,
+      );
+      expect(find.text('Tick this to confirm it for them.'), findsOneWidget);
+      expect(writer.sent, isEmpty);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-reason')),
+          matching: find.byType(TextField),
+        ),
+        'He told me he got it',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-manual')),
+          matching: find.byType(Checkbox),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Confirm for Cy').last);
+      await tester.pumpAndSettle();
+      expect(writer.sent.single.$3, {
+        'settlement': 'manual',
+        'state': 'confirmed',
+        'reason': 'He told me he got it',
+        'acknowledge': true,
+        'onBehalf': true,
+      });
+    });
+
+    testWidgets('$name: That’s not right needs a reason and disputes it', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final g = paying();
+      final hub = FakeHub(session, writer, [g]);
+      addTearDown(hub.dispose);
+      await answer(tester, hub, g, 'in', PaymentAnswer.notRight);
+      expect(find.textContaining('goes back to disputed'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('payment-reason')),
+          matching: find.byType(TextField),
+        ),
+        'I never got it',
+      );
+      await tester.tap(find.text('Mark as disputed'));
+      await tester.pumpAndSettle();
+      expect(writer.sent.single.$3['state'], 'disputed');
+      expect(writer.sent.single.$3.containsKey('onBehalf'), isFalse);
+    });
+
     testWidgets('$name: a lost answer on Confirm is never a second command', (
       tester,
     ) async {
@@ -992,6 +1090,71 @@ void main() {
       expect(writer.sent, isEmpty);
     });
 
+    testWidgets('$name: Quick split is an equal split in my default group', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final hub = FakeHub(session, writer, [
+        makeGroup(),
+        makeGroup(id: 'g2', name: 'Trip', version: 3),
+      ]);
+      addTearDown(hub.dispose);
+      session.sharedDefaultGroup = 'g2';
+      await launcher(tester, (context) => SharedFlows(hub).quickSplit(context));
+      expect(find.text('Split a bill'), findsOneWidget);
+      // Only what a quick split needs.
+      expect(field('select-method'), findsNothing);
+      expect(field('date'), findsNothing);
+      expect(find.text('Trip · 3 people'), findsOneWidget);
+      await enter(tester, 'total', '100.00');
+      await enter(tester, 'name', 'Pizza');
+      // Every figure exact: the extra centavo shows as a second amount.
+      expect(
+        find.text('Trip · 3 people · ₱33.33 or ₱33.34 each'),
+        findsOneWidget,
+      );
+      expect(writer.drafts, isEmpty);
+      await submit(tester);
+      expect(find.byKey(const ValueKey('shared-review-table')), findsOne);
+      expect(writer.sent, isEmpty);
+      await submit(tester);
+      final (group, op, values, version, _) = writer.sent.single;
+      expect((group, op, version), ('g2', 'bill', 3));
+      expect(values['method'], 'equal');
+      expect(values['date'], civilDate(today));
+      expect(values['paid'], {a: '10000', b: '0', c: '0'});
+      expect(values['shares'], {a: '3334', b: '3333', c: '3333'});
+      expect(find.text('Saved. Waiting for the group.'), findsOneWidget);
+      expect(writer.drafts, isEmpty);
+    });
+
+    testWidgets('$name: Quick split’s More choices keeps the answers', (
+      tester,
+    ) async {
+      final writer = FakeWriter();
+      final hub = FakeHub(session, writer, [makeGroup()]);
+      addTearDown(hub.dispose);
+      await launcher(tester, (context) => SharedFlows(hub).quickSplit(context));
+      // One group: nothing to change.
+      expect(find.byKey(const ValueKey('quick-split-group')), findsNothing);
+      await enter(tester, 'total', '90.00');
+      await enter(tester, 'name', 'Taxi');
+      await tester.tap(find.byKey(const ValueKey('quick-split-more')));
+      await tester.pumpAndSettle();
+      // The full form, with what was typed.
+      expect(find.text('Add shared expense'), findsWidgets);
+      expect(field('select-method'), findsOneWidget);
+      String text(String key) => tester
+          .widget<TextField>(
+            find.descendant(of: field(key), matching: find.byType(TextField)),
+          )
+          .controller!
+          .text;
+      expect(text('name'), 'Taxi');
+      expect(text('total'), '90.00');
+      expect(writer.sent, isEmpty);
+    });
+
     testWidgets('$name: New asks which group when there are several', (
       tester,
     ) async {
@@ -1256,6 +1419,113 @@ void main() {
       });
       expect(writer.sent.last.$3['token'], 'token');
       expect(hub.selected, 'g1');
+    });
+
+    // Invite codes (16.6, R18).
+    Finder codeField() => find.descendant(
+      of: find.byKey(const ValueKey('group-code')),
+      matching: find.byType(TextField),
+    );
+
+    testWidgets('$name: an invite code is looked up, shows its group and '
+        'joins at once; a lost answer joins again with the same id', (
+      tester,
+    ) async {
+      final writer = FakeWriter()
+        ..lookup = {
+          'outcome': 'found',
+          'name': 'Household',
+          'people': 4,
+          'by': 'Ana',
+          'expires': '2026-12-06T02:00:00+00:00',
+          'member': false,
+        };
+      final hub = FakeHub(session, writer, const []);
+      addTearDown(hub.dispose);
+      await launcher(tester, (context) => showJoinGroup(context, hub));
+      await tester.enterText(codeField(), ' k7m-2qxp ');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(writer.looked, ['K7M2QXP'], reason: 'Typed loosely, sent whole');
+      expect(find.text('Join Household?'), findsOneWidget);
+      expect(find.text('Code from'), findsOneWidget);
+      expect(find.text('People'), findsOneWidget);
+      expect(writer.sent, isEmpty, reason: 'Codes never go through submit');
+
+      writer.joinFail = const SocketException('gone');
+      await tester.tap(find.text('Join group'));
+      await tester.pumpAndSettle();
+      expect(find.text(lostResponseTitle), findsOneWidget);
+      writer.joinFail = null;
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(writer.looked.length, 1, reason: 'No second look-up');
+      expect(writer.joins.length, 2);
+      expect(writer.joins.first.$1, writer.joins.last.$1);
+      expect(writer.joins.last.$2, 'K7M2QXP');
+      expect(hub.selected, 'joined-group');
+      expect(find.byKey(const ValueKey('group-code')), findsNothing);
+    });
+
+    testWidgets('$name: a code for one person says whose place it is', (
+      tester,
+    ) async {
+      final writer = FakeWriter()
+        ..lookup = {
+          'outcome': 'found',
+          'name': 'Household',
+          'people': 3,
+          'by': 'Ana',
+          'expires': '2026-12-06T02:00:00+00:00',
+          'member': false,
+          'place': 'Lola',
+          'disclosure': 'You’ll take this place: its bills, balance and history become yours. Admins see your Google email to check it’s you, and can undo it for 7 days.',
+        };
+      final hub = FakeHub(session, writer, const []);
+      addTearDown(hub.dispose);
+      await launcher(tester, (context) => showJoinGroup(context, hub));
+      await tester.enterText(codeField(), 'KKMM234');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Join Household as Lola?'), findsOneWidget);
+      expect(find.text('You’ll be'), findsOneWidget);
+      expect(find.text('You’ll join as'), findsNothing);
+      expect(find.textContaining('Google email'), findsOneWidget);
+      await tester.tap(find.text('Join group'));
+      await tester.pumpAndSettle();
+      expect(writer.joins.single.$2, 'KKMM234');
+      expect(hub.selected, 'joined-group');
+    });
+
+    testWidgets('$name: a link fills the code in, and a code that isn’t '
+        'working says so without joining', (tester) async {
+      final writer = FakeWriter();
+      final hub = FakeHub(session, writer, const []);
+      addTearDown(hub.dispose);
+      await launcher(
+        tester,
+        (context) => showJoinGroup(context, hub, code: 'K7M2QXP'),
+      );
+      expect(
+        tester.widget<TextField>(codeField()).controller!.text,
+        'K7M 2QXP',
+      );
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(sharedReason('Invite code unavailable')),
+        findsOneWidget,
+      );
+      expect(writer.joins, isEmpty);
+      // Not a code and not an email invitation: checked before asking.
+      await tester.enterText(codeField(), 'K7M');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Check the code. It’s 7 letters and numbers.'),
+        findsOneWidget,
+      );
+      expect(writer.looked.length, 1);
     });
   }
 }

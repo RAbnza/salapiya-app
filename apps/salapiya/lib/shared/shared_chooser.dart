@@ -5,6 +5,7 @@ import '../design_system/theme.dart';
 import 'shared_bills_tab.dart' show StandingWords;
 import 'shared_data.dart';
 import 'shared_header.dart';
+import 'shared_people_data.dart' show pairTotals;
 
 /// "Which group do you want to open?" The first thing Shared Expenses shows
 /// with two or more active groups, unless the user has a default. Each group
@@ -78,6 +79,50 @@ class SharedGroupChooser extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Windows has these in the header. A phone has them as a card of
+        // rows on top (picked 24 November), not small links under the
+        // groups.
+        if (android) ...[
+          PlacesCard(
+            key: const ValueKey('chooser-places'),
+            places: [
+              (
+                key: const ValueKey('chooser-create'),
+                icon: Icons.group_add_outlined,
+                title: 'Create a group',
+                line: 'Start one and add people',
+                onTap: onCreate,
+              ),
+              (
+                key: const ValueKey('chooser-join'),
+                icon: Icons.qr_code_2_outlined,
+                title: 'Join with a code',
+                line: 'From an invitation someone sent you',
+                onTap: onJoin,
+              ),
+            ],
+          ),
+          // A heading sets the groups apart from the rows above them (24
+          // November); written in sentence case, shown in capitals.
+          Padding(
+            padding: EdgeInsets.only(
+              top: Space.cardGapOf(context) + Space.sm,
+              bottom: Space.sm,
+              left: Space.xs,
+            ),
+            child: Semantics(
+              header: true,
+              label: 'Your groups',
+              excludeSemantics: true,
+              child: Text(
+                'Your groups'.toUpperCase(),
+                key: const ValueKey('chooser-heading'),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: CraftTheme.of(context).secondary),
+              ),
+            ),
+          ),
+        ],
         DashboardGrid(
           key: const ValueKey('shared-chooser'),
           cards: android
@@ -88,26 +133,6 @@ class SharedGroupChooser extends StatelessWidget {
                 ],
           stacked: [...cards, ?others],
         ),
-        // Windows has these in the header; phones have no action buttons there.
-        if (android) ...[
-          SizedBox(height: Space.cardGapOf(context)),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: Space.lg,
-            children: [
-              CardLink(
-                'Create a group',
-                key: const ValueKey('chooser-create'),
-                onPressed: onCreate,
-              ),
-              CardLink(
-                'Join with a code',
-                key: const ValueKey('chooser-join'),
-                onPressed: onJoin,
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -143,7 +168,7 @@ class _GroupCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              GroupInitial(g.name),
+              GroupInitial(g.name, picture: source.groupPictures[g.id]),
               const SizedBox(width: Space.sm),
               Expanded(
                 child: Column(
@@ -202,6 +227,24 @@ class _GroupCard extends StatelessWidget {
             const SizedBox(height: Space.xs),
             StandingWords(standing.kind),
           ],
+          // The summary's own lines (Simpler groups): what I owe and what
+          // I'm owed in this group, which add up to the figure above.
+          if (source.complete && g.complete)
+            () {
+              final t = pairTotals(
+                pairsWithMe(g, g.participant(source.actor ?? '')),
+              );
+              return t.owe == BigInt.zero && t.owed == BigInt.zero
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: Space.xs),
+                      child: Text(
+                        'You owe ${source.amount(t.owe)} · owed ${source.amount(t.owed)}',
+                        key: ValueKey('group-lines-${g.id}'),
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                    );
+            }(),
           if (row.toConfirm > 0 || isDefault) ...[
             const SizedBox(height: Space.sm),
             Wrap(

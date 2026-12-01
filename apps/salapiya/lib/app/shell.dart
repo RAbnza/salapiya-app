@@ -1,3 +1,6 @@
+import 'dart:async' show unawaited;
+import 'dart:io' show Platform;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,12 +13,20 @@ import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
 import 'demo_routes.dart';
+import 'getting_started.dart';
+import 'history_data.dart';
+import 'history_page.dart';
+import 'launch_actions.dart';
+import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
+import 'release_identity.dart' show salapiyaReleaseVersion;
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
+import 'update_controller.dart';
+import 'updates.dart';
 import '../features/finance/contracts/financial_models.dart';
 import '../features/finance/presentation/financial_editor.dart';
 import '../features/finance/presentation/money_screen.dart';
@@ -25,20 +36,44 @@ import '../features/life/presentation/life_screen.dart';
 import '../features/life/application/life_controller.dart';
 import '../local/local_runtime.dart';
 import '../local/local_finance_controller.dart';
+import '../finance/demo_book.dart';
+import '../finance/debt_screen.dart' show debtsTabsShown;
 import '../finance/finance_screen.dart';
 import '../finance/money_editor.dart';
 import '../life/life_controller.dart';
 import '../life/life_domain.dart' show LifeType;
+import '../life/life_cards.dart' show lifeDetails, lifeIcon;
 import '../life/life_hub.dart';
 import '../life/career_forms.dart' show openApplicationForm;
 import '../life/progress_forms.dart' show openEntryForm;
+import '../life/groceries_forms.dart' show openAddToGroceries;
+import '../life/groceries_source.dart' show groceriesOf, groceriesShown;
+import '../life/groceries_tab.dart' show openGroceryList;
+import '../life/meals_forms.dart' show openLogFood;
+import '../life/meals_tab.dart' show addDish;
 import '../local/finance_domain.dart' show civilToday;
+import '../profile/picture_chooser.dart';
+import '../profile/picture_view.dart' show EditablePicture;
+import '../profile/profile_data.dart' show settingsTabs;
+import '../profile/profile_source.dart' show pictureSaver;
+import '../profile/what_to_show.dart' show sectionsOff;
+import '../shared/group_polls_tab.dart' show GroupPollFlows;
+import '../shared/group_tool_forms.dart' show GroupToolFlows;
+import '../shared/group_tools.dart'
+    show GroupTool, groupTabGroups, groupTabs, groupTools;
+import '../shared/join_codes.dart' show openClaims;
 import '../shared/shared_hub.dart';
-import '../shared/shared_pages.dart' show SharedFlows;
+import '../shared/shared_cards.dart' show confirmedForIcon;
+import '../shared/shared_data.dart' show personLabel;
+import '../shared/shared_pages.dart' show SharedFlows, unopenedForMe;
 
 /// A create action: a fixed key (it also names the route, `action/<key>`),
 /// the glossary label, and an icon.
 typedef NewItem = (String key, String label, IconData icon);
+
+/// Create actions under one heading. A section with a single group shows no
+/// heading (§2 App shell).
+typedef NewGroup = ({String? heading, List<NewItem> items});
 
 class SalapiyaShell extends StatefulWidget {
   const SalapiyaShell({super.key, required this.settings, this.session});
@@ -52,8 +87,16 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   @override
   void initState() {
     super.initState();
-    lifeHubOf(session).openTab = (tab) =>
-        navigation.select(AppDestination.life, tab: tab);
+    // The demo build's own book (16.7), opened at launch so its forms are
+    // the real ones by the time they're tapped.
+    if (const bool.fromEnvironment('SALAPIYA_DEMO') && !session.production) {
+      DemoBook.ensure(session);
+    }
+    final life = lifeHubOf(session);
+    life.openTab = (tab) =>
+        navigation.select(AppDestination.life, tab: lifeTab(tab));
+    life.openSettings = openSettings;
+    life.openProfile = (tab) => _openPage(false, tab);
     navigation.places[AppDestination.shared] = () {
       final source = sharedHub.source();
       if (source.groups.length < 2 && !sharedHub.choosing) return null;
@@ -62,8 +105,28 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         home: sharedHub.showChooser,
       );
     };
+    navigation.openHistory = (part, scope, query) {
+      history.show(
+        scope: HistoryScope.values.where((s) => s.label == scope).firstOrNull,
+        query: query,
+      );
+      navigation.select(AppDestination.history, tab: part ?? 'All');
+    };
+    history.openGroup = (group) {
+      sharedHub.choose(group);
+      navigation.select(AppDestination.shared, tab: 'History');
+    };
+    if (updates case final u?) {
+      // Once a day at most, when the app opens or comes back.
+      _returns = AppLifecycleListener(onResume: u.checkIfDue);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) u.start();
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      LaunchActions.instance.addListener(launchArrived);
+      runLaunch();
       final life = session.life;
       if (life is DurableLifeController && life.device != null) {
         life.device!.navigate = (item) {
@@ -71,7 +134,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           if (item == null) {
             lifeHubOf(session)
                 .setProblem('This changed, so its reminder no longer applies.');
-            navigation.select(AppDestination.life, tab: 'Calendar');
+            navigation.select(AppDestination.life, tab: lifeTab('Calendar'));
             return;
           }
           openLifeSource(
@@ -88,18 +151,121 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   late final PrototypeSession session = widget.session ?? PrototypeSession();
   final navigation = ShellNavigation();
 
+  /// The updater (0.8, 3.19): a real profile on Android or Windows only, so
+  /// never the demo, and never under `flutter test`, whose shells give
+  /// their own.
+  late final UpdateController? updates = _makeUpdates();
+  AppLifecycleListener? _returns;
+  UpdateController? _makeUpdates() {
+    final local = this.local, platform = currentUpdatePlatform;
+    if (local == null ||
+        platform == null ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    final store = local.localFinance.store;
+    final updates = UpdateController(
+      checker: UpdateChecker(
+        store: DeviceUpdateStore(store),
+        platform: platform,
+        arm64: platform == UpdatePlatform.android && runsArm64,
+      ),
+      online: () => session.syncLabel != 'Waiting for connection',
+    );
+    updates.lastBackup = store.lastBackup;
+    updates.waiting = () =>
+        local.pendingCount + local.runtime.connected.sharedPendingCount;
+    updates.openBackup = () => openSettings('Backup & Recovery');
+    updates.flush = local.runtime.flushPreferences;
+    updates.closeData = local.runtime.close;
+    updates.host = () => navigation.navigatorKey.currentContext;
+    return updates;
+  }
+
   /// Outlives the section's screen, which is keyed on its tab, so the group
   /// on show and its records survive a change of tab.
   late final sharedHub = SharedHub(session)
     ..openConnection = () => utilities('Connection');
+
+  /// History's index and what its section shows; also read by the Windows
+  /// Overview's Recent and by search.
+  late final history = HistoryFeed(session, sharedHub);
+
+  /// Android has no Overview (R11): its dock starts at Money, the app opens
+  /// there and Back lands there. Since 16.6 (R19) What to show can turn
+  /// Money, Debts and Life off while they hold nothing; with Money off a
+  /// phone opens on the first section that's on: Groups when it was chosen,
+  /// then Life. Worked out on every build, so a section comes
+  /// back as soon as it's turned on or holds something.
+  void placeSections() {
+    final desktop = isDesktop(context);
+    final off = sectionsOff(session);
+    navigation
+      ..hidden = {if (!desktop) AppDestination.overview, ...off}
+      ..home = desktop
+          ? AppDestination.overview
+          : !off.contains(AppDestination.money)
+          ? AppDestination.money
+          // The first section that's on (16.6 review): Groups when chosen,
+          // then Life, then Groups.
+          : (session.show?.contains('groups') ?? false) ||
+                off.contains(AppDestination.life)
+          ? AppDestination.shared
+          : AppDestination.life;
+    if (navigation.hidden.contains(navigation.destination)) {
+      navigation.destination = navigation.home;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    placeSections();
+  }
+
   final scrolls = [for (final _ in AppDestination.values) ScrollController()];
   final newMenu = MenuController();
   final newFirstItem = FocusNode(debugLabel: 'New menu first item');
   bool? expanded;
   bool opening = false;
   double dockHeight = 0;
+  void launchArrived() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) => runLaunch());
+
+  /// Launcher shortcuts (0.8, S9): the waiting one, once the shell is up.
+  /// Each opens what the + would; before the first download Log expense
+  /// isn't offered, so Money opens instead.
+  void runLaunch() {
+    if (!mounted) return;
+    NewItem? item(AppDestination d, String label) =>
+        newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
+    // An invite link (16.6): Groups, then Join with a code filled in.
+    if (LaunchActions.instance.takeJoin() case final code?) {
+      navigation.select(AppDestination.shared);
+      SharedFlows(sharedHub).joinGroup(
+        navigation.navigatorKey.currentContext ?? context,
+        code: code,
+      );
+    }
+    switch (LaunchActions.instance.take()) {
+      case null:
+        return;
+      case LaunchAction.logExpense:
+        navigation.select(AppDestination.money);
+        if (item(AppDestination.money, 'Log expense') case final i?) runNew(i);
+      case LaunchAction.groceries:
+        openGroceries();
+      case LaunchAction.addTask:
+        final i = item(AppDestination.life, 'Add task');
+        i == null ? navigation.select(AppDestination.life) : runNew(i);
+    }
+  }
+
   @override
   void dispose() {
+    _returns?.dispose();
+    updates?.dispose();
+    LaunchActions.instance.removeListener(launchArrived);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -107,18 +273,100 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     }
     navigation.dispose();
     newFirstItem.dispose();
+    history.dispose();
     sharedHub.dispose();
     profileTab.dispose();
+    settingsTab.dispose();
     if (widget.session == null) session.dispose();
     super.dispose();
   }
 
   void select(AppDestination destination) => navigation.select(destination);
 
+  /// The current section chosen again (16.6): the dock on Android, the
+  /// sidebar's row on Windows. It goes straight to the section's start,
+  /// without asking: its first shown tab (History's All), Groups' chooser
+  /// when there are two or more groups, and the top of the page. Pages close
+  /// first, and one that refuses (an unsaved form's exit guard) keeps me
+  /// where I am.
+  Future<void> toStart(AppDestination destination) async {
+    if (navigation.hasPages && !await navigation.closePages()) return;
+    if (destination == AppDestination.shared &&
+        navigation.places[destination]?.call() != null &&
+        !sharedHub.choosing) {
+      sharedHub.showChooser();
+    }
+    await navigation.select(destination, tab: startOf(destination));
+    final scroll = scrolls[destination.index];
+    if (mounted && scroll.hasClients && scroll.offset > 0) {
+      final time = Motion.of(context, Motion.medium);
+      time == Duration.zero
+          ? scroll.jumpTo(0)
+          : await scroll.animateTo(0, duration: time, curve: Motion.enter);
+    }
+  }
+
+  /// Away from [destination]'s start: another tab, a group open among two or
+  /// more, a page open, or scrolled down.
+  bool awayFromStart(AppDestination destination) {
+    if (navigation.destination != destination) return false;
+    final start = startOf(destination);
+    final scroll = scrolls[destination.index];
+    return navigation.hasPages ||
+        (start != null && navigation.tab != null && navigation.tab != start) ||
+        (destination == AppDestination.shared &&
+            !sharedHub.choosing &&
+            navigation.places[destination]?.call() != null) ||
+        (scroll.hasClients && scroll.offset > 0);
+  }
+
+  /// The dock: the current section again goes to its start.
+  void dockSelect(AppDestination destination) =>
+      destination == navigation.destination
+      ? unawaited(toStart(destination))
+      : select(destination);
+
+  /// [tab] if Life shows it on this device, or else the first tab it shows.
+  String lifeTab(String tab) {
+    final shown = lifeShownTabs(lifeHubOf(session));
+    return shown.contains(tab) ? tab : shown.first;
+  }
+
+  /// [tab] if [destination] shows it (What to show), or else the first tab
+  /// it shows, so a link to a tab that's turned off still lands somewhere.
+  String? shownTab(AppDestination destination, String? tab) =>
+      switch (destination) {
+        AppDestination.money when tab != null =>
+          moneyShownTabs(session).contains(tab)
+              ? tab
+              : moneyShownTabs(session).first,
+        AppDestination.life when tab != null => lifeTab(tab),
+        _ => tab,
+      };
+
+  /// The bell's Coming up: what's overdue, then the next three days, from the
+  /// Calendar's own rows (so it follows Life's Show on Calendar switches).
+  /// Read when the panel opens.
+  List<ComingNotice> coming() {
+    final context = navigation.navigatorKey.currentContext ?? this.context;
+    final source = lifeSource(context, session);
+    return [
+      for (final r in source.rowsThrough(addCivilDays(source.today, 3)))
+        if (r.late || r.days >= 0)
+          ComingNotice(
+            r.title,
+            icon: lifeIcon(r),
+            detail: detailLine(lifeDetails(context, r)),
+            late: r.late,
+            onTap: () => source.actions.openRow(r),
+          ),
+    ];
+  }
+
   /// Life › Calendar, on today.
   void openCalendar() {
     lifeHubOf(session).select(civilToday());
-    navigation.select(AppDestination.life, tab: 'Calendar');
+    navigation.select(AppDestination.life, tab: lifeTab('Calendar'));
   }
 
   /// Opens [page] in the content area, so the Windows sidebar stays.
@@ -136,99 +384,246 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Overview links go to the section and tab that hold the source.
   void source(PreviewSource source) {
     if (source == PreviewSource.settlement) sharedHub.focusWaiting();
+    final tab = switch (source) {
+      PreviewSource.accounts => 'Accounts',
+      PreviewSource.activity => 'Activity',
+      PreviewSource.cards => 'Cards',
+      PreviewSource.planning || PreviewSource.electricity => 'Planning',
+      PreviewSource.reports => 'Reports',
+      PreviewSource.debt || PreviewSource.debtHistory => null,
+      PreviewSource.group => 'Bills',
+      PreviewSource.settlement => 'Payments',
+      PreviewSource.privateReview => 'My Records',
+      PreviewSource.task => 'Tasks',
+      PreviewSource.learning => 'Learning',
+      PreviewSource.books => 'Books',
+      PreviewSource.career => 'Career',
+      PreviewSource.agenda => 'Calendar',
+    };
     navigation.select(
       source.destination,
-      tab: switch (source) {
-        PreviewSource.accounts => 'Accounts',
-        PreviewSource.activity => 'Activity',
-        PreviewSource.cards => 'Cards',
-        PreviewSource.planning || PreviewSource.electricity => 'Planning',
-        PreviewSource.reports => 'Reports',
-        PreviewSource.debt || PreviewSource.debtHistory => null,
-        PreviewSource.group => 'Bills',
-        PreviewSource.settlement => 'Payments',
-        PreviewSource.privateReview => 'My Records',
-        PreviewSource.task => 'Tasks',
-        PreviewSource.learning => 'Learning',
-        PreviewSource.books => 'Books',
-        PreviewSource.career => 'Career',
-        PreviewSource.agenda => 'Calendar',
-      },
+      tab: shownTab(source.destination, tab),
     );
   }
 
-  /// The tab Profile and settings shows.
+  /// The tab Profile shows, and the tab Settings shows.
   final profileTab = ValueNotifier('Profile');
+  final settingsTab = ValueNotifier('General');
 
-  /// Opens Profile and settings on [section]. If it's already on top, it
-  /// moves there and doesn't open a second copy.
-  void utilities([String section = 'Profile']) {
-    profileTab.value = section;
-    if (navigation.pages.lastOrNull?.name == 'profile') return;
-    open(
+  /// Opens Profile on [section]: who this profile is and where its data is.
+  void utilities([String section = 'Profile']) => _openPage(false, section);
+
+  /// Opens Settings on [section]: how the app behaves on this device.
+  void openSettings([String section = 'General']) => _openPage(true, section);
+
+  /// If the page is already on top, it moves to [section] and doesn't open a
+  /// second copy. The two pages don't stack: the other one closes first.
+  Future<void> _openPage(bool settingsPage, String section) async {
+    final name = settingsPage ? 'settings' : 'profile';
+    (settingsPage ? settingsTab : profileTab).value = section;
+    final top = navigation.pages.lastOrNull?.name;
+    if (top == name) return;
+    if (top == (settingsPage ? 'profile' : 'settings')) {
+      navigation.navigatorKey.currentState?.pop();
+      // [open] holds until its page has finished closing, which takes the
+      // page's exit transition; the other page is gone, so this one can open.
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+      opening = false;
+    }
+    await open(
       ProfileUtilities(
         settings: widget.settings,
         session: session,
-        tab: profileTab,
+        settingsPage: settingsPage,
+        tab: settingsPage ? settingsTab : profileTab,
         hub: sharedHub,
-        goTo: (destination, tab) => navigation.select(destination, tab: tab),
+        goTo: (destination, tab) =>
+            navigation.select(destination, tab: shownTab(destination, tab)),
+        // A link to the other page's tab swaps pages.
+        onOtherPage: (tab) =>
+            settingsTabs.contains(tab) ? openSettings(tab) : utilities(tab),
       ),
-      'profile',
-      title: 'Profile and settings',
+      name,
+      title: settingsPage ? 'Settings' : 'Profile',
     );
   }
 
   LocalSession? get local =>
       session is LocalSession ? session as LocalSession : null;
 
-  /// The sidebar's profile menu. The demo profile has no tabs.
-  List<SidebarLink> get profileLinks => [
+  /// Settings' doors at the end of the profile sheet (Android and Windows
+  /// below 600). On Windows the sidebar footer has Settings and Help, and Go
+  /// to has them all. The demo has no Backup & Recovery row, as before.
+  List<SidebarLink> get settingsLinks => [
     (
-      label: 'Profile and settings',
-      icon: Icons.person_outline,
-      onSelected: utilities,
+      label: 'Settings',
+      icon: Icons.settings_outlined,
+      onSelected: openSettings,
     ),
+    if (local != null)
+      (
+        label: 'Backup & Recovery',
+        icon: Icons.restore,
+        onSelected: () => openSettings('Backup & Recovery'),
+      ),
+    (
+      label: 'Help',
+      icon: Icons.help_outline,
+      onSelected: () => openSettings('Help'),
+    ),
+  ];
+
+  /// Android, and Windows below 600: the profile button's sheet. The profile
+  /// on top, then the same doors as the Windows profile menu and the sidebar
+  /// footer.
+  Future<void> profileSheet() async {
+    final chosen = await showAppSheet<SidebarLink>(
+      context,
+      // The picture and the name head the sheet (picked 24 November).
+      title: '',
+      body: Builder(
+        builder: (sheet) {
+          final text = Theme.of(sheet).textTheme;
+          ListRow row(SidebarLink link) => ListRow(
+            key: ValueKey('profile-menu-${link.label}'),
+            title: link.label,
+            leading: link.icon,
+            onTap: () => Navigator.pop(sheet, link),
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Centred, a picture's size. Tapping it, with its pencil,
+              // opens the chooser over the sheet (picked 26 November).
+              Center(
+                child: ListenableBuilder(
+                  listenable: session.profile,
+                  builder: (sheet, _) => EditablePicture(
+                    key: const ValueKey('profile-sheet-change-picture'),
+                    pictureKey: const ValueKey('profile-sheet-picture'),
+                    name: session.profile.name,
+                    picture: session.profile.picture,
+                    onTap: () => showPictureChooser(
+                      sheet,
+                      name: session.profile.name,
+                      current: session.profile.picture,
+                      save: pictureSaver(session),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: Space.sm),
+              Semantics(
+                header: true,
+                child: Text(
+                  session.profile.name,
+                  textAlign: TextAlign.center,
+                  style: text.titleLarge,
+                ),
+              ),
+              const SizedBox(height: Space.xs),
+              Center(
+                child: SyncStatusButton(
+                  key: const ValueKey('profile-sheet-sync'),
+                  status: status,
+                  onTap: () => Navigator.pop(sheet, (
+                    label: 'Sync',
+                    icon: status.icon,
+                    onSelected: syncDetails,
+                  )),
+                ),
+              ),
+              const SizedBox(height: Space.sm),
+              ListGroup(
+                leading: true,
+                children: [for (final link in profileLinks) row(link)],
+              ),
+              const SectionRule(),
+              ListGroup(
+                leading: true,
+                children: [for (final link in settingsLinks) row(link)],
+              ),
+              const SizedBox(height: Space.md),
+              Text(
+                'Salapiya ${salapiyaReleaseVersion.split('+').first}',
+                key: const ValueKey('profile-sheet-version'),
+                textAlign: TextAlign.center,
+                style: text.bodySmall?.copyWith(
+                  color: CraftTheme.of(sheet).secondary,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+      primary: null,
+      secondary: const ModalAction.cancel(label: 'Close'),
+    );
+    chosen?.onSelected();
+  }
+
+  /// The profile menu: shortcuts into Profile. The demo's has only Profile.
+  List<SidebarLink> get profileLinks => [
+    (label: 'Profile', icon: Icons.person_outline, onSelected: utilities),
     if (local != null)
       for (final (label, icon) in const [
         ('Connection', Icons.cloud_outlined),
         ('Devices', Icons.devices_outlined),
-        ('Backup & recovery', Icons.restore),
       ])
         (label: label, icon: icon, onSelected: () => utilities(label)),
   ];
 
   /// Each section's tabs, mirroring the tab lists in the section screens.
   Map<AppDestination, List<String>> get sectionTabs {
+    // A section that's off (R19) lists no tabs, in Go to or anywhere.
     return {
-      AppDestination.money: const [
-        'Accounts',
-        'Activity',
-        'Cards',
-        'Planning',
-        'Reports',
-        'Import',
-        'Files',
-      ],
-      AppDestination.debts: const [
-        'Summary',
-        'Schedule',
-        'Payments',
-        'History',
-      ],
-      AppDestination.shared: const [
-        'Bills',
-        'Payments',
-        'Balances',
-        'People',
-        'My Records',
-        'History',
-        'Manage Group',
-      ],
-      AppDestination.life: [
-        for (final tab in lifeTabs)
-          if (lifeHubOf(session).tabShown(tab)) tab,
-      ],
+      for (final e in _sectionTabs.entries)
+        if (!navigation.hidden.contains(e.key)) e.key: e.value,
     };
+  }
+
+  Map<AppDestination, List<String>> get _sectionTabs {
+    return {
+      AppDestination.money: moneyShownTabs(session),
+      // Debts' History tab became History › Debts (0.8); a phone has no
+      // Payments tab (milestone 11), its cards are a page.
+      AppDestination.debts: [
+        for (final t in debtsTabsShown(android: !isDesktop(context))) t.label,
+      ],
+      // A group with tools adds Home and a tab per tool (0.8).
+      AppDestination.shared: () {
+        final s = sharedHub.source(), g = sharedHub.group(s);
+        return groupTabs(
+          g,
+          member: g == null || g.active(g.participant(s.actor ?? '')),
+        );
+      }(),
+      AppDestination.life: lifeShownTabs(lifeHubOf(session)),
+    };
+  }
+
+  /// Groups' eyebrows in the sidebar tree (Simpler groups): Expenses over
+  /// Home and Payments, Tools over the tools that are on, Group over History,
+  /// My Records and Manage Group.
+  Map<AppDestination, Map<int, String>> get tabHeadings {
+    final s = sharedHub.source(), g = sharedHub.group(s);
+    if (g == null) return const {};
+    final groups = groupTabGroups(
+      g,
+      member: g.active(g.participant(s.actor ?? '')),
+    );
+    final out = <int, String>{};
+    var at = 0;
+    for (final (i, tabs) in groups.indexed) {
+      out[at] = i == 0
+          ? 'Expenses'
+          : i == groups.length - 1
+          ? 'Group'
+          : 'Tools';
+      at += tabs.length;
+    }
+    return {AppDestination.shared: out};
   }
 
   /// Payments between members waiting for your confirmation.
@@ -244,7 +639,30 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final waiting = local == null
         ? (session.pending ? 1 : 0)
         : local.pendingCount + local.runtime.connected.sharedPendingCount;
+    // Payments someone confirmed for me, until I open or answer them.
+    final forMe = unopenedForMe(sharedHub);
+    // Places taken with a code for one person, in groups I'm an admin of
+    // (16.6 review).
+    final shared = sharedHub.source();
+    final took = [
+      for (final g in shared.groups)
+        if (g.administers(g.participant(shared.actor ?? '')))
+          for (final c in openClaims(g)) (g, c),
+    ];
     return [
+      if (took.isNotEmpty)
+        SidebarNotice(
+          took.length == 1
+              ? 'Someone took ${took.single.$1.personName(took.single.$2.person)}’s place'
+              : '${took.length} places taken with a code',
+          icon: Icons.how_to_reg_outlined,
+          tone: PillTone.warning,
+          detail: 'Groups › Manage Group',
+          onTap: () {
+            sharedHub.choose(took.first.$1.id);
+            navigation.select(AppDestination.shared, tab: 'Manage Group');
+          },
+        ),
       if (toConfirm > 0)
         SidebarNotice(
           toConfirm == 1
@@ -252,21 +670,43 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               : '$toConfirm payments to confirm',
           icon: Icons.how_to_reg_outlined,
           tone: PillTone.warning,
+          detail: 'Groups › Payments',
           onTap: () {
             sharedHub.focusWaiting();
             navigation.select(AppDestination.shared, tab: 'Payments');
+          },
+        ),
+      if (forMe.isNotEmpty)
+        SidebarNotice(
+          forMe.length == 1
+              ? '${personLabel(forMe.single.$1, forMe.single.$3.by, null)} confirmed a payment for you'
+              : '${forMe.length} payments confirmed for you',
+          icon: confirmedForIcon,
+          tone: PillTone.information,
+          detail: 'Groups › Payments',
+          onTap: () async {
+            final (g, payment, _) = forMe.first;
+            final one = forMe.length == 1;
+            sharedHub.choose(g.id);
+            await navigation.select(AppDestination.shared, tab: 'Payments');
+            final content = navigation.navigatorKey.currentContext;
+            if (!one || content == null || !content.mounted) return;
+            if (navigation.hasPages) return;
+            SharedFlows(sharedHub).openPayment(content, g, payment);
           },
         ),
       if (waiting > 0)
         SidebarNotice(
           '$waiting waiting to sync',
           icon: Icons.cloud_upload_outlined,
+          detail: 'Profile › Connection',
           onTap: () => utilities('Connection'),
         ),
       if (local != null && !session.local && session.syncLabel == 'Signed out')
         SidebarNotice(
           'Sync needs you to sign in',
           icon: Icons.no_accounts_outlined,
+          detail: 'Profile › Connection',
           tone: PillTone.warning,
           onTap: () => utilities('Connection'),
         ),
@@ -274,6 +714,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         SidebarNotice(
           'Sync needs review',
           icon: Icons.error_outline,
+          detail: local?.lifeOnlyReview == true
+              ? 'Life › Changes to check'
+              : 'Profile › Connection',
           tone: PillTone.warning,
           // Only Life's edits: they're looked at in Life, not on Connection.
           onTap: () => local?.lifeOnlyReview == true
@@ -283,6 +726,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 )
               : utilities('Connection'),
         ),
+      // A newer version, last in Needs you (0.8, 3.19).
+      if (updates?.offer case final offer?)
+        SidebarNotice(
+          'Salapiya ${offer.version} is available',
+          icon: Icons.system_update_alt_outlined,
+          tone: PillTone.information,
+          detail: 'Settings › Help',
+          onTap: () => openSettings('Help'),
+        ),
     ];
   }
 
@@ -290,7 +742,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   List<GoToEntry> get goToEntries {
     final created = <String>{};
     return [
-      for (final destination in AppDestination.values)
+      for (final destination in navigation.shown)
         GoToEntry(
           destination.label,
           icon: destinationIcon(destination),
@@ -301,13 +753,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final MapEntry(key: destination, value: tabs) in sectionTabs.entries)
         for (final tab in tabs)
           GoToEntry(
-            tab,
+            tabLabel(tab),
             where: destination.label,
             icon: destinationIcon(destination),
             group: 'Tabs',
             onSelected: () => navigation.select(destination, tab: tab),
           ),
-      for (final destination in AppDestination.values)
+      for (final destination in navigation.shown)
         for (final item in newItemsFor(destination))
           // One entry per label: Debts' and Money's debt payment share one.
           if (created.add(item.$2))
@@ -321,107 +773,421 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final link in profileLinks)
         GoToEntry(
           link.label,
-          where: link.label == 'Profile and settings'
-              ? null
-              : 'Profile and settings',
+          where: link.label == 'Profile' ? null : 'Profile',
           icon: link.icon,
-          group: 'Profile and settings',
+          group: 'Profile',
           onSelected: link.onSelected,
         ),
-      if (local != null)
+      for (final (label, icon, tab) in [
+        ('Settings', Icons.settings_outlined, 'General'),
+        ('Notifications', Icons.notifications_none, 'Notifications'),
+        // Reminders used to be a Life tab; this is where they went.
+        ('Reminders', Icons.notifications_none, 'Notifications'),
+        if (local != null)
+          ('Backup & Recovery', Icons.restore, 'Backup & Recovery'),
+        ('Help', Icons.help_outline, 'Help'),
+      ])
         GoToEntry(
-          'Help',
-          where: 'Profile and settings',
-          icon: Icons.help_outline,
-          group: 'Profile and settings',
-          onSelected: () => utilities('Help'),
+          label,
+          where: label == 'Settings'
+              ? null
+              : label == tab
+              ? 'Settings'
+              : 'Settings › $tab',
+          icon: icon,
+          group: 'Settings',
+          onSelected: () => openSettings(tab),
         ),
     ];
   }
 
-  void goTo() => showGoTo(context, goToEntries);
+  void goTo() => showGoTo(context, goToEntries, records: searchResults);
 
+  /// Search's records: History's, then open grocery lists with the words
+  /// in their name, store or items, and Add "‹words›" to groceries.
+  List<GoToEntry> searchResults(String query) => [
+    ...historyResults(query),
+    ...groceryResults(query),
+  ];
+
+  List<GoToEntry> groceryResults(String query) {
+    final words = query.trim();
+    if (words.isEmpty || !groceriesShown(session)) return const [];
+    final g = groceriesOf(session);
+    final terms = words.toLowerCase().split(RegExp(r'\s+'));
+    BuildContext content() => navigation.navigatorKey.currentContext ?? context;
+    return [
+      for (final l
+          in g.open.where((l) => terms.every(l.searchWords.contains)).take(5))
+        GoToEntry(
+          l.name,
+          where: 'Groceries · ${l.count} in the cart',
+          icon: Icons.shopping_basket_outlined,
+          id: 'goto-grocery-${l.id}',
+          group: 'In Groceries',
+          onSelected: () => openGroceryList(content(), session, l.id),
+        ),
+      GoToEntry(
+        'Add “$words” to groceries',
+        where: 'New',
+        icon: Icons.add_shopping_cart_outlined,
+        id: 'goto-add-to-groceries',
+        group: 'New',
+        onSelected: () => openAddToGroceries(
+          content(),
+          session: session,
+          source: g,
+          picked: session.groceryNext,
+          initial: words,
+        ),
+      ),
+    ];
+  }
+
+  /// Groceries' way in, kept for the launcher shortcuts (milestone 14):
+  /// Life › Groceries when it shows, else the Add to groceries field. Nothing
+  /// native calls it yet.
+  void openGroceries() {
+    if (groceriesShown(session)) {
+      navigation.select(AppDestination.life, tab: 'Groceries');
+    } else {
+      openAddToGroceries(
+        navigation.navigatorKey.currentContext ?? context,
+        session: session,
+        source: groceriesOf(session),
+        picked: session.groceryNext,
+      );
+    }
+  }
+
+  /// Search's records: History's first five matches for [query], then "See
+  /// all N in History", which opens History with the same words.
+  List<GoToEntry> historyResults(String query) {
+    final content = navigation.navigatorKey.currentContext ?? context;
+    final found = history.index(content).where(query: query);
+    if (found.isEmpty) return const [];
+    return [
+      for (final e in found.take(5))
+        GoToEntry(
+          e.words.title.isEmpty ? e.words.what : e.words.title,
+          where: '${e.words.what} · ${e.part.label}',
+          icon: destinationIcon(switch (e.part) {
+            HistoryPart.money => AppDestination.money,
+            HistoryPart.debts => AppDestination.debts,
+            HistoryPart.groups => AppDestination.shared,
+            HistoryPart.life => AppDestination.life,
+          }),
+          amount: e.words.amount,
+          id: 'goto-record-${e.id}',
+          group: goToRecords,
+          onSelected: () => history.open(
+            navigation.navigatorKey.currentContext ?? context,
+            e,
+          ),
+        ),
+      GoToEntry(
+        'See all ${found.length} in History',
+        icon: Icons.history,
+        id: 'goto-records-all',
+        group: goToRecords,
+        onSelected: () => navigation.openHistory?.call(null, null, query),
+      ),
+    ];
+  }
+
+  List<NewGroup> get newGroups => newGroupsFor(navigation.destination);
   List<NewItem> get newItems => newItemsFor(navigation.destination);
 
-  List<NewItem> newItemsFor(AppDestination destination) {
-    final List<NewItem> items = switch (destination) {
-      AppDestination.overview || AppDestination.money => [
+  /// Every create action of [destination], in order: what Quick create, Go
+  /// to and the Windows header's quick actions read.
+  List<NewItem> newItemsFor(AppDestination destination) => [
+    for (final group in newGroupsFor(destination)) ...group.items,
+  ];
+
+  /// The + sheet's and the New menu's groups. Only actions offered here
+  /// (the first download, the production build) are kept; a group left
+  /// empty goes.
+  List<NewGroup> newGroupsFor(AppDestination destination) {
+    const debtPayment = (
+      'Record debt payment',
+      'Log a debt payment',
+      Icons.event_note_outlined,
+    );
+    const everyday = <NewItem>[
+      ('Add expense', 'Log expense', Icons.remove_circle_outline),
+      ('Record income', 'Log income', Icons.add_circle_outline),
+      ('Transfer money', 'Log a transfer', Icons.swap_horiz),
+    ];
+    // Quick split (0.8, S4), while groups are on.
+    const split = ('Split a bill', 'Split a bill', Icons.call_split);
+    final withGroups = groupsShown(session);
+    // What to show: an action for a tab or topic that isn't on doesn't
+    // list. Each section's own actions always do.
+    final money = moneyShownTabs(session);
+    final life = lifeShownTabs(lifeHubOf(session));
+    final debts = debtsShown(session);
+    // With Money off (R19), logging leaves New: a groups-only setup lists
+    // Groups' own actions there instead.
+    final off = sectionsOff(session);
+    final moneyOff = off.contains(AppDestination.money);
+    const groupItems = <NewItem>[
+      ('Split a bill', 'Split a bill', Icons.call_split),
+      ('Add shared expense', 'Add shared expense', Icons.people_outline),
+      (
+        'Report payment',
+        'Log a payment between members',
+        Icons.payments_outlined,
+      ),
+    ];
+    // The open group's tools (0.8): Add to a list and Add a task while on.
+    final tools = groupTools(sharedHub.group(sharedHub.source()));
+    // Log expense and Log income come first everywhere (0.8, F12), then the
+    // section's own.
+    const log = (
+      heading: 'Log',
+      items: <NewItem>[
         ('Add expense', 'Log expense', Icons.remove_circle_outline),
         ('Record income', 'Log income', Icons.add_circle_outline),
-        ('Transfer money', 'Log a transfer', Icons.swap_horiz),
+      ],
+    );
+    final List<NewGroup> groups = switch (destination) {
+      AppDestination.overview when moneyOff => [
+        (heading: null, items: groupItems),
+      ],
+      AppDestination.history when moneyOff => [
+        (heading: null, items: groupItems),
+      ],
+      AppDestination.overview => [
         (
-          'Record debt payment',
-          'Log a debt payment',
-          Icons.event_note_outlined,
+          heading: null,
+          items: [
+            ...everyday,
+            if (debts) debtPayment,
+            if (withGroups) ...[
+              split,
+              (
+                'Add shared expense',
+                'Add shared expense',
+                Icons.people_outline,
+              ),
+            ],
+            if (life.contains('Tasks'))
+              ('Add task', 'Add task', Icons.check_circle_outline),
+          ],
         ),
-        if (destination == AppDestination.money)
-          ('Pay credit card', 'Log a card payment', Icons.credit_card_outlined),
-        ('Add shared expense', 'Add shared expense', Icons.people_outline),
-        ('Add task', 'Add task', Icons.check_circle_outline),
+      ],
+      AppDestination.money => [
+        (
+          heading: 'Log',
+          items: [
+            ...everyday,
+            if (money.contains('Cards'))
+              (
+                'Pay credit card',
+                'Log a card payment',
+                Icons.credit_card_outlined,
+              ),
+            if (debts) debtPayment,
+            // A phone has no Overview, so Money's + reaches it (0.8).
+            if (withGroups) split,
+          ],
+        ),
+        (
+          heading: 'Plan',
+          items: [
+            if (money.contains('Planning')) ...[
+              ('budget', formTitles['budget']!, Icons.pie_chart_outline),
+              (
+                'savingsGoal',
+                formTitles['savingsGoal']!,
+                Icons.savings_outlined,
+              ),
+              ('recurrence', formTitles['recurrence']!, Icons.repeat),
+            ],
+          ],
+        ),
+        (
+          heading: 'Cards and accounts',
+          items: [
+            if (money.contains('Cards')) ...[
+              (
+                'creditCard',
+                formTitles['creditCard']!,
+                Icons.add_card_outlined,
+              ),
+              (
+                'payLater',
+                formTitles['payLater']!,
+                Icons.shopping_bag_outlined,
+              ),
+            ],
+            ('account', 'Add account', Icons.account_balance_wallet_outlined),
+          ],
+        ),
+        (
+          heading: 'Import and files',
+          items: [
+            if (money.contains('Import'))
+              ('import', 'Import a file', Icons.upload_file_outlined),
+            if (money.contains('Files'))
+              ('attach', 'Attach a file', Icons.attach_file),
+          ],
+        ),
+      ],
+      AppDestination.history => [
+        (
+          heading: null,
+          items: [
+            ...everyday,
+            if (life.contains('Tasks'))
+              ('Add task', 'Add task', Icons.check_circle_outline),
+          ],
+        ),
       ],
       AppDestination.debts => [
-        ('Record payment', 'Log a debt payment', Icons.event_note_outlined),
-        ('Add existing debt', 'Add a debt', Icons.add),
-        ('Record borrowing', 'Log a new loan', Icons.account_balance_outlined),
+        if (!moneyOff) log,
+        (
+          heading: 'Debts',
+          items: [
+            ('Record payment', 'Log a debt payment', Icons.event_note_outlined),
+            ('Add existing debt', 'Add a debt', Icons.add),
+            (
+              'Record borrowing',
+              'Log a new loan',
+              Icons.account_balance_outlined,
+            ),
+          ],
+        ),
       ],
       AppDestination.shared => [
-        ('Add shared expense', 'Add shared expense', Icons.people_outline),
+        if (!moneyOff) log,
         (
-          'Report payment',
-          'Log a payment between members',
-          Icons.payments_outlined,
+          heading: 'Groups',
+          items: [
+            split,
+            ('Add shared expense', 'Add shared expense', Icons.people_outline),
+            (
+              'Report payment',
+              'Log a payment between members',
+              Icons.payments_outlined,
+            ),
+            if (tools.contains(GroupTool.lists))
+              ('Add to a list', 'Add to a list', Icons.playlist_add),
+            if (tools.contains(GroupTool.tasks))
+              ('Add a group task', 'Add a task', Icons.add_task),
+            // Polls & Questions (Simpler groups) while it's on.
+            if (tools.contains(GroupTool.polls)) ...[
+              ('Start a poll', 'Start a poll', Icons.how_to_vote_outlined),
+              ('Ask a question', 'Ask a question', Icons.help_outline),
+            ],
+          ],
         ),
       ],
       AppDestination.life => [
-        ('Add task', 'Add task', Icons.check_circle_outline),
-        ('Add event', 'Add event', Icons.event_outlined),
-        if (lifeHubOf(session).tabShown('Learning'))
-          ('Add a learning goal', 'Add a learning goal', Icons.school_outlined),
-        if (lifeHubOf(session).tabShown('Books'))
-          ('Add a book', 'Add a book', Icons.auto_stories_outlined),
-        if (lifeHubOf(session).tabShown('Career'))
-          ('Add an application', 'Add an application', Icons.work_outline),
+        if (!moneyOff) log,
+        (
+          heading: 'Life',
+          items: [
+            ('Add task', 'Add task', Icons.check_circle_outline),
+            ('Add event', 'Add event', Icons.event_outlined),
+            if (life.contains('Groceries'))
+              (
+                'Add to groceries',
+                'Add to groceries',
+                Icons.add_shopping_cart_outlined,
+              ),
+            if (life.contains('Meals')) ...[
+              ('Log food', 'Log what you ate', Icons.restaurant_outlined),
+              ('Add a dish', 'Add a recipe', Icons.menu_book_outlined),
+            ],
+            if (life.contains('Learning'))
+              (
+                'Add a learning goal',
+                'Add a learning goal',
+                Icons.school_outlined,
+              ),
+            if (life.contains('Books'))
+              ('Add a book', 'Add a book', Icons.auto_stories_outlined),
+            if (life.contains('Career'))
+              ('Add an application', 'Add an application', Icons.work_outline),
+          ],
+        ),
       ],
     };
+    bool offered(NewItem item) =>
+        (session.complete || !_needDownload.contains(item.$1)) &&
+        (!session.production || _productionKeys.contains(item.$1));
     return [
-      for (final item in items)
-        if ((session.complete || !_needDownload.contains(item.$1)) &&
-            (!session.production ||
-                [
-                  'Add expense',
-                  'Record income',
-                  'Transfer money',
-                  'Record payment',
-                  'Record debt payment',
-                  'Add existing debt',
-                  'Record borrowing',
-                  'Pay credit card',
-                  'Add shared expense',
-                  'Report payment',
-                  'Add task',
-                  'Add event',
-                  'Add a learning goal',
-                  'Add a book',
-                  'Add an application',
-                ].contains(item.$1)))
-          item,
+      for (final group in groups)
+        if (group.items.where(offered).toList() case final items
+            when items.isNotEmpty)
+          (heading: group.heading, items: items),
     ];
   }
 
+  /// What the real build can open.
+  static const _productionKeys = {
+    'Add expense',
+    'Record income',
+    'Transfer money',
+    'Record payment',
+    'Record debt payment',
+    'Add existing debt',
+    'Record borrowing',
+    'Pay credit card',
+    'Add shared expense',
+    'Split a bill',
+    'Report payment',
+    'Add task',
+    'Add event',
+    'Add a learning goal',
+    'Add a book',
+    'Add an application',
+    'Add to groceries',
+    'Log food',
+    'Add a dish',
+    ..._moneyForms,
+    'account',
+    'import',
+    'attach',
+  };
+
+  /// Money's forms on `MoneyActions.form`, by their operation.
+  static const _moneyForms = {
+    'budget',
+    'savingsGoal',
+    'recurrence',
+    'creditCard',
+    'payLater',
+  };
+
   /// These open no form until the first download has finished, so they
-  /// aren't offered before then.
+  /// aren't offered before then (Money offers its three only once its
+  /// records are complete).
   static const _needDownload = {
     'Add expense',
     'Record income',
     'Transfer money',
     'Add shared expense',
+    'Split a bill',
     'Report payment',
+    'account',
+    'import',
+    'attach',
   };
 
   void runNew(NewItem item) {
     final (key, label, _) = item;
     final content = navigation.navigatorKey.currentContext ?? context;
-    if (key == 'Add task') {
+    if (_moneyForms.contains(key)) {
+      moneySourceOf(content, session).actions.form(key, label);
+    } else if (key == 'account') {
+      moneySourceOf(content, session).actions.addAccount();
+    } else if (key == 'import') {
+      moneySourceOf(content, session).actions.importFile();
+    } else if (key == 'attach') {
+      moneySourceOf(content, session).actions.attachFile();
+    } else if (key == 'Add task') {
       editLifeEntry(content, session, LifeKind.task);
     } else if (key == 'Add event') {
       editPersonalEvent(content, session);
@@ -431,53 +1197,203 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       openEntryForm(content, session, LifeType.book);
     } else if (key == 'Add an application') {
       openApplicationForm(content, session);
+    } else if (key == 'Add to groceries') {
+      openAddToGroceries(
+        content,
+        session: session,
+        source: groceriesOf(session),
+        picked: session.groceryNext,
+      );
+    } else if (key == 'Log food') {
+      openLogFood(content, session: session);
+    } else if (key == 'Add a dish') {
+      addDish(content, session);
     } else if (key == 'Add shared expense' && session.complete) {
       SharedFlows(sharedHub).addBill(content);
+    } else if (key == 'Split a bill' && session.complete) {
+      SharedFlows(sharedHub).quickSplit(content);
     } else if (key == 'Report payment' && session.complete) {
       SharedFlows(sharedHub).startPayment(content);
+    } else if (key == 'Add to a list' ||
+        key == 'Add a group task' ||
+        key == 'Start a poll' ||
+        key == 'Ask a question') {
+      final g = sharedHub.group(sharedHub.source());
+      if (g == null) return;
+      final flows = GroupToolFlows(sharedHub, g);
+      if (key == 'Start a poll') {
+        flows.startPoll(content);
+      } else if (key == 'Ask a question') {
+        flows.askQuestion(content);
+      } else if (key == 'Add a group task') {
+        flows.task(content);
+      } else {
+        final lists = [
+          for (final l in flows.tools.things)
+            if (!l.archived) l,
+        ];
+        // The newest open list; with none yet, New list.
+        lists.isEmpty
+            ? flows.newList(content)
+            : flows.thing(content, lists.last);
+      }
     } else {
-      open(actionPage(key, label), 'action/$key', title: label);
+      void form() => open(actionPage(key, label), 'action/$key', title: label);
+      // Logging needs an account to log on: Add account comes first.
+      final accounts = _needAccounts[key];
+      accounts == null
+          ? form()
+          : needAccount(
+              content,
+              session.finance,
+              form,
+              complete: session.complete,
+              count: accounts,
+            );
     }
   }
 
-  /// Android: the + button's bottom sheet, with the calculator at the end.
+  /// Runs the create action called [label], whichever section offers it:
+  /// Getting started and the Overview's empty cards name theirs this way.
+  void runNewLabelled(String label) {
+    for (final destination in AppDestination.values) {
+      for (final item in newItemsFor(destination)) {
+        if (item.$2 == label) return runNew(item);
+      }
+    }
+  }
+
+  /// How many accounts each of these needs before its form is any use.
+  static const _needAccounts = {
+    'Add expense': 1,
+    'Record income': 1,
+    'Transfer money': 2,
+    'Record payment': 1,
+    'Record debt payment': 1,
+    'Pay credit card': 1,
+  };
+
+  /// Android's New: one scrolling list, every group under its heading, then
+  /// a section line and Calculator under Utilities (24 November). Money's is
+  /// long, so it opens on Log expense, Log income, Log a transfer and Add
+  /// account, each under its own group's heading, and More shows the whole
+  /// list in place (F12).
   Future<void> showNewSheet() async {
-    final items = newItems;
-    const calculator = -1;
-    final chosen = await showAppSheet<int>(
+    final all = newGroups;
+    final money = navigation.destination == AppDestination.money;
+    const top = {'Add expense', 'Record income'};
+    const pinned = {'Transfer money', 'account'};
+    // Money's short list keeps each item under its own group's heading.
+    final short = <NewGroup>[
+      for (final g in all)
+        if ([
+              for (final item in g.items)
+                if (top.contains(item.$1) || pinned.contains(item.$1)) item,
+            ]
+            case final items when items.isNotEmpty)
+          (heading: g.heading, items: items),
+    ];
+    var more = false;
+    const calculator = ('calculator', 'Calculator', Icons.calculate_outlined);
+    final chosen = await showAppSheet<NewItem>(
       context,
       title: 'New',
       primary: null,
-      body: Builder(
-        builder: (context) => ListGroup(
-          leading: true,
-          children: [
-            for (final (i, (_, label, icon)) in items.indexed)
-              ListRow(
-                title: label,
-                leading: icon,
-                onTap: () => Navigator.pop(context, i),
+      body: StatefulBuilder(
+        builder: (context, setSheet) {
+          ListGroup rows(List<NewItem> items) => ListGroup(
+            leading: true,
+            children: [
+              for (final item in items)
+                ListRow(
+                  key: ValueKey('new-${item.$2}'),
+                  title: item.$2,
+                  leading: item.$3,
+                  onTap: () => Navigator.pop(context, item),
+                ),
+            ],
+          );
+          List<Widget> grouped(List<NewGroup> groups, {bool first = true}) => [
+            for (final (i, group) in groups.indexed) ...[
+              if (groups.length > 1 && group.heading != null)
+                _NewHeading(
+                  group.heading!,
+                  padding: EdgeInsets.fromLTRB(
+                    ListRow.horizontalPadding,
+                    i == 0 && first ? 0 : Space.md,
+                    ListRow.horizontalPadding,
+                    Space.xs,
+                  ),
+                ),
+              rows(group.items),
+            ],
+          ];
+          // Every group under its heading; Money's opens on a short list
+          // and More shows the whole one, nothing twice; Calculator is
+          // under Utilities, after a section line (picked 24 November).
+          final hasMore =
+              short.expand((g) => g.items).length <
+              all.expand((g) => g.items).length;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!money || short.isEmpty)
+                ...grouped(all)
+              else ...[
+                ...grouped(more ? all : short),
+                if (hasMore)
+                  ListGroup(
+                    leading: true,
+                    children: [
+                      ListRow(
+                        key: const ValueKey('new-more'),
+                        title: more ? 'Fewer' : 'More',
+                        leading: more ? Icons.expand_less : Icons.expand_more,
+                        onTap: () => setSheet(() => more = !more),
+                      ),
+                    ],
+                  ),
+              ],
+              const SectionRule(),
+              const _NewHeading(
+                'Utilities',
+                padding: EdgeInsets.fromLTRB(
+                  ListRow.horizontalPadding,
+                  0,
+                  ListRow.horizontalPadding,
+                  Space.xs,
+                ),
               ),
-            ListRow(
-              key: const ValueKey('new-calculator'),
-              title: 'Calculator',
-              leading: Icons.calculate_outlined,
-              onTap: () => Navigator.pop(context, calculator),
-            ),
-          ],
-        ),
+              ListGroup(
+                leading: true,
+                children: [
+                  ListRow(
+                    key: const ValueKey('new-calculator'),
+                    title: calculator.$2,
+                    leading: calculator.$3,
+                    onTap: () => Navigator.pop(context, calculator),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
     if (chosen == null || !mounted) return;
     if (chosen == calculator) {
       await showCalculatorSheet(context);
     } else {
-      runNew(items[chosen]);
+      runNew(chosen);
     }
   }
 
   Widget actionPage(String key, String label) {
-    if (session.production &&
+    // The demo build's book once it's open (16.7): the real forms.
+    final live = session.production || session.empty
+        ? null
+        : DemoBook.controller;
+    if ((session.production || live != null) &&
         [
           'Record payment',
           'Record debt payment',
@@ -486,7 +1402,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           'Pay credit card',
         ].contains(key)) {
       return NativeFinanceEditor(
-        controller: session.finance as LocalFinancialController,
+        controller: live ?? session.finance as LocalFinancialController,
         operation: switch (key) {
           'Add existing debt' => 'debtImport',
           'Record borrowing' => 'borrowing',
@@ -517,21 +1433,88 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       );
     }
-    final finance = session.finance;
+    final finance = live ?? session.finance;
     return finance is LocalFinancialController &&
             moneyFormActions.contains(action)
         ? MoneyEditor(controller: finance, action: action)
         : FinancialEditor(controller: finance, action: action);
   }
 
-  /// System Back and Esc: close the top page; on Android, return to Overview
-  /// before leaving the app.
+  /// System Back and Esc: close the top page. On Android (picked 24
+  /// November), then go to the section's start, then to Money's start, then
+  /// leave the app. It never steps back into another section.
   void back(bool desktop) {
     if (navigation.hasPages) {
       navigation.navigatorKey.currentState?.maybePop();
     } else if (!desktop) {
-      select(AppDestination.overview);
+      stepBack();
     }
+  }
+
+  /// Where a section starts: its first shown tab (History's All chip).
+  String? startOf(AppDestination destination) =>
+      sectionTabs[destination]?.firstOrNull ??
+      ShellNavigation.defaultTabs[destination];
+
+  /// On a section's start: no ← there, and its logo instead.
+  bool get atStart {
+    final start = startOf(navigation.destination);
+    return start == null || navigation.tab == null || navigation.tab == start;
+  }
+
+  /// Android's ← and the system gesture with no page open: the section's
+  /// start, then Money's.
+  void stepBack() => atStart
+      ? navigation.select(navigation.home, tab: startOf(navigation.home))
+      : navigation.select(
+          navigation.destination,
+          tab: startOf(navigation.destination),
+        );
+
+  /// Whether Android's Back has somewhere to go before leaving the app.
+  bool get canStepBack => !atStart || navigation.destination != navigation.home;
+
+  /// A section's own create actions, without the Log expense and Log income
+  /// every New lists first: what a section's Windows header shows.
+  List<NewItem> ownItemsFor(AppDestination destination) => [
+    for (final group in newGroupsFor(destination))
+      if (group.heading != 'Log') ...group.items,
+  ];
+
+  /// What sync has to say on Android's status row. "On this device only"
+  /// and "Synced" say nothing that needs me, so the row goes (F6).
+  bool get statusQuiet {
+    final label = status.label.replaceFirst('Demo · ', '');
+    return label == 'On this device only' || label == 'Synced';
+  }
+
+  /// The bell's sheet, opened from Money's Needs you line.
+  void openNotifications() => NotificationsButton(
+    notices: notices,
+    coming: coming,
+    onSeeAll: openCalendar,
+    onSettings: () => openSettings('Notifications'),
+  ).sheet(context);
+
+  /// Money's Needs you line on a phone: what the bell's Needs you lists, and
+  /// how much of Coming up is overdue, in a few words. Null with nothing.
+  String? get needsYou {
+    final local = this.local;
+    final waiting = local == null
+        ? (session.pending ? 1 : 0)
+        : local.pendingCount + local.runtime.connected.sharedPendingCount;
+    final overdue = coming().where((r) => r.late).length;
+    final forMe = unopenedForMe(sharedHub).length;
+    final parts = [
+      if (overdue > 0) '$overdue overdue',
+      if (toConfirm > 0) '$toConfirm to confirm',
+      if (forMe > 0) '$forMe confirmed for you',
+      if (waiting > 0) '$waiting waiting to sync',
+      if (local != null && !session.local && session.syncLabel == 'Signed out')
+        'Sign in to sync',
+      if (session.needsReview) 'Sync needs review',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   void pointer(PointerDownEvent event) {
@@ -607,14 +1590,29 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         previous.requestFocus();
       }
     },
+    // Sections with a heading and a divider between them; the arrow keys
+    // pass over the headings, which aren't focusable.
     menuChildren: [
-      for (final (i, item) in newItems.indexed)
-        MenuItemButton(
-          focusNode: i == 0 ? newFirstItem : null,
-          leadingIcon: Icon(item.$3),
-          onPressed: () => runNew(item),
-          child: Text(item.$2),
-        ),
+      for (final (g, group) in newGroups.indexed) ...[
+        if (g > 0) const Divider(height: Space.sm),
+        if (newGroups.length > 1 && group.heading != null)
+          _NewHeading(
+            group.heading!,
+            padding: const EdgeInsets.fromLTRB(
+              Space.md,
+              Space.sm,
+              Space.md,
+              Space.xs,
+            ),
+          ),
+        for (final (i, item) in group.items.indexed)
+          MenuItemButton(
+            focusNode: g == 0 && i == 0 ? newFirstItem : null,
+            leadingIcon: Icon(item.$3),
+            onPressed: () => runNew(item),
+            child: Text(item.$2),
+          ),
+      ],
     ],
     builder: (context, controller, _) {
       void toggle() => controller.isOpen ? controller.close() : openNewMenu();
@@ -694,19 +1692,28 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         container: true,
         button: true,
         label: 'Profile and settings',
-        onTap: utilities,
+        onTap: profileSheet,
         excludeSemantics: true,
         child: SizedBox.square(
           dimension: hitTarget(context),
           child: Pressable(
             key: const ValueKey('shell-profile'),
-            onTap: utilities,
+            onTap: profileSheet,
             radius: Radii.pill,
-            child: Center(child: ProfileInitial(name: session.profile.name)),
+            child: Center(
+              child: ProfileInitial(
+                name: session.profile.name,
+                picture: session.profile.picture,
+              ),
+            ),
           ),
         ),
       ),
     );
+    // On Android the status row shows only when sync has something to say
+    // (F6); then Hide amounts moves into the app bar. Windows below 600
+    // without the title bar keeps its row.
+    final statusRow = !(desktop && titleBar) && (desktop || !statusQuiet);
     // Windows keeps New and its menu button for Go to; Android has the
     // search button. On Windows the title bar has the bell when it is shown.
     final actions = [
@@ -721,7 +1728,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           tooltip: 'Go to',
           onPressed: goTo,
         ),
-      if (!(desktop && titleBar)) NotificationsButton(notices: notices),
+      if (!(desktop && titleBar))
+        NotificationsButton(
+          notices: notices,
+          coming: coming,
+          onSeeAll: openCalendar,
+          onSettings: () => openSettings('Notifications'),
+        ),
+      if (!statusRow && !(desktop && titleBar))
+        HideAmountsButton(
+          hidden: session.hideAmounts,
+          onPressed: session.togglePrivacy,
+        ),
       profile,
     ];
     final bar = desktop
@@ -763,17 +1781,25 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             ],
           )
         : _AppBarRow(
-            // Phones use the dock's names, so the bar keeps one row.
-            title: width == WidthClass.compact
+            // Phones use the dock's names, so the bar keeps one row. A
+            // phone's History says only "History": its chips show the part
+            // (24 November); Windows below 600 says which chip is on.
+            title: desktop && navigation.destination == AppDestination.history
+                ? history.heading(HistoryPart.named(navigation.tab))
+                : width == WidthClass.compact
                 ? dockLabel(navigation.destination)
                 : navigation.destination.label,
-            logo: navigation.destination == AppDestination.overview,
+            // Android: the Salapiya mark on a section's start, the ← away
+            // from it (picked 24 November).
+            logo: desktop
+                ? navigation.destination == AppDestination.overview
+                : atStart,
             actions: actions,
+            onBack: !desktop && !atStart ? stepBack : null,
           );
     // The status row is as tall as its targets, and its spare height under
     // the pill is the header's gap on Android. On Windows the title bar
     // shows the sync state and Hide amounts instead, so the row is dropped.
-    final statusRow = !(desktop && titleBar);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         Space.pageGutter(width),
@@ -820,6 +1846,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         for (final item in newItemsFor(AppDestination.overview).take(4))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+      onNew: runNewLabelled,
+      history: history,
+      onHistory: () => select(AppDestination.history),
+      groups: sharedHub,
     ),
     AppDestination.money => MoneyScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),
@@ -829,20 +1859,31 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         for (final item in newItemsFor(AppDestination.money).take(3))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+      home: isDesktop(context)
+          ? null
+          : (
+              onNew: runNewLabelled,
+              onDebts: () => select(AppDestination.debts),
+              needsYou: needsYou,
+              onNeedsYou: openNotifications,
+            ),
     ),
     AppDestination.debts => DebtsScreen(
       key: ValueKey((session.finance, navigation.revisionOf(destination))),
       session: session,
       initial: navigation.tabOf(destination),
       actions: [
-        for (final item in newItemsFor(AppDestination.debts))
+        for (final item in ownItemsFor(AppDestination.debts))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
     ),
     AppDestination.shared => SharedScreen(
       key: ValueKey(navigation.revisionOf(destination)),
       session: session,
-      initial: navigation.tabOf(destination)!,
+      // Nothing chosen yet: the group's start, Home when it has tools.
+      initial: navigation.chose(destination)
+          ? navigation.tabOf(destination)
+          : null,
       hub: sharedHub,
     ),
     AppDestination.life => LifeScreen(
@@ -850,9 +1891,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       session: session,
       initial: navigation.tabOf(destination)!,
       actions: [
-        for (final item in newItemsFor(AppDestination.life))
+        for (final item in ownItemsFor(AppDestination.life))
           (label: item.$2, icon: item.$3, onSelected: () => runNew(item)),
       ],
+    ),
+    AppDestination.history => HistoryPage(
+      key: ValueKey(navigation.revisionOf(destination)),
+      feed: history,
+      part: HistoryPart.named(navigation.tabOf(destination)),
     ),
   };
 
@@ -869,31 +1915,46 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         sizing: StackFit.expand,
         children: [
           for (final destination in AppDestination.values)
-            Scrollbar(
-              controller: scrolls[destination.index],
-              child: SingleChildScrollView(
-                key: PageStorageKey('destination-${destination.name}'),
-                controller: scrolls[destination.index],
-                // On Android the status row's spare height under the pill is
-                // most of the gap above the page; 4 more, as pages start
-                // (`SectionPage`), keeps it at large text, where the pill
-                // fills the row.
-                padding: EdgeInsets.fromLTRB(
-                  inset,
-                  isDesktop(context) ? Space.pageTop(width) : Space.xs,
-                  inset,
-                  Space.pageBottom(width) + (showDock ? dockHeight : 0),
+            // A destination this platform doesn't have isn't built (Android's
+            // Overview).
+            if (navigation.hidden.contains(destination))
+              const SizedBox.shrink()
+            else
+              // A section's tabs swipe from anywhere in it, the empty space
+              // below a short tab included.
+              SwipeArea(
+                child: Scrollbar(
+                  controller: scrolls[destination.index],
+                  child: SingleChildScrollView(
+                    key: PageStorageKey('destination-${destination.name}'),
+                    controller: scrolls[destination.index],
+                    // On Android the status row's spare height under the pill is
+                    // most of the gap above the page; 4 more, as pages start
+                    // (`SectionPage`), keeps it at large text, where the pill
+                    // fills the row.
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      isDesktop(context) ? Space.pageTop(width) : Space.xs,
+                      inset,
+                      Space.pageBottom(width) + (showDock ? dockHeight : 0),
+                    ),
+                    child: section(destination),
+                  ),
                 ),
-                child: section(destination),
               ),
-            ),
         ],
       );
     },
   );
 
   @override
-  Widget build(BuildContext context) => ShellNavigationScope(
+  Widget build(BuildContext context) => UpdateScope(
+    updates: updates,
+    child: Builder(builder: shell),
+  );
+
+  /// The shell itself, under [UpdateScope].
+  Widget shell(BuildContext context) => ShellNavigationScope(
     navigation: navigation,
     child: SharedScope(
       hub: sharedHub,
@@ -902,10 +1963,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           session,
           navigation,
           sharedHub,
+          history,
           widget.settings,
           ?local?.runtime.connected,
+          ?updates,
         ]),
         builder: (context, _) {
+          // What to show can turn a section off or bring it back (R19).
+          placeSections();
           final desktop = isDesktop(context);
           final width = WidthClass.of(context);
           final titleBar = TitleBarScope.maybeOf(context) != null;
@@ -931,12 +1996,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               onStatus: syncDetails,
               onHideAmounts: session.togglePrivacy,
               onCalendar: () => openCalendar(),
+              coming: coming,
+              onNotificationSettings: () => openSettings('Notifications'),
+              calendar: lifeShownTabs(lifeHubOf(session)).contains('Calendar'),
             ),
             child: PopScope(
-              canPop:
-                  !paged &&
-                  (desktop ||
-                      navigation.destination == AppDestination.overview),
+              canPop: !paged && (desktop || !canStepBack),
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop) back(desktop);
               },
@@ -984,8 +2049,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                 if (rail)
                                   ShellSidebar(
                                     navigation: navigation,
+                                    awayFromStart: awayFromStart,
+                                    toStart: (d) => unawaited(toStart(d)),
                                     expanded: isExpanded,
                                     profileName: session.profile.name,
+                                    profilePicture: session.profile.picture,
                                     status: titleBar ? null : status,
                                     titleBar: titleBar,
                                     quickCreate: [
@@ -998,6 +2066,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                     ],
                                     profileLinks: profileLinks,
                                     tabs: sectionTabs,
+                                    tabHeadings: tabHeadings,
                                     badges: {AppDestination.shared: toConfirm},
                                     notices: notices,
                                     hideAmounts: session.hideAmounts,
@@ -1008,10 +2077,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                           () =>
                                               widget.settings.themeMode = mode,
                                         ),
-                                    onSettings: utilities,
-                                    onHelp: () => utilities(
-                                      local == null ? 'Profile' : 'Help',
-                                    ),
+                                    onSettings: openSettings,
+                                    onHelp: () => openSettings('Help'),
                                     toggle: canExpand
                                         ? () => setState(
                                             () => expanded = !isExpanded,
@@ -1076,9 +2143,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                     }
                                                   },
                                                   child: ShellBottomBar(
+                                                    destinations:
+                                                        navigation.shown,
                                                     selected:
                                                         navigation.destination,
-                                                    select: select,
+                                                    select: dockSelect,
                                                     onNew: showNewSheet,
                                                   ),
                                                 ),
@@ -1106,6 +2175,28 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   );
 }
 
+/// A group's heading in the + sheet and the New menu: the bell panel's
+/// eyebrow. A heading to screen readers, never a focus stop.
+class _NewHeading extends StatelessWidget {
+  const _NewHeading(this.label, {required this.padding});
+  final String label;
+  final EdgeInsetsGeometry padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: ValueKey('new-heading-$label'),
+    padding: padding,
+    child: Semantics(
+      header: true,
+      child: Text(
+        label.toUpperCase(),
+        semanticsLabel: label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: CraftTheme.of(context).secondary),
+      ),
+    ),
+  );
+}
+
 /// Esc closes the New menu while it is open; otherwise the key passes on to
 /// the page or the app.
 class _CloseMenu extends DismissAction {
@@ -1125,10 +2216,14 @@ class _AppBarRow extends StatelessWidget {
     required this.title,
     required this.logo,
     required this.actions,
+    this.onBack,
   });
   final String title;
   final bool logo;
   final List<Widget> actions;
+
+  /// Android's ← at the start, while there's a step to go back to.
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -1140,6 +2235,7 @@ class _AppBarRow extends StatelessWidget {
         maxLines: 1,
       )..layout();
       final needed =
+          (onBack == null ? 0 : hitTarget(context)) +
           (logo ? Space.xl + Space.sm : 0) +
           painter.width +
           Space.sm +
@@ -1151,11 +2247,20 @@ class _AppBarRow extends StatelessWidget {
         child: Text(title, style: style),
       );
       const mark = BrandMark(size: Space.xl);
+      final back = onBack == null
+          ? null
+          : AppIconButton(
+              key: const ValueKey('shell-back'),
+              icon: Icons.arrow_back,
+              tooltip: 'Back',
+              onPressed: onBack,
+            );
       if (needed <= box.maxWidth) {
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: hitTarget(context)),
           child: Row(
             children: [
+              ?back,
               if (logo) ...[mark, const SizedBox(width: Space.sm)],
               Expanded(child: heading),
               const SizedBox(width: Space.sm),
@@ -1167,7 +2272,7 @@ class _AppBarRow extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [if (logo) mark, const Spacer(), ...actions]),
+          Row(children: [?back, if (logo) mark, const Spacer(), ...actions]),
           heading,
         ],
       );

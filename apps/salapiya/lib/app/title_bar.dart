@@ -144,8 +144,20 @@ class TitleBarItems {
     required this.onStatus,
     required this.onHideAmounts,
     required this.onCalendar,
+    this.calendar = true,
+    this.coming,
+    this.onNotificationSettings,
   });
+
+  /// The bell's Coming up, read when its panel opens.
+  final List<ComingNotice> Function()? coming;
+
+  /// The bell panel's way to Settings › Notifications.
+  final VoidCallback? onNotificationSettings;
   final ShellNavigation navigation;
+
+  /// Whether Life shows its Calendar here, so the clock can offer it.
+  final bool calendar;
   final ShellStatus status;
 
   /// What needs the user, for the bell.
@@ -164,6 +176,7 @@ class TitleBarItems {
       other.status == status &&
       other.hideAmounts == hideAmounts &&
       other.sidebarWidth == sidebarWidth &&
+      other.calendar == calendar &&
       listEquals(
         [for (final n in other.notices) n.label],
         [for (final n in notices) n.label],
@@ -332,8 +345,10 @@ class _TitleBarState extends State<TitleBar> {
                             key: clock,
                             child: ClockButton(
                               timeOnly: segment < Space.sidebarWidth,
-                              onCalendar: () =>
-                                  widget.controller.items?.onCalendar(),
+                              onCalendar:
+                                  widget.controller.items?.calendar == false
+                                  ? null
+                                  : () => widget.controller.items?.onCalendar(),
                             ),
                           ),
                         ),
@@ -405,7 +420,12 @@ class _TitleBarState extends State<TitleBar> {
                             key: tools,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              NotificationsButton(notices: items.notices),
+                              NotificationsButton(
+                                notices: items.notices,
+                                coming: items.coming,
+                                onSeeAll: items.onCalendar,
+                                onSettings: items.onNotificationSettings,
+                              ),
                               const SizedBox(width: Space.xs),
                               // Below 600 the calculator gives way to drag space.
                               if (width != WidthClass.compact) ...[

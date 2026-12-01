@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'dashboard.dart' show RowEnd;
 import 'focus_ring.dart';
 
 /// A list row. One line is at least 48 tall (36 on Windows); two lines are
@@ -14,22 +15,39 @@ class ListRow extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.leadingColor,
+    this.avatar,
     this.trailing,
     this.onTap,
     this.stackTrailing = false,
+    this.trailingStart = false,
     this.titleEnd,
+    this.status,
+    this.statusColor,
   });
   final String title;
   final String? subtitle;
+
+  /// A status in words that starts the second line ("Overdue 3 days"),
+  /// in [statusColor] (`secondary` if null), before [subtitle]. A phone's
+  /// two-line row says its status this way instead of with a pill.
+  final String? status;
+  final Color? statusColor;
   final IconData? leading;
 
   /// The leading icon's color, such as a status tone; `secondary` if null.
   final Color? leadingColor;
+
+  /// A person's picture in place of [leading] (0.8, the profile picture).
+  final Widget? avatar;
   final Widget? trailing;
 
   /// Puts [trailing] under the text, end-aligned, for rows too narrow to
   /// hold both side by side (e.g. at 200% text). Amounts are never cut.
   final bool stackTrailing;
+
+  /// With [stackTrailing], the trailing sits at the text's start rather
+  /// than its end: a third line under the details (16.5 review).
+  final bool trailingStart;
 
   /// At the end of the title's first line, so the subtitle keeps the row's
   /// width. For a status pill in a narrow row.
@@ -39,6 +57,11 @@ class ListRow extends StatelessWidget {
   final VoidCallback? onTap;
 
   static const horizontalPadding = Space.md, leadingGap = Space.md;
+
+  /// The space a row keeps above its text: what a card whose content
+  /// starts with rows takes out of its header gap (`OverviewCard.rowsFirst`).
+  static double verticalPadding(BuildContext context) =>
+      isDesktop(context) ? Space.xs + Space.xxs : Space.sm;
 
   /// The leading icon and chevron: 24, or 16 on Windows.
   static double leadingSize(BuildContext context) =>
@@ -52,9 +75,13 @@ class ListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    final twoLine = subtitle != null;
+    final twoLine = subtitle != null || status != null;
     final compact = isDesktop(context);
+    final muted = text.bodySmall?.copyWith(color: c.secondary);
     final iconSize = leadingSize(context);
+    // A phone row's ⋯ sits where the chevron would (16.5 review), its
+    // touch area reaching into the row's end padding.
+    final end = RowEnd.of(context);
     return MergeSemantics(
       child: Semantics(
         button: onTap != null,
@@ -76,7 +103,10 @@ class ListRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                if (leading != null) ...[
+                if (avatar != null) ...[
+                  avatar!,
+                  const SizedBox(width: leadingGap),
+                ] else if (leading != null) ...[
                   Icon(
                     leading,
                     size: iconSize,
@@ -102,15 +132,31 @@ class ListRow extends StatelessWidget {
                         )
                       else
                         Text(title, style: text.titleSmall),
-                      if (twoLine)
-                        Text(
-                          subtitle!,
-                          style: text.bodySmall?.copyWith(color: c.secondary),
-                        ),
+                      if (status != null)
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: status,
+                                style: muted?.copyWith(
+                                  color: statusColor ?? c.secondary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              if (subtitle?.isNotEmpty ?? false)
+                                TextSpan(text: ' · $subtitle'),
+                            ],
+                          ),
+                          style: muted,
+                        )
+                      else if (twoLine)
+                        Text(subtitle!, style: muted),
                       if (stackTrailing && trailing != null) ...[
                         const SizedBox(height: Space.xs),
                         Align(
-                          alignment: AlignmentDirectional.centerEnd,
+                          alignment: trailingStart
+                              ? AlignmentDirectional.centerStart
+                              : AlignmentDirectional.centerEnd,
                           child: trailing,
                         ),
                       ],
@@ -121,7 +167,18 @@ class ListRow extends StatelessWidget {
                   const SizedBox(width: Space.lg),
                   trailing!,
                 ],
-                if (onTap != null) ...[
+                if (end != null) ...[
+                  const SizedBox(width: Space.sm),
+                  SizedBox(
+                    width: iconSize,
+                    height: iconSize,
+                    child: OverflowBox(
+                      maxWidth: Space.target,
+                      maxHeight: Space.target,
+                      child: end,
+                    ),
+                  ),
+                ] else if (onTap != null) ...[
                   const SizedBox(width: Space.sm),
                   Icon(Icons.chevron_right, size: iconSize, color: c.secondary),
                 ],
@@ -157,5 +214,19 @@ class ListGroup extends StatelessWidget {
         row,
       ],
     ],
+  );
+}
+
+/// The line between groups of rows in a sheet (24 November): full width and
+/// thicker than a row's hairline, so it reads as a different thing, not a
+/// row divider that's the wrong length.
+class SectionRule extends StatelessWidget {
+  const SectionRule({super.key});
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: Space.lg + Space.xs,
+    // 2.5: 2 read the same as a row's 1 on a phone, 3 and 4 too heavy.
+    thickness: Space.xxs * 1.25,
+    color: CraftTheme.of(context).divider,
   );
 }

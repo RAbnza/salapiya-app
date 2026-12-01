@@ -4,6 +4,13 @@
 
 - [Salapiya data model (product blueprint section 10)](#salapiya-data-model-product-blueprint-section-10) (from `docs/SALAPIYA_PRODUCT_AND_PLATFORM_BLUEPRINT.md`)
 - [Database Architecture](#database-architecture) (formerly `docs/reference/DATABASE_ARCHITECTURE.md`)
+- [Lists: the p8 tables and local schema 8](#lists-the-p8-tables-and-local-schema-8) (0.8)
+- [Group tools, plan tags and repeating bills](#group-tools-plan-tags-and-repeating-bills) (0.8)
+- [Group admins in the group document](#group-admins-in-the-group-document) (0.8)
+- [Updates: notes on this device](#updates-notes-on-this-device) (0.8)
+- [Profile picture: local schema 9 and shared pictures](#profile-picture-local-schema-9-and-shared-pictures) (0.8)
+- [Invite codes](#invite-codes) (0.8)
+- [Credit & Installments](#credit--installments-08-167-r20) (0.8)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -299,6 +306,22 @@ The real schema declares the referenced UQs before adding circular deferred FKs.
 - Later values arrive with their typed contracts: card activity and payment, group adoption and settlement, transit and lending. There's no `custom_journal` command for end users.
 
 `change_kind=create` requires revision_no=1 and no previous revision. Replace/void requires the immediately preceding revision of the same action and a nonblank reason. A void has reversal journals but no new economic journals. The latest revision pointer must equal the highest finalized revision, enforced at commit. Financial-action kind can be corrected through a new revision only if dependent typed links/refunds/payments are corrected consistently; otherwise reject and require an explicit dependent-record resolution. This avoids trapping an incorrectly classified receipt permanently while preventing an incompatible rewrite underneath existing allocations.
+
+**Details changes (0.8, rule R5).** Labels don't need a correction. A debt's name, lender, type and notes, a card's name, issuer and notes, an account's name, institution and notes, and a category's name change through a details record that keeps the earlier labels. In the app's own tables it's one more revision on the existing command path, with no new table on either side:
+
+| Where | What it is |
+| --- | --- |
+| Revision | `kind` `adjustment`, `financeType` `recordDetails`, amount 0, no postings, no `source`. Its title is the new name. |
+| Values | `recordKind` (`debt`, `card`, `account`, `category`), `record` (a debt's or card's action id, or the account's or category's id), `version` (the details version it started from, `0` for the first), every label of that kind, an optional `reason`, `date`. Nothing else. |
+| History | A later change for the same record replaces the earlier one through `previous`, so the chain is the record's label history. |
+| Reading | `LocalSnapshot.labelled` on the device lays the latest labels over accounts, categories and each debt's and card's current version. The stored rows never change: `local_account`, `local_category`, `salapiya_p2.account` and `salapiya_p2.category` keep the name each row was created with, and their unique-name constraints and indexes stay as they are. |
+| Server | `20261115004800_p8_record_details.sql`: `salapiya_p2.p8_details` (the change in force for a record), `p8_name_taken` (a name another record shows now or was created with) and a `plan` wrapper. No table, index, stream or stored row changes. |
+
+Amounts, dates and links still change only through the correction rules above. The rules are in [DOMAIN_RULES](DOMAIN_RULES.md#details-changes).
+
+**Repeating budgets (0.8, rule R2)** are two more revision types on the same path, also with no new table: `budgetSeries` (one record whose periods are worked out from its versions, never stored) and `budgetPeriod` (one period's own limit). `20261115004700_p8_budget_series.sql` adds `salapiya_p2.p8_budget_next`, `p8_budget_periods` and a `plan` wrapper. The rules are in [DOMAIN_RULES V2-C](DOMAIN_RULES.md#repeating-budgets-08-rule-r2).
+
+A device on 0.7.0 can't replay these three types. It keeps syncing until its profile gets the first one, then stops with "This version of Salapiya reads your records differently from the service. Update Salapiya to keep syncing." Its records are safe, and it catches up once it's updated.
 
 #### 5.3 Posting classification
 
@@ -1185,6 +1208,323 @@ The financial report fixture also remains intact: opening 24,500 + salary 30,000
 The database design keeps both source documents' behavioural and architectural decisions. It makes concrete what was only conceptual before: action revisions, scoped parent relationships, mapping payments to schedules, delivery evidence, the identity lifecycle and the future group and private integration. It doesn't pull optional roadmap modules into the first release, and doesn't claim open product policies are already approved.
 
 Build from the column bundles plus each table contract, then the declarative constraints, the required triggers and policies, and the transaction protocols. Verify every invariant id on real PostgreSQL before calling its feature complete. Any change to accounting meaning, identity scope, consent, history retention or release boundaries needs an explicit decision and matching updates to the source architecture documents. This review is design evidence: no migrations have been applied, and I'm not claiming any application or database integration tests ran.
+
+## Lists: the p8 tables and local schema 8
+
+I added these in the 0.8 update, in the Lists milestone, for rule R1: a list keeps its current state, a version and who changed it last, with no history of every change. Nothing in a list is money, posts to the ledger or changes a balance. Groceries, Meals, group tools and shared pictures all build on it, and every kind they need is defined now, so those features don't each need a migration. The server half is `services/salapiya/p0/supabase/migrations/20261107004500_p8_lists.sql`; the app half is `lib/lists/` (`list_kinds.dart`, `list_model.dart`, `lists_store.dart`). `contracts/salapiya/p8_lists.json` holds field cases that `p8-lists-server.test.mjs` and `test/lists_store_test.dart` both run, so the SQL and Dart checks can't drift apart.
+
+### Server tables
+
+| Table | Holds | Who reads it |
+| --- | --- | --- |
+| `public.p8_list` | One list: `id`, `scope` (`personal` or `group`), `owner_id` and `profile_id` for a personal list or `group_id` for a group's, never both; `kind`, `version`, `change_no`, `fields` (jsonb), `archived`, `deleted`, `created_by`/`created_at`, `updated_by`/`updated_at` | The owner, or active members of the group |
+| `public.p8_item` | One item: the same columns plus `list_id` (deleted with its list), `done`, `done_by`, `done_at`. Scope, owner, profile and group are copied from the list so streams and RLS need no join | Same |
+| `public.p8_member` | Active registered members of each group: `group_id`, `member_id`, `participant`, `role` (`owner`, `admin`, `member`), `archived` | Each member reads only their own rows |
+| `public.p8_avatar` | A shared picture's copy, one per group: `group_id`, `owner_id`, `picture`, `version` | Members of that group |
+| `salapiya_p8.kind`, `salapiya_p8.field` | What each kind may hold, and each field's format | Nobody; `p8_apply` reads them |
+| `salapiya_p8.avatar` | A shared picture's source | Nobody |
+| `salapiya_p8.receipt` | Operation id, payload, result, `recorded_at`. Kept 30 days | Nobody |
+
+Every public table has forced RLS, a SELECT-only grant to `authenticated` and the same restrictive `p7_live_session` policy as the earlier tables. Nobody writes them directly; the private schema is revoked from every client role.
+
+### Writes: `p8_apply`
+
+`public.p8_apply(operation_id uuid, operation_payload text)` is the only way in. It's `SECURITY DEFINER` with an empty `search_path`, like `p5_submit_command`.
+
+- **Payload.** At most 65,536 bytes. Every key is present: `contract` (8), `op` (`put`, `archive`, `delete`, `tick`), `target` (`list`, `item`, `avatar`), `scope`, `profile`, `group`, `list`, `record`, `kind`, `expectedVersion`, `fields`, `archived`, `done`, `recordedAt`.
+- **Retries.** A known operation id with the same payload gets its first answer back; with a different payload it's an error. Refusals are kept and replayed too.
+- **Checks, in order.** The session (`salapiya_p0.require_current_session`). For a personal list, a `p2_profile` the caller owns. For a group, a `p8_member` row and a group that isn't archived. The kind allowed in that scope. The role. The version. The fields. The caps.
+- **Roles.** In a group, any active member adds and edits items, tasks and notes, and the creator or an admin deletes them. Any member adds a list or a bill template, and the creator or an admin edits, archives or deletes it. A plan and its lines are for admins only. Anyone active can tick. Since Group admins, `salapiya_p8.role_of` returns `owner` (the main admin), `admin` or `member`, so `p8_member` carries admins and `p8_apply` treats them as admins. Removing someone's admin role takes it away at the next publish.
+- **Versions.** Every `put`, `archive` and `delete` names the version it started from; `expectedVersion` 0 creates. A stale version is refused as `changed`, or `deleted` when the row is a tombstone. A `put` on a tombstone's current version brings it back, only on purpose. A list is archived before it's deleted, and deleting it removes its items. Deleting an item keeps a tombstone with empty fields so other devices learn about it.
+- **Ticks.** `tick` is for `grocery` and `groupTasks` items. It never checks or moves `version`, so a tick never refuses anyone's edit, and the last one to arrive wins. `change_no` moves on every write, ticks included; the app uses it to know when the download has caught up with its own change.
+- **Caps.** Per profile and per group: 500 lists and 10,000 items that aren't deleted. One `usual` and one `food` list per profile, and one `foodLog` per date (Meals writes one a month, dated its first day).
+- **Refusals.** `changed`, `deleted`, `full`, `access` or `invalid`, stored in the receipt like an acceptance.
+- **Pruning.** Each call deletes the caller's receipts older than 30 days, and tombstones older than 30 days in the scope it writes. It runs inside the request, so there's no scheduler, no extension and no extra cost on the free tier. PowerSync's own removal tells devices about a pruned tombstone, and a retry older than its receipt meets the version check instead.
+- **Pictures.** `target` `avatar` takes `icon:<name>:<n>`, or `png:<base64>` of a 96 × 96 PNG of at most 32 KB, checked from its header. Turning sharing off deletes every copy.
+
+### Kinds and fields
+
+Every value is a string. Lengths count characters, as PostgreSQL does. `notes`, `text` and `steps` hold up to 5,000; every other field up to 2,000.
+
+| Kind | Scope | List fields | Item fields |
+| --- | --- | --- | --- |
+| `grocery` | personal, group | name, store, date, notes, status (open/done), source (the expense the trip was logged as) | name, amount, unit, aisle, notes, price, food, from, position |
+| `usual` | personal, one per profile | name | name, amount, unit, aisle, notes, price, food, position |
+| `food` | personal, one per profile | name | name, unit, basis (empty, 100g, 100ml or piece; empty allowed since Groceries), calories, protein, carbs, fat, price, priceUnit, store |
+| `dish` | personal | name, servings, steps, notes, tags | food, name, amount, unit, position |
+| `mealPlan` | personal | name, start, end, cookDays, notes | dish, batches, meals, position |
+| `foodLog` | personal, one per date | date, targetCalories, targetProtein, targetCarbs, targetFat | day, meal, type (dish/food/quick), ref, servings, amount, unit, name, calories, protein, carbs, fat, plan |
+| `groupList` | group | name, notes, plan (since Groups as a shared space) | name, amount, unit, price, link, handler, status (toBuy/bought/notDoing), priority (high/normal/low), notes, bill, position; since 16.5: store, phase, person (For; empty is Everyone), account, date, first, months (`term`), monthly, options, final (`flag`), line (`ref`: a Planned spending line, since the review) |
+| `groupTasks` | group | name | title, assignee, due, notes, position, priority (high/normal/low) |
+| `groupNotes` | group | name | title, text, links, pinned, files |
+| `groupPlan` | group, admins only | name, target (may be empty), shareMode (equal/exact/percent/later), shares, notes, keepers, keeperMode (equal/exact/percent); since 16.5: start (`day`), budget (`peso`), budgets (`shares`) | name, amount, position |
+| `groupPlanOwn` | group | plan | amount, date, notes |
+| `groupPlanAccount` | group, tick | plan, type (cash/card/later/installment/loan), name, holder, months (`term`), budget, amount, received (`day`), first (`day`), monthly, split (equal/shares), keeper, terms (`terms`, since 16.7), billDay (`dayOfPeriod`, since 16.7's review) | month (`date`), bill |
+| `groupPlanPledge` | group | plan | person, schedule (`schedule`) |
+| `groupPoll` | group | name, details, multi, shown, closes, round (the server's), files | type (option/vote/change), name, option, round, what, before, after, position, files |
+| `groupQuestion` | group | name, details, answer, files | type (reply/change), text, about, what, before, after, files |
+| `groupLook` | group, no items, admins only | picture (`label`: a built-in id or empty), files (`files`: empty or one photo) | — |
+| `billTemplate` | group, no items | title, amount, payer, split (equal/exact/percent), repeat (monthly/weekly), day, category, notes, start, shares (since Groups as a shared space) | — |
+
+**Groceries' change (20 November 2026).** `20261120004900_p8_food_basis.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:100g|100ml|piece` to `enum:|100g|100ml|piece`, so the Foods catalog can remember a price before it has any nutrition. It refuses to run if the row isn't what it expects. The new format is a superset, so every stored row and backup stays valid; no table, function, stream or stored row changes. `list_kinds.dart` and two cases in `p8_lists.json` match it. Groceries uses `grocery.source` for the record id of the expense a trip was logged as; it was defined with the kind and nothing else used it.
+
+**Meals' change (23 November 2026).** `20261123005000_p8_food_log_day.sql` adds one row to `salapiya_p8.field`: `foodLog` items get `day` (format `date`, required). A log a day would fill a profile's 500 lists in about sixteen months, so Meals keeps one log a month and each entry carries its day. It refuses to run if the field is already there or if any `foodLog` item exists (none can yet: Meals is the first screen to write one). No table, function, stream or stored row changes. `list_kinds.dart` and three new cases in `p8_lists.json` match it. Meals uses `grocery.from` for the plan or recipe an item was added from, and `food`, `dish` and `mealPlan` as defined.
+
+**Meals' second change (24 November 2026).** `20261124005100_p8_food_basis_any.sql` updates one row of `salapiya_p8.field`: `food.basis` goes from `enum:|100g|100ml|piece` to `label`, so a food's numbers can be per any amount typed ("30 g", "1 cup"). It refuses to run unless the row is what `…4900` left. `label` takes every old value, so every stored row and backup stays valid. `list_kinds.dart` and two cases in `p8_lists.json` match it.
+
+**Applied to the hosted project on 24 November 2026:** `20261120004900_p8_food_basis`, `20261123005000_p8_food_log_day` and `20261124005100_p8_food_basis_any`, in one push after a dry run; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
+| Format | Accepts |
+| --- | --- |
+| `name` | 1–200 characters, no control characters, no leading or trailing space |
+| `label` | Up to 200 characters, same rules, may be empty |
+| `unit` | Up to 20 characters, same rules (pc, g, kg, ml, L, pack, dozen or my own word) |
+| `long` | Up to 5,000 characters of anything |
+| `qty` | Empty, or an exact decimal with up to 9 digits and 3 places |
+| `peso` | Empty, or an exact peso amount with up to 12 digits and 2 places |
+| `nutri` | Empty, or up to 6 digits and 1 place |
+| `count` | 1–9999 |
+| `position` | Empty, or 0–999,999,999 |
+| `date` / `day` | A civil date from 1900-01-01 to 2200-12-31; `day` may be empty |
+| `ref` | Empty, or a lowercase UUID |
+| `url` / `urls` | An `http` or `https` link with no user part or spaces; `urls` is up to 10, one per line |
+| `tags` | Up to 20, comma-separated, each 1–40 characters |
+| `days` | Up to 62 dates, comma-separated |
+| `meals` | Up to 124 date-and-meal pairs such as `2026-11-10:lunch` (breakfast, lunch, dinner or snack), comma-separated |
+| `shares` | Up to 100 `participant=amount`, comma-separated |
+| `term` | Empty, or 1–120 (months; since 16.5) |
+| `schedule` | Empty, or up to 120 `YYYY-MM=amount`, comma-separated, months increasing from 1900 to 2200, each amount a `peso` above zero (since 16.5) |
+| `flag` | `true` or `false` |
+| `dayOfPeriod` | Empty, or 1–31; 1–7 for a weekly bill template |
+| `enum:…` | One of the listed words; aisles are `produce`, `meat`, `dairy`, `bakery`, `pantry`, `frozen`, `drinks`, `household`, `personalCare`, `other` or empty |
+
+A meal plan's start can't be after its end. Amounts stay text everywhere; arithmetic on them comes with Groceries and Meals.
+
+### Membership, streams and the publication
+
+- **Membership.** `salapiya_p3.publish` became `publish_lists_base`, and the new `publish` calls it, then `salapiya_p8.sync_members`. That writes the group's active registered people with their role and the group's archived flag, removes everyone else, and adds or drops their picture copies. The same transaction that removes a member deletes their `p8_member` row, so RLS refuses them at once and the stream drops the group's rows at its next checkpoint. The migration ran `sync_members` for every existing group without republishing any p3 rows.
+- **Streams.** Five, each with the same `p7_sync_session` check as the others: `p8_personal_lists` and `p8_personal_items` (`owner_id = auth.user_id()`), and `p8_group_lists`, `p8_group_items` and `p8_avatars` (`group_id` in the caller's `p8_member` rows). That makes thirteen streams in `sync-streams.yaml`.
+- **Publication.** The migration refuses anything but the nine earlier tables (`p0_profile`, `p0_accepted`, `p2_profile`, `p2_command`, `p3_group`, `p3_resource`, `p3_private_review`, `p5_command`, `p7_sync_session`), then adds `p8_list`, `p8_item`, `p8_member` and `p8_avatar`. `p8_member` is there only for the stream filters; no stream sends it.
+- **0.7 clients** get rows for tables their schema doesn't name. The PowerSync SDK keeps those in `ps_untyped` and nothing reads them.
+
+### Erasure
+
+`salapiya_lifecycle.purge_deleted_account` became `purge_deleted_account_lists_base`. The new one first deletes my personal items and lists (before the base deletes `p2_profile`), my receipts and my pictures, takes my id off `created_by`, `updated_by` and `done_by` on group rows, removes my `p8_member` rows, then calls the base. Group rows keep their content for the group, like other group evidence. Account deletion and provider-side deletion both reach it by name.
+
+### Local tables (schema 8)
+
+`local_schema` was 8 from this milestone (9 since the profile picture, [below](#profile-picture-local-schema-9-and-shared-pictures)) and accepts every earlier version. The step from 7 only creates tables (`CREATE TABLE IF NOT EXISTS`) in the same migration transaction, so an interrupted upgrade rolls back and nothing earlier changes.
+
+| Table | Holds |
+| --- | --- |
+| `list_doc` | One list: the server's columns, `owner_id` (the local profile), and `sync` (`local`, `pending` or `synced`), `pending_op`, `pending_change` |
+| `list_item` | One item, the same way, deleted with its list |
+| `list_conflict` | A refused change: operation id, target, record, list, scope, group, kind, op, `base_version`, `mine` (fields, archived, done or delete), `reason` (`changed`, `deleted`, `full`, `access`, `invalid` or `restored`), `resolved_at`, `resolution` (`theirs` or `mine`) |
+
+- They're ordinary tables for every profile, because every profile opens one PowerSync database with the same schema. A profile that doesn't sync writes `local` rows, deletes for good and sends nothing.
+- A connected profile writes `pending` rows and queues the operation in the insert-only `p8_transport`. The connector's own branch sends it to `p8_apply`; money and Life keep their branches. The service's copies arrive in the read-only views `p8_list`, `p8_item` and `p8_avatar`.
+- `reconcileLists` copies view rows in, except a row changed here, which waits until the view's `change_no` reaches the one in its receipt. After a complete checkpoint, synced rows the view no longer has (a group I left, a pruned delete) go. A count-and-total mark in `life_device` (`lists:seen`) skips the copy when nothing moved.
+- A refused change goes to `list_conflict` and the row returns to the service's copy. A later queued change on the same record joins that conflict and isn't sent. Keep theirs drops mine; Use mine queues new changes from the service's current version.
+- A profile that connects sends what it made on its own: lists, then their items with their ticks, then the lists' archiving, because the service takes no items on an archived list.
+
+### Backups
+
+A backup has an optional `lists` section: `{contract: 1, docs, items, conflicts}`. It holds my personal lists and items, group rows only while they wait to upload, and changes still to check. Group lists otherwise come back from the group. Restoring a local backup brings the rows back as they were. A connected backup's personal rows stand in as `synced` until the download replaces them, and anything that hadn't reached the service comes back as a change to check (`restored`), never sent again by itself. Older backups have no `lists` and restore without it. A 0.8 backup records `localSchema` 8 (9 since the profile picture), so 0.7 can't open it.
+
+## Group admins in the group document
+
+I built this in the Group admins milestone of 0.8 (rule R3). Everything lives in the group's JSON document in `salapiya_p3.groups`; there are no new tables and no local schema change. The migration is `20261107004600_p8_group_admins.sql`.
+
+- **`admins`.** A list of participant ids. The main admin is still `owner` and isn't in the list. A group written before this has no `admins` key and reads as having none; no stored document was rewritten, because each rewrite would need a version bump and an activity entry. `salapiya_p3.is_admin(doc, pid)` is true for someone on the list who is still active, registered, and not the main admin.
+- **Role history.** `role` appends `{adminAt, admin, actor}` to the person's `intervals`. It doesn't use `changedAt`, which 0.7 reads as an ownership change. Leaving, being removed or becoming the main admin takes the person off `admins`, so someone who comes back starts as a member.
+- **`apply`.** The earlier `apply` became `apply_admins_base`. The new one sends `role`, `rename`, `resolve` with `onBehalf`, and a recipient's answer to a payment confirmed for them to `salapiya_p3.apply_admin`; everything else goes to the base unchanged. `apply_admin` repeats the base frame: shape and key checks, the group lock, membership, archive and version checks, then the version, activity entry, publish and the 10 MiB bound. Needle-checked patches to `apply_v1` let admins run `manual`, `invite` and `revoke`, and log or record a payment for someone who isn't registered.
+- **Operations.**
+
+  | Op | Values | Who | Records |
+  | --- | --- | --- | --- |
+  | `role` | `participant`, `admin` | Main admin, open group | `admins`, an `adminAt` interval, activity `participant` and `admin` |
+  | `rename` | `name`, optional `participant` | Main admin and admins, open group | The group's or an unregistered person's name; activity `participant`, `from`, `to` |
+  | `resolve` + `onBehalf` | `settlement`, `state` `confirmed`, `reason` (the note), `acknowledge` `true`, `onBehalf` `true` | An admin any time; the sender once `events[0].at` is three days old by the server's clock; never the recipient; registered recipients only | State `confirmed`, and an event with `onBehalf` (recipient), `by` (who), `as` (`admin` or `sender`) |
+  | `resolve` follow-up | `settlement`, `state` `confirmed` or `disputed`, `reason` | The recipient, while the latest confirmation is on their behalf | `confirmed` adds their own event and stays confirmed; `disputed` needs a reason and takes it out of balances |
+
+- **Checks on behalf.** The same source and balance checks as the recipient's own confirmation, word for word: each allocation's revision is current and within what's owed, and an advance needs the report's `acknowledge`. Amounts never change.
+- **0.7 clients** ignore the new keys. A payment confirmed on behalf reads there as plain Confirmed.
+
+## Group tools, plan tags and repeating bills
+
+I built this in the Groups as a shared space milestone of 0.8 (rule R9). The tools' lists are the lists kind in group scope, with the kinds defined since the Lists milestone; the group document gains one key, and bills and payments one tag each. No table, policy, stream or stored group document changes. The migration is `20261124005200_p8_group_tools.sql`.
+
+- **`tools`.** An optional array in the group document: `lists`, `tasks`, `plan`, `notes`, kept in that order. A group without it reads as one that only splits bills. `create` may carry it; the new `tools` operation changes it.
+- **`plan`.** An optional key on a bill revision (`bill`, `correct`) and on a payment (`report`): the id of one of the group's `groupPlan` lists. A payment carrying it is a contribution to that plan. On `correct`, a left-out `plan` keeps the bill's current one, so an older app's correction doesn't untag it; an empty string takes it off.
+- **`template`.** An optional key on a bill revision: `‹billTemplate id›:‹due date›`, the repeating bill's period the bill was added for. Carried on `correct` the same way.
+- **Two fields.** `groupList.plan` (`ref`: the plan a list counts toward, or empty) and `billTemplate.shares` (`shares`: who's in and their parts, or empty for everyone active, equally). Existing rows of those kinds got the key with an empty value and `change_no` + 1, `version` unchanged, because every write names a kind's whole key set. `list_kinds.dart` and six cases in `p8_lists.json` match them.
+- **`apply`.** The earlier `apply` became `apply_tools_base`. The new one sends `tools` to `salapiya_p3.apply_tools`. For `bill`, `correct` and `report` it checks the tags against the group's lists first, under the group lock: a plan must be a `groupPlan` list of this group that isn't deleted, and not archived for a new bill or payment (a correction may keep a finished plan's tag); a template must name this group's `billTemplate` list and a real date, and no other bill may carry the same tag. Needle-checked patches to `apply_v1` add the keys to the allowed lists and store them only when present.
+- **Operations.**
+
+  | Op | Values | Who | Records |
+  | --- | --- | --- | --- |
+  | `tools` | `tools` (an array of distinct names) | Main admin and admins, active, open group, current version | `tools` in canonical order; activity `tools` and `from`. Refused as "Tool in use" for a tool turned off while it holds open lists (`groupList`, `grocery`), open tasks, an unarchived plan or notes (`salapiya_p3.tool_in_use`) |
+  | `bill`, `correct` | optional `plan`, `template` | As before | The revision's `plan` and `template` |
+  | `report` | optional `plan` | As before | The payment's `plan`; it stays through confirmation, dispute and the rest |
+
+- **Refusals.** "Unsupported tools", "Admin required", "Tools unchanged", "Tool in use", "Plan unavailable", "Repeating bill unavailable", "Already added for this period", alongside the earlier ones.
+- **Streams and RLS.** None new: `p8_group_lists` and `p8_group_items` already carry every group kind for active members, and the group's own stream carries `tools` and the tags. No `deploy-powersync` is needed.
+- **0.7 clients** ignore `tools`, `plan` and `template`, and the p8 rows stay in `ps_untyped`. A tagged bill shows as an ordinary bill, and a 0.7 correction keeps its tag. Backups add nothing: group lists come back from the group, and group rows still waiting to upload are in the `lists` section, which already makes a backup one 0.7 can't open.
+- **Applied to the hosted project on 24 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+- **Polls, questions and a plan's description** (Simpler groups, rule R12, `20261125005300_p8_group_polls.sql`). `groupPlan.notes` is added like 12's two fields, existing plans getting an empty value (`change_no` moves, `version` stays). The kinds `groupPoll` and `groupQuestion` are added; `tools()` takes `polls` (kept last, so stored orders don't change) and `tool_in_use` counts an open poll or question. The earlier `salapiya_p8.apply` became `apply_polls_base`; the new one handles only these two kinds itself: a vote is written, changed and deleted only by its voter, names a live option of its poll in the poll's current round, and is one per option per voter (one per voter on a one-choice poll); options change only by the starter or an admin; a reply is edited only by its author; no client writes, changes or deletes a `change` item. After the earlier apply it writes the change rows (`salapiya_p8.change_row`) and, when an option changes or one or more choices or show who voted changes while someone has voted in the round, moves the poll's `round` (`change_no` only, so nobody's edit is refused for it). No table, stream or policy changes. Every device needs the build that knows the two kinds and the new field, as 12's did: the lists sync accepts only kinds and fields it knows. Applied to the hosted project on 25 November 2026.
+- **A plan's keepers and shares not decided yet** (Simpler groups review 1, rule R13, `20261125005400_p8_plan_keepers.sql`). `groupPlan.keepers` (format `shares`: `person=weight`, 1 each for Equal) and `keeperMode` (`enum:equal|exact|percent`) are added; plans written before get `keepers ""` and `keeperMode "equal"` (`change_no` moves, `version` stays). `shareMode`'s format gains `later`; every value saved before stays valid. A guard refuses to run twice or on a `shareMode` it doesn't expect. No table, stream, policy or apply change: a contribution is still a `report` command tagged with the plan. Every device needs the build that knows the new fields and `later`. Applied to the hosted project on 25 November 2026.
+- **Group attachments** (Simpler groups review 2, rule R14, `20261125005500_p8_group_files.sql`). A new field format `files` (checked by a new `salapiya_p8.value_ok`, the earlier one kept as `value_ok_files_base`): up to 10 lines of `<uuid>.<png|pdf>|<bytes>|<name>`, at most 5,242,880 bytes each. `files` is added to `groupNotes` items, `groupPoll` lists and items, and `groupQuestion` lists and items; rows written before get `""` (`change_no` moves, `version` stays), and `change_row` writes the key too. Only where Storage exists (the hosted project): the private bucket `group-files` (5 MB, `image/png` and `application/pdf`) with policies on `storage.objects`: read and add for members of the group named by the path's first folder (`p8_member`), the path shaped `<group>/<uuid>.<png|pdf>`, and delete for the uploader. `purge_deleted_account` (the earlier one kept as `purge_deleted_account_files_base`) takes a deleted account off its group files. Every device needs the build that knows the format and fields. Applied to the hosted project on 25 November 2026.
+- **A task's priority** (Simpler groups review 3, rule R15, `20261125005600_p8_task_priority.sql`). `groupTasks` items gain `priority` (`enum:high|normal|low`); tasks written before get `normal` (`change_no` moves, `version` stays). Applied to the hosted project on 25 November 2026.
+- **A keeper's own contribution** (Simpler groups review 4, rule R16, `20261125005700_p8_plan_own.sql`). Kind `groupPlanOwn` (group scope, not admin-only): a list per plan (`plan` ref) whose items are a keeper's own contributions (`amount` peso, `date` date, `notes` label). A new `salapiya_p8.apply` (the earlier one kept as `apply_own_base`) refuses a list that doesn't name a live `groupPlan` of the same group, an amount of zero or less, and a change to someone else's item; an admin may still delete one, as for any group item. Applied to the hosted project on 25 November 2026.
+- **Plans paid over time** (milestone 16.5, rule R17, `20261127006000_p8_plan_over_time.sql`).
+  - **Formats.** `term` and `schedule`, checked by a new `salapiya_p8.value_ok` (the earlier one kept as `value_ok_schedule_base`).
+  - **Fields.** `groupPlan` lists gain `start` (Month 0, a month's first day; empty reads as the month the plan was made), `budget` (Everyone's items) and `budgets` (`person=amount`). `groupList` items gain `store`, `phase`, `person` (For), `account` (a `groupPlanAccount` id, empty for Cash), `date` (bought or planned), `first` (first payment month, empty for the month after `date`), `months`, `monthly` (as the provider shows it), `options` (items sharing it are options of one thing) and `final`. Rows written before got the keys with `""` (`final` `"false"`); `change_no` moved and `version` stayed.
+  - **Kinds.** `groupPlanAccount` (group scope, items, tick): a list per account or loan, its items the months ticked Paid (`month`, one row a month, `bill` the expense it was added as). `groupPlanPledge` (group scope, items): a list per plan, an item per person with their month table.
+  - **`apply`.** A new `salapiya_p8.apply` (the earlier one kept as `apply_over_time_base`). Both new kinds' lists must name a live `groupPlan` of the same group. An account list is written only by an admin; its items (put, tick, delete) by an admin, a keeper of the plan or the account's holder (`p8_member.participant`), and two items can't share a month. A pledge item is written by its person or an admin, one per person in a list. On any `groupList` item, a member who isn't an admin can't set or change `account`, `first`, `months` or `monthly`.
+  - **Not changed:** tables, streams, policies, `tool_in_use`, bills and payments. No `deploy-powersync`.
+  - **Older builds.** 0.7 keeps the rows in `ps_untyped`. An earlier 0.8 build copies the new kinds and never reads them; its edit to a plan or a Things item leaves out the new keys, so the service refuses it into Changes to check. Every device needs this build before the plan's new parts are used.
+  - **Applied to the hosted project on 27 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+  - **Lines as budgets** (my review, `20261127006100_p8_plan_lines.sql`). `groupList` items gain `line` (`ref`: the plan's `groupPlan` item it counts toward, or empty); rows written before get `""` (`change_no` moves, `version` stays). Anyone who may edit the item sets it. It refuses to run twice or before `…006000`. Applied to the hosted project on 27 November 2026 (it was the only one pushed; the migration list showed both on the hosted project afterwards; `inspect-health` clean).
+  - **Tests.** `p8-lists-server.test.mjs`: the rights above, and a fresh database run up to the migration before it, with a plan and an item written the old way, then this migration, which fills the keys and refuses to run twice. `p3-server.test.mjs`'s plan fixture gained the three keys.
+- **A keeper logs a member's contribution** (milestone 16.5, my review, `20261127006200_p3_keeper_logs.sql`). Needle-checked patches to `salapiya_p3.apply_v1`, with two helpers, `logs_for` and `logged_by_recipient`: a `report` tagged to a plan may name a registered member as its sender when its recipient, the main admin or an admin logs it; logged by its recipient it's stored `confirmed`, its first event carrying `loggedBy: recipient`; and its sender may `resolve` it as `disputed` (with a reason) while it's pending or confirmed. Every other report and answer is unchanged. No table, stream or stored document changes; 0.7 reads such a payment as plain Confirmed. `p3-server.test.mjs` checks each case. Applied to the hosted project on 29 November 2026, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+- **On the device.** Group lists need a connected profile (they sync). `GroupTaskDues` reads my open group tasks with a due date from `list_item` and the groups' copies in `shared_snapshot_cache`, for Life's Calendar and the Group tasks reminder type; nothing new is stored.
+
+## One-payment debts (0.8, R6)
+
+`20261126005800_p8_debt_once.sql`. A debt schedule's cadence can be `once`: exactly one row in `schedule`, `firstDue` on it, and no `intervalDays`, `splitMode` or `installmentAmount`. The cadence check of `20261029004400_debt_schedule_cadence.sql` now lives in `salapiya_p2.plan_budget_series_base`, because `20261115004700_p8_budget_series.sql` renamed it when it wrapped `plan`, and later wrappers call it in turn. So the migration replaces that function in place with the same body and the same rules for every other frequency, plus `once`, and revokes it from `PUBLIC`, `anon` and `authenticated` again.
+
+- **Nothing stored changes.** No table, index, stream, policy or row; schedules saved before stay valid, "monthly, 1 payment" included.
+- **Clients.** The native planner holds the same rule (`validateDebtCadence`). A 0.7 client doesn't know `once`, so every device needs this build before a one-payment schedule is made.
+- **Tests.** `debt-schedule-cadence.test.mjs` runs every migration on PGlite and checks `once` saved, and refused with two rows, an interval, a split mode, an amount or a different first date.
+- **Applied to the hosted project on 26 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
+## Updates: notes on this device
+
+The updater (0.8, 3.19, R7) keeps three keys in `life_device`, the table that never syncs and isn't in a backup beyond `life:view`. No migration: the table already exists in every profile. The server and every synced table are unchanged; releases come from GitHub, not Supabase.
+
+| Key | Holds |
+| --- | --- |
+| `update:check` | The last answer from GitHub: `at` (when it last answered), `tried` (the last attempt), `waitUntil` (a rate limit), the release's `etag` and `tag`, its asset list (`name → [size, download URL]`), and the signed manifest's exact bytes (base64) with its signature. A 304 is answered from these, and they're verified again every time they're read. |
+| `update:auto` | `{"on": false}` when I turn Check for updates automatically off in Settings › Notifications. Absent means on. |
+| `update:later` | `{"build": N}`: the Windows Overview's notice was put off for that build with Not now. |
+
+- They're per profile, because `life_device` is in each profile's database: two profiles on one device each check at most once a day, and each has its own switch.
+- A profile restored from a backup starts with none of them, so it checks as new.
+- Downloads aren't in the database: `%LOCALAPPDATA%\Salapiya\updates` on Windows and `salapiya-updates` in the app's cache on Android, deleted after a hand-off, a failure, or at the next start.
+
+## Profile picture: local schema 9 and shared pictures
+
+I built this in the Profile picture milestone of 0.8 (3.10). The picture lives on this device; my groups get a copy only while Show my picture in my groups is on. No server migration: `p8_avatar` and `p8_apply`'s `avatar` target were built and deployed with Lists, and nothing on the device used them until now.
+
+### On the device
+
+- **Schema 9.** `local_schema` is 9 and accepts 1–9. The step from 8 only creates one table (`CREATE TABLE IF NOT EXISTS`, in the same migration transaction as every other step), so an interrupted upgrade rolls back and nothing earlier changes. 0.7 and earlier 0.8 builds can't open a profile once this build has (they say the records need a newer Salapiya).
+
+  | Table | Holds |
+  | --- | --- |
+  | `profile_picture` | One row per profile: `owner_id` (the local profile), `png` (a 256 × 256 PNG, 67 bytes to 512 KB, checked by the table), `updated_at` |
+
+- **Preferences.** `picture` is `icon:<name>:<colour>` for a built-in picture (twelve names, colours 0–5), `photo` when the row above holds one, or absent for the initial. `pictureShare` is `true` while Show my picture in my groups is on. Both are profile preferences: per profile, on this device, in a backup, not synced. 0.7 drops them at its next preference save. A `photo` preference with no row reads as the initial.
+- **Choosing a built-in picture or the initial deletes the photo.**
+- **`picture:shared`** in `life_device` (not synced, not in a backup): what this device last sent to the service, as the service's version, a hash of what was sent, what was sent, and the change still waiting, so the same picture is never sent twice and a refused change can go again.
+
+### Backups
+
+A backup has an optional `picture` section, `{contract: 1, png}`, with the photo in base64, only when there's one; a built-in choice travels in the preferences. Checking a backup refuses a section that isn't a 256 × 256 PNG. Restoring brings the photo back. Older backups have no `picture` and restore without one. A backup made now records `localSchema` 9, so 0.7 refuses it whole ("This version of Salapiya can't open this backup."), as it already did every 0.8 backup, and so do 0.8 builds from before this one. Nothing is half-restored.
+
+### Shared with my groups
+
+- **What's sent.** A built-in id, or `png:` and base64 of a 96 × 96 opaque RGB PNG, written by the app's own PNG writer so it can never pass 32 KB (it's 27,744 bytes before compression). One `p8_transport` change (`target` `avatar`, `scope` `personal`, `profile` this profile, `group`, `list`, `record` and `kind` empty) to `p8_apply`, which keeps one copy per Google account and one `p8_avatar` row per group I'm active in. Its `expectedVersion` is the version in `picture:shared`, or my own row's in the `p8_avatar` download, or 0.
+- **Turning it off** sends a `delete`, which removes every copy. Off on a device that never sent it still takes down what's there. Removing a profile from a device doesn't: the copy belongs to the account, so the switch's note says to turn it off first. Deleting the account removes it (`purge_deleted_account`, from Lists).
+- **Answers.** Accepted: the note takes the new version. `changed` (another of my devices moved it on): sent once more from my row's version in the download. A `delete` refused as `invalid` means nothing was there. Anything else clears the note, and the next change or sync goes again. A picture change is never a change to check and never counts toward Needs review.
+- **Who sees it.** Members of the groups in my `p8_member` rows, through the `p8_avatars` stream: active members of groups I'm active in. An archived group keeps its `p8_member` rows, so its members still see the copy until I turn it off. Leaving or being removed drops the copy at the group's next publish.
+- **Reading.** `groupPictures()` reads `p8_avatar` by Google account; a group member's `user` id finds theirs. A copy that isn't a 96 × 96 PNG of at most 32 KB, or a built-in id this build knows, shows the member's initial.
+- **A group's picture** (27 November, my review). `20261127005900_p8_group_look.sql` adds the kind `groupLook` (group scope, no items, admins only) with two list fields: `picture` (`label`: `icon:<name>:<n>` or empty) and `files` (`files`: empty, or one `<uuid>.png|<bytes>|<name>` line for a 256 × 256 PNG in the private `group-files` bucket). It only inserts rows into `salapiya_p8.kind` and `salapiya_p8.field`, and refuses to run twice. No table, function, stream or policy changes; group lists already reach every active member. The app reads the newest one per group (`groupLooks()`); with none, or both fields empty, the group's initial shows. Replacing a photo removes the old file when this device uploaded it. Every device needs the build that knows the kind. `list_kinds.dart` and `p8_lists.json` match it; `p8-lists-server.test.mjs` checks that only admins set it. **Applied to the hosted project on 27 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+- **Server** for my own picture. Nothing new: `salapiya_p8.apply_avatar`, `salapiya_p8.avatar`, `public.p8_avatar`, its RLS and stream as in [Lists](#lists-the-p8-tables-and-local-schema-8). The later `apply` wrappers (polls, a keeper's own contribution) pass `avatar` through to it. No `deploy-powersync`.
+
+## Invite codes
+
+I built this in Joining and groups-only (0.8, milestone 16.6, rule R18, approved 29 November 2026). One migration, `20261129006300_p3_join_codes.sql`. **Applied to the hosted project on 29 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and 13 tables replicating.
+
+### Tables
+
+Neither is replicated, and neither has a grant for `anon` or `authenticated`.
+
+| Table | Holds |
+| --- | --- |
+| `salapiya_p3.join_code` | `id` (the `code` command's id), `group_id`, `maker` (their participant id in the group, never an account id), `code_hash` (SHA-256 hex of the 7-character code, unique), `made`, `expires` (made + 7 days, server time), `off` and `off_by` (both or neither), `uses` |
+| `salapiya_p3.join_try` | `actor`, `at`, `worked`: tries at a code by an account, kept a day, for the limit of 10 failed tries an hour |
+
+### Commands and RPCs
+
+- **`code`** (values `hash`) and **`codeoff`** (values `code`) go through `p3_submit_command`. A new `salapiya_p3.apply` sends them to `salapiya_p3.apply_codes` and everything else to the earlier apply, renamed `apply_codes_base`. `apply_codes` repeats the base frame (shape and key checks, the group lock, membership, archive and version checks; then the version, the activity entry, publish and the 10 MiB bound) and checks the main admin or an admin. `code` refuses a hash that isn't 64 hex characters ("Invalid invite code") and a sixth open code ("Five codes are open; turn one off first"). `codeoff` refuses a code that's already off or isn't this group's ("Invite code unavailable").
+- **`p3_review_join_code(code)`** returns the group's name, how many active people are in it, the maker's name, when the code ends, whether I'm already in, and what joining shares. Never the group's records.
+- **`p3_join_with_code(command_id, code, display_name, participant_id, consent)`** joins through `salapiya_p3.apply_join`, which rechecks the code under the group lock, needs `consent` true, refuses someone already active, a participant id already in the group (so a code never claims someone who isn't registered) and the 101st person, and adds a member interval with the code's id. A former member comes back in their old place. Its receipt is in `salapiya_p3.receipt` under the same actor lock as `p3_submit_command`, with the code's hash in place of the code, so a lost answer asks again with the same id and gets the same result.
+- Both RPCs normalise the code (upper case, spaces and dashes out; null unless it's 7 characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`), refuse with "Too many tries" after 10 failed tries in the last hour, and give one answer, "Invite code unavailable", for a code that doesn't exist, ended, was turned off, belongs to an archived group, or whose maker is no longer the main admin or an admin. They sit outside `p3_submit_command` because a refused command there rolls back, and a wrong guess has to be counted.
+
+### The group document
+
+- `codes`: `{‹id›: {by, made, expires, off, offBy, joined: [‹participant›]}}`. No code and no hash.
+- Activity entries `code` (with `code` and `expires`), `codeoff` (with `code`) and `join` (with `participant` and `code`). The joiner's new interval has `code`.
+- 0.7 and earlier 0.8 builds ignore `codes`, read the new entries as "The group changed", and treat someone who joined with a code as any member.
+
+### A code for one person (`20261129006400_p3_place_codes.sql`)
+
+My review of 16.6, 29 November 2026. **Applied to the hosted project on 29 November 2026**, after a dry run that listed only this migration; `inspect-health` afterwards showed the source connected, 0 stream errors and no lag.
+
+- `join_code.participant`: the place a code is for, someone who isn't registered and is still in the group. `code` takes it as an optional `participant`. Such a code is open only while `uses` is 0 and the place is still not registered (`code_open`, replaced). It counts toward the 5 open codes until it's used.
+- `salapiya_p3.place_claim` (not replicated, no grants): `id` (the join's id), `group_id`, `participant`, `code_id`, `actor`, `name` (what the joiner typed), `email` (their Google email, lower case), `at`, `until` (at + 7 days), `checked_at`, `undone_at` (never both).
+- Joining with it (`apply_join`, replaced) refuses an account that already has a place in the group, sets the place's `user`, `kind` registered and a member interval with `claim`, keeps the place's name, writes the claim row and `claims.‹id›` in the document (`participant`, `name`, `code`, `at`, `until`, `checked`, `undone`; no email), and logs `claim`. Its answer has `place`, the place's name. `p3_review_join_code` (replaced) adds `place` and the matching disclosure.
+- `claimok` and `unclaim` (values `claim`) go to `apply_codes` (replaced), admins only, on a claim nobody answered. `unclaim` also needs it within `until`, the account still in that place and active, and not the main admin; it sets the place back to `kind` manual with no `user`, takes it off `admins`, logs an `unclaimed` interval and deletes the account's `p3_group` row (its `p8_member` row goes at the publish).
+- `p3_review_place_claims(group_id)` lists unanswered claims within their 7 days, with the email, for the main admin and admins only.
+- Erasure: `purge_deleted_account` wrapped again (`purge_deleted_account_places_base`) deletes the account's claim rows.
+- `p3-server.test.mjs`: making one only for someone not registered, by an admin; the lookup's place; taking the place at once with its name kept; no email in the document; once only; admins see the email, members can't; Undo returns the place and removes the account's snapshot and member row; a second code and That's them; no undo after 7 days; an account in the group can't take another place.
+
+### Erasure
+
+`purge_deleted_account` is wrapped again (`purge_deleted_account_codes_base`) to delete the account's `join_try` rows. Codes name their maker by participant id, so they stay with the group.
+
+### Tests
+
+`p3-server.test.mjs` on PGlite: making, the document without the hash, a loose lookup, consent, joining at once, the receipt without the code, refusing a second join, members can't make or turn off codes, no claiming a person who isn't registered, turned off and ended codes refused alike, a demoted admin's code stops, five open codes at most, 10 failed tries then nothing, an hour later again, an archived group's codes stop. `p8-lists-server.test.mjs` passes unchanged (its erasure test runs through the new wrapper).
+
+## Credit & Installments (0.8, 16.7, R20)
+
+Pay-later accounts, purchases over months and Pay ‹month› are values on money records that already exist. The card planner on the device (`planCard`) and on the service (`20261026002100_p4_card_authority.sql`) passes values it doesn't check straight into the plan, so none of these need a table, a new record type or a planner change. The rules are in [DOMAIN_RULES V2 Credit Cards §21a](DOMAIN_RULES.md#21a-pay-later-accounts-and-purchases-over-months-08-rule-r20).
+
+| Record | New values |
+| --- | --- |
+| `creditCard` | `cardKind` (`later` for a pay-later account; missing for a credit card), `terms` (the months it offers, "1,3,6,12,24"), `billDay` (1 to 31) |
+| `cardPurchase` (Log expense paid with a card or pay later) | `months` (1 to 120), `monthly` (as the provider shows it), `first` (the first payment month's first day, or empty for the month after) |
+| `cardInterest` | `chargeFor` (the purchase's id): the interest and fees logged with a purchase over months, dated its day |
+| `cardPayment` | `month` ("2026-12"): Pay ‹month› |
+| `recordDetails` (card) | `terms` and `billDay`, both optional |
+
+The schedule is worked out on the device (`purchaseSchedule` in `planning_queries.dart`), never stored. A card month with a statement is the statement's.
+
+### The migration (`20261129006500_p8_credit_terms.sql`)
+
+Applied to the hosted project on 30 November 2026, after a dry run that listed only it; `inspect-health` clean.
+
+- **Lists.** A format `terms` (empty, or up to 12 lengths of 1 to 120, comma-separated), and `groupPlanAccount` lists gain `terms`. Rows written before get `""`; `change_no` moves and `version` stays.
+- **Details changes.** The details planner (the current `salapiya_p2.plan`) accepts `terms` and `billDay` on a card's details change as optional keys, checks their format, and compares them only when they're given. Three of its lines are replaced in place, each found by its exact text, so a different body stops the migration.
+- No table, stream or policy changes; no `deploy-powersync`.
+
+### A plan account's bill day (`20261130006600_p8_plan_bill_day.sql`)
+
+Applied to the hosted project on 1 December 2026, after a dry run that listed only it; `inspect-health` clean.
+
+My review on 30 November: `groupPlanAccount` lists gain `billDay` (format `dayOfPeriod`: empty or 1 to 31), rows written before get `""` with `change_no` moved and `version` kept. No table, function, stream or policy changes. Plan-account saves from builds before it leave out `billDay` and are refused into Changes to check until they update. Tested in `p8-lists-server.test.mjs` with two new cases in `p8_lists.json`.
+
+### How earlier builds read it
+
+- 0.7 and earlier 0.8 builds replay the new values unchanged: a pay-later account is a card, a purchase over months a purchase, its interest a card charge, Pay ‹month› a card payment. They keep syncing.
+- A details change that names `terms` or `billDay` is refused by earlier 0.8 builds' replay, which then asks to update Salapiya to keep syncing (0.7 already can't read details changes).
+- Earlier 0.8 builds' edits to a plan account leave out `terms` and are refused into Changes to check, as in 16.5. A merged-away account is archived; earlier builds no longer list it, and their report counts its ticked months' expenses as Cash until they update.
+
+### Tests
+
+`record-details.test.mjs` (the fixture `contracts/salapiya/p8_record_details.json` now holds a pay-later account, a purchase over months, its interest, Pay ‹month›, a details change naming the months offered and one leaving them out, and a refusal for a length past 120) and `p8-lists-server.test.mjs` (the `terms` cases in `contracts/salapiya/p8_lists.json`), both on PGlite.
 
 ## V1 CSV export contract
 

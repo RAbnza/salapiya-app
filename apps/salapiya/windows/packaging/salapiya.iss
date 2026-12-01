@@ -26,7 +26,12 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir={#OutputDir}
+#ifdef TestBuild
+; An updater test build (0.7.80, 0.7.81): never a release.
+OutputBaseFilename=Salapiya-{#AppVersion}-{#BuildNumber}-windows-x64-TEST-STAGING
+#else
 OutputBaseFilename=Salapiya-{#AppVersion}-{#BuildNumber}-windows-x64-STAGING
+#endif
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\salapiya.exe
 VersionInfoVersion={#AppVersion}.{#BuildNumber}
@@ -50,13 +55,35 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "{autoprograms}\Salapiya"; Filename: "{app}\salapiya.exe"; WorkingDir: "{app}"; AppUserModelID: "Salapiya.Private.Development"; AppUserModelToastActivatorCLSID: "a64517d4-7ea1-49e7-bad5-c3d00db31c1d"
 Name: "{autodesktop}\Salapiya"; Filename: "{app}\salapiya.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Run]
+; Updates (0.8): the app starts setup with /RELAUNCH, closes its database and
+; quits; this opens it again when setup is done. CloseApplications above stays
+; as the backstop if the app is still open.
+Filename: "{app}\salapiya.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: ShouldRelaunch
+
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0"; ValueType: string; ValueData: "URL:Salapiya authentication callback"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0\DefaultIcon"; ValueType: string; ValueData: "{app}\salapiya.exe,0"
 Root: HKCU; Subkey: "Software\Classes\dev.salapiya.p0\shell\open\command"; ValueType: string; ValueData: """{app}\salapiya.exe"" ""%1"""
+; Invite links (0.8, 16.6): the link page's "Open in Salapiya" opens salapiya://join/<code>.
+Root: HKCU; Subkey: "Software\Classes\salapiya"; ValueType: string; ValueData: "URL:Salapiya invite link"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\salapiya"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\salapiya\DefaultIcon"; ValueType: string; ValueData: "{app}\salapiya.exe,0"
+Root: HKCU; Subkey: "Software\Classes\salapiya\shell\open\command"; ValueType: string; ValueData: """{app}\salapiya.exe"" ""%1"""
 
 [Code]
+// True when the app started this setup for an update (/RELAUNCH).
+function ShouldRelaunch(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+      Result := True;
+end;
+
 function InitializeSetup(): Boolean;
 var
   InstalledVersion: String;

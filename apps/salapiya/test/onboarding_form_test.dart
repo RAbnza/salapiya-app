@@ -4,14 +4,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/features/finance/presentation/money_screen.dart'
+    show moneyShownTabs;
+import 'package:salapiya/features/life/presentation/life_screen.dart'
+    show lifeShownTabs;
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/life/life_hub.dart' show lifeHubOf;
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
 import 'package:salapiya/onboarding/onboarding_actions.dart';
 import 'package:salapiya/onboarding/onboarding_data.dart';
 import 'package:salapiya/onboarding/setup_page.dart';
+import 'package:salapiya/onboarding/start_page.dart';
 import 'package:salapiya/onboarding/welcome_page.dart';
+import 'package:salapiya/profile/what_to_show.dart'
+    show groupsOnlyKeys, sectionsOff;
+import 'package:salapiya/prototype/scenarios.dart' show AppDestination;
 
 import 'local_money_journey.dart' show localSettle, localTap, localWait;
 import 'local_test_support.dart';
@@ -70,25 +79,193 @@ Future<void> enterName(WidgetTester tester, String name) async {
   await tester.pump();
 }
 
+/// From the name to the question, where Create profile is.
+Future<void> toQuestion(WidgetTester tester) async {
+  await localTap(tester, find.byKey(const ValueKey('setup-continue')));
+  expect(find.byType(StartQuestion), findsOneWidget);
+}
+
+/// Continue, then Create profile with the ticks as they stand.
+Future<void> createProfile(WidgetTester tester) async {
+  await toQuestion(tester);
+  await localTap(tester, find.byKey(const ValueKey('setup-create')));
+}
+
+/// The profile is open and the page has gone, which is after its Life tabs
+/// are saved.
+Future<void> opened(WidgetTester tester, LocalRuntime runtime) => localWait(
+  tester,
+  () =>
+      runtime.session != null &&
+      find.byType(ProfileSetupPage).evaluate().isEmpty,
+);
+
 void main() {
   testWidgets('a profile is created and the page goes', (tester) async {
     await onDevice(tester, (runtime, _) async {
       await openSetup(tester);
       await enterName(tester, 'Amihan');
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
-      await localWait(tester, () => runtime.session != null);
+      // The name step has no Create profile: it's on the question.
+      expect(find.byKey(const ValueKey('setup-create')), findsNothing);
+      await createProfile(tester);
+      await opened(tester, runtime);
       expect(find.byType(ProfileSetupPage), findsNothing);
-      expect(runtime.session!.profile.name, 'Amihan');
+      final session = runtime.session!;
+      expect(session.profile.name, 'Amihan');
+      // The ticks it starts with: everyday spending, tasks and calendar.
+      expect(session.show, {'Planning'});
+      expect(session.started, 'open');
+      expect(moneyShownTabs(session), ['Accounts', 'Activity', 'Planning']);
+      expect(lifeShownTabs(lifeHubOf(session)), ['Calendar', 'Tasks']);
     });
   });
+
+  testWidgets('the ticks decide what shows, and they\'re saved', (
+    tester,
+  ) async {
+    await onDevice(tester, (runtime, vault) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await toQuestion(tester);
+      // Money and tasks is the preset it starts on.
+      expect(
+        find.text('Everyday spending, tasks and calendar'),
+        findsOneWidget,
+      );
+      for (final key in ['start-debts', 'start-cards', 'start-tasks']) {
+        await localTap(tester, find.byKey(ValueKey(key)));
+      }
+      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await opened(tester, runtime);
+      final session = runtime.session!;
+      expect(session.show, {'Planning', 'Cards', 'debts'});
+      expect(moneyShownTabs(session), [
+        'Accounts',
+        'Activity',
+        'Cards',
+        'Planning',
+      ]);
+      // Without Tasks and calendar, Life is the Calendar alone.
+      expect(lifeShownTabs(lifeHubOf(session)), ['Calendar']);
+      // What the session shows was read back from the store, and it went in
+      // with the profile's first preferences.
+      final first = (jsonDecode(vault.value!) as Map)['preferences'] as Map;
+      expect(first['show'], 'Planning,Cards,debts');
+      expect(first['started'], 'open');
+    });
+  });
+
+  // Just groups (16.6, R19; picked by default while I was away).
+  CheckboxListTile tickOf(WidgetTester tester, String key) =>
+      tester.widget<CheckboxListTile>(find.byKey(ValueKey('start-$key')));
+
+  testWidgets('Just groups sets the ticks and turns Money, Debts and Life '
+      'off; Debts and Credit cards need Money', (tester) async {
+    await onDevice(tester, (runtime, vault) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await toQuestion(tester);
+      await localTap(
+        tester,
+        find.byKey(const ValueKey('start-preset-justGroups')),
+      );
+      expect(tickOf(tester, 'money').value, isFalse);
+      expect(tickOf(tester, 'groups').value, isTrue);
+      expect(tickOf(tester, 'tasks').value, isFalse);
+      // Without Money, Debts and Credit cards can't be ticked.
+      for (final key in ['debts', 'cards']) {
+        expect(tickOf(tester, key).onChanged, isNull, reason: key);
+      }
+      expect(find.text('Needs Money'), findsNWidgets(2));
+      // A tick changed by hand is Custom; the preset brings it back.
+      await localTap(tester, find.byKey(const ValueKey('start-tasks')));
+      expect(find.text('Custom: your own ticks'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('start-tasks')));
+      expect(find.text('Shared bills, lists and plans'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await opened(tester, runtime);
+      final session = runtime.session!;
+      expect(session.show, {'groups', ...groupsOnlyKeys});
+      expect(sectionsOff(session), {
+        AppDestination.money,
+        AppDestination.debts,
+        AppDestination.life,
+      });
+      final first = (jsonDecode(vault.value!) as Map)['preferences'] as Map;
+      expect((first['show'] as String).split(',').toSet(), {
+        'groups',
+        ...groupsOnlyKeys,
+      });
+    });
+  });
+
+  testWidgets('Life only: no Money or Debts, Life and its tabs on', (
+    tester,
+  ) async {
+    await onDevice(tester, (runtime, _) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await toQuestion(tester);
+      await localTap(
+        tester,
+        find.byKey(const ValueKey('start-preset-lifeOnly')),
+      );
+      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await opened(tester, runtime);
+      final session = runtime.session!;
+      expect(session.show, {'hide:money', 'hide:debts', 'groceries', 'meals'});
+      expect(sectionsOff(session), {
+        AppDestination.money,
+        AppDestination.debts,
+      });
+      expect(lifeShownTabs(lifeHubOf(session)), [
+        'Calendar',
+        'Tasks',
+        'Groceries',
+        'Meals',
+      ]);
+    });
+  });
+
+  testWidgets(
+    'Back from the question keeps the name, the theme and the ticks',
+    (tester) async {
+      await onDevice(tester, (runtime, _) async {
+        await openSetup(tester);
+        await enterName(tester, 'Amihan');
+        await localTap(tester, find.text('Dark'));
+        await toQuestion(tester);
+        await localTap(tester, find.byKey(const ValueKey('start-cards')));
+        await localTap(tester, find.byKey(const ValueKey('setup-back')));
+        expect(find.byType(StartQuestion), findsNothing);
+        expect(find.text('Amihan'), findsOneWidget);
+        expect(runtime.settings.themeMode, ThemeMode.dark);
+        await toQuestion(tester);
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.byKey(const ValueKey('start-cards')),
+              )
+              .value,
+          isTrue,
+        );
+        // The device's Back is the same step back, and asks nothing.
+        await tester.binding.handlePopRoute();
+        await localSettle(tester);
+        expect(find.byType(StartQuestion), findsNothing);
+        expect(find.text('Discard your changes?'), findsNothing);
+        expect(find.byType(ProfileSetupPage), findsOneWidget);
+      });
+    },
+  );
 
   testWidgets('the theme chosen is the profile\'s', (tester) async {
     await onDevice(tester, (runtime, _) async {
       await openSetup(tester);
       await enterName(tester, 'Amihan');
       await localTap(tester, find.text('Dark'));
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
-      await localWait(tester, () => runtime.session != null);
+      await createProfile(tester);
+      await opened(tester, runtime);
       expect(runtime.settings.themeMode, ThemeMode.dark);
     });
   });
@@ -155,7 +332,9 @@ void main() {
   ) async {
     await onDevice(tester, (runtime, _) async {
       await openSetup(tester);
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      // Continue stops here: the question never opens without a name.
+      await localTap(tester, find.byKey(const ValueKey('setup-continue')));
+      expect(find.byType(StartQuestion), findsNothing);
       final field = find.byKey(const ValueKey('setup-name'));
       expect(
         find.descendant(
@@ -181,16 +360,12 @@ void main() {
                 .writeAsString('kept'),
       );
       await enterName(tester, 'Amihan');
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await createProfile(tester);
       final message = find.textContaining('earlier profile’s files');
       expect(message, findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('setup-name')),
-          matching: message,
-        ),
-        findsNothing,
-      );
+      // It says so where Create profile was pressed, on the question.
+      expect(find.byType(StartQuestion), findsOneWidget);
+      expect(find.byKey(const ValueKey('setup-name')), findsNothing);
     });
   });
 
@@ -201,12 +376,14 @@ void main() {
       vault.failAt = 2;
       await openSetup(tester);
       await enterName(tester, 'Amihan');
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await createProfile(tester);
       await localWait(
         tester,
         () => find.text('Try again').evaluate().isNotEmpty,
       );
       expect(runtime.session, isNull);
+      // Back on the name, which is saved; the question isn't asked twice.
+      expect(find.byType(StartQuestion), findsNothing);
       final id = (jsonDecode(vault.value!) as Map)['id'];
       final field = tester.widget<TextField>(
         find.descendant(
@@ -222,6 +399,9 @@ void main() {
       expect(saved['id'], id);
       expect(saved['phase'], 'ready');
       expect(runtime.session!.profile.name, 'Amihan');
+      // What the first try chose went in with the name.
+      expect(runtime.session!.show, {'Planning'});
+      expect(runtime.session!.started, 'open');
       final files = (await tester.runAsync(
         () => runtime.profiles.directory
             .list()
@@ -239,7 +419,7 @@ void main() {
       vault.failAt = 2;
       await openSetup(tester);
       await enterName(tester, 'Amihan');
-      await localTap(tester, find.byKey(const ValueKey('setup-create')));
+      await createProfile(tester);
       await localWait(
         tester,
         () => find.text('Try again').evaluate().isNotEmpty,
@@ -421,7 +601,7 @@ void main() {
       'lib/local/local_profiles.dart',
       'lib/local/local_store.dart',
     ].map((f) => File(f).readAsStringSync()).join();
-    for (final words in setupNameErrors) {
+    for (final words in [...setupNameErrors, setupNameNeeded]) {
       expect(rules, contains(words));
     }
   });

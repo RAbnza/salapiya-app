@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -217,7 +219,22 @@ class _Pane extends StatelessWidget {
             'One focal value per card.',
             const _Cards(),
           ),
+          (
+            'Tabs and swiping',
+            'On Android, swipe the card sideways; the chart keeps its drags.',
+            const _Tabs(),
+          ),
           ('List rows', 'Right side centered on the row.', const _Rows()),
+          (
+            'Image cropper',
+            'Drag, pinch, scroll or the slider; arrow keys, + and −.',
+            const _Cropper(),
+          ),
+          (
+            'Tick rows and quantities',
+            'A 48 tall tick; an exact amount with its unit.',
+            const _Ticks(),
+          ),
           ('Status', 'Icon and words, never color alone.', const _Status()),
           ('Amounts', 'Formatted by the app; display only.', const _Amounts()),
           (
@@ -261,6 +278,156 @@ class _Pane extends StatelessWidget {
 }
 
 String _php(int centavos) => DemoMoney.format(BigInt.from(centavos));
+
+/// `ImageCropper` on a sample drawn here, so the gallery needs no asset.
+class _Cropper extends StatefulWidget {
+  const _Cropper();
+  @override
+  State<_Cropper> createState() => _CropperState();
+}
+
+class _CropperState extends State<_Cropper> {
+  ui.Image? image;
+  Rect? crop;
+
+  @override
+  void initState() {
+    super.initState();
+    final recorder = ui.PictureRecorder();
+    const size = Size(Space.xxxl * 16, Space.xxxl * 12);
+    final canvas = Canvas(recorder);
+    final series = const CraftTheme(dark: false).chartSeries;
+    for (var i = 0; i < series.length; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(
+          size.width / series.length * i,
+          0,
+          size.width / series.length,
+          size.height,
+        ),
+        Paint()..color = series[i],
+      );
+    }
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      size.shortestSide / 4,
+      Paint()..color = series.first.withValues(alpha: .5),
+    );
+    recorder
+        .endRecording()
+        .toImage(size.width.round(), size.height.round())
+        .then((drawn) {
+          if (mounted) {
+            setState(() => image = drawn);
+          } else {
+            drawn.dispose();
+          }
+        });
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final drawn = image;
+    if (drawn == null) return const SizedBox(height: Space.xxxl);
+    return Wrap(
+      spacing: Space.xl,
+      runSpacing: Space.md,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: Space.xxxl * 7,
+          child: ImageCropper(
+            image: drawn,
+            onChanged: (r) => setState(() => crop = r),
+          ),
+        ),
+        Text(
+          crop == null
+              ? 'Kept: whole'
+              : 'Kept: ${crop!.width.round()} × ${crop!.height.round()} at '
+                    '${crop!.left.round()}, ${crop!.top.round()}',
+        ),
+      ],
+    );
+  }
+}
+
+/// `AppTabs` over a `SwipeTabs` body: a swipe does what a tap on the row
+/// does. Spending's chart is in a `NoTabSwipe`, and Activity's period
+/// control scrolls sideways at large text, so both win their own drags.
+class _Tabs extends StatefulWidget {
+  const _Tabs();
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  static const tabs = ['Summary', 'Spending', 'Activity'];
+  static const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const spent = [42000, 18050, 0, 63500, 27025, 91000, 15000];
+  String tab = tabs.first;
+  String period = 'Week';
+
+  void select(String next) => setState(() => tab = next);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AppTabs<String>(
+        tabs: [for (final t in tabs) (t, t)],
+        selected: tab,
+        onSelected: select,
+      ),
+      SizedBox(height: Space.cardGapOf(context)),
+      SwipeTabs<String>(
+        tabs: tabs,
+        selected: tab,
+        onSelected: select,
+        child: SurfaceCard(
+          title: tab,
+          caption: switch (tab) {
+            'Spending' => 'Drag across the bars for each day',
+            'Activity' => 'The period control scrolls at 200% text',
+            _ => 'A fling or a drag past a third changes tab',
+          },
+          child: switch (tab) {
+            'Spending' => OverviewBarChart(
+              values: [for (final v in spent) BigInt.from(v)],
+              label: (i) => days[i],
+              tooltip: (i) => '${days[i]} · ${_php(spent[i])}',
+              semanticsLabel: 'Spending by day',
+            ),
+            'Activity' => Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: MiniSegmented<String>(
+                label: 'Period',
+                options: const [
+                  ('Week', 'This week'),
+                  ('Month', 'This month'),
+                  ('Quarter', 'This quarter'),
+                  ('Year', 'This year'),
+                ],
+                selected: period,
+                onSelected: (v) => setState(() => period = v),
+              ),
+            ),
+            _ => const Text(
+              'Swiping stops at the first and last tab, and the reduced '
+              'motion switch makes it change without sliding.',
+            ),
+          },
+        ),
+      ),
+    ],
+  );
+}
 
 /// Equal-width cards with the grid-owned gap (§4).
 Widget _grid(BuildContext context, List<Widget> children) => LayoutBuilder(
@@ -385,6 +552,42 @@ class _ButtonsState extends State<_Buttons> {
                   tooltip: 'Delete (unavailable)',
                   onPressed: null,
                 ),
+                AppIconButton(
+                  icon: Icons.close,
+                  tooltip: 'Remove',
+                  variant: AppIconButtonVariant.destructive,
+                  onPressed: noop,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.groupGap),
+          // Delete, remove, discard and let go are red wherever they show.
+          _labelled(
+            context,
+            'DESTRUCTIVE',
+            Wrap(
+              spacing: Space.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                CardMenu(
+                  tooltip: 'More actions',
+                  items: [
+                    MenuItemButton(
+                      leadingIcon: const Icon(Icons.edit_outlined),
+                      onPressed: noop,
+                      child: const Text('Edit details'),
+                    ),
+                    const Divider(height: 1),
+                    DeleteMenuItem(label: 'Delete debt', onPressed: noop),
+                  ],
+                ),
+                CardLink(
+                  'Remove',
+                  chevron: false,
+                  destructive: true,
+                  onPressed: noop,
+                ),
               ],
             ),
           ),
@@ -443,7 +646,7 @@ class _FieldsState extends State<_Fields> {
           const SizedBox(height: Space.fieldGap),
           const HelpTextField(
             label: 'Debt name',
-            hintText: 'e.g. Car loan',
+            hintText: 'Example: car loan',
             required: true,
           ),
           const SizedBox(height: Space.fieldGap),
@@ -839,6 +1042,59 @@ class _Rows extends StatelessWidget {
           subtitle: 'Shared expenses',
           trailing: MoneyAmount(_php(40000), kind: MoneyKind.owedToYou),
           onTap: () {},
+        ),
+      ],
+    ),
+  );
+}
+
+class _Ticks extends StatefulWidget {
+  const _Ticks();
+  @override
+  State<_Ticks> createState() => _TicksState();
+}
+
+class _TicksState extends State<_Ticks> {
+  final ticked = <String>{'Eggs'};
+  final amount = TextEditingController(text: '1.5');
+  final unit = TextEditingController(text: 'kg');
+
+  @override
+  void dispose() {
+    amount.dispose();
+    unit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (name, line, price) in [
+          ('Chicken thighs', '1.5 kg', 33000),
+          ('Eggs', '1 dozen', 9500),
+        ])
+          CheckRow(
+            title: name,
+            subtitle: line,
+            checked: ticked.contains(name),
+            trailing: MoneyAmount(_php(price)),
+            onChanged: (on) =>
+                setState(() => on ? ticked.add(name) : ticked.remove(name)),
+            onTap: () {},
+          ),
+        const SizedBox(height: Space.md),
+        CompactForm(
+          child: QuantityField(
+            amount: amount,
+            unit: unit,
+            units: const [
+              ('pc', 'Piece (pc)'),
+              ('kg', 'Kilogram (kg)'),
+              ('L', 'Litre (L)'),
+            ],
+          ),
         ),
       ],
     ),

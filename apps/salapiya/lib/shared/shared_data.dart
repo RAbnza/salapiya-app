@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../local/finance_domain.dart';
 import '../p0/exact_money.dart';
+import '../profile/picture_data.dart' show ProfilePicture;
 import 'shared_domain.dart';
 
 /// Display-only views of a group, for Shared Expenses (§2 Shared Expenses A,
@@ -24,6 +25,21 @@ abstract class SharedWriter {
   });
   Future<void> retry(String id);
   Future<SharedJson> reviewInvitation(String code);
+
+  /// Invite codes (0.8, R18): what a code says about its group, and joining
+  /// with it. Both need a connection; a refusal is a [LocalRuleException].
+  Future<SharedJson> lookUpCode(String code);
+
+  /// Places taken with a code for one person that wait for an admin, with
+  /// the joiner's Google email (16.6 review). Admins only; needs a
+  /// connection.
+  Future<List<SharedJson>> placeClaims(String group);
+  Future<SharedJson> joinWithCode({
+    required String id,
+    required String code,
+    required String display,
+    required String participant,
+  });
   Future<void> draft(String id, String group, SharedJson values);
   Future<SharedJson?> readDraft(String id);
   Future<void> discardDraft(String id);
@@ -66,6 +82,9 @@ class SharedSource {
     this.onConnect,
     this.accountName,
     this.demo = false,
+    this.dismissed = const {},
+    this.pictures = const {},
+    this.groupPictures = const {},
   });
   final String today;
   final List<SharedGroup> groups;
@@ -92,6 +111,19 @@ class SharedSource {
 
   /// Saving here doesn't change the sample.
   final bool demo;
+
+  /// Refused changes dismissed on this device: not listed as needing me.
+  final Set<String> dismissed;
+
+  /// Pictures members share with their groups (0.8), by Google account.
+  final Map<String, ProfilePicture> pictures;
+
+  /// Each group's own picture (review 1), by group; none for its initial.
+  final Map<String, ProfilePicture> groupPictures;
+
+  /// [person]'s shared picture in [g], or null for their initial.
+  ProfilePicture? pictureOf(SharedGroup g, String? person) =>
+      pictures[g.people[person]?['user']];
 
   /// The chosen group, or the one that needs the user most.
   SharedGroup? group(String? id) =>
@@ -197,10 +229,11 @@ List<SharedGroupRow> sharedGroupRows(SharedSource source) {
 String _plural(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : many ?? '${one}s'}';
 
-/// "4 people · 12 bills".
+/// "4 people · 12 expenses" (Simpler groups: a first-time user reads "bills"
+/// as utility bills).
 String groupFacts(SharedGroup g) => detailFacts([
   _plural(g.people.length, 'person', 'people'),
-  _plural(g.bills.length, 'bill'),
+  _plural(g.bills.length, 'expense'),
 ]);
 String detailFacts(Iterable<String> facts) => facts.join(' · ');
 
@@ -236,8 +269,17 @@ class SharedBillRow {
     this.versions = 1,
     this.refunds = 0,
     this.waiting = false,
+    this.parts = const {},
+    this.payers = const {},
   });
   final String id, name, date, paidBy;
+
+  /// Each person's part after refunds, by participant (Simpler groups' master
+  /// table). A person with no part isn't in it.
+  final Map<String, BigInt> parts;
+
+  /// Who paid it, by participant.
+  final Set<String> payers;
 
   /// After refunds, as `SharedGroup.spending` counts it.
   final BigInt total;
@@ -302,6 +344,14 @@ List<SharedBillRow> sharedBillRows(
           left: left?[id] ?? (left == null ? null : BigInt.zero),
           versions: (b['revisions'] as List).length,
           refunds: refunds.length,
+          parts: {
+            for (final p in billSplit(g, id, me))
+              if (p.part != BigInt.zero) p.person: p.part,
+          },
+          payers: {
+            for (final e in object(r['paid']).entries)
+              if (sharedMinor(e.value) > BigInt.zero) e.key,
+          },
         );
       }(),
   ];
@@ -323,6 +373,15 @@ List<SharedBillRow> sharedBillRows(
         total: sharedMinor(values['total']),
         part: me == null ? null : sharedMinor(values['shares'][me] ?? '0'),
         waiting: true,
+        parts: {
+          for (final e in object(values['shares']).entries)
+            if (sharedMinor(e.value) != BigInt.zero)
+              e.key: sharedMinor(e.value),
+        },
+        payers: {
+          for (final e in object(values['paid']).entries)
+            if (sharedMinor(e.value) > BigInt.zero) e.key,
+        },
       ),
     );
   }
@@ -480,6 +539,9 @@ class SharedPaymentRow {
     required this.ahead,
     this.manual = false,
     this.waitingDays,
+    this.behalf,
+    this.recordedBy,
+    this.confirmedBy,
   });
   final String id, sender, recipient, from, to, date;
   final BigInt amount;
@@ -492,8 +554,27 @@ class SharedPaymentRow {
   /// Paid ahead: more than was owed, on no bill.
   final BigInt ahead;
 
-  /// Recorded by the owner; the recipient didn't sign in to confirm it.
+  /// Recorded by an admin; the recipient isn't registered, so they couldn't
+  /// sign in to confirm it.
   final bool manual;
+
+  /// Confirmed for the recipient by someone else.
+  final OnBehalf? behalf;
+
+  /// Who recorded a [manual] confirmation, when it's known.
+  final String? recordedBy;
+
+  /// Who confirmed it, when that isn't simply the recipient: "Confirmed by
+  /// Kuya for Brother 1". Null otherwise.
+  final String? confirmedBy;
+
+  /// Confirmed by someone other than the recipient, and not since by them.
+  /// A manual confirmation is one an admin recorded for someone who isn't
+  /// registered: the server marks nothing else that way.
+  bool get confirmedForThem =>
+      status == PaymentStatus.confirmed &&
+      (confirmedBy != null &&
+          (behalf == null ? manual : !behalf!.confirmedByRecipient));
 
   /// Days since it was logged, while it waits. Informational (§34).
   final int? waitingDays;
@@ -542,12 +623,42 @@ SharedPaymentRow sharedPaymentRow(
   );
   final open =
       status == PaymentStatus.toConfirm || status == PaymentStatus.waiting;
+  final behalf = onBehalfOf(s);
+  final recordedBy = s['manual'] == true
+      ? () {
+          final actor = events.reversed
+              .where((e) => e['state'] == 'confirmed')
+              .firstOrNull?['actor'];
+          return g.people.entries
+              .where((p) => actor != null && p.value['user'] == actor)
+              .firstOrNull
+              ?.key;
+        }()
+      : null;
+  final to = personLabel(g, recipient, me);
+  String inline(String label) => label == 'You' ? 'you' : label;
+  String? confirmedBy() {
+    if (status != PaymentStatus.confirmed) return null;
+    if (behalf != null) {
+      if (behalf.confirmedByRecipient) return 'Confirmed by the recipient';
+      if (behalf.asSender) return 'Confirmed by the sender after 3 days';
+      if (behalf.by == sender) return 'Confirmed by the sender, an admin';
+      return 'Confirmed by ${inline(personLabel(g, behalf.by, me))} for ${inline(to)}';
+    }
+    if (s['manual'] != true || g.people[recipient]?['kind'] == 'registered') {
+      return null;
+    }
+    return recordedBy == null
+        ? 'Confirmed for ${inline(to)}, who can’t sign in'
+        : 'Confirmed by ${inline(personLabel(g, recordedBy, me))} for ${inline(to)}, who can’t sign in';
+  }
+
   return SharedPaymentRow(
     id: id,
     sender: sender,
     recipient: recipient,
     from: personLabel(g, sender, me),
-    to: personLabel(g, recipient, me),
+    to: to,
     date: s['date'] as String,
     amount: sharedMinor(s['amount']),
     status: status,
@@ -561,7 +672,73 @@ SharedPaymentRow sharedPaymentRow(
     waitingDays: !open || logged == null
         ? null
         : DateTime.parse(today).difference(DateTime.parse(logged)).inDays,
+    behalf: behalf,
+    recordedBy: recordedBy,
+    confirmedBy: confirmedBy(),
   );
+}
+
+/// [SharedPaymentRow.confirmedBy] as a fact's value: "Kuya, for Brother 1".
+String? confirmedByFact(SharedPaymentRow p) {
+  final line = p.confirmedBy;
+  if (line == null) return null;
+  const lead = 'Confirmed by ';
+  final rest = line.startsWith(lead)
+      ? line.substring(lead.length)
+      : 'someone, ${line.substring('Confirmed '.length)}';
+  final named = rest.replaceFirst(' for ', ', for ');
+  return '${named[0].toUpperCase()}${named.substring(1)}';
+}
+
+/// One step in a payment's history: "Confirmed by Kuya for Brother 1".
+String paymentEventTitle(SharedGroup g, SharedJson event, String? me) {
+  final forWhom = event['onBehalf'] as String?, by = event['by'] as String?;
+  final state = event['state'] as String?;
+  if (state == 'confirmed' && forWhom != null && by != null) {
+    String inline(String label) => label == 'You' ? 'you' : label;
+    return 'Confirmed by ${inline(personLabel(g, by, me))} for ${inline(personLabel(g, forWhom, me))}';
+  }
+  return switch (state) {
+    'pending' => 'Logged',
+    'confirmed' => 'Confirmed',
+    'disputed' => 'Disputed',
+    'cancelled' => 'Cancelled',
+    'reversed' => 'Confirmation undone',
+    _ => 'Changed',
+  };
+}
+
+/// When a payment was logged, by the server's clock.
+DateTime? reportedAt(SharedJson settlement) {
+  final events = (settlement['events'] as List?) ?? const [];
+  return events.isEmpty
+      ? null
+      : DateTime.tryParse(object(events.first)['at'] as String? ?? '');
+}
+
+/// How long a payment waits before its sender can confirm it for the
+/// recipient (DOMAIN_RULES Shared §30).
+const senderWait = Duration(days: 3);
+
+/// Now, for the three-day check. A debug build can move it forward with
+/// `--dart-define=SALAPIYA_DEBUG_DAYS=3` to try the check; release and
+/// profile builds ignore it. The server still decides with its own clock.
+DateTime sharedNow() => DateTime.now().toUtc().add(
+  Duration(
+    days: kDebugMode ? const int.fromEnvironment('SALAPIYA_DEBUG_DAYS') : 0,
+  ),
+);
+
+/// Payments confirmed for [me] that I haven't confirmed myself yet, newest
+/// confirmation first.
+List<(String id, OnBehalf behalf)> confirmedForMe(SharedGroup g, String? me) {
+  if (me == null) return const [];
+  final rows = [
+    for (final e in g.settlements.entries)
+      if (e.value['recipient'] == me && openOnBehalf(object(e.value)))
+        (e.key, onBehalfOf(object(e.value))!),
+  ];
+  return rows..sort((a, b) => (b.$2.at ?? '').compareTo(a.$2.at ?? ''));
 }
 
 /// Payments newest first.
@@ -577,25 +754,25 @@ List<SharedPaymentRow> sharedPaymentRows(
 }
 
 /// What the Payments list can narrow to.
+/// Payments' filters (four since Simpler groups).
 enum PaymentFilter {
   all('All'),
-  toConfirm('To confirm'),
   waiting('Waiting'),
   confirmed('Confirmed'),
-  disputed('Disputed'),
-  closed('Cancelled or reversed');
+  closed('Disputed or cancelled');
 
   const PaymentFilter(this.label);
   final String label;
 
   bool matches(SharedPaymentRow p) => switch (this) {
     all => true,
-    toConfirm => p.status == PaymentStatus.toConfirm,
-    waiting => p.status == PaymentStatus.waiting,
+    waiting =>
+      p.status == PaymentStatus.toConfirm || p.status == PaymentStatus.waiting,
     confirmed => p.status == PaymentStatus.confirmed,
-    disputed => p.status == PaymentStatus.disputed,
     closed =>
-      p.status == PaymentStatus.cancelled || p.status == PaymentStatus.reversed,
+      p.status == PaymentStatus.disputed ||
+          p.status == PaymentStatus.cancelled ||
+          p.status == PaymentStatus.reversed,
   };
 }
 
@@ -670,29 +847,86 @@ class PaymentChoices {
     this.cancel = false,
     this.undo = false,
     this.manual = false,
+    this.confirmFor = false,
+    this.confirmForFrom,
+    this.confirmMyself = false,
+    this.notRight = false,
   });
   final bool confirm, dispute, cancel, undo;
 
   /// The recipient isn't registered, so this needs their limitation agreed.
   final bool manual;
-  bool get any => confirm || dispute || cancel || undo;
+
+  /// Confirm it for the recipient: an admin any time, the sender once it has
+  /// waited three days.
+  final bool confirmFor;
+
+  /// When the sender's three days are up, while they aren't yet.
+  final DateTime? confirmForFrom;
+
+  /// The recipient's answers to a payment someone confirmed for them.
+  final bool confirmMyself, notRight;
+  bool get any =>
+      confirm ||
+      dispute ||
+      cancel ||
+      undo ||
+      confirmFor ||
+      confirmMyself ||
+      notRight;
 }
 
-PaymentChoices paymentChoices(SharedGroup g, String id, String? me) {
+/// Logged by the one who got it for a registered member (16.5 review):
+/// confirmed at once, and its sender may dispute it.
+bool loggedByRecipient(Map<String, dynamic> s) {
+  final events = (s['events'] as List?) ?? const [];
+  return events.isNotEmpty &&
+      events.first is Map &&
+      (events.first as Map)['loggedBy'] == 'recipient';
+}
+
+/// [now] is for tests; the app uses [sharedNow].
+PaymentChoices paymentChoices(
+  SharedGroup g,
+  String id,
+  String? me, {
+  DateTime? now,
+}) {
   final s = object(g.settlements[id]);
-  final state = s['state'], recipient = s['recipient'];
+  final state = s['state'], recipient = s['recipient'], sender = s['sender'];
   final registered = g.people[recipient]?['kind'] == 'registered';
-  final owner = me != null && g.data['owner'] == me && g.active(me);
-  final answers = me != null && (recipient == me || (owner && !registered));
+  final active = me != null && g.active(me);
+  final admin = active && g.administers(me);
+  final answers = me != null && (recipient == me || (admin && !registered));
+  final followUp =
+      me != null && recipient == me && registered && openOnBehalf(s);
+  final forSomeone =
+      active && state == 'pending' && recipient != me && registered;
+  final reported = reportedAt(s);
+  final ready =
+      reported != null && !reported.add(senderWait).isAfter(now ?? sharedNow());
   return PaymentChoices(
     confirm: answers && state == 'pending',
-    dispute: answers && state == 'pending',
-    undo: answers && state == 'confirmed',
+    // A payment its recipient logged for me (16.5 review): mine to dispute.
+    dispute:
+        (answers && state == 'pending') ||
+        (me != null &&
+            sender == me &&
+            loggedByRecipient(s) &&
+            (state == 'pending' || state == 'confirmed')),
+    // "That's not right" answers one confirmed for them instead.
+    undo: answers && state == 'confirmed' && !followUp,
     cancel:
         me != null &&
-        s['sender'] == me &&
+        sender == me &&
         (state == 'pending' || state == 'disputed'),
     manual: !registered,
+    confirmFor: forSomeone && (admin || (sender == me && ready)),
+    confirmForFrom: forSomeone && !admin && sender == me && !ready
+        ? reported?.add(senderWait)
+        : null,
+    confirmMyself: followUp,
+    notRight: followUp,
   );
 }
 
@@ -765,10 +999,17 @@ String intentTitle(SharedJson command, SharedGroup? g) {
     'invite' => 'An invitation',
     'revoke' => 'Revoke an invitation',
     'accept' => 'Join a group',
+    'code' => 'An invite code',
+    'codeoff' => 'Turn off an invite code',
+    'claimok' => 'Say who took a place',
+    'unclaim' => 'Undo a taken place',
     'leave' => 'Leave the group',
     'remove' => 'Remove a person',
-    'transfer' => 'Change the owner',
+    'transfer' => 'Change the main admin',
     'archive' => 'Archive the group',
+    'role' => 'Change an admin',
+    'rename' =>
+      'Rename ${values['participant'] == null ? 'the group' : g?.personName(values['participant'] as String) ?? 'someone'}',
     _ => 'A group change',
   };
 }
@@ -799,8 +1040,19 @@ enum SharedTaskScope { bills, payments, people, group }
 
 SharedTaskScope _scopeOf(Object? op) => switch (op) {
   'report' || 'resolve' => SharedTaskScope.payments,
-  'manual' || 'invite' || 'revoke' || 'remove' => SharedTaskScope.people,
-  'leave' || 'transfer' || 'archive' => SharedTaskScope.group,
+  'manual' ||
+  'invite' ||
+  'revoke' ||
+  'code' ||
+  'codeoff' ||
+  'claimok' ||
+  'unclaim' ||
+  'remove' => SharedTaskScope.people,
+  'leave' ||
+  'transfer' ||
+  'archive' ||
+  'role' ||
+  'rename' => SharedTaskScope.group,
   _ => SharedTaskScope.bills,
 };
 
@@ -818,6 +1070,7 @@ List<SharedTask> sharedTasks(
     if (intent['group_id'] != g.id) continue;
     final state = intent['state'];
     if (state == 'reconciled') continue;
+    if (state == 'review' && source.dismissed.contains(intent['id'])) continue;
     final command = object(jsonDecode(intent['payload'] as String));
     if (_scopeOf(command['op']) != scope) continue;
     tasks.add(
@@ -934,9 +1187,38 @@ const sharedReasons = {
   'Invitation unavailable, changed, expired or wrong verified recipient': 'This invitation isn’t available. It may have expired or been meant for another account.',
   'Invitation unavailable': 'This invitation isn’t available. It may have expired or been meant for another account.',
   'Already an active member': 'You’re already in this group.',
-  'Owner required': 'Only the group’s owner can do this.',
+  // Invite codes (0.8, R18).
+  'Invite code unavailable': 'This code isn’t working. It may have ended or been turned off. Ask for a new one.',
+  'Too many tries':
+      'Too many codes that didn’t work. Wait an hour, then try again.',
+  'Five codes are open; turn one off first':
+      'This group has five codes open. Turn one off first.',
+  'Agree to what joining shares first':
+      'Join only if you’re happy to see the group’s records.',
+  'Invalid invite code': 'That code wasn’t made right. Make a new one.',
+  'Taken place unavailable':
+      'Someone already answered this, here or on another device.',
+  'This can no longer be undone': 'The 7 days are over, or they’ve left or changed role since. Remove them from the group instead.',
+  'Owner required': 'Only the group’s main admin can do this.',
   'Owner required; participant limit 100':
-      'Only the owner can add people, and a group holds up to 100.',
+      'Only an admin can add people, and a group holds up to 100.',
+  'Admin required': 'Only the group’s admins can do this.',
+  'Admin required; participant limit 100':
+      'Only an admin can add people, and a group holds up to 100.',
+  'Main admin required': 'Only the group’s main admin can do this.',
+  'Choose an active registered member':
+      'Choose someone with an account who’s still in the group.',
+  'Role unchanged': 'They already have that role.',
+  'Name unchanged': 'That’s already the name.',
+  "Rename someone who isn't registered":
+      'Only people who aren’t registered are renamed here.',
+  'Recipient confirms directly':
+      'This payment is to you, so confirm it yourself.',
+  'Unregistered recipient uses manual confirmation':
+      'They aren’t registered, so an admin confirms it with Confirm.',
+  'Admin, or the sender after three days pending, required': 'Only an admin can confirm this for them, or the sender once it has waited 3 days.',
+  'Acknowledge the recipient has not confirmed':
+      'Tick that they haven’t confirmed it themselves.',
   'Participant limit 100': 'This group is full. It holds up to 100 people.',
   'Participant already exists': 'This person is already in the group.',
   'Invalid invitation': 'Check the email address and try again.',
@@ -944,10 +1226,8 @@ const sharedReasons = {
       'This person already has an account here.',
   'Identity claim requires review':
       'This invitation is for someone else in the group.',
-  'Transfer to an active registered member':
-      'The new owner must be a registered member who’s still in the group.',
-  'Transfer ownership before exit; current authority required':
-      'The owner can’t leave or be removed. Make someone else the owner first.',
+  'Transfer to an active registered member': 'The new main admin must be a registered member who’s still in the group.',
+  'Transfer ownership before exit; current authority required': 'The main admin can’t leave or be removed. Make someone else the main admin first.',
   'Outside retained entitlement':
       'This payment is on records you no longer have.',
   'Settlement unavailable': 'This payment isn’t here any more.',

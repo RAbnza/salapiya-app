@@ -170,6 +170,8 @@ Main domain references: [Shared Expenses implementation](archive/web/SHARED_EXPE
 - Amounts are exact integers in minor units, and nothing loses precision at a boundary. No floating-point money maths and no lossy JSON numbers. Aggregate ranges and SQLite/driver conversion have to be proven, not assumed.
 - An opening cutoff runs through the end of its accounting date, so later activity and historical imports must never count the starting balance twice.
 - Budgets compare against actual recognized category spending; a recurring expectation doesn't use up a budget just by being scheduled.
+- **A budget can repeat (0.8).** Add a budget has a Repeats field: every month on a day (the last day when the month is shorter), twice a month on two days (the 15th and the last day by default, for payday), every week from a weekday, or every few days. It's one budget whose periods are worked out, so nothing is created each month. Each period is compared with its own limit over its own dates, and nothing rolls over; the page shows the current period, then every past period with its limit, what was spent and what was left or over. An edit asks whether it starts with this period or the next, so earlier periods keep the limit they had. One period can have its own limit, a budget can be stopped after the period it's in, and a one-off budget can be made to repeat from the day after it ends. A one-off budget for the same category inside a repeating one is refused, with a message that names it. The rules are in [DOMAIN_RULES V2-C](DOMAIN_RULES.md#repeating-budgets-08-rule-r2).
+- **Names and other details can be edited (0.8).** Every record's ⋯ menu starts with Edit, or with Edit details where a full edit isn't possible. Edit details changes a debt's name, lender, type and notes, a card's name, issuer and notes, an account's name, bank and notes, and a category's name, without touching anything underneath: amounts, dates, schedules, payments and history stay as they are, and a debt with payments can be renamed. The new name shows everywhere, and Edit history lists each change with what it was before. Names of cards, accounts and categories stay unique, and a name stays with the record that first had it. The rules are in [DOMAIN_RULES, Details changes](DOMAIN_RULES.md#details-changes).
 - Savings reservations can't include credit limits, cash dated in the future, an expected salary, debt balances or forecast values. If goals are underfunded, that stays visible; the app doesn't pick one goal to win.
 - Forecasts stay read-only. Their automatic sources don't grow to include every debt installment just because Debts is now prominent; the assumptions and source coverage still have to be explicit.
 - Civil dates stay dates. Timed events keep their UTC instant and IANA timezone. DST ambiguity, month-end recurrence rules, exclusive period ends and backdated corrections all need explicit tests.
@@ -178,15 +180,18 @@ Main domain references: [Shared Expenses implementation](archive/web/SHARED_EXPE
 
 ### 5. Navigation and platform experience
 
-The main destinations are **Overview, Money, Debts, Shared Expenses, and Life**. Settings, backup and sync status, and help are reachable without becoming competing destinations.
+The main destinations are **Overview, Money, Debts, Groups, Life and History** on Windows, and **Money, Debts, Groups, Life and History** on Android, where the app opens on Money (0.8, rule R11). Groups was called Shared Expenses until 0.8. Settings, backup and sync status, and help are reachable without becoming competing destinations.
+
+Android lost the Overview in 0.8 because on a phone it was a long copy of each section's first tab. What it answered moved to Money's first screen: Getting started on a new profile, a You owe line that opens Debts, and a Needs you line that opens the bell's list. Back from any section lands on Money, then leaves the app.
 
 | Destination | Content and priority |
 | --- | --- |
-| Overview | Upcoming debt and card commitments, recent money activity, group confirmations and things to review, tasks and events, and how fresh the data is. Exact financial summaries link to their sources. |
+| Overview (Windows) | Upcoming debt and card commitments, recent activity from every part, group confirmations and things to review, tasks and events, and how fresh the data is. Exact financial summaries link to their sources. |
 | Money | Accounts, transactions, cards, statements and installments, recurring obligations, budgets, savings, forecasts and reports. |
 | Debts | Its own prominent place in the navigation, leading into the existing finance domain: borrowing, imported debts, balances, schedules, payments and settlement. There's no second debt ledger. |
-| Shared Expenses | Groups, people, bills, payments, explanations and review of private effects. Group scope and private scope look visibly different. |
+| Groups | Groups, people, bills, payments, explanations and review of private effects, and since 0.8 a group's own tools: lists, tasks, plans, notes, and polls and questions. Group scope and private scope look visibly different. |
 | Life | Calendar and Agenda, Personal Tasks, Career essentials, Learning and Books. The name is for navigation; it isn't a generic data model that replaces the others. |
+| History | What I did across the app, by day: money and debt records with their corrections and reversals, Life's saves, and what happened in my groups. Each row has its part (Money, Debts, Groups, Life), chips filter to one, a search field looks through the words, and By part shows a block per part. It's display-only: it reads the records that are already there and has no table, command or sync of its own. Search from the magnifier and Ctrl+K finds these records as well as places. Edit history stays on each record's page, and a group keeps its own History tab. |
 
 #### 5.1 Windows
 
@@ -269,12 +274,36 @@ Group owners manage membership, not infrastructure. The service keeps working wh
 | Correct someone else's bill | Never quietly allowed. Ask for a correction or dispute it; any exceptional admin handling needs its own attributed workflow, designed separately |
 | Report own settlement | An active payer, with valid recipient and source references |
 | Confirm/dispute receipt | The registered recipient; never assumed because a sync succeeded |
-| Manual recipient confirmation | The owner, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
-| Invite/remove members, manage group, transfer ownership | The owner, online, with current permission and a reviewed action |
+| Confirm for the recipient (0.8) | An admin any time, their own payments included; the sender once it has been pending three days by server time. A note and a tick each time; recorded and shown as that person's confirmation for the recipient, who can confirm it themselves or dispute it |
+| Manual recipient confirmation | The main admin or an admin, clearly marked as manual and unverified; the historical evidence stays after the person later claims their identity |
+| Invite, revoke, add or rename people who aren't registered, rename the group | The main admin or an admin, online, with current permission |
+| Make an invite code or turn one off (0.8, R18) | The main admin or an admin, online; at most 5 open codes a group |
+| Join with an invite code or link (0.8, R18) | Anyone signed in, online, after seeing the group's name and saying yes; joins at once as a member |
+| Remove members, archive, make or remove admins, hand over the main admin role | The main admin, online, with current permission and a reviewed action |
+| Turn the group's tools on or off (0.8) | The main admin or an admin, online; a tool that holds something stays on |
+| Add and edit list items, tasks and notes; add a list or a repeating bill; tick (0.8) | Active members, people who aren't registered only named in them; the one who added it or an admin deletes it or edits a list |
+| Add or change a plan, its lines and planned shares (0.8) | The main admin or an admin |
+| Choose who keeps a plan's money, and leave shares not decided yet (0.8, R13) | The main admin or an admin, as the rest of a plan |
+| Log my own contribution to a plan (0.8, R16) | A keeper of that plan; only they change it, and an admin may delete it |
+| Spend from a plan (0.8, review 4) | Active members, as Add shared expense |
+| Log a contribution to a plan's keepers (0.8, R13) | Whoever may log that payment between members; since 16.5's review also the keeper who got it, or an admin, for a registered member (counted at once when its recipient logs it; the member may dispute it) |
+| Add or change a plan's payment accounts and loan, its budgets, and how an item is paid (0.8, R17) | The main admin or an admin |
+| Merge a plan's payment accounts of one holder and type (0.8, R20) | The main admin or an admin |
+| Set a share's months (0.8, R17; "pledge" until 16.5's review) | The person it belongs to, or the main admin or an admin for anyone |
+| Tick an account's or loan's month Paid (0.8, R17) | The main admin or an admin, a keeper of the plan, or the account's holder |
+| Start a poll or ask a question; vote; reply (0.8, R12) | Active registered members; a vote and a reply are their author's own |
+| Edit, close, reopen or delete a poll or question, and change a poll's options (0.8, R12) | The one who started it, or the main admin or an admin |
+| Tag a bill to a plan, or a payment as a contribution (0.8) | Whoever may add the bill or log the payment; the tag must be one of this group's open plans |
 | Mutate another person's private ledger | No group role ever allows it |
 | Delete published financial facts | Use the allowed versioned corrections and reversals; removing something through the lifecycle is reviewed separately |
 
 The service checks bills submitted offline automatically; there's no new owner approval queue for every ordinary bill.
+
+Since 0.8 (rule R9) a group can also be a shared space: Lists, Tasks, a Plan and Notes are tools it turns on, and bills can repeat. They're the lists kind in the group's scope, so nothing in them is money: a plan is planned shares and the group's own records, a contribution is an ordinary payment between members tagged to the plan, and balances need no new rule. DOMAIN_RULES Shared §3 and §46 and Lists §4 have the rules.
+
+Since 0.8 (rule R17) a plan can also be paid over time. It names the accounts its purchases go on (a member's card, buy-now-pay-later or installment account) and a loan the group took, each with its holder; each item on its lists can be paid on one of them, with its months, first payment and monthly amount as the provider's app shows it. Each person's pledge has a month table that their logged contributions fill, oldest month first, and each account's month gets a Paid tick, which can also add it as spent from the plan. A Monthly report on the plan's page adds it all up the way my family's renovation sheet does: spending by how it's paid, money in, each member's part, the remaining balance each month and a running balance, with "Keeper covering" under a month below zero. Items have a store, a phase, options with one chosen, and who they're for; budgets are per account and per person. It's all planning on the plan: balances don't change, and nothing counts twice. Since 16.7 (rule R20) an account is set up once with the months it offers ("SPayLater", not "SPayLater 3 months" and "SPayLater 12 months"), and each item picks its own months; accounts made per term keep working, and an admin can merge them without changing the plan's figures.
+
+Since 0.8 (rule R3) the owner is called the main admin on screen, and can make other registered members admins. The full table of who does what is DOMAIN_RULES Shared Expenses §50; confirming for someone is §30.
 
 #### 9.3 Invitations and manual participants
 
@@ -282,7 +311,13 @@ Invitation tokens stay short-lived, single-use and revocable, stored only as has
 
 Links have to work through the installed app's callback, or through a clear manual invite-code path, including when the app wasn't installed at the first click. Deep-link routing is part of platform acceptance. No automatic invitation email service is needed; copying or sharing securely is enough at first.
 
-Manual participants stay. Claiming one takes a nomination the owner approves explicitly, plus the recipient signing in and accepting or reviewing it. Never match by name automatically. Old manual-confirmation labels stay after a real person claims that participant.
+Since 0.8 (R18, built and approved 29 November 2026) the usual way in is an invite code and its link. An admin taps Invite someone and gets a 7-character code (letters and numbers, no look-alikes) and a link, `https://rabnza.github.io/salapiya-app/join/#‹code›`. The link's page opens Salapiya if it's installed (Windows and Android both registered for it) and otherwise shows the code to type and where to get the app. Anyone signed in with the code joins at once, as a member: they see the group's name, how many are in it, who made the code and what joining shares, then Join group. A code lasts 7 days unless an admin turns it off; only its hash is stored; 10 wrong codes an hour per account are refused. Admins see who joined with which code in History and remove anyone, as before. DOMAIN_RULES Shared §5 has the rules.
+
+Email invitations stay beside codes: one Google account per invitation.
+
+A code can also be made for one person who isn't registered (my review; R18, approved 29 November 2026): from their page, Invite them with a code. It works once; whoever joins with it takes that place at once, and admins see their Google email in Manage Group and the bell, with That's them and Undo for 7 days. This changes the line below that an invitation URL never claims an existing participant: a code for one person does, with the admin's nomination when it's made and the admin's check afterwards in place of the email match.
+
+Manual participants stay. Claiming one takes a nomination an admin approves explicitly, plus the recipient signing in and accepting or reviewing it. Never match by name automatically. Old manual-confirmation labels stay after a real person claims that participant.
 
 #### 9.4 Settlements, corrections, refunds and private effects
 
@@ -298,6 +333,10 @@ The existing difference between what you're entitled to historically and access 
 
 Removal stops new authorized group writes once the service processes it. Data already cached or downloaded can't be reliably recalled. Removing a member doesn't cancel their debt. Deleting an account pseudonymizes or detaches the identity as appropriate, while keeping the legitimate shared financial evidence under the declared policy.
 
+Since 0.8 (rule R9) a former member also loses the group's lists, tasks, notes, plans and repeating bills at once: they're not money, so nothing of them is kept for history. Their bills and payments stay as above, plan tags included.
+
+An admin who leaves or is removed loses the role and comes back as a member. The main admin still hands over before leaving, to an admin or a member, and becomes a member. If the main admin's account is deleted, the owner-loss policy applies as before: the group is archived, and admins keep their admin rights but none of the main admin's. Payments someone confirmed for a recipient keep that label after anyone leaves.
+
 Ownership can be transferred explicitly. A lost device on its own is solved by recovering the identity. If the owner is gone for good, owner-only administration freezes and the documented recovery or archive policy applies; members don't get to take over on their own say-so. If a deletion would leave a group without an owner, it ends in either a transfer or an archive, with access to entitled history kept. The exact admin recovery policy is an operational gate.
 ### 12. Files, imports, exports and backup/recovery
 
@@ -308,6 +347,8 @@ Private supporting files linked to their source stay. Being in a group doesn't m
 Check the real size, type and checksum; authorize both upload and download; use opaque private object keys and bounded, resumable transfers; and keep the pending, available, rejected and deleting states. Decide the native preview and scanning approach deliberately. Don't quietly drop the existing upload safety controls, and never show an unscanned file as verified safe. Documents never execute anything. Prefer the platform's own viewers or sandboxed rendering of supported formats. A real scanner and storage path has to be validated before files are used in the shared cloud; local test adapters don't count as evidence.
 
 Track local-only, uploading, available in the cloud, downloaded and failed. Cloud uploads survive restarting the app, and a failed file doesn't hold up unrelated transactions. Cloud-backed attachments can be downloaded when needed or marked to keep offline. The local bytes stay recoverable until the transfer's outcome is known. Deleting on purpose, and cleaning up orphans, must never remove another source's evidence.
+
+**Group attachments (0.8, rule R14, 25 November 2026).** My deliberate exception for groups: pictures and PDFs on group notes, polls, poll options, questions and replies go to the shared cloud without a scanner. What I kept: a 5 MB limit per file and a count per thing; pictures drawn again on the device as a PNG of at most 1280 px, so only pixels leave it; a PDF checked by its first bytes, never opened inside the app, only saved as a copy, and labelled "Not scanned. Open it only if you trust who sent it."; a private bucket only the group's members can read; adding needs a connection. What I dropped: waiting for a validated scanner before these files reach the shared cloud. Private Money files are unchanged.
 
 #### 12.2 CSV and portable exports
 
@@ -357,7 +398,7 @@ These don't stop this document from recording the product direction, but none of
 
 **Known limits left by the native UI redesign (2026-11-02).** Each needs logic, a rule, a migration or server work outside the UI, so each stays deferred until I take it on as its own piece of work. The screens already say so where it matters.
 
-- **Native Google account sheet on Android.** Sign-in opens the browser. The system account sheet needs a sign-in package, an Android OAuth client for each signing key, `signInWithIdToken`, and a retest of account deletion, whose server check expects a recent `oauth` sign-in.
+- **Native Google account sheet on Android.** Built in 0.8 (15 November 2026): Google's account list opens over the app through Credential Manager and `signInWithIdToken`, with the browser as the fallback ([ARCHITECTURE §11](ARCHITECTURE.md#11-security-privacy-and-lifecycle)). It needs an Android OAuth client for each signing key. Account deletion's server check expects a recent `oauth` sign-in, which this gives; I still retest it on a phone.
 - **Restore on a device that can't open its profile.** The rules refuse a restore unless the device holds no profile, so a missing or damaged profile can't be restored on that install. Offering it where the key can't be read could overwrite the only key.
 - **A preserved profile can't be reached.** Nothing reopens it, and its own backup can't restore on that install while its file is there.
 - **Leftover `.staging` files.** An interrupted restore or a same-profile refusal leaves one behind with its key gone. Nothing cleans them up.
@@ -521,6 +562,8 @@ Credit cards and shared expenses extend this purchase entry instead of creating 
 A purchase can also be marked as shared with a group. The same real purchase shouldn't need entering once as a private expense and again as a shared one. The shared workflow records what the payers put in and each participant's share, while the private side records only the financial effects the current user has authorized for themselves. Eventually a purchase can be both paid by card and shared, without doubling the spending or the liability.
 
 Advanced funding and sharing details stay tucked away until needed. An ordinary expense stays simple when there's no card, installment or sharing involved.
+
+**Credit & Installments** (0.8, rule R20). Money's Cards tab became Credit & Installments (Credit in a phone's tab pills) and holds credit cards and pay-later accounts. A pay-later account (SPayLater, Lazada PayLater, TikTok PayLater, GGives, Home Credit, Atome, BillEase, or any provider I type) is set up once with its limit, the months it offers and the day its bills are due. When I log a purchase on a card or a pay-later account I pick its months and type the monthly payment as the provider's app shows it; the purchase is spending once, on the day, and the interest and fees (months × monthly less the price) are their own charge that day. Pay ‹month› logs one payment from an account I pick for that month's total, which I can change. A monthly report shows what I pay each month for everything: each account with a row per term and its items, and Debts' scheduled payments as their own rows, on Windows as a table and on a phone a month at a time with Wide view. SPayLater purchases I logged as debts before stay in Debts.
 
 #### 6.4 Transfers and fees
 
@@ -948,6 +991,17 @@ People can skip optional steps, save their progress and come back later. Career-
 - A Help/Guide area has short task-based instructions and a tour you can replay.
 - An optional demo workspace uses separate sample data, clearly labelled, with a safe reset that only touches demo records.
 - Destructive or consequential actions explain what they'll do before you submit, especially settlements and financial corrections.
+
+#### What 0.8 builds of this
+
+First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboarding and Overview dashboard sections have the detail.
+
+- **The starting goal** (step 1) is a question after the name: "What do you want to keep track of?" Everyday spending is always on; Debts and loans, Credit cards, Bills shared with others, and Tasks and calendar are ticks. It decides which tabs show to begin with. Career isn't one of the ticks yet, so there's no career-only start.
+- **The first account, the first transaction and an existing debt** (steps 3 to 5) are Getting started's three steps, on the Overview until they're done, skipped or dismissed. Help's "Where do I start?" brings it back.
+- **Logging before there's an account** opens Add account first and then carries on to the form.
+- **Turning modules on later** is Settings › General › What to show. A tab shows when it's on or has something in it, so nothing with records is hidden.
+- **Empty states** show the next useful thing: a new profile sees one card with one action, not tiles of ₱0.00.
+- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the replayable tour.
 
 #### Suggested routine
 

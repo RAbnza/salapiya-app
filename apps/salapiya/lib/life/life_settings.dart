@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'groceries_source.dart' show groceriesShown;
+import 'meals_source.dart' show mealsShown;
+import '../shared/group_tools.dart' show groupTasksShown;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart';
@@ -8,8 +11,8 @@ import 'life_data.dart';
 import 'life_forms.dart' show timezoneOptions;
 import 'life_hub.dart';
 
-/// What shows in Life on this device. Nothing here deletes a record or stops
-/// a reminder.
+/// What shows on Life's Calendar on this device, and its timezone. Nothing
+/// here deletes a record or stops a reminder.
 class LifeSettings extends StatefulWidget {
   const LifeSettings({super.key, required this.session});
   final PrototypeSession session;
@@ -38,27 +41,7 @@ class _LifeSettingsState extends State<LifeSettings> {
       listenable: Listenable.merge([session, hub]),
       builder: (context, _) {
         final view = hub.view;
-        final tabs = view['tabs'] as Map, calendar = view['calendar'] as Map;
-        final show = OverviewCard(
-          key: const ValueKey('life-settings-tabs'),
-          title: 'Show in Life',
-          caption: 'Hiding a tab keeps everything in it',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final tab in const ['Tasks', 'Learning', 'Books', 'Career'])
-                SwitchRow(
-                  label: tab,
-                  switchKey: ValueKey('life-setting-$tab'),
-                  value: tabs[tab] != false,
-                  onChanged: (v) => save(hub, {
-                    ...view,
-                    'tabs': {...tabs, tab: v},
-                  }),
-                ),
-            ],
-          ),
-        );
+        final calendar = view['calendar'] as Map;
         final onCalendar = OverviewCard(
           key: const ValueKey('life-settings-calendar'),
           title: 'Show on Calendar',
@@ -74,6 +57,43 @@ class _LifeSettingsState extends State<LifeSettings> {
                   onChanged: (v) => save(hub, {
                     ...view,
                     'calendar': {...calendar, module: v},
+                  }),
+                ),
+              // Kept apart from `life:view`, which 0.7 can't take a new key
+              // in; only while Groceries shows.
+              if (groceriesShown(session))
+                SwitchRow(
+                  label: 'Groceries',
+                  switchKey: const ValueKey('life-setting-calendar-Groceries'),
+                  value: !session.calendarOff.contains('groceries'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'groceries'),
+                    if (!v) 'groceries',
+                  }),
+                ),
+              // Meals' cook days and planned meals: the same, in
+              // `calendarOff`, only while Meals shows.
+              if (mealsShown(session))
+                SwitchRow(
+                  label: 'Meals',
+                  switchKey: const ValueKey('life-setting-calendar-Meals'),
+                  value: !session.calendarOff.contains('meals'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'meals'),
+                    if (!v) 'meals',
+                  }),
+                ),
+              // My group tasks (0.8): the same, while I have any.
+              if (groupTasksShown(session))
+                SwitchRow(
+                  label: 'Group tasks',
+                  switchKey: const ValueKey(
+                    'life-setting-calendar-Group tasks',
+                  ),
+                  value: !session.calendarOff.contains('groupTasks'),
+                  onChanged: (v) => session.setCalendarOff({
+                    ...session.calendarOff.where((m) => m != 'groupTasks'),
+                    if (!v) 'groupTasks',
                   }),
                 ),
             ],
@@ -105,14 +125,12 @@ class _LifeSettingsState extends State<LifeSettings> {
                 SizedBox(height: Space.cardGapOf(context)),
               ],
               DashboardGrid(
+                // Which tabs Life shows is in Settings › General › What to
+                // show, with Money's.
                 cards: isDesktop(context)
-                    ? [
-                        // Together, so nothing empty sits beside the longer list.
-                        (SideStack(top: show, rest: zone), 6, 12),
-                        (onCalendar, 6, 12),
-                      ]
+                    ? [(onCalendar, 6, 12), (zone, 6, 12)]
                     : null,
-                stacked: [show, onCalendar, zone],
+                stacked: [onCalendar, zone],
               ),
             ],
           ),

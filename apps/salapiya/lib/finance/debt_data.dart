@@ -1,5 +1,6 @@
 import '../app/overview_data.dart';
 import '../local/finance_domain.dart';
+import 'credit_data.dart' show CreditAccount;
 import '../p0/exact_money.dart';
 
 /// Display-only derivations for Debts (DESIGN_SYSTEM §8, Chat 7). They group,
@@ -11,8 +12,7 @@ import '../p0/exact_money.dart';
 enum DebtsTab {
   summary('Summary'),
   schedule('Schedule'),
-  payments('Payments'),
-  history('History');
+  payments('Payments');
 
   const DebtsTab(this.label);
   final String label;
@@ -399,8 +399,11 @@ class DebtActions {
     required this.breakDown,
     required this.lenderCharge,
     required this.earlyPayoff,
+    required this.editDetails,
     required this.openDebt,
     required this.openRecord,
+    this.openCredit,
+    this.payCredit,
   });
   final void Function(DebtProgress? debt, OpenPayment? payment) logPayment;
   final void Function() addDebt, newLoan;
@@ -408,6 +411,8 @@ class DebtActions {
       updateAmounts,
       lenderCharge,
       earlyPayoff,
+      // Name, lender, type and notes: the labels (rule R5).
+      editDetails,
       openDebt;
 
   /// Opens the breakdown form, on one payment when [paymentId] is given.
@@ -415,6 +420,12 @@ class DebtActions {
 
   /// Opens one record by its revision id.
   final void Function(String id) openRecord;
+
+  /// Credit & Installments in Debts (16.7 review): opens a card's or
+  /// pay-later account's page, and logs its month's payment there, the same
+  /// form Credit opens, so either side shows it.
+  final void Function(String account)? openCredit;
+  final void Function(CreditAccount account)? payCredit;
 }
 
 /// Everything the Debts screens read. A real profile fills it from its

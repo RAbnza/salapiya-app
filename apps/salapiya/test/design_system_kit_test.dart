@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart';
@@ -45,6 +46,531 @@ bool infoFocused() =>
     FocusManager.instance.primaryFocus?.debugLabel == 'InfoControl';
 
 void main() {
+  group('SwipeTabs', () {
+    const tabs = ['One', 'Two', 'Three'];
+    const bodyKey = ValueKey('swipe-body');
+    Finder body() => find.byKey(bodyKey);
+
+    Future<ValueNotifier<String>> pumpSwipe(
+      WidgetTester tester, {
+      TargetPlatform platform = TargetPlatform.android,
+      bool reduced = false,
+      Widget Function(String tab)? content,
+    }) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        harness(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => SwipeTabs<String>(
+                  tabs: tabs,
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                  child: SizedBox(
+                    key: bodyKey,
+                    height: Space.xxxl * 4,
+                    child: content?.call(tab) ?? Text(tab),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          platform: platform,
+        ),
+      );
+      return selected;
+    }
+
+    Future<void> fling(WidgetTester tester, Finder at, double dx) async {
+      await tester.fling(at, Offset(dx, 0), SwipeTabs.flingVelocity * 2);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a fling moves one tab either way and stops at the ends', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body());
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Two');
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Three');
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Three');
+      // Back where it was after giving a little at the end.
+      expect(tester.getTopLeft(body()), home);
+      for (final expected in ['Two', 'One', 'One']) {
+        await fling(tester, body(), Space.xxxl * 2);
+        expect(selected.value, expected);
+      }
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('a slow drag counts only past a third of the width', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body());
+      final third = tester.getSize(body()).width / 3;
+      await tester.timedDrag(
+        body(),
+        Offset(-third + Space.lg, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(selected.value, 'One');
+      expect(tester.getTopLeft(body()), home);
+      await tester.timedDrag(
+        body(),
+        Offset(-third - Space.xxl, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Two');
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('the content follows the finger and gives little at an end', (
+      tester,
+    ) async {
+      await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      final gesture = await tester.startGesture(tester.getCenter(body()));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(-Space.md, 0));
+        await tester.pump();
+      }
+      expect(tester.getTopLeft(body()).dx, lessThan(home - Space.xxxl));
+      for (var i = 0; i < 30; i++) {
+        await gesture.moveBy(const Offset(Space.md, 0));
+        await tester.pump();
+      }
+      // Past the first tab: resisted, and never more than edgeTravel.
+      final past = tester.getTopLeft(body()).dx - home;
+      expect(past, greaterThan(0));
+      expect(past, lessThanOrEqualTo(SwipeTabs.edgeTravel));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+    });
+
+    testWidgets(
+      'an inner sideways scroller and a NoTabSwipe keep their drags',
+      (tester) async {
+        var panned = 0;
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final selected = await pumpSwipe(
+          tester,
+          content: (_) => Column(
+            children: [
+              SizedBox(
+                key: const ValueKey('swipe-scroller'),
+                height: Space.xxxl,
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  scrollDirection: Axis.horizontal,
+                  child: const SizedBox(width: Space.formMaxWidth * 2),
+                ),
+              ),
+              // fl_chart's pan needs a longer drag than the swipe does.
+              NoTabSwipe(
+                child: GestureDetector(
+                  key: const ValueKey('swipe-chart'),
+                  // Hit like fl_chart's render box, which hits itself.
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (_) => panned++,
+                  child: const SizedBox(height: Space.xxxl, width: 1e6),
+                ),
+              ),
+              SizedBox(
+                key: const ValueKey('swipe-open'),
+                height: Space.xxxl,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (_) {},
+                ),
+              ),
+            ],
+          ),
+        );
+        await fling(tester, find.byKey(const ValueKey('swipe-scroller')), -100);
+        expect(selected.value, 'One');
+        expect(scroll.offset, greaterThan(0));
+        await fling(tester, find.byKey(const ValueKey('swipe-chart')), -100);
+        expect(selected.value, 'One');
+        expect(panned, greaterThan(0));
+        // The same pan without NoTabSwipe loses to the swipe.
+        await fling(tester, find.byKey(const ValueKey('swipe-open')), -100);
+        expect(selected.value, 'Two');
+      },
+    );
+
+    testWidgets('reduced motion changes the tab without moving anything', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester, reduced: true);
+      final home = tester.getTopLeft(body());
+      final gesture = await tester.startGesture(tester.getCenter(body()));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(-Space.md, 0));
+        await tester.pump();
+      }
+      expect(tester.getTopLeft(body()), home);
+      await gesture.up();
+      await tester.pump();
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'Two');
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(tester.getTopLeft(body()), home);
+    });
+
+    testWidgets('under a SwipeArea, the empty space below swipes too', (
+      tester,
+    ) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      var panned = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SalapiyaTheme.build(
+            Brightness.light,
+            platform: TargetPlatform.android,
+          ),
+          home: Scaffold(
+            // Filled, as the shell's sections are.
+            body: SizedBox.expand(
+              child: SwipeArea(
+                child: SingleChildScrollView(
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (context, tab, _) => SwipeTabs<String>(
+                      tabs: tabs,
+                      selected: tab,
+                      onSelected: (t) => selected.value = t,
+                      child: Column(
+                        children: [
+                          SizedBox(height: Space.xxxl, child: Text(tab)),
+                          NoTabSwipe(
+                            child: GestureDetector(
+                              key: const ValueKey('swipe-chart'),
+                              behavior: HitTestBehavior.opaque,
+                              onPanUpdate: (_) => panned++,
+                              child: const SizedBox(
+                                height: Space.xxxl,
+                                width: double.infinity,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Well below the content, which is two rows tall.
+      final empty =
+          tester.getCenter(find.byType(Scaffold)) +
+          const Offset(0, Space.xxxl * 2);
+      await tester.flingFrom(empty, const Offset(-100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(selected.value, 'Two');
+      await tester.flingFrom(empty, const Offset(100, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(selected.value, 'One');
+      // A NoTabSwipe still keeps its drags under an area.
+      await fling(tester, find.byKey(const ValueKey('swipe-chart')), -100);
+      expect(selected.value, 'One');
+      expect(panned, greaterThan(0));
+    });
+
+    testWidgets('a filter swipes over its own area; the rest of the tab '
+        'still changes tab', (tester) async {
+      final tab = ValueNotifier('One');
+      final filter = ValueNotifier('All');
+      addTearDown(tab.dispose);
+      addTearDown(filter.dispose);
+      await tester.pumpWidget(
+        harness(
+          SwipeArea(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([tab, filter]),
+              builder: (context, _) => SwipeTabs<String>(
+                tabs: tabs,
+                selected: tab.value,
+                onSelected: (t) => tab.value = t,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(
+                      key: ValueKey('outside'),
+                      height: Space.xxxl * 3,
+                    ),
+                    SwipeChoices<String>(
+                      choices: const ['All', 'In', 'Out'],
+                      selected: filter.value,
+                      onSelected: (f) => filter.value = f,
+                      child: const SizedBox(
+                        key: ValueKey('filtered'),
+                        height: Space.xxxl * 3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          platform: TargetPlatform.android,
+        ),
+      );
+      await fling(
+        tester,
+        find.byKey(const ValueKey('filtered')),
+        -Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('One', 'In'));
+      await fling(
+        tester,
+        find.byKey(const ValueKey('outside')),
+        -Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('Two', 'In'));
+      await fling(
+        tester,
+        find.byKey(const ValueKey('filtered')),
+        Space.xxxl * 2,
+      );
+      expect((tab.value, filter.value), ('Two', 'All'));
+    });
+
+    testWidgets('Windows keeps the tab row for choosing', (tester) async {
+      final selected = await pumpSwipe(
+        tester,
+        platform: TargetPlatform.windows,
+      );
+      await fling(tester, body(), -Space.xxxl * 2);
+      expect(selected.value, 'One');
+    });
+  });
+
+  group('Tabs', () {
+    const five = ['One', 'Two', 'Three', 'Four', 'Five'];
+
+    Future<ValueNotifier<String>> pumpTabs(
+      WidgetTester tester, {
+      List<String> tabs = five,
+      TargetPlatform platform = TargetPlatform.android,
+    }) async {
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => AppTabs<String>(
+                  tabs: [for (final t in tabs) (t, t)],
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return selected;
+    }
+
+    // A phone's tabs are pills in one scrolling line (24 November); there's
+    // no More.
+    testWidgets('a phone shows every tab as a pill, 48 tall to touch', (
+      tester,
+    ) async {
+      await pumpTabs(tester);
+      for (final tab in five) {
+        expect(find.byKey(ValueKey(tab)), findsOneWidget);
+      }
+      expect(find.text('More'), findsNothing);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('One'))).height,
+        greaterThanOrEqualTo(Space.target),
+      );
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('One'))),
+        isSemantics(label: 'One', isSelected: true, isButton: true),
+      );
+    });
+
+    testWidgets('a tab out of view is reached by scrolling, and the open '
+        'one is brought into view', (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const many = [...five, 'Six', 'Seven', 'Eight'];
+      final selected = await pumpTabs(tester, tabs: many);
+      final last = find.byKey(const ValueKey('Eight'));
+      expect(tester.getTopLeft(last).dx, greaterThan(320));
+      selected.value = 'Eight';
+      await tester.pumpAndSettle();
+      expect(tester.getTopRight(last).dx, lessThanOrEqualTo(320));
+      await tester.tap(find.byKey(const ValueKey('Eight')));
+      expect(selected.value, 'Eight');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Windows shows every tab', (tester) async {
+      await pumpTabs(tester, platform: TargetPlatform.windows);
+      for (final tab in five) {
+        expect(find.byKey(ValueKey(tab)), findsOneWidget);
+      }
+      expect(find.text('More'), findsNothing);
+    });
+
+    /// A date row, then the tab row over content taller than the screen.
+    Future<(ValueNotifier<String>, ScrollController)> pumpPinned(
+      WidgetTester tester,
+      TargetPlatform platform,
+    ) async {
+      final selected = ValueNotifier('One');
+      final scroll = ScrollController();
+      addTearDown(selected.dispose);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              key: const ValueKey('page'),
+              controller: scroll,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: Space.xxxl, child: Text('Date row')),
+                  ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (context, tab, _) => PinnedTabs(
+                      tabs: AppTabs<String>(
+                        key: const ValueKey('row'),
+                        tabs: const [('One', 'One'), ('Two', 'Two')],
+                        selected: tab,
+                        onSelected: (t) => selected.value = t,
+                      ),
+                      gap: Space.lg,
+                      child: const Column(
+                        key: ValueKey('content'),
+                        children: [
+                          SizedBox(height: Space.xxxl * 20),
+                          SizedBox(
+                            key: ValueKey('far'),
+                            height: Space.xxxl,
+                            width: Space.xxxl,
+                          ),
+                          SizedBox(height: Space.xxxl * 9),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return (selected, scroll);
+    }
+
+    testWidgets('on a phone the row stays at the top once scrolled past, '
+        'and still takes taps', (tester) async {
+      final (selected, scroll) = await pumpPinned(
+        tester,
+        TargetPlatform.android,
+      );
+      final page = tester.getRect(find.byKey(const ValueKey('page')));
+      final row = find.byKey(const ValueKey('row'));
+      // Under the date row to begin with, the content a gap below it.
+      expect(tester.getRect(row).top, page.top + Space.xxxl);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('content'))).top,
+        tester.getRect(row).bottom + Space.lg,
+      );
+
+      // Not past it yet: it moves with the page.
+      scroll.jumpTo(Space.xxl);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top + Space.xxxl - Space.xxl);
+
+      scroll.jumpTo(Space.xxxl * 6);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top);
+      // The content went on under it.
+      expect(
+        tester.getRect(find.byKey(const ValueKey('content'))).top,
+        lessThan(page.top),
+      );
+      await tester.tap(find.byKey(const ValueKey('Two')));
+      await tester.pump();
+      expect(selected.value, 'Two');
+
+      // Back at the top it's where it was laid out.
+      scroll.jumpTo(0);
+      await tester.pump();
+      expect(tester.getRect(row).top, page.top + Space.xxxl);
+    });
+
+    testWidgets('what’s brought into view stops under the pinned row', (
+      tester,
+    ) async {
+      final (_, scroll) = await pumpPinned(tester, TargetPlatform.android);
+      final row = find.byKey(const ValueKey('row'));
+      final far = find.byKey(const ValueKey('far'));
+      // From above it and from below it, as focus moving either way does.
+      for (final from in [0.0, scroll.position.maxScrollExtent]) {
+        scroll.jumpTo(from);
+        await tester.pump();
+        tester.renderObject(far).showOnScreen();
+        await tester.pump();
+        expect(
+          tester.getRect(far).top,
+          greaterThanOrEqualTo(tester.getRect(row).bottom),
+          reason: 'from $from',
+        );
+        expect(
+          tester.getRect(far).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('page'))).bottom,
+          ),
+        );
+      }
+    });
+
+    testWidgets('on Windows the row scrolls with the page', (tester) async {
+      final (_, scroll) = await pumpPinned(tester, TargetPlatform.windows);
+      final page = tester.getRect(find.byKey(const ValueKey('page')));
+      scroll.jumpTo(Space.xxxl * 6);
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('row'))).top,
+        page.top + Space.xxxl - Space.xxxl * 6,
+      );
+    });
+  });
+
   group('a narrow row', () {
     Future<void> show(
       WidgetTester tester,
@@ -66,12 +592,18 @@ void main() {
               body: Center(
                 child: SizedBox(
                   width: width,
-                  child: AdaptiveRow(
-                    title: 'Rent',
-                    subtitle: 'Due Fri, 30 Oct',
-                    trailing: trailing,
-                    pill: pill,
-                    onTap: () {},
+                  // As in a list: the row takes the height it needs.
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AdaptiveRow(
+                        title: 'Rent',
+                        subtitle: 'Due Fri, 30 Oct',
+                        trailing: trailing,
+                        pill: pill,
+                        onTap: () {},
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -82,14 +614,18 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('its pill stays on the title’s line', (tester) async {
+    testWidgets('a pill with no amount sits in the row’s middle, beside '
+        'the text', (tester) async {
+      // Picked 24 November: level with the chevron, not on the title's line.
       await show(tester, const StatusPill.overdue());
       final title = tester.getRect(find.text('Rent'));
-      final pill = tester.getRect(find.byType(StatusPill));
       final details = tester.getRect(find.text('Due Fri, 30 Oct'));
-      expect(pill.bottom, lessThanOrEqualTo(details.top));
-      expect(pill.top, lessThan(title.bottom));
+      final pill = tester.getRect(find.byType(StatusPill));
       expect(pill.left, greaterThan(title.right - Space.xxs));
+      expect(
+        pill.center.dy,
+        moreOrLessEquals((title.top + details.bottom) / 2, epsilon: Space.xs),
+      );
       expect(
         tester.getRect(find.byType(Row).first).right,
         greaterThanOrEqualTo(pill.right),
@@ -873,24 +1409,325 @@ void main() {
           'Dialogs and sheets',
           'Cards and section headers',
           'List rows',
+          'Image cropper',
           'Status',
           'Amounts',
           'Google sign-in',
           'Empty, loading and error',
         ]) {
-          await tester.scrollUntilVisible(
-            find.descendant(
-              of: pane,
-              matching: find.widgetWithText(SectionHeader, title),
-            ),
-            300,
-            scrollable: list,
+          // Drags start in the list's left gutter: a drag that starts on
+          // the image cropper moves its picture, not the page.
+          final header = find.descendant(
+            of: pane,
+            matching: find.widgetWithText(SectionHeader, title),
           );
+          for (var i = 0; i < 60 && header.evaluate().isEmpty; i++) {
+            await tester.dragFrom(
+              tester.getTopLeft(list) + const Offset(Space.xs, 200),
+              const Offset(0, -300),
+            );
+            await tester.pump();
+          }
+          await tester.ensureVisible(header);
           // Busy spinners never settle; give images and fades time instead.
           await tester.pump(Motion.medium);
           expect(tester.takeException(), isNull, reason: title);
         }
       });
     }
+  });
+
+  group('ImageCropper', () {
+    const area = ValueKey('image-cropper-area');
+    Future<(ui.Image, List<Rect>)> pumpCropper(
+      WidgetTester tester, {
+      TargetPlatform platform = TargetPlatform.windows,
+    }) async {
+      final image = (await tester.runAsync(() {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawRect(
+          const Rect.fromLTWH(0, 0, 400, 200),
+          Paint()..color = const Color(0xff6546a3),
+        );
+        return recorder.endRecording().toImage(400, 200);
+      }))!;
+      addTearDown(image.dispose);
+      final crops = <Rect>[];
+      await tester.pumpWidget(
+        harness(
+          ImageCropper(image: image, onChanged: crops.add),
+          platform: platform,
+        ),
+      );
+      await tester.pump();
+      return (image, crops);
+    }
+
+    // The area is 320 across here (the harness is 320 wide), showing a
+    // 200-pixel square at first, so 1 of the area is 0.625 of the picture.
+    testWidgets('starts on the middle square, the whole short side', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(tester);
+      expect(crops.last, const Rect.fromLTWH(100, 0, 200, 200));
+      expect(tester.getSize(find.byKey(area)), const Size(320, 320));
+    });
+
+    testWidgets('a touch drag moves the picture and never past its edge', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(
+        tester,
+        platform: TargetPlatform.android,
+      );
+      await tester.drag(find.byKey(area), const Offset(-48, 30));
+      await tester.pump();
+      expect(crops.last.left, closeTo(130, .5));
+      // Only sideways: the short side already fills the area.
+      expect(crops.last.top, 0);
+      await tester.drag(find.byKey(area), const Offset(-2000, 0));
+      await tester.pump();
+      expect(crops.last, const Rect.fromLTWH(200, 0, 200, 200));
+    });
+
+    testWidgets('pinching and the scroll wheel zoom in', (tester) async {
+      final (_, crops) = await pumpCropper(
+        tester,
+        platform: TargetPlatform.android,
+      );
+      final centre = tester.getCenter(find.byKey(area));
+      final a = await tester.startGesture(centre - const Offset(40, 0));
+      final b = await tester.startGesture(centre + const Offset(40, 0));
+      await a.moveBy(const Offset(-40, 0));
+      await b.moveBy(const Offset(40, 0));
+      await a.up();
+      await b.up();
+      await tester.pump();
+      expect(crops.last.width, closeTo(100, 1));
+      final wheel = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(wheel.hover(centre));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+      await tester.pump();
+      expect(crops.last.width, closeTo(110, 1));
+    });
+
+    testWidgets('the keyboard moves and zooms, and 0 starts over', (
+      tester,
+    ) async {
+      final (_, crops) = await pumpCropper(tester);
+      Focus.of(tester.element(find.byKey(area))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+      expect(crops.last.width, closeTo(160, .01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      // Like a drag to the right: the kept square moves left by 8 of 320.
+      expect(crops.last.left, closeTo(120 - 4, .01));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(crops.last.top, closeTo(20 - 16, .01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await tester.pump();
+      expect(crops.last, const Rect.fromLTWH(100, 0, 200, 200));
+    });
+
+    testWidgets('the slider and its buttons zoom', (tester) async {
+      final (_, crops) = await pumpCropper(tester);
+      expect(
+        tester
+            .widget<AppIconButton>(
+              find.byKey(const ValueKey('image-cropper-out')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byKey(const ValueKey('image-cropper-in')));
+      await tester.pump();
+      expect(crops.last.width, closeTo(160, .01));
+      final slider = find.byKey(const ValueKey('image-cropper-zoom'));
+      await tester.tapAt(tester.getTopRight(slider) + const Offset(-4, 10));
+      await tester.pump();
+      // Up to 200 / 96 here: never closer than 96 of the picture's pixels.
+      expect(crops.last.width, closeTo(96, 2));
+    });
+  });
+
+  // Review 6 of Simpler groups.
+  testWidgets('ListEnd paints no patch behind its words, so a tinted card '
+      'shows none', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        const SurfaceCard(accent: true, child: ListEnd()),
+        platform: TargetPlatform.android,
+      ),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ListEnd),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(ListEnd), matching: find.byType(Divider)),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('an info button beside a card title leaves the header as tall '
+      'as without it, and still takes a tap', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      harness(
+        Column(
+          children: [
+            const OverviewCard(
+              key: ValueKey('plain'),
+              title: 'Progress',
+              caption: 'A caption',
+              child: SizedBox(height: Space.md),
+            ),
+            OverviewCard(
+              key: const ValueKey('with-info'),
+              title: 'Progress',
+              caption: 'A caption',
+              info: () => opened++,
+              child: const SizedBox(height: Space.md),
+            ),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('with-info'))).height,
+      tester.getSize(find.byKey(const ValueKey('plain'))).height,
+    );
+    await tester.tap(find.byKey(const ValueKey('formula-info-Progress')));
+    expect(opened, 1);
+  });
+
+  testWidgets('hovering and clicking a card title info button on Windows '
+      'throws nothing', (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      harness(
+        OverviewCard(
+          title: 'Progress',
+          caption: 'A caption',
+          info: () => opened++,
+          child: const SizedBox(height: Space.md),
+        ),
+      ),
+    );
+    final button = find.byKey(const ValueKey('formula-info-Progress'));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(button));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    await tester.tap(button, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(opened, 1);
+  });
+
+  testWidgets('a KPI tile with its info button is as tall as without it, '
+      'on a phone and on Windows, and hovers and taps cleanly', (tester) async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+      var opened = 0;
+      await tester.pumpWidget(
+        harness(
+          Row(
+            children: [
+              const Expanded(
+                child: KpiTile(
+                  key: ValueKey('plain'),
+                  icon: Icons.savings_outlined,
+                  label: 'Set aside',
+                  labels: ['Set aside'],
+                  value: Text('₱9,000.00'),
+                  caption: 'Still part of your balance',
+                ),
+              ),
+              Expanded(
+                child: KpiTile(
+                  key: const ValueKey('with-info'),
+                  icon: Icons.savings_outlined,
+                  label: 'Set aside',
+                  labels: const ['Set aside'],
+                  value: const Text('₱9,000.00'),
+                  caption: 'Still part of your balance',
+                  formulas: () => opened++,
+                ),
+              ),
+            ],
+          ),
+          platform: platform,
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('with-info'))).height,
+        tester.getSize(find.byKey(const ValueKey('plain'))).height,
+        reason: '$platform',
+      );
+      final button = find.byKey(const ValueKey('formula-info-Set aside'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(button));
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+      await mouse.removePointer();
+      await tester.tap(button);
+      await tester.pump();
+      expect(opened, 1, reason: '$platform');
+    }
+  });
+
+  testWidgets('a two-line row centres its amount on the row, beside the '
+      'chevron, and its text wraps in its own column', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        AdaptiveRow(
+          key: const ValueKey('row'),
+          title: 'Car repair',
+          subtitle: '23 Nov 2026\nNico paid, your part 2,000.00',
+          amountUp: true,
+          trailing: const MoneyAmount('6,000.00'),
+          onTap: () {},
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final row = tester.getRect(find.byKey(const ValueKey('row')));
+    final amount = tester.getRect(find.byType(MoneyAmount));
+    final chevron = tester.getRect(find.byIcon(Icons.chevron_right));
+    expect((amount.center.dy - row.center.dy).abs(), lessThan(1));
+    expect((amount.center.dy - chevron.center.dy).abs(), lessThan(1));
+    final words = tester.getRect(find.text('Car repair'));
+    expect(words.right, lessThanOrEqualTo(amount.left));
+  });
+
+  testWidgets('the info button keeps a gap from its title', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        OverviewCard(
+          title: 'Progress',
+          info: () {},
+          child: const SizedBox(height: Space.md),
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final title = tester.getRect(find.text('Progress'));
+    final icon = tester.getRect(find.byIcon(Icons.info_outline));
+    expect(icon.left - title.right, greaterThanOrEqualTo(Space.sm));
+    expect((icon.center.dy - title.center.dy).abs(), lessThan(1));
   });
 }

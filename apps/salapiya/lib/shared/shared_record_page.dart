@@ -9,6 +9,7 @@ import 'shared_hub.dart';
 import 'shared_pages.dart';
 import 'shared_private_data.dart';
 import 'shared_records_tab.dart';
+import 'group_page.dart';
 
 /// One bill, payment or refund against the user's own record: what the group
 /// says beside what their record says, and what they can do about it. Only
@@ -71,10 +72,7 @@ class _RecordPage extends StatelessWidget {
     final compare = OverviewCard(
       key: const ValueKey('record-compare'),
       title: 'The group and my record',
-      caption: r.gone || r.state.needsYou
-          ? privateNote(r)
-          : 'Only you can see your record',
-      accent: true,
+      caption: 'Only you can see your record',
       child: SharedMoneyTable(
         key: const ValueKey('record-table'),
         label: '',
@@ -135,13 +133,39 @@ class _RecordPage extends StatelessWidget {
               ],
             ),
           );
+    // One sentence that compares the two (Simpler groups), then what to do.
+    final groupSays = switch (r.kind) {
+      PrivateKind.bill =>
+        'The group says your part of ${r.title} is ${shown(r.part)}.',
+      PrivateKind.refund => 'The group says ${shown(r.paid)} came back to you.',
+      PrivateKind.payment =>
+        'The group says this payment is ${shown(r.group)}.',
+    };
+    final mineSays = record == null
+        ? 'It isn’t in your Money yet.'
+        : 'Your Money has ${shown(stored(r.kind == PrivateKind.bill ? 'shareAmount' : 'fundingAmount'))} for it.';
+    final text = Theme.of(context).textTheme;
+    final sentence = OverviewCard(
+      key: const ValueKey('record-sentence'),
+      title: r.gone || r.state.needsYou ? privateNote(r) : r.state.label,
+      caption: 'Only you can see this',
+      accent: true,
+      child: Text('$groupSays $mineSays', style: text.bodyLarge),
+    );
+    final details = FoldCard(
+      key: const ValueKey('record-details'),
+      icon: Icons.info_outline,
+      title: 'Details',
+      summary: 'Side by side, about my record, what I’ve checked',
+      children: [compare, about, ?history],
+    );
     final me = g.participant(source.actor ?? '');
     final canAdd = !r.gone && (g.active(me) || record != null);
     void private(String mode) => flows.private(
       context,
       (forms) => forms.privateEffect(context, g, r.id, mode),
     );
-    return SectionPage(
+    return GroupPage(
       title: r.title,
       caption: '${r.kind.label} · ${civilDay(r.date)} · ${g.name}',
       status: privatePill(r.state),
@@ -176,7 +200,7 @@ class _RecordPage extends StatelessWidget {
           ),
         if (!r.gone && r.kind != PrivateKind.payment)
           CardLink(
-            'Open the bill',
+            'Open the expense',
             key: const ValueKey('record-open-bill'),
             onPressed: () => flows.openBill(context, g, r.bill ?? r.id),
           ),
@@ -189,13 +213,9 @@ class _RecordPage extends StatelessWidget {
       ],
       child: DashboardGrid(
         cards: isDesktop(context)
-            ? [
-                (compare, 8, 12),
-                (about, 4, 12),
-                ?(history == null ? null : (history, 12, 12)),
-              ]
+            ? [(sentence, 12, 12), (details, 12, 12)]
             : null,
-        stacked: [compare, about, ?history],
+        stacked: [sentence, details],
       ),
     );
   }

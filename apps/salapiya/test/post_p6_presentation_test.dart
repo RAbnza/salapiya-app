@@ -167,8 +167,13 @@ Future<void> polishFormJourney(WidgetTester tester) async {
     );
     await localSettle(tester);
     await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
+    // The Review step folds what changes (24 November).
+    await localTap(
+      tester,
+      find.byKey(const ValueKey('review-fold-What changes')),
+    );
     expect(
-      find.text('Card debt'),
+      find.text('Credit debt'),
       findsOneWidget,
       reason: tester
           .widgetList<FormStatus>(find.byType(FormStatus))
@@ -188,7 +193,7 @@ Future<void> polishFormJourney(WidgetTester tester) async {
     expect(find.byKey(const ValueKey('native-amount')), findsOneWidget);
     expect(controller!.snapshot.balance(wallet), BigInt.from(50000));
     await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-    await localTap(tester, find.text('Save reviewed values'));
+    await localTap(tester, find.byKey(const ValueKey('native-submit')));
     expect(find.text('Card fee logged'), findsOneWidget);
     expect(controller!.snapshot.balance(wallet), BigInt.from(50000));
     expect(
@@ -268,7 +273,7 @@ Future<void> uncertainFormJourney(WidgetTester tester) async {
     );
     await localSettle(tester);
     final submit = find.byKey(const ValueKey('native-submit'));
-    await localTap(tester, submit);
+    // A plain expense saves in one step (0.8, milestone 14): no Review.
     await localTap(tester, submit);
     expect(find.text('The result is uncertain'), findsOneWidget);
     expect(submit, findsNothing);
@@ -278,7 +283,7 @@ Future<void> uncertainFormJourney(WidgetTester tester) async {
     await localTap(tester, find.text('Check the result'));
     await localWait(
       tester,
-      () => find.text('Saved securely on this device.').evaluate().isNotEmpty,
+      () => find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty,
     );
     expect(controller!.snapshot.balance(wallet), BigInt.from(47500));
     expect(

@@ -33,12 +33,28 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens Profile and settings: directly from the header button, or through
-/// the sidebar's profile menu.
-Future<void> openProfile(WidgetTester tester) async {
-  await tapVisible(tester, find.byKey(const ValueKey('shell-profile')));
-  final item = find.byKey(const ValueKey('profile-menu-Profile and settings'));
-  if (item.evaluate().isNotEmpty) await tapVisible(tester, item);
+/// Opens Profile: through the sidebar's profile menu, or the header button's
+/// sheet (Android and Windows below 600). Android hides the header while a
+/// page is open, so an open page closes first.
+Future<void> openProfile(WidgetTester tester) =>
+    _throughProfile(tester, 'Profile');
+
+/// Opens Settings: the sidebar footer's Settings, or the header button's
+/// sheet.
+Future<void> openSettings(WidgetTester tester) async {
+  final footer = find.byKey(const ValueKey('shell-settings'));
+  if (footer.evaluate().isNotEmpty) return tapVisible(tester, footer);
+  await _throughProfile(tester, 'Settings');
+}
+
+Future<void> _throughProfile(WidgetTester tester, String row) async {
+  final button = find.byKey(const ValueKey('shell-profile'));
+  while (button.evaluate().isEmpty) {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  }
+  await tapVisible(tester, button);
+  await tapVisible(tester, find.byKey(ValueKey('profile-menu-$row')));
 }
 
 /// Shared native/widget acceptance journey; never captures screenshots.
@@ -48,10 +64,13 @@ Future<void> shellJourney(WidgetTester tester) async {
   await tester.pumpWidget(SalapiyaApp(settings: settings, session: session));
   await tester.pumpAndSettle();
   expect(find.byType(SalapiyaShell), findsOneWidget);
-  expect(find.text('Available money'), findsOneWidget);
-  expect(find.text('₱29,300.75'), findsOneWidget);
+  // Android opens on Money, which has no Overview to come back to (R11).
+  final android = defaultTargetPlatform == TargetPlatform.android;
+  expect(find.text('Available money'), findsWidgets);
+  expect(find.text('₱29,300.75'), android ? findsWidgets : findsOneWidget);
 
   for (final destination in AppDestination.values) {
+    if (android && destination == AppDestination.overview) continue;
     final control = find.byKey(ValueKey('nav-${destination.name}'));
     if (control.evaluate().isEmpty) {
       await tapVisible(
@@ -67,7 +86,10 @@ Future<void> shellJourney(WidgetTester tester) async {
     }
     expect(tester.takeException(), isNull);
   }
-  await tapVisible(tester, find.byKey(const ValueKey('nav-overview')));
+  await tapVisible(
+    tester,
+    find.byKey(ValueKey(android ? 'nav-money' : 'nav-overview')),
+  );
   if (find.byTooltip('Collapse sidebar').evaluate().isNotEmpty) {
     await tester.tap(find.byTooltip('Collapse sidebar'));
     await tester.pumpAndSettle();
@@ -76,11 +98,16 @@ Future<void> shellJourney(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
   // Overview links switch to the section and tab; Back (Alt+← on Windows)
-  // returns to Overview.
+  // returns to Overview. On Android, Back from a section lands on Money.
   final desktop = defaultTargetPlatform == TargetPlatform.windows;
-  await tapVisible(tester, find.byKey(const ValueKey('overview-available')));
-  expect(find.text('Accounts'), findsWidgets);
-  expect(find.text('Cash wallet'), findsWidgets);
+  await tapVisible(
+    tester,
+    find.byKey(ValueKey(android ? 'nav-life' : 'overview-available')),
+  );
+  if (!android) {
+    expect(find.text('Accounts'), findsWidgets);
+    expect(find.text('Cash wallet'), findsWidgets);
+  }
   if (desktop) {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
@@ -89,7 +116,8 @@ Future<void> shellJourney(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
   }
   await tester.pumpAndSettle();
-  expect(find.text('Available money'), findsOneWidget);
+  // A phone's Money says it twice: its tile and its accent card's title.
+  expect(find.text('Available money'), findsWidgets);
 
   final newAction = find.byKey(const ValueKey('shell-new'));
   await tester.tap(newAction);
@@ -145,9 +173,15 @@ Future<void> shellJourney(WidgetTester tester) async {
       expect(find.text('₱29,300.75'), findsNothing);
     }
     if (scenario == OverviewScenario.empty) {
-      expect(find.text('₱0.00'), findsWidgets);
+      // A profile with no account starts with Getting started (First
+      // steps, 0.8).
+      expect(
+        find.byKey(ValueKey(android ? 'money-start' : 'overview-start')),
+        findsOneWidget,
+      );
     }
-    if (scenario == OverviewScenario.pending) {
+    // The Overview shows what's left after pending; Android has none (R11).
+    if (scenario == OverviewScenario.pending && !android) {
       expect(find.textContaining('₱29,115.25'), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
@@ -158,23 +192,26 @@ Future<void> shellJourney(WidgetTester tester) async {
   expect(find.text('₱29,300.75'), findsNothing);
   await tester.tap(find.byKey(const ValueKey('shell-hide-amounts')));
   await tester.pumpAndSettle();
-  await openProfile(tester);
+  await openSettings(tester);
   await tapVisible(tester, find.text('Dark'));
   expect(settings.themeMode, ThemeMode.dark);
   await tapVisible(tester, find.byKey(const ValueKey('profile-reduce-motion')));
   expect(settings.reduceMotion, isTrue);
+  await openProfile(tester);
   await tapVisible(tester, find.byKey(const ValueKey('demo-craft-effects')));
   expect(settings.effects, isFalse);
   await tapVisible(tester, find.text('First-run preview'));
   await tapVisible(tester, find.text('Get started'));
-  expect(find.text('Start on this device'), findsOneWidget);
+  expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
+  // The other two ways are under "I've used Salapiya before".
+  await tapVisible(tester, find.text('I’ve used Salapiya before'));
   expect(find.text('Continue with Google'), findsOneWidget);
   expect(find.text('Restore from backup'), findsOneWidget);
   await tapVisible(tester, find.text('Continue with Google'));
   expect(find.text('What happens next'), findsOneWidget);
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
-  expect(find.text('Start on this device'), findsOneWidget);
+  expect(find.byKey(const ValueKey('welcome-local')), findsOneWidget);
   await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
   expect(find.text('Get started'), findsOneWidget);

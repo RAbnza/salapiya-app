@@ -9,6 +9,11 @@ import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/local/local_runtime.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/features/life/presentation/life_screen.dart'
+    show lifeTabs;
+import 'package:salapiya/life/life_hub.dart' show lifeHubOf;
+import 'package:salapiya/onboarding/setup_page.dart';
+import 'package:salapiya/profile/what_to_show.dart' show showEverything;
 
 /// Follow the visible action, or open New for it.
 /// This never invokes a controller or bypasses review/confirmation.
@@ -18,6 +23,55 @@ Future<void> localAction(WidgetTester tester, String label) async {
     await localTap(tester, find.byKey(const ValueKey('shell-new')));
   }
   await localTap(tester, target.first);
+}
+
+/// Opens Welcome's "I've used Salapiya before", where Continue with Google
+/// and Restore from backup are.
+Future<void> localOpenOtherWays(WidgetTester tester) =>
+    localTap(tester, find.text('I’ve used Salapiya before'));
+
+/// Create profile from a typed name on: Continue, then Create profile on the
+/// question with its starting ticks. These journeys were written before What
+/// to show, so every tab is turned on afterwards, as on a profile that never
+/// chose.
+Future<void> localCreateProfile(
+  WidgetTester tester,
+  LocalRuntime runtime,
+) async {
+  await localTap(tester, find.byKey(const ValueKey('setup-continue')));
+  await localTap(tester, find.byKey(const ValueKey('setup-create')));
+  // The page goes once the profile and its Life tabs are saved.
+  await localWait(
+    tester,
+    () =>
+        runtime.session != null &&
+        find.byType(ProfileSetupPage).evaluate().isEmpty,
+  );
+  await tester.runAsync(() async {
+    final session = runtime.session!;
+    session.setShow({...showEverything});
+    final hub = lifeHubOf(session);
+    await hub.saveView({
+      ...hub.view,
+      // Groceries' switch is in `show`, never in `life:view`.
+      'tabs': {
+        for (final tab in lifeTabs)
+          if (tab != 'Groceries') tab: true,
+      },
+    });
+  });
+  await localSettle(tester);
+}
+
+/// Welcome to an open profile called [name].
+Future<void> localStartProfile(
+  WidgetTester tester,
+  LocalRuntime runtime,
+  String name,
+) async {
+  await localTap(tester, find.byKey(const ValueKey('welcome-local')));
+  await tester.enterText(find.byType(TextField), name);
+  await localCreateProfile(tester, runtime);
 }
 
 Future<void> localSettle(WidgetTester tester) async {
@@ -80,6 +134,20 @@ Future<void> localTap(WidgetTester tester, Finder finder) async {
   }
   await tester.ensureVisible(finder.first);
   await tester.pumpAndSettle();
+  // A section's tab row stays pinned on a phone, so a target brought to the
+  // very top of the page sits under it. Two rows lower is clear of it.
+  final box = tester.renderObject(finder.first);
+  final hit = tester.hitTestOnBinding(tester.getCenter(finder.first));
+  final page = Scrollable.maybeOf(
+    finder.first.evaluate().first,
+    axis: Axis.vertical,
+  )?.position;
+  if (page != null && !hit.path.any((entry) => entry.target == box)) {
+    page.jumpTo(
+      (page.pixels - 96).clamp(page.minScrollExtent, page.maxScrollExtent),
+    );
+    await tester.pumpAndSettle();
+  }
   await tester.runAsync(() => tester.tap(finder.first));
   await localSettle(tester);
 }
@@ -115,8 +183,14 @@ Future<void> localConfirm(WidgetTester tester) async {
   FocusManager.instance.primaryFocus?.unfocus();
   final submit = find.byKey(const ValueKey('native-submit'));
   await localTap(tester, submit);
+  // A plain expense or income saves in one step (0.8, F33).
+  if (find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty) {
+    await localTap(tester, find.text('Done'));
+    return;
+  }
+  // The review is showing; its last button reads the form's own name.
   expect(
-    find.text('Save reviewed values'),
+    find.textContaining('Step 2 of 2'),
     findsOneWidget,
     reason: tester
         .widgetList<InlineNotice>(find.byType(InlineNotice))
@@ -126,7 +200,7 @@ Future<void> localConfirm(WidgetTester tester) async {
   await localTap(tester, submit);
   await localWait(
     tester,
-    () => find.text('Saved securely on this device.').evaluate().isNotEmpty,
+    () => find.byKey(const ValueKey('form-saved')).evaluate().isNotEmpty,
   );
   await localTap(tester, find.text('Done'));
 }
@@ -158,11 +232,9 @@ Future<void> localMoneyJourney(
   );
   await localSettle(tester);
   await localTap(tester, find.byKey(const ValueKey('greeting-start')));
+  await localOpenOtherWays(tester);
   expect(find.text('Continue with Google'), findsOneWidget);
-  await localTap(tester, find.text('Start on this device'));
-  await tester.enterText(find.byType(TextField), 'Everyday owner');
-  await localTap(tester, find.text('Create profile'));
-  await localWait(tester, () => runtime.session != null);
+  await localStartProfile(tester, runtime, 'Everyday owner');
   expect(find.textContaining('Tala logged'), findsNothing);
   expect(find.textContaining('DEMO ·'), findsNothing);
   await localTap(tester, find.byKey(const ValueKey('nav-money')));
@@ -314,7 +386,7 @@ Future<void> localMoneyJourney(
   );
   await localSettle(tester);
   expect(find.byType(OverviewDashboard), findsOneWidget);
-  expect(find.text('Start on this device'), findsNothing);
+  expect(find.byKey(const ValueKey('welcome-local')), findsNothing);
   await localTap(tester, find.byKey(const ValueKey('nav-debts')));
   expect(find.text('A clear view of what you owe'), findsOneWidget);
   expect(find.text('Home essentials loan'), findsNothing);

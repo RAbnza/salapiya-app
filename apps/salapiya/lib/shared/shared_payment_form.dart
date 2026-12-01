@@ -11,6 +11,8 @@ import 'shared_bill_form.dart';
 import 'shared_cards.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
+import 'group_plan_data.dart' show GroupPlan, contributionSplit;
+import 'group_tools.dart';
 import 'shared_hub.dart';
 
 /// Log a payment between members. It starts from what's owed, and it only
@@ -24,12 +26,16 @@ class SharedPaymentForm extends StatefulWidget {
     this.sender,
     this.recipient,
     this.draftId,
+    this.plan,
   });
   final SharedHub hub;
   final SharedGroup group;
 
+  /// Log a contribution (0.8): the plan this payment starts tagged to.
+  final String? plan;
+
   /// Prefilled, from a row that says who's owed. The sender is set when the
-  /// owner logs for someone who isn't registered.
+  /// admin logs for someone who isn't registered.
   final String? sender, recipient;
   final String? draftId;
   static const title = 'Log a payment between members';
@@ -51,16 +57,38 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   String get op => 'report';
   late bool loading = widget.draftId != null;
   String? get me => group.participant(writer.actor ?? '');
-  bool get owner => me != null && group.data['owner'] == me;
+  bool get admin => me != null && group.active(me) && group.administers(me);
 
-  /// The rules let you log your own payment; the owner can log one for
-  /// someone who isn't registered.
+  /// The rules let you log your own payment; an admin can log one for
+  /// someone who isn't registered. A contribution to a plan can also be
+  /// logged for a registered member by a keeper who got it or an admin
+  /// (16.5 review).
   List<String> get senders => [
     ?me,
-    if (owner)
+    if (admin)
       for (final p in group.people.entries)
         if (p.key != me && p.value['kind'] != 'registered') p.key,
+    if (logsFor)
+      for (final p in group.people.entries)
+        if (p.key != me &&
+            p.value['kind'] == 'registered' &&
+            p.value['active'] == true)
+          p.key,
   ];
+
+  /// Logging a contribution for a registered member: an admin, or a keeper
+  /// of the plan (who then logs only what they got themselves).
+  bool get logsFor {
+    final id = widget.plan;
+    if (id == null || id.isEmpty || me == null) return false;
+    final p = plans.where((x) => x.id == id).firstOrNull;
+    return p != null && (admin || p.keepers.contains(me));
+  }
+
+  /// A registered member's contribution this keeper logs: it goes to them,
+  /// and it's confirmed at once.
+  bool get forMember =>
+      sender != me && group.people[sender]?['kind'] == 'registered';
 
   /// Current members, and anyone who left but is still owed.
   List<String> get recipients => [
@@ -92,8 +120,140 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       'mode': due > BigInt.zero ? 'full' : 'custom',
       'amount': '',
       'acknowledge': 'no',
+      'plan': widget.plan ?? '',
       for (final b in group.bills.keys) 'allocation:$b': '',
+      for (final p in group.people.keys) 'keeper:$p': '',
+      for (final p in group.people.keys) 'keeperPick:$p': 'yes',
+      'keepersMode': 'all',
+      'keeperOne': '',
     };
+  }
+
+  /// Log a contribution to a plan with keepers (R13): the money goes to
+  /// them, so there's no one to choose. Null for any other payment.
+  GroupPlan? get keeperPlan {
+    final id = widget.plan;
+    if (id == null || id.isEmpty || values['plan'] != id) return null;
+    final p = plans.where((x) => x.id == id).firstOrNull;
+    if (p == null) return null;
+    return keepers(p).isEmpty ? null : p;
+  }
+
+  /// The plan's keepers this sender pays: a keeper's own money is already
+  /// with them.
+  List<String> keepers(GroupPlan p) => [
+    for (final k in p.keepers)
+      if (k != sender && group.active(k) && (!forMember || admin || k == me)) k,
+  ];
+
+  /// Whose hands it goes to (review 3): all the keepers, some of them, or
+  /// one, as the group agreed.
+  List<String> chosen(GroupPlan p) {
+    final all = keepers(p);
+    if (all.length < 2) return all;
+    return switch (values['keepersMode']) {
+      'some' => [
+        for (final k in all)
+          if (values['keeperPick:$k'] != 'no') k,
+      ],
+      'one' => [
+        all.contains(values['keeperOne']) ? values['keeperOne']! : all.first,
+      ],
+      _ => all,
+    };
+  }
+
+  /// Each chosen keeper's part as typed, once it's a valid amount. One
+  /// keeper takes it all.
+  Map<String, BigInt?> get keeperParts {
+    final p = keeperPlan;
+    if (p == null) return const {};
+    final to = chosen(p);
+    if (to.length == 1) return {to.single: typedAmount(values['amount'])};
+    return {for (final k in to) k: typedAmount(values['keeper:$k'])};
+  }
+
+  /// Fills each chosen keeper's part from the plan's split between them.
+  void refill() {
+    final p = keeperPlan;
+    if (p == null) return;
+    final to = chosen(p);
+    final split = contributionSplit(
+      typedAmount(values['amount']) ?? BigInt.zero,
+      p,
+      from: sender,
+      to: to.toSet(),
+    );
+    for (final k in keepers(p)) {
+      final text = split?[k] == null ? '' : phpDecimal(split![k]!);
+      values['keeper:$k'] = text;
+      fields['keeper:$k']?.text = text;
+    }
+  }
+
+  /// A new amount fills in each keeper's part from the plan's split.
+  @override
+  void changed(String key, String value) {
+    super.changed(key, value);
+    if (key != 'amount' || keeperPlan == null) return;
+    setState(refill);
+  }
+
+  /// "Your part", "Nico's part".
+  String partOf(String k) => k == me ? 'Your part' : '${who(k)}\u2019s part';
+
+  /// One command id per keeper, made once, so a repeat asks about the same
+  /// payments.
+  late final Map<String, String> keeperIds = {};
+  String keeperId(String k, int i) =>
+      keeperIds.putIfAbsent(k, () => i == 0 ? id : newLocalId());
+
+  /// The group's open plans a payment can be a contribution to (0.8), while
+  /// Plan is on.
+  List<GroupPlan> get plans => !groupHas(group, GroupTool.plan)
+      ? const []
+      : [
+          for (final d in hub.toolsFor(group).docs('groupPlan'))
+            GroupPlan(d, const []),
+        ];
+  String planName(String id) =>
+      plans.where((p) => p.id == id).firstOrNull?.name ?? 'a plan';
+
+  /// "This is a contribution to ‹plan›": a tick with one open plan, a choice
+  /// with several. Counts toward the sender's planned share once confirmed.
+  Widget contribution() {
+    final open = plans;
+    final c = CraftTheme.of(context);
+    final note = Text(
+      'It counts toward ${sender == me ? 'your' : '${who(sender)}’s'} planned share once it’s confirmed, like any payment.',
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: c.secondary),
+    );
+    if (open.length == 1) {
+      final p = open.single;
+      return Padding(
+        padding: gapAbove(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PersonCheck(
+              key: const ValueKey('payment-contribution'),
+              name: 'This is a contribution to ${p.name}',
+              value: values['plan'] == p.id,
+              onChanged: (yes) {
+                setState(() => values['plan'] = yes ? p.id : '');
+                retain();
+              },
+            ),
+            note,
+          ],
+        ),
+      );
+    }
+    return pickInput('plan', 'Contribution to', {
+      '': 'Not a contribution',
+      for (final p in open) p.id: p.name,
+    }, helper: 'Counts toward the sender’s planned share once it’s confirmed.');
   }
 
   @override
@@ -192,6 +352,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
 
   @override
   void check() {
+    if (keeperPlan != null) return checkKeepers();
     if (recipient.isEmpty) reject('Choose who was paid.', field: 'recipient');
     if (recipient == sender) {
       reject('Choose two different people.', field: 'recipient');
@@ -244,8 +405,79 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
     }
   }
 
+  /// A contribution to keepers: an amount and a date, and parts that add
+  /// up to it.
+  void checkKeepers() {
+    if (answer('date').isEmpty) reject('Choose a date.', field: 'date');
+    final amount = typedAmount(values['amount']);
+    if (amount == null || amount <= BigInt.zero) {
+      reject('Enter an amount like 1500.00.', field: 'amount');
+    }
+    final parts = keeperParts;
+    if (parts.isEmpty) {
+      reject('Tick at least one keeper.', field: 'keepersMode');
+    }
+    for (final e in parts.entries) {
+      if (e.value == null || e.value! <= BigInt.zero) {
+        reject('Enter each keeper\u2019s part.', field: 'keeper:${e.key}');
+      }
+    }
+    if (sumMinor(parts.values.cast<BigInt>()) != amount) {
+      reject(
+        'The keepers\u2019 parts need to add up to ${source.amount(amount)}.',
+        field: 'keeper:${parts.keys.first}',
+      );
+    }
+  }
+
+  /// Sends one payment per keeper, each tagged to the plan.
+  @override
+  Future<void> send() async {
+    final p = keeperPlan;
+    if (p == null) return super.send();
+    for (final (i, e) in keeperParts.entries.indexed) {
+      await writer.submit(
+        group.id,
+        'report',
+        {
+          'sender': sender,
+          'recipient': e.key,
+          'date': civilDate(values['date']!),
+          'amount': '${e.value}',
+          'mode': 'custom',
+          'allocations': <String, dynamic>{},
+          // Money a keeper holds for the plan is paid ahead of anything
+          // owed; the form said so before Save.
+          'acknowledge': true,
+          'plan': p.id,
+        },
+        version: group.version,
+        id: keeperId(e.key, i),
+      );
+    }
+    saved = true;
+  }
+
+  @override
+  Future<void> checkAgain() async {
+    if (keeperPlan == null) return super.checkAgain();
+    setState(() => busy = true);
+    try {
+      for (final id in keeperIds.values) {
+        await writer.retry(id);
+      }
+      saved = true;
+      unknown = false;
+    } on LocalRuleException catch (e) {
+      errorMessage = sharedReason(e.message);
+      if (writer.online) unknown = false;
+    } catch (_) {}
+    if (mounted) setState(() => busy = false);
+  }
+
   @override
   SharedJson command() {
+    if (keeperPlan != null) return const {};
     final amount = amountNow!;
     return {
       'sender': sender,
@@ -255,6 +487,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       'mode': mode,
       'allocations': mode == 'selected' ? selected : <String, dynamic>{},
       'acknowledge': values['acknowledge'] == 'yes',
+      if ((values['plan'] ?? '').isNotEmpty) 'plan': values['plan'],
     };
   }
 
@@ -286,6 +519,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       key: anchor('acknowledge'),
       padding: gapAbove(),
       child: OptionPicker<String>(
+        helper: 'Say yes only if it really is right.',
         key: const ValueKey('native-select-acknowledge'),
         label: extra > BigInt.zero
             ? 'That’s ${a(extra)} more than what’s owed'
@@ -352,9 +586,119 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
     );
   }
 
+  /// Log a contribution to keepers: who it goes to, the amount, each
+  /// keeper's part when there are several, and the date.
+  List<Widget> keeperDetails(GroupPlan p) {
+    final text = Theme.of(context).textTheme;
+    final c = CraftTheme.of(context);
+    final all = keepers(p);
+    final to = chosen(p);
+    final names = [for (final k in to) who(k)];
+    final mode = values['keepersMode'] ?? 'all';
+    return [
+      if (senders.length > 1)
+        pickInput(
+          'sender',
+          'Who paid',
+          {for (final x in senders) x: who(x)},
+          required: true,
+          onChanged: (_) => setState(refill),
+        ),
+      if (all.length > 1) ...[
+        pickInput(
+          'keepersMode',
+          'Who gets it?',
+          const {
+            'all': 'All the keepers',
+            'some': 'Some of them',
+            'one': 'One of them',
+          },
+          style: PickerStyle.radio,
+          descriptions: const {
+            'all': 'Split by the plan\u2019s split.',
+            'some': 'Split by the plan\u2019s split between the ones you tick.',
+            'one': 'All of it to one keeper, as you agreed.',
+          },
+          onChanged: (_) => setState(refill),
+        ),
+        if (mode == 'some')
+          for (final k in all)
+            PersonCheck(
+              key: ValueKey('keeper-pick-$k'),
+              name: who(k),
+              value: values['keeperPick:$k'] != 'no',
+              onChanged: (yes) => setState(() {
+                values['keeperPick:$k'] = yes ? 'yes' : 'no';
+                refill();
+              }),
+            ),
+        if (mode == 'one')
+          pickInput('keeperOne', 'Which keeper?', {
+            for (final k in all) k: who(k),
+          }, onChanged: (_) => setState(refill)),
+      ],
+      Padding(
+        padding: gapAbove(),
+        child: InlineNotice(
+          to.isEmpty
+              ? 'Tick at least one keeper.'
+              : '${joinWords(names)} ${to.length == 1 ? 'keeps' : 'keep'} this for ${p.name}. Until it\u2019s spent on the plan, it shows as ${to.length == 1 ? names.single : 'them'} owing ${sender == me ? 'you' : who(sender)}.',
+          title: to.isEmpty ? 'Nobody chosen' : 'Goes to ${joinWords(names)}',
+        ),
+      ),
+      amountInput('amount', 'Amount', required: true),
+      if (to.length > 1) ...[
+        for (final k in to) amountInput('keeper:$k', partOf(k), required: true),
+        Padding(
+          padding: const EdgeInsets.only(top: Space.xs),
+          child: Text(
+            'Filled in from the plan\u2019s split. Change them if the money went differently.',
+            style: text.bodySmall?.copyWith(color: c.secondary),
+          ),
+        ),
+      ],
+      dateInput('date', 'Date paid', required: true),
+    ];
+  }
+
+  Widget keeperReview(GroupPlan p) {
+    final a = source.amount;
+    final parts = keeperParts;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FactRow('Contribution to', p.name),
+        FactRow('From', who(sender)),
+        for (final e in parts.entries) FactRow('To ${who(e.key)}', a(e.value!)),
+        FactRow('Date paid', civilDay(values['date']!)),
+        SizedBox(height: CompactForm.fieldGap(context)),
+        if (forMember && parts.keys.contains(me))
+          InlineNotice(
+            parts.length == 1
+                ? 'You got it, so it counts at once. ${who(sender)} sees it and can dispute it if it\u2019s wrong.'
+                : 'Your part counts at once, since you got it; each other keeper confirms theirs. ${who(sender)} can dispute yours if it\u2019s wrong.',
+            title: 'Logged for ${who(sender)}',
+          )
+        else
+          InlineNotice(
+            parts.length == 1
+                ? 'One payment, waiting for ${who(parts.keys.single)} to confirm.'
+                : '${parts.length} payments, one to each keeper. Each waits for its keeper to confirm.',
+            title: 'Waiting to be confirmed',
+          ),
+        SizedBox(height: CompactForm.fieldGap(context)),
+        const InlineNotice(
+          'This only records money given elsewhere. Your own accounts don\u2019t change.',
+        ),
+        ...reviewNotices(),
+      ],
+    );
+  }
+
   List<Widget> details() {
     firstField = true;
     final a = source.amount;
+    if (keeperPlan case final p?) return keeperDetails(p);
     return [
       if (senders.length > 1)
         pickInput(
@@ -366,7 +710,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
         ),
       pickInput(
         'recipient',
-        'To',
+        senders.length > 1 ? 'Who was paid?' : 'Who did you pay?',
         {for (final p in recipients) p: owedLabel(p)},
         required: true,
         onChanged: (_) => choose(),
@@ -392,6 +736,7 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
       if (mode == 'selected') billFields(),
       if (needsConsent) consent(),
       dateInput('date', 'Date paid', required: true),
+      if (plans.isNotEmpty) contribution(),
     ];
   }
 
@@ -406,6 +751,8 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
         FactRow('Payment', '${who(sender)} → ${who(recipient)}'),
         FactRow('Amount', a(amount)),
         FactRow('Date paid', civilDay(values['date']!)),
+        if ((values['plan'] ?? '').isNotEmpty)
+          FactRow('Contribution to', planName(values['plan']!)),
         if (bills.isNotEmpty) ...[
           SizedBox(height: CompactForm.fieldGap(context)),
           SharedMoneyTable(
@@ -451,7 +798,10 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               errorNotices(),
-              if (reviewing) review() else ...details(),
+              if (reviewing)
+                keeperPlan == null ? review() : keeperReview(keeperPlan!)
+              else
+                ...details(),
               SizedBox(height: CompactForm.groupGap(context)),
               stepActions('Save'),
             ],
@@ -470,7 +820,19 @@ enum PaymentAnswer {
   ),
   dispute('Dispute this payment', 'disputed', 'Dispute'),
   cancel('Cancel this payment', 'cancelled', 'Cancel payment'),
-  undo('Undo confirmation', 'reversed', 'Undo confirmation');
+  undo('Undo confirmation', 'reversed', 'Undo confirmation'),
+
+  /// For the recipient: an admin any time, the sender after three days.
+  confirmFor('Confirm for them', 'confirmed', 'Confirm for them'),
+
+  /// The recipient's answers to a payment someone confirmed for them.
+  confirmMyself(
+    'Confirm it myself',
+    'confirmed',
+    'Confirm it myself',
+    needsReason: false,
+  ),
+  notRight('That’s not right', 'disputed', 'Mark as disputed');
 
   const PaymentAnswer(
     this.title,
@@ -480,6 +842,27 @@ enum PaymentAnswer {
   });
   final String title, state, action;
   final bool needsReason;
+
+  /// The title and button, with the recipient's name where it belongs.
+  String titleFor(SharedPaymentRow p) =>
+      this == confirmFor ? 'Confirm for ${p.to}' : title;
+  String actionFor(SharedPaymentRow p) =>
+      this == confirmFor ? 'Confirm for ${p.to}' : action;
+
+  /// The modal's title, as the question it really asks (Simpler groups).
+  String questionFor(
+    SharedPaymentRow p,
+    String Function(BigInt) amount,
+  ) => switch (this) {
+    confirm =>
+      'Did you get ${amount(p.amount)} from ${p.from == 'You' ? 'yourself' : p.from}?',
+    dispute => 'Say this payment isn’t right?',
+    cancel => 'Cancel this payment?',
+    undo => 'Undo your confirmation?',
+    confirmFor => 'Confirm for ${p.to}?',
+    confirmMyself => 'Confirm it yourself?',
+    notRight => 'Say this isn’t right?',
+  };
 }
 
 /// Asks, and sends the answer. A short form, so a dialog on Windows and a
@@ -492,9 +875,16 @@ Future<bool> showPaymentAnswer(
   PaymentAnswer answer,
 ) async {
   final form = GlobalKey<_AnswerState>();
+  final source = hub.source();
+  final p = sharedPaymentRow(
+    group,
+    payment,
+    group.participant(source.actor ?? ''),
+    source.today,
+  );
   final done = await showAdaptiveModal<bool>(
     context,
-    title: answer.title,
+    title: answer.questionFor(p, source.amount),
     purpose: ModalPurpose.choice,
     body: _Answer(
       key: form,
@@ -504,10 +894,12 @@ Future<bool> showPaymentAnswer(
       answer: answer,
     ),
     primary: ModalAction(
-      answer.action,
+      answer.actionFor(p),
       value: true,
       destructive:
-          answer == PaymentAnswer.cancel || answer == PaymentAnswer.undo,
+          answer == PaymentAnswer.cancel ||
+          answer == PaymentAnswer.undo ||
+          answer == PaymentAnswer.notRight,
       onPressed: () async => await form.currentState?.save() ?? false,
     ),
   );
@@ -538,6 +930,7 @@ class _AnswerState extends State<_Answer> {
 
   SharedGroup get g => widget.group;
   PaymentAnswer get answer => widget.answer;
+  bool get forThem => answer == PaymentAnswer.confirmFor;
 
   @override
   void dispose() {
@@ -549,20 +942,25 @@ class _AnswerState extends State<_Answer> {
   /// same command goes again, and the server answers from its receipt.
   Future<bool> save() async {
     final source = widget.hub.source();
-    final needsManual =
-        answer == PaymentAnswer.confirm &&
-        paymentChoices(
-          g,
-          widget.payment,
-          g.participant(source.actor ?? ''),
-        ).manual;
+    final needsTick =
+        forThem ||
+        (answer == PaymentAnswer.confirm &&
+            paymentChoices(
+              g,
+              widget.payment,
+              g.participant(source.actor ?? ''),
+            ).manual);
     final why = reason.text.trim();
     setState(() {
       reasonError = answer.needsReason && why.isEmpty
-          ? 'Say why, so everyone can see it.'
+          ? forThem
+                ? 'Add a short note, so everyone can see why.'
+                : 'Say why, so everyone can see it.'
           : null;
-      manualError = needsManual && !manual
-          ? 'Tick this to record it for them.'
+      manualError = needsTick && !manual
+          ? forThem
+                ? 'Tick this to confirm it for them.'
+                : 'Tick this to record it for them.'
           : null;
       problem = null;
     });
@@ -583,6 +981,7 @@ class _AnswerState extends State<_Answer> {
           'state': answer.state,
           'reason': why,
           'acknowledge': manual,
+          if (forThem) 'onBehalf': true,
         },
         version: g.version,
         id: command,
@@ -615,6 +1014,11 @@ class _AnswerState extends State<_Answer> {
           (g.revision(b.key)['name'] as String, [source.amount(b.value)]),
       if (p.ahead > BigInt.zero) ('Paid ahead', [source.amount(p.ahead)]),
     ];
+    final confirming =
+        answer == PaymentAnswer.confirm || answer == PaymentAnswer.confirmFor;
+    final tick = forThem
+        ? '${p.to} hasn’t confirmed this themselves. I’m confirming it for them.'
+        : 'I’m recording this for ${p.to}. They didn’t sign in to confirm it.';
     return CompactForm(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -636,7 +1040,7 @@ class _AnswerState extends State<_Answer> {
           Text(
             '${p.from} logged ${source.amount(p.amount)} to ${p.to == 'You' ? 'you' : p.to} on ${civilDay(p.date)}.',
           ),
-          if (bills.isNotEmpty && answer == PaymentAnswer.confirm) ...[
+          if (bills.isNotEmpty && confirming) ...[
             const SizedBox(height: Space.sm),
             SharedMoneyTable(
               label: 'Applied to',
@@ -648,12 +1052,36 @@ class _AnswerState extends State<_Answer> {
             gap,
             const Text('No money moves back. Only the group’s records change.'),
           ],
-          if (answer == PaymentAnswer.confirm && choices.manual) ...[
+          if (answer == PaymentAnswer.confirmMyself) ...[
+            gap,
+            const Text(
+              'It stays confirmed, now by you. Nothing in the balances changes.',
+            ),
+          ],
+          if (answer == PaymentAnswer.notRight) ...[
+            gap,
+            const Text(
+              'It goes back to disputed and stops counting in balances. The sender can cancel it and log it again. The amount doesn’t change.',
+            ),
+          ],
+          if (answer.needsReason) ...[
+            gap,
+            HelpTextField(
+              key: const ValueKey('payment-reason'),
+              label: forThem ? 'Note' : 'Why',
+              controller: reason,
+              required: true,
+              readOnly: lost,
+              helper: forThem ? 'Everyone in the group sees it.' : null,
+              errorText: reasonError,
+            ),
+          ],
+          if (forThem ||
+              (answer == PaymentAnswer.confirm && choices.manual)) ...[
             gap,
             PersonCheck(
               key: const ValueKey('payment-manual'),
-              name:
-                  'I’m recording this for ${p.to}. They didn’t sign in to confirm it.',
+              name: tick,
               value: manual,
               onChanged: lost
                   ? (_) {}
@@ -670,15 +1098,12 @@ class _AnswerState extends State<_Answer> {
                 ),
               ),
           ],
-          if (answer.needsReason) ...[
+          if (forThem) ...[
             gap,
-            HelpTextField(
-              key: const ValueKey('payment-reason'),
-              label: 'Why',
-              controller: reason,
-              required: true,
-              readOnly: lost,
-              errorText: reasonError,
+            Text(
+              '${p.to} gets a notice and can say it’s not right. It’s marked as confirmed by you, never by them.',
+              key: const ValueKey('payment-for-them-note'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
             ),
           ],
         ],
@@ -686,3 +1111,8 @@ class _AnswerState extends State<_Answer> {
     );
   }
 }
+
+/// "Ana", "Ana and Ben", "Ana, Ben and Cy".
+String joinWords(List<String> words) => words.length <= 1
+    ? words.join()
+    : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';

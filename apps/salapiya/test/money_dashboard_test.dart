@@ -9,6 +9,7 @@ import 'package:salapiya/finance/money_cards.dart';
 import 'package:salapiya/finance/money_data.dart';
 import 'package:salapiya/finance/money_demo.dart';
 import 'package:salapiya/finance/money_details.dart';
+import 'package:salapiya/finance/record_facts.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 
@@ -126,7 +127,12 @@ void main() {
               text: text,
               brightness: brightness,
             );
-            expect(find.byType(KpiTile), findsNWidgets(4));
+            // A phone keeps the one accent tile (picked 24 November).
+            expect(
+              find.byType(KpiTile),
+              findsNWidgets(platform == android ? 1 : 4),
+              reason: '$platform $width $text $brightness',
+            );
             await everyTab(tester, '$platform $width $text $brightness');
           }
         }
@@ -252,7 +258,10 @@ void main() {
 
         session.select(OverviewScenario.incomplete);
         await show(tester, session, platform: platform, width: width);
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         await everyTab(tester, 'incomplete $platform $width');
@@ -305,8 +314,13 @@ void main() {
       expect(
         find.descendant(
           of: tile,
+          // The tile leaves out a part that's empty, so on a day with
+          // nothing upcoming this week it reads "1 overdue".
           matching: find.text(
-            '${week.upcoming.length} due · ${week.overdue.length} overdue',
+            [
+              if (week.upcoming.isNotEmpty) '${week.upcoming.length} due',
+              '${week.overdue.length} overdue',
+            ].join(' · '),
           ),
         ),
         findsOneWidget,
@@ -340,8 +354,8 @@ void main() {
       expect(find.byKey(const ValueKey('accounts-total')), findsNothing);
     });
 
-    testWidgets('the attention card sits beside the table and lists first '
-        'on phones', (tester) async {
+    testWidgets('the attention card sits beside the table; on phones its '
+        'rows close the accounts card', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440);
@@ -354,12 +368,61 @@ void main() {
       expect(side.top, table.top);
       expect(side.bottom, table.bottom);
       await show(tester, session, platform: android, width: 360);
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('money-attention'))).dy,
-        lessThan(
-          tester.getTopLeft(find.byKey(const ValueKey('money-accounts'))).dy,
+      expect(find.byKey(const ValueKey('money-attention')), findsNothing);
+      final rows = find.descendant(
+        of: find.byKey(const ValueKey('money-accounts')),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('attention-'),
         ),
       );
+      expect(rows, findsWidgets);
+    });
+
+    testWidgets('a phone: the accent, Needs you, the accounts, Recent, the '
+        'card of rows, then Charts folded', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final order = [
+        'money-available',
+        'money-accounts',
+        'money-recent',
+        'money-places',
+        'money-charts',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // In and Out are one line in the accent; what it counts is in How
+      // it's worked out, behind its ⓘ (14.5).
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('money-available')),
+          matching: find.byKey(const ValueKey('formula-info-Available money')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('In ₱'), findsOneWidget);
+      expect(find.text('Cash and bank · card credit excluded'), findsNothing);
+      // Where your money is starts on the first screen.
+      expect(top('money-accounts'), lessThan(800));
+      // The ways into Money's pages are rows, not a corner menu.
+      expect(find.byKey(const ValueKey('money-accounts-menu')), findsNothing);
+      for (final key in const [
+        'money-categories',
+        'money-drafts',
+        'money-history',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+      // Charts are folded until asked for.
+      expect(find.byKey(const ValueKey('money-balance')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('money-charts')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('money-balance')), findsOneWidget);
     });
 
     testWidgets('a card header\'s link and menu center on each other', (
@@ -727,6 +790,313 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('details changes', () {
+    testWidgets(
+      'a renamed debt’s record keeps its first name and type in Edit history',
+      (tester) async {
+        final session = PrototypeSession();
+        addTearDown(session.dispose);
+        final debt = sample().current.firstWhere(
+          (r) => financeType(r) == 'debtImport' && r.title == 'Appliance plan',
+        );
+        // The record underneath still has what it was saved with.
+        expect(sample().stored.revision(debt.id).title, 'Appliance store loan');
+        expect(debt.values['debtType'], 'bnpl');
+        await app(
+          tester,
+          RecordDetailView(
+            listenable: session,
+            source: (context) => demoMoneySource(context, session),
+            id: debt.id,
+          ),
+          platform: windows,
+          width: 1200,
+        );
+        expect(find.text('Appliance plan'), findsWidgets);
+        final history = find.byKey(const ValueKey('record-history'));
+        expect(
+          find.descendant(of: history, matching: find.text('Details changed')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining(
+              'Name: Appliance store loan → Appliance plan',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining(
+              'Type: Personal loan → Buy now pay later',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: history,
+            matching: find.textContaining('The store calls it a plan'),
+          ),
+          findsOneWidget,
+        );
+        // Above the versions, in the same list.
+        final change = tester.getTopLeft(find.text('Details changed')).dy;
+        final version = tester
+            .getTopLeft(find.byKey(ValueKey('version-${debt.id}')))
+            .dy;
+        expect(change, lessThan(version));
+      },
+    );
+
+    testWidgets('an account’s menu starts with Edit details', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(
+        tester,
+        AccountDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          accountId: sample().accounts.first.id,
+        ),
+        platform: android,
+        width: 412,
+        height: 9000,
+      );
+      await tester.tap(find.byKey(const ValueKey('account-more')));
+      await tester.pumpAndSettle();
+      final first = tester
+          .getTopLeft(find.byKey(const ValueKey('account-edit-details')))
+          .dy;
+      final next = tester
+          .getTopLeft(find.byKey(const ValueKey('account-log-income')))
+          .dy;
+      expect(first, lessThan(next));
+    });
+
+    testWidgets('each category has Edit details and Edit history', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      for (final (platform, width) in [(windows, 1200.0), (android, 412.0)]) {
+        await app(
+          tester,
+          CategoriesView(
+            listenable: session,
+            source: (context) => demoMoneySource(context, session),
+          ),
+          platform: platform,
+          width: width,
+          text: platform == android ? 2 : 1,
+          height: 9000,
+        );
+        expect(tester.takeException(), isNull);
+        final id = sample().categories.first.id;
+        await tester.tap(find.byKey(ValueKey('category-more-$id')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('category-edit-details-$id')),
+          findsOneWidget,
+        );
+        expect(find.byKey(ValueKey('category-history-$id')), findsOneWidget);
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('a category’s Edit history page lists its earlier names', (
+      tester,
+    ) async {
+      await app(
+        tester,
+        DetailHistoryPage(
+          name: 'Pet care',
+          changes: [
+            DetailChange('b', '2026-11-14', 'Shorter', const [
+              ('Name', 'Pets and vet', 'Pet care'),
+            ]),
+            DetailChange('a', '2026-11-01', '', const [
+              ('Name', 'Pets', 'Pets and vet'),
+            ]),
+          ],
+        ),
+        platform: windows,
+        width: 1200,
+      );
+      expect(find.text('Details changed'), findsNWidgets(2));
+      expect(
+        find.textContaining('Name: Pets and vet → Pet care · Shorter'),
+        findsOneWidget,
+      );
+      await app(
+        tester,
+        const DetailHistoryPage(name: 'Food', changes: []),
+        platform: android,
+        width: 412,
+      );
+      expect(find.text('No changes yet'), findsOneWidget);
+    });
+  });
+
+  // How it's worked out (14.5): the ⓘ opens the card's own figures.
+  group('How it’s worked out', () {
+    Future<void> open(WidgetTester tester, String title) async {
+      final info = find.byKey(ValueKey('formula-info-$title'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · $title'), findsOneWidget);
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the tiles and Where your money is end on their figures', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.textContaining('= ₱29,300.75'), findsOneWidget);
+      await close(tester);
+      await open(tester, 'Where your money is');
+      expect(find.textContaining('= ₱29,300.75'), findsWidgets);
+      await close(tester);
+      final today = civilToday();
+      final week = OverviewDues.from(
+        overviewDueSources(sample(), today),
+        today,
+        DuePeriod.week,
+      );
+      await open(tester, 'Due this week');
+      expect(
+        find.textContaining('= ${session.amount(week.upcomingTotal)}'),
+        findsWidgets,
+      );
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await close(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone: the footnote is the first line, Why? opens', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412);
+      expect(find.byType(InfoControl), findsNothing);
+      await open(tester, 'Available money');
+      expect(
+        find.text(
+          'Every cash and bank balance added up; card credit isn’t counted',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('formula-why-Available money')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('card debt and card credit stay out'),
+        findsOneWidget,
+      );
+      await close(tester);
+    });
+
+    testWidgets('hidden and incomplete leave the numbers out', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      session.togglePrivacy();
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+      session.togglePrivacy();
+      session.select(OverviewScenario.incomplete);
+      await show(tester, session, platform: windows, width: 1440);
+      await open(tester, 'Available money');
+      expect(find.text('= not available yet'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('Activity and an account’s statement explain their totals', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: 'Activity',
+      );
+      final info = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('formula-info-'),
+      );
+      expect(info, findsOneWidget);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('Money in − Money out'), findsOneWidget);
+      await close(tester);
+      final s = sample();
+      final id = s.accounts.first.id;
+      await app(
+        tester,
+        AccountDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          accountId: id,
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      await open(tester, 'Balance');
+      expect(
+        find.textContaining(
+          '= ${session.amount(s.balance(id, through: civilToday()))}',
+        ),
+        findsOneWidget,
+      );
+      await close(tester);
+    });
+
+    testWidgets('a balance check: actual − in Salapiya = the difference', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final r = record('Reconciliation');
+      await app(
+        tester,
+        RecordDetailView(
+          listenable: session,
+          source: (context) => demoMoneySource(context, session),
+          id: r.id,
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      await open(tester, 'What this did');
+      expect(
+        find.textContaining('= ${session.amount(r.amount)}'),
+        findsOneWidget,
+      );
+      await close(tester);
     });
   });
 }

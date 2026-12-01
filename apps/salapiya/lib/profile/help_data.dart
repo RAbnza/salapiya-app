@@ -1,7 +1,8 @@
 import '../prototype/scenarios.dart' show AppDestination;
 
-/// Where an answer's link goes.
-typedef HelpLink = ({String label, AppDestination destination, String? tab});
+/// Where an answer's link goes. With no destination, [tab] is one of
+/// Settings' own tabs.
+typedef HelpLink = ({String label, AppDestination? destination, String? tab});
 
 /// One question on the Help tab.
 class HelpEntry {
@@ -25,8 +26,23 @@ class HelpTopic {
   final List<HelpEntry> entries;
 }
 
+/// The link that brings Getting started back to the Overview.
+const showGettingStarted = 'Show Getting started';
+
 const helpTopics = [
   HelpTopic('Money', [
+    HelpEntry(
+      'Where do I start?',
+      'Getting started walks you through the first steps: say where your '
+          'money is, log something you spent, and add what you owe if '
+          'anything. It’s on the Overview on Windows and on Money on a '
+          'phone, until you finish or dismiss it.',
+      link: (
+        label: showGettingStarted,
+        destination: AppDestination.overview,
+        tab: null,
+      ),
+    ),
     HelpEntry(
       'How do I start with my accounts?',
       'Add each account with its balance and the day that balance was true. '
@@ -131,13 +147,13 @@ const helpTopics = [
           'matched are looked at.',
     ),
   ]),
-  HelpTopic('Shared Expenses', [
+  HelpTopic('Groups', [
     HelpEntry(
       'Does Salapiya move money between members?',
       'No. It tracks who owes whom. Payments happen elsewhere, and one counts '
           'once the person who received it confirms.',
       link: (
-        label: 'Open Shared Expenses',
+        label: 'Open Groups',
         destination: AppDestination.shared,
         tab: null,
       ),
@@ -167,9 +183,9 @@ const helpTopics = [
       'Do reminders turn on by themselves?',
       'No. You turn them on for each device.',
       link: (
-        label: 'Open Reminders',
-        destination: AppDestination.life,
-        tab: 'Reminders',
+        label: 'Open Notifications',
+        destination: null,
+        tab: 'Notifications',
       ),
     ),
     HelpEntry(
@@ -190,11 +206,24 @@ const helpTopics = [
       'Can I open my files on another device?',
       'No. A file’s contents stay on the device you added it on.',
     ),
+    HelpEntry(
+      'How do updates work?',
+      'Once a day, when you’re online, Salapiya asks GitHub whether there’s '
+          'a newer version. It sends no account or device details. It offers '
+          'only a version signed by Salapiya’s developer, never an older one, '
+          'and checks the file before it installs. You can turn the daily '
+          'check off and still check from About Salapiya.',
+      link: (
+        label: 'Open Notifications',
+        destination: null,
+        tab: 'Notifications',
+      ),
+    ),
   ]),
   HelpTopic('Backups', [
     HelpEntry(
       'When should I back up?',
-      'Before you change devices, at the least.',
+      'Before you change devices or install an update, at the least.',
     ),
     HelpEntry(
       'What do I need to restore?',

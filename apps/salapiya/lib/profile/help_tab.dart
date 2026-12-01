@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/release_identity.dart';
+import '../app/update_controller.dart';
+import '../app/update_views.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import 'help_data.dart';
@@ -9,8 +11,14 @@ import 'profile_source.dart';
 /// "How do I find the answer to what I'm stuck on?" Every question is on the
 /// page, so search works offline and sends nothing anywhere.
 class HelpTab extends StatefulWidget {
-  const HelpTab({super.key, required this.source});
+  const HelpTab({super.key, required this.source, this.onTab, this.onStart});
   final ProfileSource source;
+
+  /// Moves Settings to another of its tabs, for links that stay on the page.
+  final ValueChanged<String>? onTab;
+
+  /// Brings Getting started back, for "Show Getting started".
+  final VoidCallback? onStart;
   @override
   State<HelpTab> createState() => _HelpTabState();
 }
@@ -40,6 +48,8 @@ class _HelpTabState extends State<HelpTab> {
                   if (!open.remove(entry)) open.add(entry);
                 }),
                 onLink: widget.source.goTo,
+                onTab: widget.onTab,
+                onStart: widget.onStart,
               ),
           ],
         ),
@@ -69,7 +79,18 @@ class _HelpTabState extends State<HelpTab> {
           applicationVersion: salapiyaReleaseVersion,
         ),
       ),
-      child: const FactRow('Version', salapiyaReleaseVersion),
+      child: switch (UpdateScope.maybeOf(context)) {
+        // The demo and tests without a profile: the version only.
+        null => const FactRow('Version', salapiyaReleaseVersion),
+        final updates => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const FactRow('Version', salapiyaReleaseVersion),
+            const SizedBox(height: Space.md),
+            UpdateAboutStatus(updates: updates),
+          ],
+        ),
+      },
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,7 +99,7 @@ class _HelpTabState extends State<HelpTab> {
           child: HelpTextField(
             key: const ValueKey('help-search'),
             label: 'Search help',
-            hintText: 'Try “backup” or “card”',
+            hintText: 'Example: backup, card',
             controller: search,
             onChanged: (_) => setState(() {}),
           ),
@@ -117,17 +138,33 @@ class _Question extends StatelessWidget {
     required this.open,
     required this.onToggle,
     required this.onLink,
+    required this.onTab,
+    required this.onStart,
   });
+  final VoidCallback? onStart;
   final HelpEntry entry;
   final bool open;
   final VoidCallback onToggle;
   final ProfileGoTo? onLink;
+  final ValueChanged<String>? onTab;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final link = entry.link;
-    final go = onLink;
+    final go = onLink, toTab = onTab;
+    final VoidCallback? follow = switch (link) {
+      // No destination: another tab of Settings.
+      (destination: null, label: _, tab: final tab?) when toTab != null =>
+        () => toTab(tab),
+      (destination: final d?, label: final label, tab: final tab)
+          when go != null =>
+        () {
+          if (label == showGettingStarted) onStart?.call();
+          go(d, tab);
+        },
+      _ => null,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -172,11 +209,8 @@ class _Question extends StatelessWidget {
                   entry.answer,
                   style: text.bodyMedium?.copyWith(color: c.secondary),
                 ),
-                if (link != null && go != null)
-                  CardLink(
-                    link.label,
-                    onPressed: () => go(link.destination, link.tab),
-                  ),
+                if (link != null && follow != null)
+                  CardLink(link.label, onPressed: follow),
               ],
             ),
           ),

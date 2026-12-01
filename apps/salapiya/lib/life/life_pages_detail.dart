@@ -545,6 +545,7 @@ class ReasonFormState extends State<ReasonForm> {
         Text(widget.message),
         SizedBox(height: CompactForm.groupGap(context)),
         HelpTextField(
+          helper: 'Saved with the change, so you can see why later.',
           key: widget.fieldKey,
           label: widget.label,
           controller: why,

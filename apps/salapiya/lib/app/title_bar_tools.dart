@@ -35,7 +35,9 @@ class ClockButton extends StatefulWidget {
     required this.onCalendar,
   });
   final bool timeOnly;
-  final VoidCallback onCalendar;
+
+  /// Opens Life › Calendar; null while Life hides it.
+  final VoidCallback? onCalendar;
   @override
   State<ClockButton> createState() => _ClockButtonState();
 }
@@ -78,12 +80,13 @@ class _ClockButtonState extends State<ClockButton> {
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         _CalendarPanel(today: now),
-        MenuItemButton(
-          key: const ValueKey('clock-open-calendar'),
-          leadingIcon: const Icon(Icons.calendar_month_outlined),
-          onPressed: widget.onCalendar,
-          child: const Text('Open Life › Calendar'),
-        ),
+        if (widget.onCalendar case final open?)
+          MenuItemButton(
+            key: const ValueKey('clock-open-calendar'),
+            leadingIcon: const Icon(Icons.calendar_month_outlined),
+            onPressed: open,
+            child: const Text('Open Life › Calendar'),
+          ),
       ],
       builder: (context, controller, _) => Tooltip(
         message: '$date · $time',

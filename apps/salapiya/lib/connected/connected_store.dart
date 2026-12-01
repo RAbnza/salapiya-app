@@ -47,7 +47,42 @@ const connectedSchema = Schema([
     Column.integer('sequence_no'),
     Column.text('recorded_at'),
   ]),
+  // Lists (0.8): the service's copies, read into list_doc and list_item, and
+  // the queue of changes for p8_apply. Money and Life never use these.
+  Table('p8_list', [..._p8Row]),
+  Table('p8_item', [
+    ..._p8Row,
+    Column.text('list_id'),
+    Column.integer('done'),
+    Column.text('done_by'),
+    Column.text('done_at'),
+  ]),
+  Table('p8_avatar', [
+    Column.text('group_id'),
+    Column.text('owner_id'),
+    Column.text('picture'),
+    Column.integer('version'),
+    Column.text('updated_at'),
+  ]),
+  Table.insertOnly('p8_transport', [Column.text('payload')]),
 ]);
+
+const _p8Row = [
+  Column.text('scope'),
+  Column.text('owner_id'),
+  Column.text('profile_id'),
+  Column.text('group_id'),
+  Column.text('kind'),
+  Column.integer('version'),
+  Column.integer('change_no'),
+  Column.text('fields'),
+  Column.integer('archived'),
+  Column.integer('deleted'),
+  Column.text('created_by'),
+  Column.text('created_at'),
+  Column.text('updated_by'),
+  Column.text('updated_at'),
+];
 
 Future<void> _migrateConnection(SqliteWriteContext tx) async {
   await tx.execute(
@@ -133,7 +168,7 @@ extension ConnectedLocalStore on LocalStore {
     SqliteReadContext tx, {
     LocalSnapshot? accepted,
   }) async {
-    var snap = accepted ?? await _snapshot(tx);
+    var snap = (accepted ?? await _snapshot(tx)).stored;
     final state = await connectionIn(tx);
     if (state == null) return snap;
     final acceptedVersion = snap.version;
@@ -164,6 +199,7 @@ extension ConnectedLocalStore on LocalStore {
     }
     // Every durable local edit/download changes the preview token, even when a
     // rejected overlay no longer contributes money.
+    snap = snap.stored;
     return LocalSnapshot(
       owner: owner,
       version: acceptedVersion + (state['view_revision'] as int),

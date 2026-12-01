@@ -275,6 +275,7 @@ List<FinancialReminderSource> financialReminderSources(
       }
     }
   }
+  result.addAll(purchaseMonthSources(s, today));
   for (final o in recurringOccurrences(s, from, through, previews: false)) {
     if (['planned', 'linked'].contains(o.state) && o.remaining > BigInt.zero) {
       result.add(
@@ -658,4 +659,111 @@ FinanceForecast financialForecast(
     excluded,
     savingsReserved(s),
   );
+}
+
+/// "2026-12" [months] after [month].
+String addCivilMonths(String month, int months) {
+  final y = int.parse(month.substring(0, 4)),
+      m = int.parse(month.substring(5, 7));
+  final n = y * 12 + m - 1 + months;
+  return '${(n ~/ 12).toString().padLeft(4, '0')}-${(n % 12 + 1).toString().padLeft(2, '0')}';
+}
+
+/// A purchase paid over months (0.8, 16.7, rule R20): its payments by month
+/// ("2026-12"), the monthly as typed. Typed amounts that come to less than
+/// the price leave the rest on the last month. Null for an ordinary
+/// purchase. Display only: nothing here posts.
+List<(String, BigInt)>? purchaseSchedule(LocalRevision r) {
+  if (financeType(r) != 'cardPurchase' || r.change == 'reverse') return null;
+  final n = int.tryParse(r.values['months'] ?? '');
+  BigInt? monthly;
+  try {
+    monthly = parsePhp((r.values['monthly'] ?? '').trim());
+  } on FormatException {
+    monthly = null;
+  }
+  if (n == null || n < 1 || n > 120 || monthly == null) return null;
+  if (monthly <= BigInt.zero) return null;
+  final given = r.values['first'] ?? '';
+  final first = RegExp(r'^[0-9]{4}-(0[1-9]|1[0-2])').hasMatch(given)
+      ? given.substring(0, 7)
+      : addCivilMonths(r.date.substring(0, 7), 1);
+  final short = r.amount - monthly * BigInt.from(n);
+  return [
+    for (var i = 0; i < n; i++)
+      (
+        addCivilMonths(first, i),
+        i == n - 1 && short > BigInt.zero ? monthly + short : monthly,
+      ),
+  ];
+}
+
+/// The day a card's month is due: its `billDay` (or the month's last day
+/// when the month is shorter, or has none).
+String cardMonthDue(LocalRevision? card, String month) {
+  final y = int.parse(month.substring(0, 4)),
+      m = int.parse(month.substring(5, 7));
+  final last = DateTime.utc(y, m + 1, 0).day;
+  final day = int.tryParse(card?.values['billDay'] ?? '');
+  final d = day == null || day < 1 || day > last ? last : day;
+  return '$month-${d.toString().padLeft(2, '0')}';
+}
+
+/// Each card's months from purchases over months, less what Pay ‹month›
+/// paid toward them: one reminder per account and month. A card month with a
+/// statement due is the statement's own reminder, so it isn't added again.
+List<FinancialReminderSource> purchaseMonthSources(
+  LocalSnapshot s,
+  String today,
+) {
+  final due = <(String, String), BigInt>{};
+  for (final r in s.current) {
+    final schedule = purchaseSchedule(r);
+    final card = r.values['card'];
+    if (schedule == null || card == null) continue;
+    for (final (m, v) in schedule) {
+      due[(card, m)] = (due[(card, m)] ?? BigInt.zero) + v;
+    }
+  }
+  final out = <FinancialReminderSource>[];
+  for (final MapEntry(key: (card, month), value: amount) in due.entries) {
+    final account = s.current
+        .where((r) => financeType(r) == 'creditCard' && r.actionId == card)
+        .firstOrNull;
+    if (account == null) continue;
+    if (s.current.any(
+      (r) =>
+          financeType(r) == 'statement' &&
+          r.values['card'] == card &&
+          (r.values['due'] ?? '').startsWith(month),
+    )) {
+      continue;
+    }
+    final paid = sumMinor(
+      s.current
+          .where(
+            (p) =>
+                financeType(p) == 'cardPayment' &&
+                p.change != 'reverse' &&
+                p.values['card'] == card &&
+                p.values['month'] == month &&
+                p.date.compareTo(today) <= 0,
+          )
+          .map((p) => p.amount),
+    );
+    if (amount > paid) {
+      out.add(
+        FinancialReminderSource(
+          'months:$card:$month',
+          '${account.number}:$amount:$paid',
+          account.id,
+          account.title,
+          cardMonthDue(account, month),
+          amount - paid,
+          'Card installment due',
+        ),
+      );
+    }
+  }
+  return out;
 }

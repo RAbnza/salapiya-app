@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../lists/lists_debug_card.dart';
 import '../prototype/scenarios.dart' show AppDestination;
 import 'connection_pages.dart';
 import 'profile_data.dart';
@@ -170,7 +172,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
           ],
           if (note != null) ...[
             const SizedBox(height: Space.sm),
-            InlineNotice(note, tone: NoticeTone.warning, live: true),
+            InlineNotice(
+              note,
+              tone: f.signInOutcome == pickerFellBack
+                  ? NoticeTone.information
+                  : NoticeTone.warning,
+              live: true,
+            ),
           ],
           if (phase == ConnectionPhase.otherProfile && !widget.backupSaved) ...[
             const SizedBox(height: Space.sm),
@@ -196,7 +204,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
       ),
     );
     final shared = WhatIsShared(connected: f.connected);
-    final waiting = _Waiting(source: source);
+    void openList(ListCheckRow row) => openDemoPage<void>(
+      context,
+      ListChangePage(id: row.id, current: widget.current),
+      'profile/list-change',
+      title: row.title,
+    );
+    final waiting = _Waiting(source: source, onOpenList: openList);
     final toCheck = source.reviews.isEmpty
         ? null
         : _Reviews(
@@ -210,14 +224,28 @@ class _ConnectionTabState extends State<ConnectionTab> {
               title: row.title,
             ),
           );
+    final listChecks = source.listChecks.isEmpty
+        ? null
+        : _ListChecks(rows: source.listChecks, onOpen: openList);
     final device = canManageSync(f)
         ? _ThisDevice(source: source, onSignOut: signOut)
+        : null;
+    // Debug builds only: kDebugMode is a constant false in release, so the
+    // card and its writes are compiled out.
+    final debug = kDebugMode && source.debugLists != null
+        ? ListsDebugCard(store: source.debugLists!)
         : null;
     if (!f.connected) {
       return DashboardGrid(
         key: const ValueKey('connection-grid'),
-        cards: isDesktop(context) ? [(sync, 8, 12), (shared, 4, 12)] : null,
-        stacked: [sync, shared],
+        cards: isDesktop(context)
+            ? [
+                (sync, 8, 12),
+                (shared, 4, 12),
+                ?(debug == null ? null : (debug, 12, 12)),
+              ]
+            : null,
+        stacked: [sync, shared, ?debug],
       );
     }
     return DashboardGrid(
@@ -227,11 +255,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
               (sync, 8, 12),
               (waiting, 4, 12),
               ?(toCheck == null ? null : (toCheck, 12, 12)),
+              ?(listChecks == null ? null : (listChecks, 12, 12)),
               ?(device == null ? null : (device, 6, 12)),
               (shared, device == null ? 12 : 6, 12),
+              ?(debug == null ? null : (debug, 12, 12)),
             ]
           : null,
-      stacked: [sync, ?toCheck, waiting, ?device, shared],
+      stacked: [sync, ?toCheck, ?listChecks, waiting, ?device, shared, ?debug],
     );
   }
 }
@@ -253,8 +283,9 @@ IconData phaseIcon(ConnectionPhase phase) => switch (phase) {
 };
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({required this.source});
+  const _Waiting({required this.source, required this.onOpenList});
   final ProfileSource source;
+  final ValueChanged<ListCheckRow> onOpenList;
   @override
   Widget build(BuildContext context) {
     final f = source.connection;
@@ -279,7 +310,7 @@ class _Waiting extends StatelessWidget {
               AdaptiveRow(
                 key: const ValueKey('waiting-shared'),
                 leading: Icons.group_outlined,
-                title: 'Shared Expenses',
+                title: 'Groups',
                 // Nothing can clear these yet, so the row says where they
                 // are and the bell stays quiet.
                 subtitle: f.sharedReview == 0
@@ -302,6 +333,16 @@ class _Waiting extends StatelessWidget {
                     : go == null
                     ? null
                     : () => go(AppDestination.life, null),
+              ),
+              AdaptiveRow(
+                key: const ValueKey('waiting-lists'),
+                leading: Icons.checklist_outlined,
+                title: 'Lists',
+                subtitle: countsLine(f.listsWaiting, f.listsReview),
+                // Lists to check sits on this tab; the first one opens here.
+                onTap: source.listChecks.isEmpty
+                    ? null
+                    : () => onOpenList(source.listChecks.first),
               ),
             ],
           ),
@@ -354,6 +395,37 @@ class _Reviews extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Refused list changes. They wait on this device until I choose Keep theirs
+/// or Use mine; nothing about them touches money.
+class _ListChecks extends StatelessWidget {
+  const _ListChecks({required this.rows, required this.onOpen});
+  final List<ListCheckRow> rows;
+  final ValueChanged<ListCheckRow> onOpen;
+  @override
+  Widget build(BuildContext context) => OverviewCard(
+    key: const ValueKey('connection-list-checks'),
+    title: 'Lists to check',
+    caption: 'They wait on this device until you choose',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListGroup(
+          children: [
+            for (final row in rows)
+              AdaptiveRow(
+                key: ValueKey('list-check-${row.id}'),
+                title: row.title,
+                subtitle: detailLine([row.where, row.reason]),
+                onTap: () => onOpen(row),
+              ),
+          ],
+        ),
+        const ListEnd(),
+      ],
+    ),
+  );
 }
 
 class _ThisDevice extends StatelessWidget {

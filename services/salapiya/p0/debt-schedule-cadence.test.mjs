@@ -31,6 +31,19 @@ test('debt schedule cadence is optional and validated with the native rules',asy
  assert.equal((await stored({frequency:'custom',firstDue:'2026-10-31',intervalDays:'30'})).intervalDays,'30');
  assert.equal((await stored({frequency:'monthly',firstDue:'2026-10-31',splitMode:'varied'})).splitMode,'varied');
  assert.equal((await stored({frequency:'monthly',firstDue:'2026-10-31',splitMode:'divide',installmentAmount:'3200.00'})).splitMode,'divide');
+ // One payment (0.8, R6): exactly one row, nothing else in the cadence.
+ const once={...base,schedule:'Installment 1,2026-10-31,6400.00',frequency:'once',firstDue:'2026-10-31'};
+ const one=(await plan(once)).rows[0].r.revision.values;
+ assert.equal(one.frequency,'once');assert.equal(one.firstDue,'2026-10-31');
+ assert.equal((await plan({...once,splitMode:'',installmentAmount:'',intervalDays:''})).rows[0].r.revision.values.frequency,'once');
+ const badOnce={
+  'once with two rows':[{frequency:'once',firstDue:'2026-10-31'},/one-time/],
+  'once with an interval':[{...once,intervalDays:'30'},/one-time/],
+  'once with a split':[{...once,splitMode:'divide'},/one-time/],
+  'once with an amount':[{...once,installmentAmount:'6400.00'},/one-time/],
+  'once on another date':[{...once,firstDue:'2026-11-01'},/first scheduled/]
+ };
+ for(const [name,[extra,pattern]] of Object.entries(badOnce))await assert.rejects(plan({...base,...extra}),pattern,name);
  const bad={
   'frequency':[{frequency:'daily',firstDue:'2026-10-31'},/frequency/],
   'missing frequency':[{firstDue:'2026-10-31'},/frequency/],

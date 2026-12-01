@@ -111,7 +111,7 @@ class _RestorePageState extends State<RestorePage> {
         body: ModalParagraphs([
           '$name becomes the profile on this device. Your backup file doesn’t '
               'change.',
-          'To undo this, remove it in Profile and settings › Devices.',
+          'To undo this, remove it in Profile › Devices.',
         ]),
         primary: const ModalAction('Restore', value: true),
       );
@@ -362,6 +362,7 @@ class _Review extends StatelessWidget {
           FactRow('Profile', b.name),
           FactRow('Records', '${b.records}'),
           FactRow('Life history', '${b.lifeVersions} versions'),
+          FactRow('Lists', listsLine(b.lists, b.listItems)),
           FactRow('Saved drafts', '${b.drafts}'),
           if (b.connected) ...[
             if (b.email != null) FactRow('Google account', b.email!),
@@ -384,7 +385,10 @@ class _Review extends StatelessWidget {
             'What you added after this was saved',
           ),
           FactRow('Your files', filesLine(b.filesListed)),
-          const FactRow('Reminders', 'They start off. Turn them on in Life'),
+          const FactRow(
+            'Reminders',
+            'They start off. Turn them on in Settings › Notifications',
+          ),
           const FactRow('Sign-ins', 'Sign in again on this device'),
           const FactRow(
             'Groups',
@@ -433,7 +437,10 @@ class _Finished extends StatelessWidget {
             'Sign in with ${contents.email ?? 'your Google account'} to '
                 'check it',
           ),
-        const FactRow('Reminders', 'Off. Turn them on in Life'),
+        const FactRow(
+          'Reminders',
+          'Off. Turn them on in Settings › Notifications',
+        ),
         if ((contents.filesListed ?? 0) > 0)
           FactRow('Your files', filesLine(contents.filesListed)),
         const SizedBox(height: Space.md),

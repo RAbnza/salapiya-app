@@ -150,7 +150,110 @@ class LocalSnapshot {
     required this.categories,
     required this.revisions,
     this.projectionConflicts = const {},
+    this.unlabelled,
   });
+  final LocalSnapshot? unlabelled;
+
+  /// The records exactly as they were saved. The rules always plan on these,
+  /// so a plan never depends on a label that was changed later.
+  LocalSnapshot get stored => unlabelled ?? this;
+
+  /// The same records under their latest labels (0.8, rule R5): accounts,
+  /// categories, and each debt's and card's current version carry what the
+  /// last details change says. Screens read this one. Nothing is rewritten:
+  /// [stored] still holds every row as it was.
+  LocalSnapshot get labelled {
+    if (unlabelled != null) return this;
+    final old = superseded;
+    final latest = <(String, String), (int, LocalRevision)>{};
+    // An optional label (16.7) is the last change that named it, earlier
+    // versions of the change included.
+    final named = <(String, String, String), (int, String)>{};
+    for (final (i, r) in revisions.indexed) {
+      if (financeType(r) == 'recordDetails' && r.change != 'reverse') {
+        final kind = r.values['recordKind']!, record = r.values['record']!;
+        for (final k in optionalDetailKeys[kind] ?? const <String>[]) {
+          if (r.values[k] case final v?) named[(kind, record, k)] = (i, v);
+        }
+      }
+      if (financeType(r) == 'recordDetails' &&
+          !old.contains(r.id) &&
+          r.change != 'reverse') {
+        latest[(r.values['recordKind']!, r.values['record']!)] = (i, r);
+      }
+    }
+    if (latest.isEmpty) return this;
+    LocalRevision? details(String kind, String record) =>
+        latest[(kind, record)]?.$2;
+    return LocalSnapshot(
+      owner: owner,
+      version: version,
+      projectionConflicts: projectionConflicts,
+      unlabelled: this,
+      accounts: [
+        for (final a in accounts)
+          if (details('account', a.id) case final d?)
+            LocalAccount(
+              a.id,
+              d.title,
+              a.kind,
+              a.cutoff,
+              a.archived,
+              (d.values['institution'] ?? a.institution).trim(),
+              (d.values['notes'] ?? a.notes).trim(),
+            )
+          else
+            a,
+      ],
+      categories: [
+        for (final c in categories)
+          if (details('category', c.id) case final d?)
+            LocalCategory(c.id, d.title, c.kind)
+          else
+            c,
+      ],
+      revisions: [
+        for (final (i, r) in revisions.indexed)
+          if (!old.contains(r.id) &&
+              r.change != 'reverse' &&
+              recordDetailKinds.containsKey(financeType(r)))
+            () {
+              final kind = recordDetailKinds[financeType(r)]!;
+              final found = latest[(kind, r.actionId)];
+              // A later version of the record itself beats an older change.
+              if (found == null || found.$1 < i) return r;
+              final d = found.$2;
+              return LocalRevision(
+                id: r.id,
+                actionId: r.actionId,
+                kind: r.kind,
+                change: r.change,
+                date: r.date,
+                title: d.title,
+                amount: r.amount,
+                values: Map.unmodifiable({
+                  ...r.values,
+                  for (final k in recordDetailKeys[kind]!) k: d.values[k] ?? '',
+                  // Months offered and the bill day (16.7, R20) only when
+                  // the change names them: a details change from an
+                  // earlier build leaves them as they were.
+                  for (final k in optionalDetailKeys[kind] ?? const <String>[])
+                    if (named[(kind, r.actionId, k)] case (final at, final v)
+                        when at > i)
+                      k: v,
+                }),
+                postings: r.postings,
+                number: r.number,
+                previous: r.previous,
+                source: r.source,
+              );
+            }()
+          else
+            r,
+      ],
+    );
+  }
+
   final String owner;
   final int version;
   final List<LocalAccount> accounts;
@@ -253,6 +356,12 @@ class LocalPlan {
 
 // All accepted financial changes go through this function again under the write lock.
 LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
+  // Plans come from the records as saved, whatever labels a screen shows
+  // (rule R5), so this device and the service always plan the same thing.
+  // Only what a person reads, the effects and messages, uses the labels.
+  final given = s;
+  s = s.stored;
+  late final shown = given.labelled;
   if (cmd.owner != s.owner) reject('This command belongs to another profile.');
   if (cmd.expectedVersion != s.version) {
     reject('Your records changed. Review this again.');
@@ -318,7 +427,7 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
   if (['correction', 'reversal', 'refund'].contains(cmd.kind) &&
       value('source').isNotEmpty &&
       s.revision(value('source')).values.containsKey('sharedGroup')) {
-    reject('This record is linked to Shared Expenses, so it’s changed there.');
+    reject('This record is linked to Groups, so it’s changed there.');
   }
   BigInt amount(String key, {bool zero = false, bool signed = false}) {
     try {
@@ -360,7 +469,12 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
     if (!['expense', 'income'].contains(classification)) {
       reject('Choose whether this is for spending or income.');
     }
-    if (s.categories.any((c) => c.name.toLowerCase() == name.toLowerCase())) {
+    // A name is taken by the category that shows it now and by the one that
+    // was created with it.
+    if ([
+      ...s.categories,
+      ...shown.categories,
+    ].any((c) => c.name.toLowerCase() == name.toLowerCase())) {
       reject('You already have a category with this name.');
     }
     return LocalPlan(
@@ -374,7 +488,9 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
     requiredText('reason');
     return LocalPlan(
       archiveId: a.id,
-      effects: ['Archive ${a.name}. Retain all financial evidence.'],
+      effects: [
+        'Archive ${shown.account(a.id).name}. Retain all financial evidence.',
+      ],
     );
   }
 
@@ -433,7 +549,7 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
     }
     if (!opening && on.compareTo(a.cutoff) <= 0) {
       reject(
-        'Choose a date after ${_shownDate(a.cutoff)}. ${a.name}’s balance starts from that day.',
+        'Choose a date after ${_shownDate(a.cutoff)}. ${shown.account(a.id).name}’s balance starts from that day.',
       );
     }
     if (x != BigInt.zero) {
@@ -462,7 +578,10 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
         ].contains(type)) {
           reject('Choose an account type.');
         }
-        if (s.accounts.any((a) => a.name.toLowerCase() == name.toLowerCase())) {
+        if ([
+          ...s.accounts,
+          ...shown.accounts,
+        ].any((a) => a.name.toLowerCase() == name.toLowerCase())) {
           reject('You already have an account with this name.');
         }
         date = civilDate(value('cutoff'));
@@ -843,7 +962,7 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
       sqliteInteger(after);
       if (after.isNegative) {
         effects.add(
-          'Negative balance: ${s.account(id).name}, $on, ${phpDecimal(after)} PHP.',
+          'Negative balance: ${shown.account(id).name}, $on, ${phpDecimal(after)} PHP.',
         );
         if (value('acknowledge') != 'true') {
           reject(
@@ -855,12 +974,12 @@ LocalPlan planLocal(LocalSnapshot s, LocalCommand cmd) {
   }
   for (final p in postings.where((p) => p.account != null)) {
     effects.add(
-      '${opening?.id == p.account ? opening!.name : s.account(p.account!).name}: ${phpDecimal(p.amount)} PHP on ${p.date}.',
+      '${opening?.id == p.account ? opening!.name : shown.account(p.account!).name}: ${phpDecimal(p.amount)} PHP on ${p.date}.',
     );
   }
   for (final p in postings.where((p) => p.category != null)) {
     effects.add(
-      '${p.ledger == 'income' ? 'Recognized income' : 'Recognized spending'} · ${s.category(p.category!, p.ledger).name}: ${phpDecimal(p.ledger == 'income' ? -p.amount : p.amount)} PHP on ${p.date}.',
+      '${p.ledger == 'income' ? 'Recognized income' : 'Recognized spending'} · ${shown.category(p.category!, p.ledger).name}: ${phpDecimal(p.ledger == 'income' ? -p.amount : p.amount)} PHP on ${p.date}.',
     );
   }
   if (change == 'replace') {

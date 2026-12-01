@@ -152,10 +152,46 @@ void main() {
           find.text(DateField.format(DateTime.parse(_offset(25)))),
           findsWidgets,
         );
+        // A phone folds About into Details (24 November).
+        if (find.byKey(const ValueKey('debt-details')).evaluate().isNotEmpty) {
+          await localTap(tester, find.byKey(const ValueKey('debt-details')));
+        }
         expect(find.text('Monthly'), findsOneWidget);
         await localTap(tester, find.byKey(const ValueKey('debt-more')));
         expect(find.text('Edit schedule'), findsOneWidget);
+        // Edit details leads the menu, above the debt's own actions.
+        expect(
+          tester.getTopLeft(find.text('Edit details')).dy,
+          lessThan(tester.getTopLeft(find.text('Edit schedule')).dy),
+        );
         await localTap(tester, find.byKey(const ValueKey('debt-more')));
+
+        // A details change renames it on the page; its schedule is untouched.
+        await tester.runAsync(() async {
+          await f.store.commit(
+            LocalCommand(
+              id: newLocalId(),
+              owner: f.store.owner,
+              expectedVersion: (await f.store.snapshot()).version,
+              kind: 'recordDetails',
+              values: {
+                'date': '2026-10-21',
+                ...detailsInitial(
+                  controller.snapshot,
+                  'debt',
+                  ids['Overdue loan']!,
+                )..remove('date'),
+                'name': 'Renamed loan',
+              },
+            ),
+          );
+          await controller.reload();
+        });
+        await tester.pump();
+        await localSettle(tester);
+        expect(find.text('Renamed loan'), findsWidgets);
+        expect(find.text('Overdue loan'), findsNothing);
+        expect(find.text('Last scheduled payment'), findsOneWidget);
 
         await tester.pumpWidget(
           _app(
@@ -179,6 +215,13 @@ void main() {
   );
 
   Future<void> choose(WidgetTester tester, String label) async {
+    // A new schedule asks "One payment or several?" first (0.8, R6), and how
+    // often only for several.
+    final frequency = find.byKey(const ValueKey('native-select-frequency'));
+    if (frequency.evaluate().isEmpty &&
+        find.text('Several').evaluate().isNotEmpty) {
+      await localTap(tester, find.text('Several'));
+    }
     await localTap(
       tester,
       find.byKey(const ValueKey('native-select-frequency')),
@@ -318,8 +361,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      await localTap(tester, find.text('Save reviewed values'));
-      expect(find.text('Schedule saved'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
+      expect(find.textContaining('Schedule saved'), findsOneWidget);
 
       final saved = controller.snapshot.current.firstWhere(
         (r) =>
@@ -440,9 +483,9 @@ void main() {
         );
         await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
         expect(find.textContaining('3 payments of ₱2,000.00'), findsOneWidget);
-        await localTap(tester, find.text('Save reviewed values'));
+        await localTap(tester, find.byKey(const ValueKey('native-submit')));
         expect(find.text('Debt added'), findsOneWidget);
-        expect(find.text('Schedule saved'), findsOneWidget);
+        expect(find.textContaining('Schedule saved'), findsOneWidget);
 
         final s = controller.snapshot;
         final debt = s.current.firstWhere((r) => r.title == 'Motorcycle loan');
@@ -490,9 +533,9 @@ void main() {
       await enter(tester, 'lender', 'Synthetic lender');
       await enter(tester, 'amount', '100.00');
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-      await localTap(tester, find.text('Save reviewed values'));
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
       expect(find.text('Debt added'), findsOneWidget);
-      expect(find.text('Schedule saved'), findsNothing);
+      expect(find.textContaining('Schedule saved'), findsNothing);
       final debt = controller.snapshot.current.firstWhere(
         (r) => r.title == 'Plain loan',
       );
@@ -542,7 +585,9 @@ void main() {
       await enter(tester, 'amount', '100.00');
       expect(find.text('This amount is required.'), findsNothing);
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
-      expect(find.text('Save reviewed values'), findsOneWidget);
+      // On the review, where the last button reads the form's own name.
+      expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+      expect(find.text('Save reviewed values'), findsNothing);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -612,8 +657,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      await localTap(tester, find.text('Save reviewed values'));
-      expect(find.text('Schedule saved'), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('native-submit')));
+      expect(find.textContaining('Schedule saved'), findsOneWidget);
 
       final s = controller.snapshot;
       final debt = s.current.firstWhere((r) => r.title == 'Tuition loan');

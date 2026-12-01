@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -83,15 +85,36 @@ class AppTable extends StatelessWidget {
     required this.rows,
     this.moneyColumns = const [],
     this.actionLabel,
+    this.actionSlot,
     this.dense = false,
     this.leadWidth,
+    this.measure,
+    this.equalMoney = false,
+    this.ruleBefore,
   });
   final List<AppTableColumn> columns;
   final List<String> moneyColumns;
   final List<AppTableRow> rows;
 
+  /// More amounts to measure each money column by, beyond the rows shown:
+  /// a filtered table passes every row's, so its columns don't move when
+  /// the filter changes (review 1 of Simpler groups).
+  final List<List<String?>>? measure;
+
+  /// The money columns share one width (the widest), so the space between
+  /// them is even. The column after [ruleBefore] keeps its own.
+  final bool equalMoney;
+
+  /// The money column with a hairline rule before it, setting it apart: a
+  /// Total at the end, say.
+  final int? ruleBefore;
+
   /// Reserves a column as wide as this label for each row's action.
   final String? actionLabel;
+
+  /// Reserves a column this wide for an action with no label, a row's ⋯
+  /// (`RowMenu.slot`). Ignored when [actionLabel] is set.
+  final double? actionSlot;
 
   /// Rows of one line, for long lists.
   final bool dense;
@@ -141,10 +164,25 @@ class AppTable extends StatelessWidget {
       final data = rows.where((r) => r.header == null);
       final widths = [
         for (final (i, label) in moneyColumns.indexed)
-          moneyColumnWidth(context, [label, for (final r in data) r.money[i]]),
+          moneyColumnWidth(context, [
+            label,
+            for (final r in data) r.money[i],
+            ...?(measure != null && i < measure!.length ? measure![i] : null),
+          ]),
       ];
+      if (equalMoney) {
+        final shared = [
+          for (final (i, w) in widths.indexed)
+            if (i != ruleBefore) w,
+        ].fold<double>(0, math.max);
+        for (var i = 0; i < widths.length; i++) {
+          if (i != ruleBefore) widths[i] = shared;
+        }
+      }
+      // A rule is a hairline with a gap on each side of it.
+      const ruleGap = Space.md + 1;
       final actionWidth = actionLabel == null
-          ? null
+          ? actionSlot
           : _actionWidth(context, actionLabel!);
       // Fixed widths grow with the text; what's left must still hold the
       // flexible columns, or the table turns into rows.
@@ -154,6 +192,7 @@ class AppTable extends StatelessWidget {
             ...widths,
           ].fold<double>(0, (a, b) => a + b) +
           Space.md * (columns.length + moneyColumns.length - 1) +
+          (ruleBefore == null ? 0 : ruleGap) +
           Space.sm * 2 +
           (leadWidth ?? 0) +
           (actionWidth == null ? 0 : actionWidth + Space.sm);
@@ -168,7 +207,11 @@ class AppTable extends StatelessWidget {
       final minHeight = isDesktop(context)
           ? (dense ? Space.compactRow : Space.compactTwoLineRow)
           : (dense ? Space.target : Space.target + Space.sm);
-      Widget cells(List<Widget> children, List<Widget> money) => Row(
+      Widget cells(
+        List<Widget> children,
+        List<Widget> money, {
+        double rule = Space.lg,
+      }) => Row(
         children: [
           for (final (i, column) in columns.indexed) ...[
             if (i > 0) const SizedBox(width: Space.md),
@@ -179,6 +222,14 @@ class AppTable extends StatelessWidget {
           ],
           for (final (i, m) in money.indexed) ...[
             const SizedBox(width: Space.md),
+            if (i == ruleBefore) ...[
+              SizedBox(
+                width: 1,
+                height: rule,
+                child: ColoredBox(color: c.divider),
+              ),
+              const SizedBox(width: Space.md),
+            ],
             SizedBox(
               width: widths[i],
               child: Align(alignment: AlignmentDirectional.centerEnd, child: m),
@@ -248,7 +299,7 @@ class AppTable extends StatelessWidget {
                           constraints: BoxConstraints(minHeight: minHeight),
                           child: cells(r.cells, [
                             for (final m in r.money) MoneyAmount(m),
-                          ]),
+                          ], rule: minHeight),
                         ),
                       ),
                     ),

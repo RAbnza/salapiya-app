@@ -90,11 +90,7 @@ class _GreetingPageState extends State<GreetingPage> {
           'Debts',
           'What you owe and what’s next',
         ),
-        _Section(
-          Icons.group_outlined,
-          'Shared Expenses',
-          'Who owes whom in a group',
-        ),
+        _Section(Icons.group_outlined, 'Groups', 'Who owes whom in a group'),
         _Section(
           Icons.event_note_outlined,
           'Life',

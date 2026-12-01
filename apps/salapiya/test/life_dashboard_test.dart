@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/overview_dashboard.dart';
+import 'package:salapiya/app/overview_home.dart' show todayRows;
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/features/life/presentation/life_screen.dart';
 import 'package:salapiya/finance/debt_screen.dart' show DebtDetailView;
 import 'package:salapiya/life/agenda_page.dart';
+import 'package:salapiya/life/groceries_source.dart' show groceriesOf;
 import 'package:salapiya/life/life_data.dart';
 import 'package:salapiya/life/life_demo.dart';
 import 'package:salapiya/life/life_domain.dart';
@@ -20,6 +22,7 @@ import 'package:salapiya/life/reminder_page.dart';
 import 'package:salapiya/life/reminders_tab.dart';
 import 'package:salapiya/life/tasks_tab.dart';
 import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/profile/what_to_show.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 
 const windows = TargetPlatform.windows, android = TargetPlatform.android;
@@ -100,7 +103,11 @@ void main() {
                 text: text,
                 brightness: brightness,
               );
-              expect(find.byType(KpiTile), findsNWidgets(4));
+              // A phone keeps the one accent tile (picked 24 November).
+              expect(
+                find.byType(KpiTile),
+                findsNWidgets(platform == android ? 1 : 4),
+              );
               clean(tester, '$agenda $platform $width $text $brightness');
             }
           }
@@ -122,7 +129,10 @@ void main() {
 
         session.select(OverviewScenario.incomplete);
         await app(tester, life(session), platform: platform, width: width);
-        expect(find.text('Your first download isn’t finished'), findsOneWidget);
+        expect(
+          find.text('Still getting your records from your other device'),
+          findsOneWidget,
+        );
         expect(find.text('Not available yet'), findsWidgets);
         expect(find.textContaining('₱'), findsNothing);
         // The tiles can't count, so the header doesn't either.
@@ -132,8 +142,11 @@ void main() {
 
         session.select(OverviewScenario.empty);
         await app(tester, life(session), platform: platform, width: width);
-        expect(find.text('Nothing on this day'), findsOneWidget);
-        expect(find.text('Nothing in the next seven days'), findsOneWidget);
+        // Nothing in Life at all: one card and its one action, no tiles.
+        expect(find.text('Nothing planned yet'), findsOneWidget);
+        expect(find.byKey(const ValueKey('life-add-first')), findsOneWidget);
+        expect(find.byType(KpiTile), findsNothing);
+        expect(find.text('Nothing on this day'), findsNothing);
         clean(tester, 'empty $platform $width');
 
         session.select(OverviewScenario.local);
@@ -207,13 +220,18 @@ void main() {
   });
 
   group('Reminders', () {
+    // Settings › Notifications shows this tab; ReminderCenter is the same
+    // tab as a page.
     Widget reminders(PrototypeSession session) => Scaffold(
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.lg),
-        child: LifeScreen(
-          key: UniqueKey(),
-          session: session,
-          initial: 'Reminders',
+        child: ListenableBuilder(
+          listenable: Listenable.merge([session, lifeHubOf(session)]),
+          builder: (context, _) => LifeRemindersTab(
+            key: UniqueKey(),
+            source: lifeSource(context, session),
+            hub: lifeHubOf(session),
+          ),
         ),
       ),
     );
@@ -519,7 +537,9 @@ void main() {
       expect(hub.tabShown('Tasks'), isTrue);
     });
 
-    testWidgets('Reminders can’t be hidden, and Tasks can', (tester) async {
+    testWidgets('Tasks can be hidden, and Life has no Reminders tab', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       final hub = lifeHubOf(session);
@@ -539,8 +559,76 @@ void main() {
       );
       // The hidden tab it opened on falls back to the Calendar.
       expect(find.byKey(const ValueKey('Tasks')), findsNothing);
-      expect(find.byKey(const ValueKey('Reminders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('Reminders')), findsNothing);
       expect(find.text('Coming up'), findsOneWidget);
+    });
+
+    testWidgets('Calendar can be hidden, and the last tab stays', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final hub = lifeHubOf(session);
+      await hub.saveView({
+        ...hub.view,
+        'tabs': {
+          'Calendar': false,
+          'Tasks': true,
+          'Learning': false,
+          'Books': false,
+          'Career': false,
+        },
+      });
+      await app(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(child: LifeScreen(session: session)),
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      // It opened on the hidden Calendar, so the first tab shown is used.
+      expect(find.byKey(const ValueKey('Calendar')), findsNothing);
+      expect(find.byKey(const ValueKey('Tasks')), findsOneWidget);
+      expect(find.text('Next up'), findsOneWidget);
+
+      // Tasks is the last one shown, so its switch can't turn off. The
+      // switches are in Settings › General › What to show now.
+      await app(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: WhatToShowCard(key: UniqueKey(), session: session),
+          ),
+        ),
+        platform: windows,
+        width: 1440,
+      );
+      expect(find.text('One always stays'), findsOneWidget);
+      final last = tester.widget<SwitchRow>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('life-setting-Tasks')),
+          matching: find.byType(SwitchRow),
+        ),
+      );
+      expect(last.onChanged, isNull);
+      final calendar = tester.widget<SwitchRow>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('life-setting-Calendar')),
+          matching: find.byType(SwitchRow),
+        ),
+      );
+      expect(calendar.value, isFalse);
+      expect(calendar.onChanged, isNotNull);
+
+      // Reminders was never a stored tab, so a value naming it is refused.
+      expect(
+        () => validateLifeView({
+          ...hub.view,
+          'tabs': {'Reminders': false},
+        }),
+        throwsA(anything),
+      );
     });
   });
 
@@ -891,7 +979,8 @@ void main() {
     testWidgets('tile values line up', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      for (final (platform, width) in sizes) {
+      // A phone has only the accent tile (picked 24 November).
+      for (final (platform, width) in sizes.where((s) => s.$1 == windows)) {
         await app(tester, life(session), platform: platform, width: width);
         final week = tester.getTopLeft(find.byKey(const ValueKey('life-week')));
         final late = tester.getTopLeft(
@@ -914,6 +1003,53 @@ void main() {
       }
     });
 
+    testWidgets('a phone: Today, the Month and day, Life\'s own overdue, '
+        'Coming up, then the card of rows', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(tester, life(session), platform: android, width: 412);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      final overdue = find.byKey(const ValueKey('life-overdue-card'));
+      final order = [
+        'life-today',
+        'life-month',
+        'life-day',
+        if (overdue.evaluate().isNotEmpty) 'life-overdue-card',
+        'life-coming',
+        'life-places',
+      ];
+      for (final (i, key) in order.indexed.skip(1)) {
+        expect(top(key), greaterThan(top(order[i - 1])), reason: key);
+      }
+      // The Month starts on the first screen.
+      expect(top('life-month'), lessThan(600));
+      // Overdue lists Life's own things; money dues are one row to Debts
+      // (the demo has an overdue debt).
+      expect(overdue, findsOneWidget);
+      expect(find.byKey(const ValueKey('life-overdue-money')), findsOneWidget);
+      if (overdue.evaluate().isNotEmpty) {
+        expect(
+          find.descendant(of: overdue, matching: find.byType(MoneyAmount)),
+          findsNothing,
+        );
+      }
+      // Rows are two lines with the status in words, no pills.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('life-coming')),
+          matching: find.byType(StatusPill),
+        ),
+        findsNothing,
+      );
+      for (final key in const [
+        'life-week-link',
+        'life-retired-link',
+        'life-reminders-link',
+      ]) {
+        expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
+      }
+    });
+
     testWidgets('nothing empty sits beside the month', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
@@ -927,7 +1063,10 @@ void main() {
       expect(side.dy, month.dy);
     });
 
-    testWidgets('Next up closes with a link to the Calendar', (tester) async {
+    // Next up in Life became Summary's Today card (milestone 13).
+    testWidgets('Today lists what Life has today, without money dues', (
+      tester,
+    ) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await app(
@@ -940,18 +1079,28 @@ void main() {
         platform: windows,
         width: 1440,
       );
-      final card = find.byKey(const ValueKey('overview-life'));
+      final card = find.byKey(const ValueKey('overview-today'));
+      expect(card, findsOneWidget);
+      final rows = todayRows(
+        lifeSource(tester.element(find.byType(OverviewDashboard)), session),
+      );
+      expect(rows.where((r) => r.money), isEmpty);
+      // The same sample as the Calendar, in plain words.
+      for (final r in rows.take(4)) {
+        expect(
+          find.descendant(of: card, matching: find.text(r.title)),
+          findsWidgets,
+          reason: r.title,
+        );
+      }
       expect(
         find.descendant(
           of: card,
-          matching: find.textContaining('more on the Calendar'),
+          matching: find.text(
+            'Reminders of your records. Salapiya doesn’t pay anything.',
+          ),
         ),
-        findsOneWidget,
-      );
-      // The same sample as the Calendar, in plain words.
-      expect(
-        find.descendant(of: card, matching: find.text('Call the insurer')),
-        findsOneWidget,
+        findsNothing,
       );
     });
 
@@ -1184,5 +1333,61 @@ void main() {
     expect(lifeModuleName('Personal'), 'Events');
     expect(lifeModuleName('Recurring'), 'Recurring bills');
     expect(zoneName('America/Los_Angeles'), 'Los Angeles');
+  });
+
+  // How it's worked out (14.5): a worked-out figure has an ⓘ; a count of
+  // stored records doesn't.
+  group('How it’s worked out', () {
+    testWidgets('the Calendar’s tiles are counts, with no ⓘ', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await app(tester, life(session), platform: windows, width: 1440);
+      expect(find.byType(KpiTile), findsNWidgets(4));
+      expect(find.byType(FormulaButton), findsNothing);
+    });
+
+    testWidgets('Groceries’ next trip ends on its estimate', (tester) async {
+      final session = PrototypeSession()..show = {'groceries'};
+      addTearDown(session.dispose);
+      Widget groceries() => Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(Space.lg),
+          child: LifeScreen(
+            key: UniqueKey(),
+            session: session,
+            initial: 'Groceries',
+          ),
+        ),
+      );
+      await app(tester, groceries(), platform: windows, width: 1440);
+      await tester.pump();
+      final trip = groceriesOf(session).shownFor(session.groceryNext);
+      // The demo plans a trip with priced items.
+      expect(trip?.items, isNotEmpty);
+      trip!;
+      final info = find.byKey(const ValueKey('formula-info-Next trip'));
+      await tester.ensureVisible(info);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.text('How it’s worked out · Next trip'), findsOneWidget);
+      expect(
+        find.text(
+          '${trip.estimate.lines} ${trip.estimate.lines == 1 ? 'item' : 'items'} with a price'
+          '${trip.estimate.unpriced > 0 ? ', ${trip.estimate.unpriced} with none left out' : ''}'
+          ' = about ${session.amount(trip.estimate.centavos)}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      session.hideAmounts = true;
+      await app(tester, groceries(), platform: windows, width: 1440);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('formula-info-Next trip')));
+      await tester.pumpAndSettle();
+      expect(find.text('= hidden'), findsWidgets);
+      expect(find.textContaining('₱'), findsNothing);
+    });
   });
 }

@@ -139,13 +139,13 @@ List<Widget> lifeNotices(LifeSource source) => [
   if (!source.lifeComplete)
     const InlineNotice(
       'Some of your events and tasks may not show until it finishes.',
-      title: 'Your first download isn’t finished',
+      title: 'Still getting your records from your other device',
       tone: NoticeTone.warning,
     ),
   if (!source.complete)
     const InlineNotice(
       'Debts, cards and bills show here once all your records have downloaded.',
-      title: 'Your first download isn’t finished',
+      title: 'Still getting your records from your other device',
       tone: NoticeTone.warning,
     ),
   if (source.waiting > 0)

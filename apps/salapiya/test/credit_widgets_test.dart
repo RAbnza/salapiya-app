@@ -1,0 +1,666 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/design_system/kit/kit.dart';
+import 'package:salapiya/design_system/theme.dart';
+import 'package:salapiya/features/finance/contracts/financial_models.dart';
+import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
+import 'package:salapiya/features/finance/presentation/money_screen.dart';
+import 'package:salapiya/finance/credit_data.dart';
+import 'package:salapiya/finance/credit_report.dart';
+import 'package:salapiya/finance/debt_screen.dart' show NativeDebtsScreen;
+import 'package:salapiya/finance/finance_screen.dart';
+import 'package:salapiya/finance/money_details.dart'
+    show RecordDetailView, localMoneySource;
+import 'package:salapiya/finance/money_editor.dart';
+import 'package:salapiya/finance/months_offered.dart';
+import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/local/local_finance_controller.dart';
+import 'package:salapiya/prototype/scenarios.dart';
+import 'package:salapiya/shared/group_plan_money.dart' show PlanMonth;
+import 'package:salapiya/shared/group_tool_forms.dart' show MonthYearField;
+
+import 'local_money_journey.dart' show localSettle, localTap;
+import 'local_test_support.dart';
+import 'p1_widgets_test.dart' show closeWithWidgetClock;
+
+/// Credit & Installments (0.8, 16.7, R20) on screen: the tab, Add a
+/// pay-later account, a purchase's months, Pay ‹month› and the report.
+void main() {
+  late LocalFixture f;
+  late LocalFinancialController c;
+  late String bank;
+  final today = civilToday();
+  final next = PlanMonth.parse(today)!.plus(1);
+
+  Future<void> open(WidgetTester tester, {double width = 1440}) async {
+    tester.view.physicalSize = Size(width, 3200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    f = (await tester.runAsync(LocalFixture.open))!;
+    await tester.runAsync(() async {
+      bank = await f.account('GCash', '20000.00', '2026-01-01');
+      c = LocalFinancialController(f.store, await f.store.snapshot());
+      await c.reload();
+    });
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    await closeWithWidgetClock(tester, f.close);
+  }
+
+  Future<String> book(
+    WidgetTester tester,
+    String kind,
+    Map<String, String> values,
+  ) async {
+    late String id;
+    await tester.runAsync(() async {
+      id = await f.post(kind, values);
+      await c.reload();
+    });
+    return id;
+  }
+
+  Future<String> later(WidgetTester tester, [String name = 'SPayLater']) =>
+      book(tester, 'creditCard', {
+        'name': name,
+        'issuer': name,
+        'date': '2026-01-01',
+        'amount': '0.00',
+        'limit': '25000.00',
+        'cardKind': 'later',
+        'terms': '1,3,6,12',
+        'billDay': '5',
+      });
+
+  Future<String> buy(
+    WidgetTester tester,
+    String card,
+    String name,
+    String price,
+    int months,
+    String monthly,
+  ) => book(tester, 'expense', {
+    'name': name,
+    'date': today,
+    'funding': 'card',
+    'card': card,
+    'amount': price,
+    'postingDate': today,
+    'category': 'category-other',
+    'months': '$months',
+    'monthly': monthly,
+    'first': '',
+  });
+
+  Widget app(Widget child, TargetPlatform platform) => MaterialApp(
+    themeAnimationDuration: Duration.zero,
+    theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+    home: FinancialEnvironment(production: true, child: child),
+  );
+
+  Finder field(String key) => find.byKey(ValueKey('native-$key'));
+  Finder picker(String key) => find.byKey(ValueKey('native-select-$key'));
+  Finder submit() => find.byKey(const ValueKey('native-submit'));
+
+  Future<void> enter(WidgetTester tester, String key, String value) async {
+    final finder = field(key);
+    await tester.ensureVisible(finder);
+    await tester.pump();
+    final widget = tester.widget(finder);
+    if (widget is DateField) {
+      widget.onChanged!(DateTime.parse(value));
+      await tester.pump();
+      return;
+    }
+    tester
+        .state<EditableTextState>(
+          find.descendant(of: finder, matching: find.byType(EditableText)),
+        )
+        .updateEditingValue(
+          TextEditingValue(
+            text: value,
+            selection: TextSelection.collapsed(offset: value.length),
+          ),
+        );
+    await tester.pump();
+  }
+
+  Future<void> pick(WidgetTester tester, String key, String value) async {
+    tester.widget<OptionPicker<String>>(picker(key)).onChanged!(value);
+    await tester.pump();
+  }
+
+  Future<void> save(WidgetTester tester) async {
+    await localTap(tester, submit());
+    expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+    await localTap(tester, submit());
+    expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
+  }
+
+  LocalRevision saved(String type) =>
+      c.snapshot.current.lastWhere((r) => financeType(r) == type);
+
+  testWidgets('Add a pay-later account: a provider picked from the chips '
+      'names it, months it offers as toggles, its bill day', (tester) async {
+    await open(tester, width: 900);
+    try {
+      await tester.pumpWidget(
+        app(
+          NativeFinanceEditor(
+            controller: c,
+            operation: 'creditCard',
+            title: formTitles['payLater']!,
+            initial: payLaterInitial,
+          ),
+          TargetPlatform.windows,
+        ),
+      );
+      await localSettle(tester);
+      // The provider is a dropdown, with Another provider… for one typed
+      // (my review, 1 December).
+      final provider = tester.widget<OptionPicker<String>>(
+        find.byKey(const ValueKey('native-provider')),
+      );
+      expect(
+        [for (final o in provider.options) o.value],
+        [...payLaterProviders, 'other'],
+      );
+      provider.onChanged!('other');
+      await tester.pump();
+      expect(field('issuer'), findsOneWidget);
+      tester
+          .widget<OptionPicker<String>>(
+            find.byKey(const ValueKey('native-provider')),
+          )
+          .onChanged!('SPayLater');
+      await tester.pump();
+      expect(field('issuer'), findsNothing);
+      expect(find.byKey(const ValueKey('native-term-24')), findsOneWidget);
+      await localTap(tester, find.byKey(const ValueKey('native-term-24')));
+      await enter(tester, 'billDay', '5');
+      await save(tester);
+      final r = saved('creditCard');
+      expect(r.title, 'SPayLater');
+      expect(r.values['issuer'], 'SPayLater');
+      expect(r.values['cardKind'], 'later');
+      expect(r.values['terms'], '1,3,6,12');
+      expect(r.values['billDay'], '5');
+    } finally {
+      await close(tester);
+    }
+  });
+
+  testWidgets('a purchase over months: Months from the account\'s terms, the '
+      'monthly as the provider shows it, and its interest and fees logged '
+      'with it as their own charge', (tester) async {
+    await open(tester, width: 900);
+    try {
+      final sp = await later(tester);
+      await tester.pumpWidget(
+        app(
+          MoneyEditor(
+            controller: c,
+            action: FinancialAction.expense,
+            initial: {'funding': 'card', 'card': sp},
+          ),
+          TargetPlatform.windows,
+        ),
+      );
+      await localSettle(tester);
+      // Months as chips, as everywhere a purchase picks them.
+      for (final v in ['1', '3', '6', '12']) {
+        expect(find.byKey(ValueKey('native-months-$v')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('native-months-none')), findsNothing);
+      await enter(tester, 'amount', '3000.00');
+      await enter(tester, 'name', 'Air fryer');
+      await localTap(tester, find.byKey(const ValueKey('native-months-3')));
+      await enter(tester, 'monthly', '1100.00');
+      expect(find.byKey(const ValueKey('money-months-total')), findsOneWidget);
+      expect(find.textContaining('Interest and fees ₱300.00'), findsWidgets);
+      await enter(tester, 'date', today);
+      await enter(tester, 'postingDate', today);
+      await save(tester);
+      final p = saved('cardPurchase');
+      expect(p.values['months'], '3');
+      expect(p.values['monthly'], '1100.00');
+      expect(p.amount, BigInt.from(300000));
+      final i = saved('cardInterest');
+      expect(i.values['chargeFor'], p.id);
+      expect(i.amount, BigInt.from(30000));
+      expect(i.date, p.date);
+      expect(
+        -financeBalance(c.snapshot, 'card_liability', 'card', sp),
+        BigInt.from(330000),
+      );
+    } finally {
+      await close(tester);
+    }
+  });
+
+  testWidgets('a purchase picks only the months its account offers; Custom '
+      'is in the account\'s setup (my review, 1 December)', (tester) async {
+    await open(tester, width: 900);
+    try {
+      final sp = await later(tester);
+      await tester.pumpWidget(
+        app(
+          MoneyEditor(
+            controller: c,
+            action: FinancialAction.expense,
+            initial: {'funding': 'card', 'card': sp},
+          ),
+          TargetPlatform.windows,
+        ),
+      );
+      await localSettle(tester);
+      expect(
+        [
+          for (final v in ['1', '3', '6', '12'])
+            (tester
+                        .widget<FilterChip>(
+                          find.byKey(ValueKey('native-months-$v')),
+                        )
+                        .label
+                    as Text)
+                .data,
+        ],
+        ['1 month', '3 months', '6 months', '12 months'],
+      );
+      expect(field('monthsOther'), findsNothing);
+      await enter(tester, 'amount', '700.00');
+      await enter(tester, 'name', 'Fan');
+      await localTap(tester, find.byKey(const ValueKey('native-months-6')));
+      expect(tester.takeException(), isNull);
+      await enter(tester, 'monthly', '120.00');
+      await enter(tester, 'date', today);
+      await enter(tester, 'postingDate', today);
+      await save(tester);
+      expect(saved('cardPurchase').values['months'], '6');
+    } finally {
+      await close(tester);
+    }
+  });
+
+  testWidgets('First payment stacks Year under the month when its longest '
+      'choice does not fit beside it on one line (my review, 1 December)', (
+    tester,
+  ) async {
+    // The test font's glyphs are square, so the wide case is wider than a
+    // real form needs.
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (width, stacked) in [(348.0, true), (1400.0, false)]) {
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                child: CompactForm(
+                  child: MonthYearField(
+                    key: const ValueKey('first'),
+                    label: 'First payment',
+                    value: '',
+                    none: 'The month after it’s bought',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+          TargetPlatform.android,
+        ),
+      );
+      await tester.pump();
+      final month = tester.getTopLeft(
+        find.byKey(const ValueKey('first-month')),
+      );
+      final year = tester.getTopLeft(find.byKey(const ValueKey('first-year')));
+      expect(year.dy > month.dy, stacked, reason: 'at $width');
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('Months it offers: Custom adds another length, ticked, and '
+      'refuses one past 120', (tester) async {
+    var chosen = [3, 6];
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => MonthsOffered(
+              keyPrefix: 'terms',
+              label: 'Months it offers',
+              chosen: chosen,
+              onChanged: (v) => setState(() => chosen = v),
+            ),
+          ),
+        ),
+        TargetPlatform.windows,
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('terms-custom')));
+    await tester.pump();
+    final box = find.descendant(
+      of: find.byKey(const ValueKey('terms-custom-number')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(box, '200');
+    await tester.tap(find.byKey(const ValueKey('terms-custom-add')));
+    await tester.pump();
+    expect(
+      find.text('Enter a number of months, from 1 to 120.'),
+      findsOneWidget,
+    );
+    expect(chosen, [3, 6]);
+    await tester.enterText(box, '9');
+    await tester.tap(find.byKey(const ValueKey('terms-custom-add')));
+    await tester.pump();
+    expect(chosen, [3, 6, 9]);
+    expect(find.byKey(const ValueKey('terms-9')), findsOneWidget);
+    expect(find.byKey(const ValueKey('terms-custom-number')), findsNothing);
+  });
+
+  testWidgets('Pay ‹month›: the month\'s items fold under the amount, and it '
+      'saves one card payment tagged with its month', (tester) async {
+    await open(tester, width: 900);
+    try {
+      final sp = await later(tester);
+      await buy(tester, sp, 'Air fryer', '3000.00', 3, '1100.00');
+      await buy(tester, sp, 'Shoes', '5100.00', 6, '850.00');
+      final a = creditAccounts(c.snapshot, today).single;
+      final m = a.next!;
+      expect(m.total, BigInt.from(195000));
+      await tester.pumpWidget(
+        app(
+          NativeFinanceEditor(
+            controller: c,
+            operation: 'cardPayment',
+            title: '${monthName(m.month, today)}’s payment · SPayLater',
+            initial: {
+              'card': a.card.id,
+              'amount': phpDecimal(m.left),
+              'month': m.month.key,
+              'name': '${monthName(m.month, today)}’s payment · SPayLater',
+            },
+          ),
+          TargetPlatform.windows,
+        ),
+      );
+      await localSettle(tester);
+      expect(find.byKey(const ValueKey('native-month-items')), findsOneWidget);
+      expect(find.textContaining('2 items'), findsOneWidget);
+      await pick(tester, 'account', bank);
+      final cash = c.snapshot.balance(bank);
+      await save(tester);
+      final r = saved('cardPayment');
+      expect(r.values['month'], next.key);
+      expect(r.amount, BigInt.from(195000));
+      expect(c.snapshot.balance(bank), cash - BigInt.from(195000));
+      expect(creditAccounts(c.snapshot, today).single.at(next)!.done, isTrue);
+    } finally {
+      await close(tester);
+    }
+  });
+
+  testWidgets('Debts shows each card and pay-later account as a row, From '
+      'Credit, with Pay, and What you owe adds what\'s owed on them (16.7 '
+      'review)', (tester) async {
+    await open(tester, width: 1440);
+    final session = PrototypeSession(financial: c, production: true);
+    try {
+      final sp = await later(tester);
+      await buy(tester, sp, 'Air fryer', '3000.00', 3, '1100.00');
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: NativeDebtsScreen(controller: c, session: session),
+            ),
+          ),
+          TargetPlatform.windows,
+        ),
+      );
+      await localSettle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('From Credit · Pay later'), findsOneWidget);
+      expect(find.byKey(ValueKey('debts-credit-pay-$sp')), findsOneWidget);
+      expect(find.text('Your debts and Credit & Installments'), findsOneWidget);
+      expect(find.textContaining('Credit ₱3,000.00'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      session.dispose();
+      await closeWithWidgetClock(tester, f.close);
+    }
+  });
+
+  for (final (platform, width) in [
+    (TargetPlatform.windows, 1440.0),
+    (TargetPlatform.android, 412.0),
+  ]) {
+    testWidgets('the tab on ${platform.name}: Your credit with kinds mixed, '
+        'each month due and its Pay button', (tester) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true);
+      try {
+        final sp = await later(tester);
+        await buy(tester, sp, 'Air fryer', '3000.00', 3, '1100.00');
+        await book(tester, 'creditCard', {
+          'name': 'BPI Visa',
+          'issuer': 'BPI',
+          'date': '2026-01-01',
+          'amount': '0.00',
+          'limit': '50000.00',
+        });
+        await tester.pumpWidget(
+          app(
+            Scaffold(
+              body: SingleChildScrollView(
+                child: MoneyScreen(session: session, initial: 'Cards'),
+              ),
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Your credit'), findsOneWidget);
+        expect(find.text('Credit debt'), findsWidgets);
+        if (platform == TargetPlatform.windows) {
+          expect(find.text('Pay later'), findsOneWidget);
+          expect(find.byKey(ValueKey('card-pay-$sp')), findsOneWidget);
+          expect(find.text('Monthly report'), findsOneWidget);
+        } else {
+          expect(find.text('Credit'), findsOneWidget);
+          expect(find.byKey(const ValueKey('cards-report')), findsOneWidget);
+          // Pay is in the row's ⋯ (my review, 30 November).
+          expect(find.byKey(ValueKey('card-menu-narrow-$sp')), findsOneWidget);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+
+    testWidgets('the report on ${platform.name}: an account folds to its '
+        'terms, a debt is its own row', (tester) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true);
+      try {
+        final sp = await later(tester);
+        await buy(tester, sp, 'Air fryer', '3000.00', 3, '1100.00');
+        await buy(tester, sp, 'Desk', '13500.00', 12, '1350.00');
+        await tester.pumpWidget(
+          app(
+            Builder(
+              builder: (context) => CreditReportPage(
+                listenable: c,
+                source: (context) => localMoneySource(context, c, session),
+              ),
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (platform == TargetPlatform.windows) {
+          expect(
+            find.byKey(const ValueKey('credit-report-table')),
+            findsOneWidget,
+          );
+          expect(find.text('SPayLater'), findsOneWidget);
+          expect(find.text('3 months'), findsNothing);
+          await localTap(tester, find.text('SPayLater'));
+          await tester.pumpAndSettle();
+          expect(find.text('3 months'), findsOneWidget);
+          expect(find.text('12 months'), findsOneWidget);
+        } else {
+          expect(
+            find.byKey(const ValueKey('credit-report-month')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('credit-report-wide')),
+            findsOneWidget,
+          );
+          // The first payments are next month.
+          await localTap(
+            tester,
+            find.byKey(const ValueKey('credit-report-next')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey('credit-report-account-$sp')),
+            findsOneWidget,
+          );
+          await localTap(tester, find.text('SPayLater'));
+          await tester.pumpAndSettle();
+          expect(find.text('3 months'), findsOneWidget);
+          expect(find.text('12 months'), findsOneWidget);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+
+    testWidgets('Change months on ${platform.name}: on the purchase\'s page '
+        'while its interest keeps Correct off; the account\'s lengths and the '
+        'saved one; Why? needed; saved as reverse, correct, new charge', (
+      tester,
+    ) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true);
+      try {
+        final sp = await later(tester);
+        final fryer = await buy(
+          tester,
+          sp,
+          'Air fryer',
+          '3000.00',
+          6,
+          '550.00',
+        );
+        await book(tester, 'cardInterest', {
+          'name': 'Interest and fees · Air fryer',
+          'date': today,
+          'postingDate': today,
+          'card': sp,
+          'amount': '300.00',
+          'category': 'category-fees',
+          'chargeFor': fryer,
+        });
+        await tester.pumpWidget(
+          app(
+            RecordDetailView(
+              listenable: c,
+              source: (context) => localMoneySource(context, c, session),
+              id: fryer,
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        expect(find.byKey(const ValueKey('record-correct')), findsNothing);
+        await localTap(
+          tester,
+          find.byKey(const ValueKey('record-change-months')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('change-months-form')),
+          findsOneWidget,
+        );
+        // A dialog on Windows, a sheet on a phone.
+        expect(
+          find.byType(BottomSheet),
+          platform == TargetPlatform.android ? findsOneWidget : findsNothing,
+        );
+        // The account offers 1, 3, 6 and 12; a pay-later account has no In
+        // full.
+        for (final v in ['1', '3', '6', '12']) {
+          expect(find.byKey(ValueKey('change-months-$v')), findsOneWidget);
+        }
+        expect(find.byKey(const ValueKey('change-months-none')), findsNothing);
+        await localTap(tester, find.byKey(const ValueKey('change-months-12')));
+        Future<void> type(String key, String value) async {
+          final box = find.descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(EditableText),
+          );
+          await tester.ensureVisible(box);
+          tester
+              .state<EditableTextState>(box)
+              .updateEditingValue(
+                TextEditingValue(
+                  text: value,
+                  selection: TextSelection.collapsed(offset: value.length),
+                ),
+              );
+          await tester.pump();
+        }
+
+        await type('change-months-monthly', '300.00');
+        expect(find.textContaining('Interest and fees ₱600.00'), findsWidgets);
+        Future<void> saveIt() async {
+          await localTap(tester, find.text('Save'));
+          for (var i = 0; i < 40; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await saveIt();
+        expect(find.text('Say why you’re changing this.'), findsOneWidget);
+        await type('change-months-reason', 'Picked 12 at checkout');
+        await saveIt();
+        expect(find.byKey(const ValueKey('change-months-form')), findsNothing);
+        await tester.runAsync(c.reload);
+        final p = saved('cardPurchase');
+        expect(p.actionId, fryer);
+        expect(p.values['months'], '12');
+        expect(p.values['reason'], 'Picked 12 at checkout');
+        expect(interestFor(c.snapshot, fryer)!.amount, BigInt.from(60000));
+        expect(
+          -financeBalance(c.snapshot, 'card_liability', 'card', sp),
+          BigInt.from(360000),
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+  }
+}

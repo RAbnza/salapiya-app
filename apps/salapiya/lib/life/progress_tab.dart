@@ -572,49 +572,70 @@ class _LifeProgressListState extends State<LifeProgressList> {
             },
           ),
           const SizedBox(height: Space.md),
-          if (found.isEmpty)
-            EmptyState(
-              icon: book ? Icons.auto_stories_outlined : Icons.school_outlined,
-              title: query.trim().isNotEmpty
-                  ? 'Nothing matches that'
-                  : switch (filter) {
-                      ProgressFilter.finished => 'Nothing finished yet',
-                      ProgressFilter.archived => 'Nothing archived',
-                      _ => book ? 'No books yet' : 'No learning goals yet',
-                    },
-              message: query.trim().isNotEmpty
-                  ? 'Try other words, or another filter.'
-                  : book
-                  ? 'Books you add show here.'
-                  : 'Learning goals you add show here.',
-            )
-          else ...[
-            AppTable(
-              columns: [
-                (label: book ? 'Book' : 'Item', flex: 4, width: null),
-                if (book) (label: 'Author', flex: 3, width: null),
-                (label: 'Progress', flex: 2, width: null),
-                if (book) (label: 'Rating', flex: 2, width: null),
-                (
-                  label: filter == ProgressFilter.finished ? 'Finished' : 'Due',
-                  flex: 2,
-                  width: null,
-                ),
-                (label: 'Status', flex: 2, width: null),
-              ],
-              dense: true,
-              rows: [
-                for (final r in found.take(shown)) row(context, r, filter),
+          // A swipe on the list changes the filter; the filter's row and any
+          // search stay put (24 November).
+          SwipeChoices<ProgressFilter>(
+            choices: ProgressFilter.values,
+            selected: filter,
+            onSelected: (f) {
+              shown = page;
+              hub.setProgressFilter(type, f);
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (found.isEmpty)
+                  EmptyState(
+                    icon: book
+                        ? Icons.auto_stories_outlined
+                        : Icons.school_outlined,
+                    title: query.trim().isNotEmpty
+                        ? 'Nothing matches that'
+                        : switch (filter) {
+                            ProgressFilter.finished => 'Nothing finished yet',
+                            ProgressFilter.archived => 'Nothing archived',
+                            _ =>
+                              book ? 'No books yet' : 'No learning goals yet',
+                          },
+                    message: query.trim().isNotEmpty
+                        ? 'Try other words, or another filter.'
+                        : book
+                        ? 'Books you add show here.'
+                        : 'Learning goals you add show here.',
+                  )
+                else ...[
+                  AppTable(
+                    columns: [
+                      (label: book ? 'Book' : 'Item', flex: 4, width: null),
+                      if (book) (label: 'Author', flex: 3, width: null),
+                      (label: 'Progress', flex: 2, width: null),
+                      if (book) (label: 'Rating', flex: 2, width: null),
+                      (
+                        label: filter == ProgressFilter.finished
+                            ? 'Finished'
+                            : 'Due',
+                        flex: 2,
+                        width: null,
+                      ),
+                      (label: 'Status', flex: 2, width: null),
+                    ],
+                    dense: true,
+                    rows: [
+                      for (final r in found.take(shown))
+                        row(context, r, filter),
+                    ],
+                  ),
+                  if (found.length > shown)
+                    ShowMore(
+                      left: found.length - shown,
+                      onPressed: () => setState(() => shown += page),
+                    )
+                  else
+                    const ListEnd(),
+                ],
               ],
             ),
-            if (found.length > shown)
-              ShowMore(
-                left: found.length - shown,
-                onPressed: () => setState(() => shown += page),
-              )
-            else
-              const ListEnd(),
-          ],
+          ),
         ],
       ),
     );

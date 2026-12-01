@@ -7,6 +7,7 @@ import '../theme.dart';
 import 'dashboard.dart';
 import 'money.dart';
 import 'rows.dart';
+import 'swipe_tabs.dart';
 
 /// Charts on fl_chart, moved from the Overview unchanged. They never animate
 /// (§1: no animated money values), take every color from the theme, show no
@@ -160,7 +161,9 @@ TextStyle? _tooltipStyle(BuildContext context) =>
         ?.copyWith(color: CraftTheme.of(context).text);
 
 /// One bar per value, e.g. one per day. [label] names the bars that get an
-/// axis label; [tooltip] gives the exact text shown on hover or tap.
+/// axis label; [tooltip] gives the exact text shown on hover or tap. A
+/// [target] draws a dashed line across at that value (Meals' daily target),
+/// which [semanticsLabel] should also say.
 class OverviewBarChart extends StatelessWidget {
   const OverviewBarChart({
     super.key,
@@ -169,67 +172,88 @@ class OverviewBarChart extends StatelessWidget {
     required this.tooltip,
     required this.semanticsLabel,
     this.height = overviewChartHeight,
+    this.target,
   });
   final List<BigInt> values;
   final String? Function(int index) label;
   final String Function(int index) tooltip;
   final String semanticsLabel;
   final double height;
+  final BigInt? target;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final ys = values.map(_value).toList();
     final low = ys.fold<double>(0, (a, b) => b < a ? b : a);
+    final line = target == null ? null : _value(target!);
+    final high = ys.fold<double>(line ?? 0, (a, b) => b > a ? b : a);
     return Semantics(
       label: semanticsLabel,
       excludeSemantics: true,
-      child: SizedBox(
-        height: height,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final slot = box.maxWidth / (values.isEmpty ? 1 : values.length);
-            return BarChart(
-              duration: Duration.zero,
-              BarChartData(
-                minY: low,
-                alignment: BarChartAlignment.spaceAround,
-                gridData: _grid(context),
-                borderData: FlBorderData(show: false),
-                titlesData: _titles(context, label, values.length),
-                barTouchData: BarTouchData(
-                  touchTooltipData: BarTouchTooltipData(
-                    getTooltipColor: (_) => c.raised,
-                    tooltipBorder: BorderSide(color: c.divider),
-                    tooltipBorderRadius: BorderRadius.circular(
-                      Radii.controlOf(context),
-                    ),
-                    fitInsideHorizontally: true,
-                    fitInsideVertically: true,
-                    getTooltipItem: (group, _, _, _) => BarTooltipItem(
-                      tooltip(group.x),
-                      _tooltipStyle(context) ?? const TextStyle(),
+      // Dragging across the bars moves the tooltip; it never changes tab.
+      child: NoTabSwipe(
+        child: SizedBox(
+          height: height,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final slot = box.maxWidth / (values.isEmpty ? 1 : values.length);
+              return BarChart(
+                duration: Duration.zero,
+                BarChartData(
+                  minY: low,
+                  // Room above the target line, so it never sits on the edge.
+                  maxY: line == null || high <= 0 ? null : high * 1.1,
+                  extraLinesData: line == null
+                      ? null
+                      : ExtraLinesData(
+                          horizontalLines: [
+                            HorizontalLine(
+                              y: line,
+                              color: c.secondary,
+                              strokeWidth: 1,
+                              dashArray: [Space.xs.toInt(), Space.xs.toInt()],
+                            ),
+                          ],
+                        ),
+                  alignment: BarChartAlignment.spaceAround,
+                  gridData: _grid(context),
+                  borderData: FlBorderData(show: false),
+                  titlesData: _titles(context, label, values.length),
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (_) => c.raised,
+                      tooltipBorder: BorderSide(color: c.divider),
+                      tooltipBorderRadius: BorderRadius.circular(
+                        Radii.controlOf(context),
+                      ),
+                      fitInsideHorizontally: true,
+                      fitInsideVertically: true,
+                      getTooltipItem: (group, _, _, _) => BarTooltipItem(
+                        tooltip(group.x),
+                        _tooltipStyle(context) ?? const TextStyle(),
+                      ),
                     ),
                   ),
-                ),
-                barGroups: [
-                  for (final (i, y) in ys.indexed)
-                    BarChartGroupData(
-                      x: i,
-                      barRods: [
-                        BarChartRodData(
-                          toY: y,
-                          width: slot * 0.6,
-                          color: c.chartSeries.first,
-                          borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(Space.xs),
+                  barGroups: [
+                    for (final (i, y) in ys.indexed)
+                      BarChartGroupData(
+                        x: i,
+                        barRods: [
+                          BarChartRodData(
+                            toY: y,
+                            width: slot * 0.6,
+                            color: c.chartSeries.first,
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(Space.xs),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            );
-          },
+                        ],
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -271,53 +295,56 @@ class OverviewLineChart extends StatelessWidget {
     return Semantics(
       label: semanticsLabel,
       excludeSemantics: true,
-      child: SizedBox(
-        height: height,
-        child: LineChart(
-          duration: Duration.zero,
-          LineChartData(
-            minY: low,
-            minX: 0,
-            maxX: length < 2 ? 1 : (length - 1).toDouble(),
-            gridData: _grid(context),
-            borderData: FlBorderData(show: false),
-            titlesData: _titles(context, label, length),
-            lineTouchData: LineTouchData(
-              touchTooltipData: LineTouchTooltipData(
-                getTooltipColor: (_) => c.raised,
-                tooltipBorder: BorderSide(color: c.divider),
-                tooltipBorderRadius: BorderRadius.circular(
-                  Radii.controlOf(context),
-                ),
-                fitInsideHorizontally: true,
-                fitInsideVertically: true,
-                getTooltipItems: (spots) => [
-                  for (final s in spots)
-                    LineTooltipItem(
-                      tooltip(s.barIndex, s.x.toInt()),
-                      _tooltipStyle(context) ?? const TextStyle(),
-                    ),
-                ],
-              ),
-            ),
-            lineBarsData: [
-              for (final line in lines)
-                LineChartBarData(
-                  spots: [
-                    for (final (i, v) in line.values.indexed)
-                      FlSpot(i.toDouble(), _value(v)),
+      // Dragging along the line moves the tooltip; it never changes tab.
+      child: NoTabSwipe(
+        child: SizedBox(
+          height: height,
+          child: LineChart(
+            duration: Duration.zero,
+            LineChartData(
+              minY: low,
+              minX: 0,
+              maxX: length < 2 ? 1 : (length - 1).toDouble(),
+              gridData: _grid(context),
+              borderData: FlBorderData(show: false),
+              titlesData: _titles(context, label, length),
+              lineTouchData: LineTouchData(
+                touchTooltipData: LineTouchTooltipData(
+                  getTooltipColor: (_) => c.raised,
+                  tooltipBorder: BorderSide(color: c.divider),
+                  tooltipBorderRadius: BorderRadius.circular(
+                    Radii.controlOf(context),
+                  ),
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  getTooltipItems: (spots) => [
+                    for (final s in spots)
+                      LineTooltipItem(
+                        tooltip(s.barIndex, s.x.toInt()),
+                        _tooltipStyle(context) ?? const TextStyle(),
+                      ),
                   ],
-                  color: line.color,
-                  barWidth: Space.xxs,
-                  dashArray: line.dashed
-                      ? [Space.sm.toInt(), Space.xs.toInt()]
-                      : null,
-                  isCurved: true,
-                  preventCurveOverShooting: true,
-                  dotData: FlDotData(show: line.values.length <= 12),
-                  belowBarData: line.fill ? _area(line.color) : null,
                 ),
-            ],
+              ),
+              lineBarsData: [
+                for (final line in lines)
+                  LineChartBarData(
+                    spots: [
+                      for (final (i, v) in line.values.indexed)
+                        FlSpot(i.toDouble(), _value(v)),
+                    ],
+                    color: line.color,
+                    barWidth: Space.xxs,
+                    dashArray: line.dashed
+                        ? [Space.sm.toInt(), Space.xs.toInt()]
+                        : null,
+                    isCurved: true,
+                    preventCurveOverShooting: true,
+                    dotData: FlDotData(show: line.values.length <= 12),
+                    belowBarData: line.fill ? _area(line.color) : null,
+                  ),
+              ],
+            ),
           ),
         ),
       ),

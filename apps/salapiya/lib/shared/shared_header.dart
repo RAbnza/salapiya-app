@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../profile/picture_data.dart' show ProfilePicture;
+import '../profile/picture_view.dart';
 import 'shared_data.dart';
 import 'shared_domain.dart';
 
@@ -39,6 +41,7 @@ class SharedHeader extends StatelessWidget {
     this.actions = const [],
     this.toConfirm = 0,
     this.onToConfirm,
+    this.onPicture,
   });
   final SharedSource source;
   final SharedGroup? group;
@@ -50,6 +53,9 @@ class SharedHeader extends StatelessWidget {
   final List<QuickAction> actions;
   final int toConfirm;
   final VoidCallback? onToConfirm;
+
+  /// Changes the group's picture: the main admin's and admins' (review 1).
+  final VoidCallback? onPicture;
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +77,7 @@ class SharedHeader extends StatelessWidget {
         );
       }
       final title = PageHeader(
-        count == 0 ? 'Shared Expenses' : 'Choose a group',
+        count == 0 ? 'Groups' : 'Choose a group',
         caption: count == 0
             ? 'As of $date'
             : 'As of $date · $count ${count == 1 ? 'group' : 'groups'}',
@@ -118,46 +124,15 @@ class SharedHeader extends StatelessWidget {
       onJoin: onJoin,
       onAll: onAll,
       onAbout: onAbout,
+      onPicture: onPicture,
     );
     if (android) {
-      final pill = toConfirm == 0
-          ? null
-          : Semantics(
-              container: true,
-              onTap: onToConfirm,
-              button: true,
-              label: '$toConfirm to confirm. Open Payments',
-              excludeSemantics: true,
-              child: Pressable(
-                key: const ValueKey('shared-to-confirm'),
-                onTap: onToConfirm,
-                child: StatusPill(
-                  '$toConfirm to confirm',
-                  icon: Icons.how_to_reg_outlined,
-                  tone: PillTone.warning,
-                ),
-              ),
-            );
-      return ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: Space.target),
-        child: LayoutBuilder(
-          builder: (context, box) =>
-              pill != null && narrowAt(context, box.maxWidth)
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [switcher, pill],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: switcher),
-                    if (pill != null) ...[
-                      const SizedBox(width: Space.sm),
-                      pill,
-                    ],
-                  ],
-                ),
-        ),
-      );
+      // Centred like the profile sheet, kept compact (my pick, 26 November,
+      // over Simpler groups' one row): the group's initial, its name with ⌄
+      // (one target that changes group), and its people, so the summary
+      // still starts high. What's to confirm is the summary's Needs you line,
+      // so there's no pill here.
+      return Center(child: switcher);
     }
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
@@ -220,70 +195,74 @@ class _GroupSwitcher extends StatelessWidget {
     required this.onJoin,
     required this.onAll,
     required this.onAbout,
+    this.onPicture,
   });
   final SharedSource source;
   final SharedGroup group;
   final ValueChanged<String> onChoose;
   final VoidCallback onCreate, onJoin, onAll, onAbout;
+  final VoidCallback? onPicture;
 
+  /// A phone's switcher (picked 24 November): the group as a dropdown under
+  /// a label, so a long list of groups is one control, then the doors.
   Future<void> sheet(BuildContext context) async {
     final rows = sharedGroupRows(source);
-    Widget row(BuildContext context, SharedGroupRow r) => AdaptiveRow(
-      key: ValueKey('switch-${r.group.id}'),
-      title: r.group.name,
-      subtitle: groupRowLine(r, source),
-      trailing: r.toConfirm > 0
-          ? StatusPill(
-              '${r.toConfirm}',
-              icon: Icons.how_to_reg_outlined,
-              tone: PillTone.warning,
-            )
-          : null,
-      onTap: () => Navigator.pop(context, r.group.id),
-    );
-    final earlier = rows.where((r) => !r.current).toList();
     final chosen = await showAppSheet<String>(
       context,
-      title: 'Your groups',
+      title: 'Groups',
       primary: null,
       body: Builder(
         builder: (context) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ListGroup(
-              children: [
-                for (final r in rows.where((r) => r.current)) row(context, r),
-              ],
-            ),
-            if (earlier.isNotEmpty) ...[
-              const SizedBox(height: Space.md),
-              Text(
-                'Archived or left',
-                style: Theme.of(context).textTheme.labelMedium
-                    ?.copyWith(color: CraftTheme.of(context).secondary),
+            CompactForm(
+              child: OptionPicker<String>(
+                key: const ValueKey('switch-group'),
+                label: 'Choose a group',
+                style: PickerStyle.dropdown,
+                // The menu says where I stand in each; not again under it.
+                chosenLine: false,
+                value: group.id,
+                options: [
+                  for (final r in rows)
+                    PickerOption(
+                      value: r.group.id,
+                      label: r.group.name,
+                      description: [
+                        groupRowLine(r, source),
+                        if (r.toConfirm > 0) '${r.toConfirm} to confirm',
+                      ].join(' · '),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id != group.id) Navigator.pop(context, id);
+                },
               ),
-              ListGroup(children: [for (final r in earlier) row(context, r)]),
-            ],
-            const SizedBox(height: Space.sm),
+            ),
+            const SectionRule(),
             ListGroup(
               leading: true,
               children: [
                 ListRow(
+                  key: const ValueKey('switch-about'),
                   title: 'About this group',
                   leading: Icons.info_outline,
                   onTap: () => Navigator.pop(context, 'about'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-create'),
                   title: 'Create a group',
                   leading: Icons.add,
                   onTap: () => Navigator.pop(context, 'create'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-join'),
                   title: 'Join with a code',
                   leading: Icons.vpn_key_outlined,
                   onTap: () => Navigator.pop(context, 'join'),
                 ),
                 ListRow(
+                  key: const ValueKey('switch-all'),
                   title: 'See all groups',
                   leading: Icons.list_alt_outlined,
                   onTap: () => Navigator.pop(context, 'all'),
@@ -409,10 +388,12 @@ class _GroupSwitcher extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (android) ...[
-                GroupInitial(group.name),
-                const SizedBox(width: Space.sm),
-              ],
+              GroupInitial(
+                group.name,
+                picture: source.groupPictures[group.id],
+                size: android ? Space.navAvatar : Space.xxl,
+              ),
+              const SizedBox(width: Space.sm),
               Flexible(
                 child: Text(
                   group.name,
@@ -426,8 +407,73 @@ class _GroupSwitcher extends StatelessWidget {
         ),
       ),
     );
-    if (android) return name(() => sheet(context));
+    if (android) {
+      // The group's picture at 64, like the profile sheet's, and its own
+      // button for an admin; the name with ⌄ and the people under it change
+      // group (my review, 27 November).
+      final picture = source.groupPictures[group.id];
+      final size = Space.xxxl + Space.lg;
+      final edit = onPicture;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (edit != null)
+            EditablePicture(
+              key: const ValueKey('shared-group-picture'),
+              name: group.name,
+              picture: picture,
+              size: size,
+              label: 'Change the group’s picture',
+              onTap: edit,
+            )
+          else
+            GroupInitial(group.name, picture: picture, size: size),
+          const SizedBox(height: Space.xs),
+          Semantics(
+            container: true,
+            onTap: () => sheet(context),
+            button: true,
+            label: 'Group: ${group.name}. Change group',
+            excludeSemantics: true,
+            child: Pressable(
+              key: const ValueKey('shared-switcher'),
+              onTap: () => sheet(context),
+              padding: const EdgeInsets.symmetric(
+                horizontal: Space.sm,
+                vertical: Space.xs,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // A long name wraps, centred; nothing is cut at 200% text.
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          group.name,
+                          style: text.titleMedium,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(width: Space.xs),
+                      Icon(Icons.expand_more, size: Space.lg, color: c.primary),
+                    ],
+                  ),
+                  Text(
+                    '${group.people.length} ${group.people.length == 1 ? 'person' : 'people'}',
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: menu(context),
       builder: (context, controller, _) => name(
@@ -438,21 +484,39 @@ class _GroupSwitcher extends StatelessWidget {
 }
 
 class GroupInitial extends StatelessWidget {
-  const GroupInitial(this.name, {super.key});
+  const GroupInitial(
+    this.name, {
+    super.key,
+    this.size = Space.navAvatar,
+    this.picture,
+  });
   final String name;
+
+  /// The group's own picture (Profile picture review 1); null for the
+  /// initial.
+  final ProfilePicture? picture;
+
+  /// Across; a phone's group header uses a picture's size.
+  final double size;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
+    if (picture case final p?) {
+      return PictureCircle(name: name, picture: p, size: size);
+    }
     return ExcludeSemantics(
       child: Container(
-        width: Space.navAvatar,
-        height: Space.navAvatar,
+        width: size,
+        height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(color: c.selection, shape: BoxShape.circle),
         child: Text(
           name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-          style: Theme.of(context).textTheme.labelMedium
-              ?.copyWith(color: c.onSelection),
+          style:
+              (size > Space.navAvatar
+                      ? Theme.of(context).textTheme.titleLarge
+                      : Theme.of(context).textTheme.labelMedium)
+                  ?.copyWith(color: c.onSelection),
         ),
       ),
     );

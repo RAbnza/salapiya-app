@@ -225,27 +225,39 @@ class _FilesTabState extends State<FilesTab> {
                   ),
                 ),
                 const SizedBox(height: Space.sm),
-                if (shown.isEmpty)
-                  const EmptyState(
-                    icon: Icons.check_circle_outline,
-                    title: 'Nothing here',
-                    message: 'Every file is on this device and linked.',
-                  )
-                else ...[
-                  AppTable(
-                    key: const ValueKey('files-table'),
-                    columns: const [
-                      (label: 'File', flex: 4, width: null),
-                      (label: 'Attached to', flex: 3, width: null),
-                      (label: 'Type', flex: 1, width: null),
-                      (label: 'Added', flex: 0, width: dateColumn),
-                      (label: 'Status', flex: 2, width: null),
+                // A swipe on the list changes the filter; the filter's row and any
+                // search stay put (24 November).
+                SwipeChoices<_Show>(
+                  choices: _Show.values,
+                  selected: show,
+                  onSelected: (v) => setState(() => show = v),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (shown.isEmpty)
+                        const EmptyState(
+                          icon: Icons.check_circle_outline,
+                          title: 'Nothing here',
+                          message: 'Every file is on this device and linked.',
+                        )
+                      else ...[
+                        AppTable(
+                          key: const ValueKey('files-table'),
+                          columns: const [
+                            (label: 'File', flex: 4, width: null),
+                            (label: 'Attached to', flex: 3, width: null),
+                            (label: 'Type', flex: 1, width: null),
+                            (label: 'Added', flex: 0, width: dateColumn),
+                            (label: 'Status', flex: 2, width: null),
+                          ],
+                          moneyColumns: const ['Size'],
+                          rows: [for (final r in shown) row(r)],
+                        ),
+                        const ListEnd(key: ValueKey('files-end')),
+                      ],
                     ],
-                    moneyColumns: const ['Size'],
-                    rows: [for (final r in shown) row(r)],
                   ),
-                  const ListEnd(key: ValueKey('files-end')),
-                ],
+                ),
               ],
             ),
     );

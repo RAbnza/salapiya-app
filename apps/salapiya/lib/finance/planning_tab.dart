@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/history_data.dart' show HistoryPart, HistoryScope;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'finance_screen.dart' show formTitles;
-import 'money_cards.dart';
 import 'money_data.dart';
 import 'planning_cards.dart';
 import 'planning_data.dart';
+import 'planning_formulas.dart';
 
 /// "Am I within my budgets and on track with my goals, and what's coming up?"
 /// One page, with no third tab layer: budgets, goals and recurring items are
@@ -47,6 +49,19 @@ class PlanningTab extends StatelessWidget {
         MoneyAmount(text, size: MoneySize.tile, textAlign: TextAlign.start);
     const labels = ['Budgets', 'Set aside', 'Coming up', 'Cash forecast'];
     final next = upcoming.firstOrNull;
+    final aside = savingsReserved(s);
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+      seeAll: seeAll,
+    );
     final tiles = <Widget>[
       KpiTile(
         key: const ValueKey('planning-budgets'),
@@ -76,6 +91,15 @@ class PlanningTab extends StatelessWidget {
             : summary.overLimit == 0
             ? 'Within limit'
             : 'Within limit · ${summary.overLimit} over',
+        // A count of budgets is worked out only when some have a limit.
+        formulas: complete && summary.limited.isEmpty
+            ? null
+            : () => explain('Budgets', [
+                withinFormula(
+                  limited: summary.limited.length,
+                  over: summary.overLimit,
+                ),
+              ]),
       ),
       KpiTile(
         key: const ValueKey('planning-aside'),
@@ -83,13 +107,16 @@ class PlanningTab extends StatelessWidget {
         icon: Icons.savings_outlined,
         label: 'Set aside',
         value: MoneyAmount(
-          known(savingsReserved(s)),
+          known(aside),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
         ),
         caption: !complete
             ? null
             : 'Still part of your balance · ${summary.activeGoals.length} ${summary.activeGoals.length == 1 ? 'goal' : 'goals'}',
+        formulas: () => explain('Set aside', [
+          asideFormula(amount, aside, summary.activeGoals.length),
+        ]),
       ),
       KpiTile(
         key: const ValueKey('planning-upcoming'),
@@ -127,6 +154,19 @@ class PlanningTab extends StatelessWidget {
             ? 'Estimate, not money you have'
             : 'In 30 days · an estimate · lowest ${amount(low.$2)}',
         onTap: actions.openForecast,
+        formulas: complete && (forecast == null || forecast.daily.isEmpty)
+            ? null
+            : () => explain(
+                'Cash forecast',
+                forecast == null
+                    ? const []
+                    : forecastFormulas(
+                        amount,
+                        forecast: forecast,
+                        day: civilLabel,
+                      ),
+                seeAll: actions.openForecast,
+              ),
       ),
     ];
 
@@ -142,7 +182,8 @@ class PlanningTab extends StatelessWidget {
         'Add a budget',
         onPressed: () => open('budget'),
       ),
-      action: complete
+      // Empty, the card's own button is the one way to add: not two.
+      action: complete && current.isNotEmpty
           ? CardLink(
               'Add a budget',
               key: const ValueKey('budgets-add'),
@@ -161,7 +202,7 @@ class PlanningTab extends StatelessWidget {
                       key: ValueKey('budget-other-${b.budget.actionId}'),
                       onPressed: () => actions.openItem(b.budget.actionId),
                       child: Text(
-                        '${b.budget.title} · ${period.label} · ${budgetPeriodLabel(b.budget)}',
+                        '${b.budget.title} · ${period.label} · ${progressPeriodLabel(b)}',
                       ),
                     ),
               ],
@@ -258,16 +299,10 @@ class PlanningTab extends StatelessWidget {
           MenuItemButton(
             key: const ValueKey('planning-history'),
             leadingIcon: const Icon(Icons.history),
-            onPressed: () => openDemoPage<void>(
+            onPressed: () => showHistory(
               context,
-              RecordHistoryPage(
-                source: source,
-                title: 'Planning history',
-                empty: 'Budgets, goals and recurring items show here.',
-                types: {...nativePlanningCommands, ...nativeRecurrenceCommands},
-              ),
-              'money/planning-history',
-              title: 'Planning history',
+              part: HistoryPart.money,
+              scope: HistoryScope.planning,
             ),
             child: const Text('History'),
           ),

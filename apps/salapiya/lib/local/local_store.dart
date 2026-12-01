@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -10,12 +11,19 @@ import '../p0/exact_money.dart';
 import 'finance_domain.dart';
 import '../connected/financial_contract.dart';
 import '../life/life_domain.dart';
+import '../lists/list_kinds.dart';
+import '../lists/list_model.dart';
+import '../profile/picture_bytes.dart' show maxPhotoPng, photoSide, squarePng;
+
+export '../lists/list_model.dart';
 
 part '../connected/connected_store.dart';
 part '../shared/shared_store.dart';
 part '../shared/shared_snapshots.dart';
 part '../finance/finance_store.dart';
 part '../life/life_store.dart';
+part '../lists/lists_store.dart';
+part '../profile/picture_store.dart';
 
 // P0-verified encrypted native factory. P1 financial tables remain ordinary
 // local tables; only the bounded P2 command transport/projection use SDK views.
@@ -44,7 +52,7 @@ final class _LocalFactory extends NativePowerSyncOpenFactory {
   ];
 }
 
-const localSchemaVersion = 7;
+const localSchemaVersion = 9;
 const defaultLocalCategories = [
   ('food', 'Food & drink', 'expense'),
   ('transport', 'Transport', 'expense'),
@@ -75,6 +83,8 @@ class LocalStore {
             4,
             5,
             6,
+            7,
+            8,
             localSchemaVersion,
           ].contains(versions.single['version'])) {
         reject(
@@ -86,6 +96,8 @@ class LocalStore {
       await _migrateFinance(tx);
       await _migrateCashImport(tx);
       await _migrateLife(tx);
+      await _migrateLists(tx);
+      await _migratePicture(tx);
       await _migrateJournalIndexes(tx);
       if (versions.single['version'] != localSchemaVersion) {
         if (interrupt) {
@@ -121,6 +133,8 @@ class LocalStore {
     await _migrateFinance(tx);
     await _migrateCashImport(tx);
     await _migrateLife(tx);
+    await _migrateLists(tx);
+    await _migratePicture(tx);
     await _migrateJournalIndexes(tx);
     if (interrupt) {
       throw StateError('Injected migration interruption');
@@ -535,10 +549,16 @@ class LocalStore {
       '''SELECT (SELECT count(*) FROM local_command WHERE owner_id=?1) AS commands,
       (SELECT count(*) FROM connected_intent WHERE profile_id=?1) AS intents,
       (SELECT count(*) FROM life_revision WHERE owner_id=?1) AS life,
-      (SELECT count(*) FROM life_intent WHERE owner_id=?1) AS changes''',
+      (SELECT count(*) FROM life_intent WHERE owner_id=?1) AS changes,
+      (SELECT count(*)||':'||coalesce(sum(version),0) FROM list_doc WHERE owner_id=?1)||':'||
+      (SELECT count(*)||':'||coalesce(sum(version),0)||':'||coalesce(sum(done),0) FROM list_item WHERE owner_id=?1) AS lists''',
       [owner],
     );
-    return '${row['commands']}:${row['intents']}:${row['life']}:${row['changes']}';
+    final mark =
+        '${row['commands']}:${row['intents']}:${row['life']}:${row['changes']}';
+    // Lists join the mark only once there are some, so a backup saved before
+    // 0.8 doesn't read as changed.
+    return row['lists'] == '0:0:0:0:0' ? mark : '$mark:${row['lists']}';
   }
 
   /// Notes on this device that a backup was saved. It stays in `life_device`,

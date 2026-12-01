@@ -1,3 +1,4 @@
+import '../finance/planning_data.dart' show expectedOccurrences;
 import '../local/finance_domain.dart';
 
 /// Display-only derivations for the Overview (DESIGN_SYSTEM §8, Chat 6).
@@ -43,10 +44,13 @@ enum DuePeriod {
 
 /// One unpaid due row with the existing status rule applied.
 class DueItem {
-  DueItem(this.source, String today)
+  DueItem(this.source, String today, {this.expected = false})
     : status = debtDueStatus(source.date, today),
       days = civilDaysBetween(today, source.date);
   final FinancialReminderSource source;
+
+  /// A recurring date not added yet: listed, never counted as due.
+  final bool expected;
   final DebtDueStatus status;
 
   /// Calendar days from today; negative when overdue.
@@ -64,8 +68,49 @@ class OverviewDues {
     this.start,
     this.end,
     this.overdue,
-    this.upcoming,
-  );
+    this.upcoming, {
+    this.month,
+    this.expected = const [],
+  });
+
+  /// A month ahead of this one (since 0.8, A fuller Overview's review):
+  /// everything due in it, overdue rows still on top as for this month, and
+  /// recurring dates not added yet as [expected], outside the totals.
+  factory OverviewDues.ahead(
+    Iterable<FinancialReminderSource> sources,
+    String today,
+    String month, {
+    Iterable<FinancialReminderSource> expected = const [],
+  }) {
+    final start = monthStart(month), end = monthEnd(month);
+    final sorted = sources.toList()..sort(_byDate);
+    bool inMonth(FinancialReminderSource s) =>
+        s.date.compareTo(start) >= 0 && s.date.compareTo(end) <= 0;
+    return OverviewDues._(
+      today,
+      DuePeriod.month,
+      start,
+      end,
+      [
+        for (final s in sorted)
+          if (s.date.compareTo(today) < 0) DueItem(s, today),
+      ],
+      [
+        for (final s in sorted)
+          if (s.date.compareTo(today) >= 0 && inMonth(s)) DueItem(s, today),
+      ],
+      month: start,
+      expected: [
+        for (final s in expected.toList()..sort(_byDate))
+          if (inMonth(s)) DueItem(s, today, expected: true),
+      ],
+    );
+  }
+
+  static int _byDate(FinancialReminderSource a, FinancialReminderSource b) {
+    final byDate = a.date.compareTo(b.date);
+    return byDate != 0 ? byDate : a.title.compareTo(b.title);
+  }
 
   factory OverviewDues.from(
     Iterable<FinancialReminderSource> sources,
@@ -99,24 +144,43 @@ class OverviewDues {
   final DuePeriod period;
   final List<DueItem> overdue, upcoming;
 
+  /// The first day of a month ahead; null for this week or this month.
+  final String? month;
+
+  /// Recurring dates not added yet, in a month ahead.
+  final List<DueItem> expected;
+
   BigInt get overdueTotal => sumMinor(overdue.map((i) => i.amount));
   BigInt get upcomingTotal => sumMinor(upcoming.map((i) => i.amount));
-  bool get isEmpty => overdue.isEmpty && upcoming.isEmpty;
+  BigInt get expectedTotal => sumMinor(expected.map((i) => i.amount));
+  bool get isEmpty => overdue.isEmpty && upcoming.isEmpty && expected.isEmpty;
+
+  /// "Due this week", "Due this month", "Due in December", "Due in January
+  /// 2027".
+  String get dueLabel => month == null
+      ? 'Due this ${period == DuePeriod.week ? 'week' : 'month'}'
+      : 'Due in ${monthWords(month!, today)}';
+
+  /// What's due in the period and what's expected, by date.
+  List<DueItem> get coming =>
+      [...upcoming, ...expected]..sort((a, b) => _byDate(a.source, b.source));
 
   /// Every day of the period, each with its rows (overdue ones included), for
   /// the calendar strip.
   List<(String, List<DueItem>)> get days => [
     for (var d = start; d.compareTo(end) <= 0; d = addCivilDays(d, 1))
-      (d, [...overdue, ...upcoming].where((i) => i.date == d).toList()),
+      (d, [...overdue, ...coming].where((i) => i.date == d).toList()),
   ];
 }
 
-/// Everything unpaid due on or before the later of the two period ends.
-/// Overdue rows have no lookback limit (W3); 1900 is the planning minimum.
+/// Everything unpaid due on or before the later of the two period ends, or
+/// through [through] for a month ahead. Overdue rows have no lookback limit
+/// (W3); 1900 is the planning minimum.
 List<FinancialReminderSource> overviewDueSources(
   LocalSnapshot s,
-  String today,
-) {
+  String today, {
+  String? through,
+}) {
   final week = duePeriodRange(today, DuePeriod.week).$2;
   final month = monthEnd(today);
   return namedDueSources(
@@ -124,9 +188,64 @@ List<FinancialReminderSource> overviewDueSources(
     financialReminderSources(
       s,
       '1900-01-01',
-      week.compareTo(month) > 0 ? week : month,
+      through ?? (week.compareTo(month) > 0 ? week : month),
       asOf: today,
     ),
+  );
+}
+
+/// How far ahead Due and overdue goes: this month and the next twelve.
+const duesMonthsAhead = 12;
+
+/// The first day of the month [months] after [date]'s.
+String addMonths(String date, int months) {
+  final d = DateTime.parse(monthStart(date));
+  final m = DateTime.utc(d.year, d.month + months);
+  return '${m.year.toString().padLeft(4, '0')}-${m.month.toString().padLeft(2, '0')}-01';
+}
+
+/// "December", or "January 2027" outside [today]'s year.
+String monthWords(String month, String today) {
+  const names = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+    'August', 'September', 'October', 'November', 'December',
+  ];
+  final d = DateTime.parse(month);
+  final name = names[d.month - 1];
+  return d.year == DateTime.parse(today).year ? name : '$name ${d.year}';
+}
+
+/// Due and overdue for a month ahead of [today]'s: what the records say is
+/// due then, the same overdue rows, and recurring dates not added yet as
+/// Expected. With [debtsOnly], only debts (Debts' scope).
+OverviewDues dueMonth(
+  LocalSnapshot s,
+  String today,
+  String month, {
+  bool debtsOnly = false,
+}) {
+  final start = monthStart(month), end = monthEnd(month);
+  return OverviewDues.ahead(
+    [
+      for (final r in overviewDueSources(s, today, through: end))
+        if (!debtsOnly || r.kind == 'Debt due') r,
+    ],
+    today,
+    start,
+    expected: debtsOnly
+        ? const []
+        : [
+            for (final o in expectedOccurrences(s, start, end))
+              FinancialReminderSource(
+                'preview:${o.id}',
+                '${o.rule.number}:${o.due}',
+                o.rule.id,
+                o.rule.title,
+                o.due,
+                o.remaining,
+                'Recurring expectation',
+              ),
+          ],
   );
 }
 
@@ -203,6 +322,11 @@ class DebtProgress {
   int get done => total - due.open.length;
   BigInt get scheduledTotal => sumMinor(rows.map((r) => r.amount));
   BigInt get scheduledLeft => sumMinor(due.open.map((o) => o.$2));
+
+  /// Paid back in one payment (0.8, R6): "One payment on Thu, 3 Dec" stands
+  /// in for "0 of 1 payment logged".
+  bool get onePayment =>
+      due.schedule?.values['frequency'] == 'once' && rows.length == 1;
 
   /// Share of the scheduled amount covered, for the bar only. Null without a
   /// schedule. A closed debt shows a full bar.
@@ -407,10 +531,24 @@ List<(String, BigInt)> debtBalanceByMonth(
 
 /// O8: an active budget covering today, with its spending.
 class BudgetProgress {
-  BudgetProgress(this.budget, this.spent);
+  BudgetProgress(this.budget, this.spent) : period = null;
+
+  /// One period of a repeating budget (0.8, rule R2).
+  BudgetProgress.period(BudgetPeriod this.period, this.spent)
+    : budget = period.series;
+
+  /// The budget: a one-off one, or a repeating budget's current version.
   final LocalRevision budget;
+
+  /// The period this is about, when the budget repeats.
+  final BudgetPeriod? period;
   final BigInt spent;
-  BigInt get limit => budget.amount;
+  bool get repeats => period != null;
+  String get start => period?.start ?? budget.values['start']!;
+  String get endExclusive =>
+      period?.endExclusive ?? budget.values['endExclusive']!;
+  String get basis => period?.basis ?? budget.values['basis']!;
+  BigInt get limit => period?.limit ?? budget.amount;
   BigInt get remaining => limit - spent;
   BigInt get over => spent > limit ? spent - limit : BigInt.zero;
 
@@ -434,7 +572,33 @@ List<BudgetProgress> activeBudgets(LocalSnapshot s, String today) => [
         r.values['endExclusive']!.compareTo(today) > 0,
   ))
     BudgetProgress(b, budgetSpending(s, b)),
+  for (final b in s.current.where(
+    (r) => financeType(r) == 'budgetSeries' && r.values['status'] == 'active',
+  ))
+    if (budgetPeriodOn(s, b.actionId, today) case final p?)
+      periodProgress(s, p),
 ];
+
+/// The period of a repeating budget that holds [day], if it has one.
+BudgetPeriod? budgetPeriodOn(LocalSnapshot s, String series, String day) =>
+    budgetPeriods(
+      s,
+      series,
+      day,
+    ).where((p) => day.compareTo(p.endExclusive) < 0).firstOrNull;
+
+/// One period against its own limit: nothing carries over from another.
+BudgetProgress periodProgress(LocalSnapshot s, BudgetPeriod p) =>
+    BudgetProgress.period(
+      p,
+      periodSpending(
+        s,
+        p.series.values['category']!,
+        p.start,
+        p.endExclusive,
+        p.basis,
+      ),
+    );
 
 /// Each day's closing balance of [accounts] from [from] to [to]: the same
 /// postings as `LocalSnapshot.balance`, so the last value of all accounts is

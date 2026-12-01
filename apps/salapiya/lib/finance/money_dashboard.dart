@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/history_data.dart' show HistoryPart, HistoryScope;
+import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
+import '../app/overview_formulas.dart' show duesFormulas;
 import '../app/shell_navigation.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../prototype/scenarios.dart' show AppDestination;
+import 'credit_data.dart' show CreditInDebts, creditAccounts;
+import 'debt_data.dart' show DebtsSummary;
 import 'money_cards.dart';
 import 'money_data.dart';
+import 'money_formulas.dart';
 
 /// Money's header: on Windows the title, the date and quick actions; on
 /// Android one compact row, because the app bar has the title and the +
@@ -89,12 +95,15 @@ class MoneyHeader extends StatelessWidget {
   }
 }
 
+/// "3 categories", "1 draft".
+String _count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
 /// Under the tabs, only when they apply.
 List<Widget> moneyNotices(MoneySource source) => [
   if (!source.complete)
     const InlineNotice(
       'Balances and activity show once all your records have downloaded.',
-      title: 'Your first download isn’t finished',
+      title: 'Still getting your records from your other device',
       tone: NoticeTone.warning,
     ),
   if (source.pending)
@@ -114,11 +123,24 @@ class AccountsTab extends StatelessWidget {
     required this.drafts,
     required this.onTab,
     required this.onDues,
+    this.start,
+    this.onDebts,
+    this.needsYou,
+    this.onNeedsYou,
   });
   final MoneySource source;
   final int drafts;
   final ValueChanged<String> onTab;
   final VoidCallback onDues;
+
+  /// Android, where the app opens (R11): Getting started on top, a You owe
+  /// line that opens Debts, and a Needs you line ("1 overdue · 1 to
+  /// confirm") that opens the bell's list. Null on Windows, whose Overview
+  /// has them.
+  final Widget? start;
+  final VoidCallback? onDebts;
+  final String? needsYou;
+  final VoidCallback? onNeedsYou;
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +149,7 @@ class AccountsTab extends StatelessWidget {
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
     if (complete && s.accounts.isEmpty) {
+      if (start case final start?) return start;
       return SurfaceCard(
         key: const ValueKey('money-empty'),
         child: EmptyState(
@@ -144,9 +167,61 @@ class AccountsTab extends StatelessWidget {
     }
     String? known(BigInt v) => complete ? amount(v) : null;
     final trend = complete && !hidden;
+    // What you owe, as Debts' tile says it, closing the accent card on a
+    // phone; none with no debts.
+    final debts = android && onDebts != null && complete
+        ? overviewDebtProgress(s, today)
+        : const <DebtProgress>[];
+    // Debts' tile adds cards and pay later since 16.7's review, so this
+    // line does too.
+    final credit = android && onDebts != null && complete
+        ? CreditInDebts(creditAccounts(s, today), today).owed
+        : BigInt.zero;
+    final owed = debts.isEmpty && credit == BigInt.zero
+        ? null
+        : DebtsSummary(debts, today).owed + credit;
+    final needs = !android || needsYou == null || onNeedsYou == null
+        ? null
+        : SurfaceCard(
+            key: const ValueKey('money-needs-you'),
+            child: ListRow(
+              title: 'Needs you',
+              subtitle: needsYou,
+              leading: Icons.error_outline,
+              leadingColor: CraftTheme.of(context).tone(NoticeTone.warning).$1,
+              // The row draws its own chevron; a second one doubled it.
+              onTap: onNeedsYou,
+            ),
+          );
+    final tasks = complete
+        ? moneyTasks(s, today, drafts: drafts)
+        : const <MoneyTask>[];
+    void openTask(MoneyTask t) => switch (t.need) {
+      MoneyNeed.belowZero => actions.openAccount(t.id),
+      MoneyNeed.balanceCheck => actions.openRecord(t.id),
+      MoneyNeed.drafts => actions.openDrafts(),
+    };
     final ids = [for (final a in s.accounts) a.id];
     final total = availableMoney(s, today);
     final before = lastMonthEnd(today);
+    final beforeTotal = availableMoney(s, before);
+    // Where your money is and the tile's popup read the same rows.
+    final active = complete ? accountRows(s, today) : const <AccountRow>[];
+    final archived = complete
+        ? accountRows(s, today, archived: true)
+        : const <AccountRow>[];
+    void explain(
+      String title,
+      List<FormulaLine> lines, {
+      VoidCallback? seeAll,
+    }) => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      unavailable: !complete,
+      lines: lines,
+      seeAll: seeAll,
+    );
     final month = cashFlow(s, ids, monthStart(today), today);
     final (lastStart, lastEnd) = lastMonthSpan(today);
     final last = cashFlow(s, ids, lastStart, lastEnd);
@@ -179,17 +254,40 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(
-                  total,
-                  availableMoney(s, before),
-                ),
+            ? ChangeLine.between(
+                total,
+                beforeTotal,
                 versus: 'since ${civilLabel(before)}',
                 meaning: ChangeMeaning.riseIsGood,
               )
             : null,
         spark: trend ? [for (final d in days) d.$2] : const [],
-        caption: 'Cash and bank · card credit excluded',
+        // A phone has Money in and out as one line here, and what the figure
+        // counts in the first line of How it's worked out (F10, F29, 14.5).
+        caption: !android
+            ? 'Cash and bank · card credit excluded'
+            : complete && !hidden
+            ? 'In ${amount(month.moneyIn)} · Out ${amount(month.moneyOut)}'
+            : null,
+        formulas: () => explain(
+          'Available money',
+          availableFormulas(
+            amount,
+            total: total,
+            balances: [
+              for (final r in [...active, ...archived]) r.balance,
+            ],
+            before: beforeTotal,
+            since: civilLabel(before),
+          ),
+        ),
+        footer: owed == null
+            ? null
+            : CardLink(
+                hidden ? 'What you owe' : 'You owe ${amount(owed)}',
+                key: const ValueKey('money-you-owe'),
+                onPressed: onDebts!,
+              ),
       ),
       KpiTile(
         key: const ValueKey('money-in'),
@@ -202,8 +300,9 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(month.moneyIn, last.moneyIn),
+            ? ChangeLine.between(
+                month.moneyIn,
+                last.moneyIn,
                 versus: versus,
                 meaning: ChangeMeaning.riseIsGood,
               )
@@ -213,6 +312,17 @@ class AccountsTab extends StatelessWidget {
             : month.moneyIn == BigInt.zero
             ? 'Nothing yet this month'
             : 'This month · transfers between your accounts aren’t counted',
+        formulas: () => explain(
+          'Money in',
+          flowFormulas(
+            amount,
+            into: true,
+            now: month.moneyIn,
+            last: last.moneyIn,
+            versus: versus,
+          ),
+          seeAll: () => onTab('Activity'),
+        ),
       ),
       KpiTile(
         key: const ValueKey('money-out'),
@@ -225,8 +335,9 @@ class AccountsTab extends StatelessWidget {
           textAlign: TextAlign.start,
         ),
         change: trend
-            ? ChangeLine(
-                basisPoints: changeBasisPoints(month.moneyOut, last.moneyOut),
+            ? ChangeLine.between(
+                month.moneyOut,
+                last.moneyOut,
                 versus: versus,
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -236,6 +347,17 @@ class AccountsTab extends StatelessWidget {
             : month.moneyOut == BigInt.zero
             ? 'Nothing yet this month'
             : 'This month · card purchases aren’t cash',
+        formulas: () => explain(
+          'Money out',
+          flowFormulas(
+            amount,
+            into: false,
+            now: month.moneyOut,
+            last: last.moneyOut,
+            versus: versus,
+          ),
+          seeAll: () => onTab('Activity'),
+        ),
       ),
       KpiTile(
         key: const ValueKey('money-due'),
@@ -258,13 +380,23 @@ class AccountsTab extends StatelessWidget {
                 if (week.overdue.isNotEmpty) '${week.overdue.length} overdue',
               ].join(' · '),
         onTap: onDues,
+        formulas: () => explain(
+          'Due this week',
+          duesFormulas(
+            amount,
+            label: 'Due this week',
+            upcoming: [for (final i in week.upcoming) i.amount],
+            overdue: [for (final i in week.overdue) i.amount],
+          ),
+          seeAll: onDues,
+        ),
       ),
     ];
 
     final accounts = AccountsCard(
       key: const ValueKey('money-accounts'),
-      rows: complete ? accountRows(s, today) : const [],
-      archived: complete ? accountRows(s, today, archived: true) : const [],
+      rows: active,
+      archived: archived,
       total: total,
       amount: amount,
       available: complete,
@@ -273,44 +405,48 @@ class AccountsTab extends StatelessWidget {
       onCards: () => onTab('Cards'),
       onOpen: actions.openAccount,
       onAdd: actions.addAccount,
-      corner: CardMenu(
-        key: const ValueKey('money-accounts-menu'),
-        tooltip: 'More',
-        items: [
-          MenuItemButton(
-            key: const ValueKey('money-categories'),
-            leadingIcon: const Icon(Icons.category_outlined),
-            onPressed: actions.openCategories,
-            child: const Text('Categories'),
-          ),
-          MenuItemButton(
-            key: const ValueKey('money-drafts'),
-            leadingIcon: const Icon(Icons.drafts_outlined),
-            onPressed: actions.openDrafts,
-            child: const Text('Saved drafts'),
-          ),
-          MenuItemButton(
-            key: const ValueKey('money-imported'),
-            leadingIcon: const Icon(Icons.upload_file_outlined),
-            onPressed: () => onTab('Import'),
-            child: const Text('Imported history'),
-          ),
-        ],
-      ),
+      // A phone's Needs your attention is rows at the card's end.
+      after: android && tasks.isNotEmpty
+          ? AttentionCard.rows(tasks, openTask)
+          : const [],
+      // A phone has these as its card of rows.
+      corner: android
+          ? null
+          : CardMenu(
+              key: const ValueKey('money-accounts-menu'),
+              tooltip: 'More',
+              items: [
+                MenuItemButton(
+                  key: const ValueKey('money-categories'),
+                  leadingIcon: const Icon(Icons.category_outlined),
+                  onPressed: actions.openCategories,
+                  child: const Text('Categories'),
+                ),
+                MenuItemButton(
+                  key: const ValueKey('money-drafts'),
+                  leadingIcon: const Icon(Icons.drafts_outlined),
+                  onPressed: actions.openDrafts,
+                  child: const Text('Saved drafts'),
+                ),
+                MenuItemButton(
+                  key: const ValueKey('money-imported'),
+                  leadingIcon: const Icon(Icons.history),
+                  onPressed: () => showHistory(
+                    context,
+                    part: HistoryPart.money,
+                    scope: HistoryScope.imports,
+                  ),
+                  child: const Text('History'),
+                ),
+              ],
+            ),
     );
-    final tasks = complete
-        ? moneyTasks(s, today, drafts: drafts)
-        : const <MoneyTask>[];
     final attention = tasks.isEmpty
         ? null
         : AttentionCard(
             key: const ValueKey('money-attention'),
             tasks: tasks,
-            onOpen: (t) => switch (t.need) {
-              MoneyNeed.belowZero => actions.openAccount(t.id),
-              MoneyNeed.balanceCheck => actions.openRecord(t.id),
-              MoneyNeed.drafts => actions.openDrafts(),
-            },
+            onOpen: openTask,
           );
     final rows = complete
         ? moneyActivity(s, source.categoryName, waiting: source.waiting)
@@ -329,7 +465,7 @@ class AccountsTab extends StatelessWidget {
     final logged = rows.where((r) => r.date.compareTo(today) <= 0).toList();
     final recent = ActivityCard(
       key: const ValueKey('money-recent'),
-      title: 'Recent activity',
+      title: 'Recent',
       caption: 'Newest first',
       action: CardLink(
         'See all',
@@ -347,6 +483,9 @@ class AccountsTab extends StatelessWidget {
             onTap: () => actions.openRecord(r.id),
           ),
       ],
+      menus: actions.logAgain == null
+          ? null
+          : [for (final r in logged.take(6)) logAgainMenu(source, r.record)],
       footer: ListEnd(
         key: const ValueKey('money-recent-end'),
         label: logged.length > 6
@@ -373,16 +512,94 @@ class AccountsTab extends StatelessWidget {
               (balance, 7, 12),
               (recent, 5, 12),
             ],
-      // On phones Available money takes the full width, its sparkline beside
-      // the value; Money in and out pair up.
-      stacked: [
-        KeyedSubtree(child: tiles.first),
-        ...tiles.skip(1),
-        ?attention,
-        accounts,
-        recent,
-        balance,
-      ],
+      // A phone's order, from its question (picked 24 November): the
+      // accent, Needs you, the accounts with what needs a look at their end,
+      // Recent, the ways into Money's pages, then the chart folded. A narrow
+      // Windows window keeps its own column.
+      stacked: !android
+          ? [
+              ?start,
+              KeyedSubtree(child: tiles.first),
+              ?needs,
+              ...tiles.skip(1),
+              ?attention,
+              accounts,
+              recent,
+              balance,
+            ]
+          : [
+              ?start,
+              KeyedSubtree(child: tiles.first),
+              ?needs,
+              accounts,
+              // Card debt on its own: it isn't money I have (24 November).
+              if (source.cards case (final debt, final credit)? when complete)
+                SurfaceCard(
+                  key: const ValueKey('money-card-debt'),
+                  // One row on its own: the amount sits in its middle, level
+                  // with the chevron (24 November), and goes under the text
+                  // only when large text leaves the title no room.
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final icons = ListRow.leadingSize(context);
+                      final room =
+                          box.maxWidth -
+                          ListRow.textInset(context) -
+                          ListRow.horizontalPadding -
+                          icons -
+                          Space.sm -
+                          Space.lg -
+                          moneyColumnWidth(context, [amount(debt)]);
+                      return ListRow(
+                        leading: Icons.credit_card_outlined,
+                        title: 'Credit debt',
+                        subtitle: credit > BigInt.zero && !hidden
+                            ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
+                            : 'Not counted in Available money',
+                        trailing: MoneyAmount(amount(debt)),
+                        stackTrailing: narrowAt(context, room, titleBase),
+                        onTap: () => onTab('Cards'),
+                      );
+                    },
+                  ),
+                ),
+              recent,
+              PlacesCard(
+                key: const ValueKey('money-places'),
+                places: [
+                  (
+                    key: const ValueKey('money-categories'),
+                    icon: Icons.category_outlined,
+                    title: 'Categories',
+                    line: _count(s.categories.length, 'category', 'categories'),
+                    onTap: actions.openCategories,
+                  ),
+                  (
+                    key: const ValueKey('money-drafts'),
+                    icon: Icons.drafts_outlined,
+                    title: 'Saved drafts',
+                    line: drafts == 0
+                        ? 'Nothing saved'
+                        : _count(drafts, 'draft', 'drafts'),
+                    onTap: actions.openDrafts,
+                  ),
+                  (
+                    key: const ValueKey('money-history'),
+                    icon: Icons.history,
+                    title: 'History',
+                    line: 'What you did in Money',
+                    onTap: () => showHistory(context, part: HistoryPart.money),
+                  ),
+                ],
+              ),
+              FoldCard(
+                key: const ValueKey('money-charts'),
+                icon: Icons.show_chart,
+                title: 'Charts',
+                summary: 'Balance over time',
+                children: [balance],
+              ),
+            ],
     );
   }
 }
@@ -548,6 +765,7 @@ class _ActivityTabState extends State<ActivityTab> {
 
   Widget band() {
     final periods = MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final p in ActivityPeriod.values)
@@ -707,6 +925,19 @@ class _ActivityTabState extends State<ActivityTab> {
       ],
     );
     final title = filter.searching ? 'Search results' : heading;
+    void explain() => showFormulas(
+      context,
+      title: title,
+      hidden: hidden,
+      lines: activityFormulas(
+        amount,
+        moneyIn: totals.moneyIn,
+        moneyOut: totals.moneyOut,
+        starting: statement.starting,
+        closing: statement.closing,
+        balances: statement.balances,
+      ),
+    );
     final caption = [
       '${rows.length} ${rows.length == 1 ? 'record' : 'records'}',
       ?accountName,
@@ -718,6 +949,7 @@ class _ActivityTabState extends State<ActivityTab> {
             title: title,
             caption: caption,
             corner: menu,
+            info: rows.isEmpty ? null : explain,
             child: list,
           )
         : ActivityListCard(
@@ -730,6 +962,10 @@ class _ActivityTabState extends State<ActivityTab> {
             amount: amount,
             hidden: hidden,
             onOpen: actions.openRecord,
+            menu: actions.logAgain == null
+                ? null
+                : (r) => logAgainMenu(source, r.record),
+            info: explain,
             empty: all.isEmpty
                 ? EmptyState(
                     icon: Icons.receipt_long_outlined,
@@ -798,21 +1034,41 @@ class _ActivityTabState extends State<ActivityTab> {
           ),
         ],
         SizedBox(height: Space.cardGapOf(context)),
-        StatStrip(
-          key: const ValueKey('activity-totals'),
-          stats: [
-            (label: 'Records', value: '${rows.length}', detail: null),
-            (label: 'Money in', value: amount(totals.moneyIn), detail: null),
-            (label: 'Money out', value: amount(totals.moneyOut), detail: null),
-            (
-              label: 'Change',
-              value: signedAmount(change, amount, hidden: hidden),
-              detail: null,
-            ),
-          ],
+        // A swipe on the list changes the filter; the row and any search stay put (24 November).
+        SwipeChoices<ActivityType>(
+          // A swipe here changes the type (24 November).
+          choices: ActivityType.values,
+          selected: filter.type,
+          onSelected: (t) => setState(() => filter = filter.copyWith(type: t)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StatStrip(
+                key: const ValueKey('activity-totals'),
+                stats: [
+                  (label: 'Records', value: '${rows.length}', detail: null),
+                  (
+                    label: 'Money in',
+                    value: amount(totals.moneyIn),
+                    detail: null,
+                  ),
+                  (
+                    label: 'Money out',
+                    value: amount(totals.moneyOut),
+                    detail: null,
+                  ),
+                  (
+                    label: 'Change',
+                    value: signedAmount(change, amount, hidden: hidden),
+                    detail: null,
+                  ),
+                ],
+              ),
+              SizedBox(height: Space.cardGapOf(context)),
+              card,
+            ],
+          ),
         ),
-        SizedBox(height: Space.cardGapOf(context)),
-        card,
       ],
     );
   }
@@ -820,5 +1076,5 @@ class _ActivityTabState extends State<ActivityTab> {
 
 /// Sends the shell to where dues are handled.
 void openDues(BuildContext context) =>
-    ShellNavigation.maybeOf(context)
+    ShellNavigation.read(context)
         ?.select(AppDestination.debts, tab: 'Schedule');

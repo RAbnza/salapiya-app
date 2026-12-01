@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart';
 import '../app/overview_data.dart';
+import '../app/overview_formulas.dart' show spendingChartFormulas;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
 import 'money_cards.dart';
 import 'money_data.dart';
+import 'money_formulas.dart';
 import 'planning_data.dart';
 import 'report_data.dart';
 
@@ -137,6 +139,7 @@ class ReportsTab extends StatelessWidget {
   Widget band(BuildContext context) {
     final (from, to) = filter.range(source.today);
     final periods = MenuAnchor(
+      useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final p in ReportPeriod.values)
@@ -257,6 +260,9 @@ class _ReportCards extends StatelessWidget {
     final earlier = cashFlow(s, ids, before.$1, before.$2);
     const labels = ['Spending', 'Income', 'Money in', 'Money out'];
 
+    // The report as a page, once it's built below: each tile's See every
+    // step.
+    VoidCallback? report;
     Widget tile({
       required String label,
       required IconData icon,
@@ -264,6 +270,9 @@ class _ReportCards extends StatelessWidget {
       required BigInt previous,
       required ChangeMeaning meaning,
       required String caption,
+      required String formula,
+      required String why,
+      List<BigInt>? parts,
       String? unanswered,
       bool accent = false,
       List<BigInt> spark = const [],
@@ -292,7 +301,29 @@ class _ReportCards extends StatelessWidget {
           : null,
       spark: trend && unanswered == null ? spark : const [],
       caption: !complete || unanswered != null ? null : caption,
+      formulas: unanswered != null
+          ? null
+          : () => showFormulas(
+              context,
+              title: label,
+              hidden: hidden,
+              unavailable: !complete,
+              seeAll: report,
+              lines: reportTotalFormulas(
+                amount,
+                name: label,
+                formula: formula,
+                why: why,
+                current: current,
+                previous: previous,
+                versus: versus,
+                parts: parts,
+              ),
+            ),
     );
+    final categories = complete
+        ? spendingByCategory(s, from, to, source.categoryName)
+        : const <(String, BigInt)>[];
 
     final tiles = <Widget>[
       tile(
@@ -303,6 +334,12 @@ class _ReportCards extends StatelessWidget {
         previous: spendingBetween(s, before.$1, before.$2, category: category),
         meaning: ChangeMeaning.riseIsBad,
         caption: 'Refunds subtracted',
+        formula: 'Every expense in the period, refunds taken off',
+        why: 'An expense counts on its own date, whatever paid for it. A refund lowers the spending it was for.',
+        // By category when every category counts, else day by day.
+        parts: category == null
+            ? [for (final c in categories) c.$2]
+            : [for (final d in daily) d.$2],
         unanswered: filter.spendingKnown ? null : _onlyAccounts,
         spark: [for (final d in daily) d.$2],
       ),
@@ -313,6 +350,8 @@ class _ReportCards extends StatelessWidget {
         previous: incomeBetween(s, before.$1, before.$2, category: category),
         meaning: ChangeMeaning.riseIsGood,
         caption: 'What you earned or received',
+        formula: 'Every income record in the period',
+        why: 'What you earned or received. Borrowed money isn’t income, and neither is a transfer between your accounts.',
         unanswered: filter.spendingKnown ? null : _onlyAccounts,
       ),
       tile(
@@ -322,6 +361,8 @@ class _ReportCards extends StatelessWidget {
         previous: earlier.moneyIn,
         meaning: ChangeMeaning.riseIsGood,
         caption: 'Transfers between your accounts aren’t counted',
+        formula: 'The sum of what came into your accounts, record by record',
+        why: 'Each record’s effect on your accounts is netted first, so a transfer between two of your accounts doesn’t count.',
         unanswered: filter.cashKnown ? null : _onlyCategories,
       ),
       tile(
@@ -331,13 +372,12 @@ class _ReportCards extends StatelessWidget {
         previous: earlier.moneyOut,
         meaning: ChangeMeaning.riseIsBad,
         caption: 'Card purchases aren’t cash',
+        formula: 'The sum of what left your accounts, record by record',
+        why: 'A transfer between two of your accounts counts only its fee. A card purchase isn’t cash; paying the card is.',
         unanswered: filter.cashKnown ? null : _onlyCategories,
       ),
     ];
 
-    final categories = complete
-        ? spendingByCategory(s, from, to, source.categoryName)
-        : const <(String, BigInt)>[];
     final changes = complete
         ? categoryChanges(
             s,
@@ -367,6 +407,18 @@ class _ReportCards extends StatelessWidget {
       key: const ValueKey('report-categories'),
       title: 'By category',
       caption: versus,
+      info: !filter.spendingKnown || (complete && changes.isEmpty)
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'By category',
+              hidden: hidden,
+              unavailable: !complete,
+              seeAll: report,
+              lines: categoryChangeFormulas(amount, [
+                for (final c in changes) (c.name, c.current, c.previous),
+              ]),
+            ),
       child: !complete
           ? const NotAvailable('Spending shows once your records are complete.')
           : !filter.spendingKnown
@@ -448,6 +500,7 @@ class _ReportCards extends StatelessWidget {
       'money/report',
       title: 'Report',
     );
+    report = openPage;
     final records = RecordListCard(
       key: const ValueKey('report-records'),
       title: 'Records',
@@ -671,6 +724,31 @@ class _SpendingOverTimeState extends State<_SpendingOverTime> {
       title: 'Spending over time',
       caption: widget.heading,
       stackBelow: periodBase + rowBase,
+      info:
+          widget.unavailable != null ||
+              (widget.available && !widget.hidden && empty)
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Spending over time',
+              hidden: widget.hidden,
+              unavailable: !widget.available,
+              lines: spendingChartFormulas(
+                amount,
+                days: [for (final d in daily) d.$2],
+                peak: peak == null
+                    ? null
+                    : (
+                        monthly == null
+                            ? civilLabel(peak.$1)
+                            : monthName(peak.$1),
+                        peak.$2,
+                      ),
+                peakName: monthly == null ? 'Highest day' : 'Highest month',
+                before: priorTotal,
+                beforeName: 'Before',
+              ),
+            ),
       trailing: !widget.available || widget.unavailable != null
           ? null
           : MiniSegmented<_ChartView>(
@@ -683,79 +761,88 @@ class _SpendingOverTimeState extends State<_SpendingOverTime> {
               selected: view,
               onSelected: (v) => setState(() => view = v),
             ),
-      child: !widget.available
-          ? const NotAvailable('Charts show once your records are complete.')
-          : widget.unavailable != null
-          ? widget.unavailable!
-          : widget.hidden
-          ? const AmountsHidden()
-          : empty
-          ? const EmptyState(
-              icon: Icons.bar_chart,
-              title: 'No spending in this period',
-              message: 'Spending shows here as you log expenses.',
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                chart(),
-                const SizedBox(height: Space.sm),
-                if (view == _ChartView.running)
-                  ChartLegend(
-                    entries: [
-                      (label: 'This period', color: current, dashed: false),
-                      (label: 'Before', color: previous, dashed: true),
+      child: SwipeChoices<_ChartView>(
+        choices: !widget.available || widget.unavailable != null
+            ? [view]
+            : _ChartView.values,
+        selected: view,
+        onSelected: (v) => setState(() => view = v),
+        child: !widget.available
+            ? const NotAvailable('Charts show once your records are complete.')
+            : widget.unavailable != null
+            ? widget.unavailable!
+            : widget.hidden
+            ? const AmountsHidden()
+            : empty
+            ? const EmptyState(
+                icon: Icons.bar_chart,
+                title: 'No spending in this period',
+                message: 'Spending shows here as you log expenses.',
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  chart(),
+                  const SizedBox(height: Space.sm),
+                  if (view == _ChartView.running)
+                    ChartLegend(
+                      entries: [
+                        (label: 'This period', color: current, dashed: false),
+                        (label: 'Before', color: previous, dashed: true),
+                      ],
+                    ),
+                  const SizedBox(height: Space.md),
+                  StatStrip(
+                    key: const ValueKey('report-stats'),
+                    stats: [
+                      if (peak != null)
+                        (
+                          label: monthly == null
+                              ? 'Highest day'
+                              : 'Highest month',
+                          value: amount(peak.$2),
+                          detail: peak.$2 == BigInt.zero
+                              ? null
+                              : monthly == null
+                              ? civilLabel(peak.$1)
+                              : monthName(peak.$1),
+                        ),
+                      (
+                        label: 'Days with spending',
+                        value:
+                            '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
+                        detail: null,
+                      ),
+                      if (widget.top case final top?
+                          when top.current > BigInt.zero)
+                        (
+                          label: 'Top category',
+                          value: top.name,
+                          detail: amount(top.current),
+                        ),
+                      (
+                        label: 'Before',
+                        value: amount(priorTotal),
+                        detail: widget.earlierSpan,
+                      ),
                     ],
                   ),
-                const SizedBox(height: Space.md),
-                StatStrip(
-                  key: const ValueKey('report-stats'),
-                  stats: [
-                    if (peak != null)
-                      (
-                        label: monthly == null
-                            ? 'Highest day'
-                            : 'Highest month',
-                        value: amount(peak.$2),
-                        detail: peak.$2 == BigInt.zero
-                            ? null
-                            : monthly == null
-                            ? civilLabel(peak.$1)
-                            : monthName(peak.$1),
-                      ),
-                    (
-                      label: 'Days with spending',
-                      value:
-                          '${daily.where((d) => d.$2 > BigInt.zero).length} of ${daily.length}',
-                      detail: null,
-                    ),
-                    if (widget.top case final top?
-                        when top.current > BigInt.zero)
-                      (
-                        label: 'Top category',
-                        value: top.name,
-                        detail: amount(top.current),
-                      ),
-                    (
-                      label: 'Before',
-                      value: amount(priorTotal),
-                      detail: widget.earlierSpan,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Space.lg),
-                ChartValues(
-                  rows: [
-                    for (final b in bars)
-                      if (b.$2 != BigInt.zero)
-                        (
-                          monthly == null ? civilLabel(b.$1) : monthName(b.$1),
-                          amount(b.$2),
-                        ),
-                  ],
-                ),
-              ],
-            ),
+                  const SizedBox(height: Space.lg),
+                  ChartValues(
+                    rows: [
+                      for (final b in bars)
+                        if (b.$2 != BigInt.zero)
+                          (
+                            monthly == null
+                                ? civilLabel(b.$1)
+                                : monthName(b.$1),
+                            amount(b.$2),
+                          ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -794,6 +881,22 @@ class _DebtsAndCards extends StatelessWidget {
     return OverviewCard(
       title: 'Debts and cards',
       caption: heading,
+      info: filtered
+          ? null
+          : () => showFormulas(
+              context,
+              title: 'Debts and cards',
+              hidden: hidden,
+              unavailable: s == null,
+              lines: cardSummaryFormulas(
+                amount,
+                purchases: s?.purchases ?? BigInt.zero,
+                payments: s?.payments ?? BigInt.zero,
+                charges: s?.charges ?? BigInt.zero,
+                refunds: s?.refunds ?? BigInt.zero,
+                paidDown: s?.paidDown ?? BigInt.zero,
+              ),
+            ),
       child: s == null
           ? const NotAvailable('This shows once your records are complete.')
           : filtered
@@ -865,7 +968,7 @@ class _BudgetsInPeriod extends StatelessWidget {
               rows: [
                 for (final (_, b) in rows)
                   () {
-                    final period = budgetPeriodLabel(b.budget);
+                    final period = progressPeriodLabel(b);
                     final zero = b.basisPoints == null;
                     final over = b.overLimit;
                     final state = zero
@@ -874,8 +977,10 @@ class _BudgetsInPeriod extends StatelessWidget {
                         ? 'Over the limit'
                         : 'Within limit';
                     final id = b.budget.actionId;
+                    // A repeating budget has a row per period.
+                    final row = b.repeats ? '$id-${b.start}' : id;
                     return AppTableRow(
-                      id: 'report-budget-$id',
+                      id: 'report-budget-$row',
                       spoken: [
                         b.budget.title,
                         period,
@@ -908,7 +1013,7 @@ class _BudgetsInPeriod extends StatelessWidget {
                       ],
                       money: [amount(b.spent), amount(b.limit)],
                       narrow: KeyedSubtree(
-                        key: ValueKey('row-report-budget-$id'),
+                        key: ValueKey('row-report-budget-$row'),
                         child: AdaptiveRow(
                           title: b.budget.title,
                           subtitle: detailLine([period, state]),

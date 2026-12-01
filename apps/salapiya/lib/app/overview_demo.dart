@@ -7,16 +7,10 @@ import '../local/finance_domain.dart';
 import '../local/local_store.dart' show defaultLocalCategories;
 import '../finance/money_data.dart' show moneyActivity;
 import '../finance/money_demo.dart';
-import '../life/life_cards.dart' show nextUpRow;
-import '../life/life_controller.dart' show lifeAgendaItems, sortedAgenda;
-import '../life/life_data.dart' show LifeRow;
-import '../life/life_demo.dart' show demoLife;
-import '../life/life_hub.dart' show lifeHubOf;
 import '../shared/shared_demo.dart'
-    show demoLinkedBill, demoPrivateBill, demoPrivatePayment, demoToConfirmLine;
+    show demoLinkedBill, demoPrivateBill, demoPrivatePayment;
 import '../prototype/fixtures.dart' show DemoMoney, demoAccounts;
 import '../prototype/scenarios.dart';
-import 'overview_cards.dart';
 import 'overview_dashboard.dart';
 import 'overview_data.dart';
 
@@ -41,6 +35,38 @@ LocalSnapshot demoOverviewSnapshot(String today, {bool empty = false}) {
       BigInt.parse(demoAccounts[i].$2) -
           (measured.balance(a.id, through: today) - probe),
   ]);
+}
+
+/// Every command the sample profile is replayed from, in order (16.7): the
+/// demo build saves them into its own throwaway book, so its Money forms
+/// save through the real rules.
+List<LocalCommand> demoCommands(String today) {
+  final out = <LocalCommand>[];
+  _recording = null;
+  final probe = BigInt.from(100000000);
+  final measured = _replay(today, [for (final _ in demoAccounts) probe]);
+  _recording = out;
+  try {
+    _replay(today, [
+      for (final (i, a) in measured.accounts.take(demoAccounts.length).indexed)
+        BigInt.parse(demoAccounts[i].$2) -
+            (measured.balance(a.id, through: today) - probe),
+    ]);
+  } finally {
+    _recording = null;
+  }
+  return out;
+}
+
+List<LocalCommand>? _recording;
+
+/// The demo build's own book, when it's open: its records, as they change
+/// with what's saved in the demo. Set by `DemoBook`.
+LocalSnapshot? Function()? demoLiveSnapshot;
+
+LocalSnapshot _apply(LocalSnapshot s, LocalCommand command) {
+  _recording?.add(command);
+  return applyFinancialPlan(s, planLocal(s, command));
 }
 
 LocalSnapshot _replay(String today, List<BigInt> openings) {
@@ -68,7 +94,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
       kind: kind,
       values: {'acknowledge': 'false', ...values},
     );
-    s = applyFinancialPlan(s, planLocal(s, command));
+    s = _apply(s, command);
     return id;
   }
 
@@ -394,7 +420,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
 
   // A different amount each time, a partial payment, and a payment logged
   // before its breakdown was known.
-  final appliance = debt('Appliance plan', 'bnpl', '9000.00');
+  final appliance = debt('Appliance store loan', 'personal_loan', '9000.00');
   final applianceDue = day(-20);
   final appliancePlan = post('debtSchedule', {
     'date': day(-68),
@@ -434,6 +460,28 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     'allocations': '',
     'unapplied': '750.00',
   });
+  // Renamed, with a new type, after payments were logged on it (rule R5).
+  // Only its labels changed, and Edit history keeps the first ones.
+  s = _apply(
+    s,
+    LocalCommand(
+      id: '00000000-0000-4000-8000-${(++n).toRadixString(16).padLeft(12, '0')}',
+      owner: _owner,
+      expectedVersion: s.version,
+      kind: 'recordDetails',
+      values: {
+        'date': day(-3),
+        'recordKind': 'debt',
+        'record': appliance,
+        'version': '0',
+        'name': 'Appliance plan',
+        'lender': 'Sample lender',
+        'debtType': 'bnpl',
+        'notes': '',
+        'reason': 'The store calls it a plan',
+      },
+    ),
+  );
 
   // A card with a statement due within the week.
   final card = post('creditCard', {
@@ -520,6 +568,93 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     'amount': '1000.00',
     'verified': 'true',
   });
+
+  // Credit & Installments (16.7, R20): two pay-later accounts, purchases
+  // over 3, 6 and 12 months with their interest and fees, and one month
+  // already logged from the wallet.
+  final spaylater = post('creditCard', {
+    'date': day(-68),
+    'name': 'SPayLater',
+    'issuer': 'SPayLater',
+    'amount': '0.00',
+    'limit': '25000.00',
+    'cardKind': 'later',
+    'terms': '1,3,6,12',
+    'billDay': '5',
+  });
+  String overMonths(
+    String card,
+    int offset,
+    String name,
+    String price,
+    int months,
+    String monthly, {
+    String extra = '',
+  }) {
+    final id = post('cardPurchase', {
+      'date': day(offset),
+      'name': name,
+      'card': card,
+      'amount': price,
+      'postingDate': day(offset),
+      'category': 'category-other',
+      'months': '$months',
+      'monthly': monthly,
+      'first': '',
+    });
+    if (extra.isNotEmpty) {
+      post('cardInterest', {
+        'date': day(offset),
+        'name': 'Interest and fees · $name',
+        'card': card,
+        'amount': extra,
+        'postingDate': day(offset),
+        'category': 'category-fees',
+        'chargeFor': id,
+      });
+    }
+    return id;
+  }
+
+  overMonths(
+    spaylater,
+    -40,
+    'Air fryer',
+    '3000.00',
+    3,
+    '1100.00',
+    extra: '300.00',
+  );
+  overMonths(spaylater, -20, 'Office chair', '5100.00', 6, '850.00');
+  overMonths(
+    spaylater,
+    -8,
+    'Standing desk',
+    '13500.00',
+    12,
+    '1350.00',
+    extra: '2700.00',
+  );
+  final firstMonth = addCivilMonths(day(-40).substring(0, 7), 1);
+  post('cardPayment', {
+    'date': day(-2),
+    'name': 'Payment · SPayLater',
+    'card': spaylater,
+    'account': wallet,
+    'amount': '1100.00',
+    'month': firstMonth,
+  });
+  final lazada = post('creditCard', {
+    'date': day(-68),
+    'name': 'Lazada PayLater',
+    'issuer': 'Lazada PayLater',
+    'amount': '0.00',
+    'limit': '15000.00',
+    'cardKind': 'later',
+    'terms': '3,6',
+    'billDay': '15',
+  });
+  overMonths(lazada, -15, 'Blender', '3750.00', 3, '1250.00');
 
   // A card over its limit, with an installment plan on a statement that
   // differs from the records.
@@ -749,6 +884,37 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
   budget('Bills held at zero', 'bills', '0.00');
   budget('Food last month', 'food', '9500.00', from: previous, to: start);
   budget('Food next month', 'food', '9000.00', from: next, to: after);
+  // A repeating budget, started three months back so Past periods has rows,
+  // with last month's limit changed by itself. Monthly on the 1st, so its
+  // current period matches the others and the gauge still adds them up.
+  final earlier = monthStart(
+    addCivilDays(monthStart(addCivilDays(previous, -1)), -1),
+  );
+  final everything = post('budgetSeries', {
+    'date': today,
+    'name': 'Everything else',
+    'amount': '1500.00',
+    'category': 'category-other',
+    'basis': 'net',
+    'status': 'active',
+    'start': earlier,
+    'from': earlier,
+    'repeat': 'monthly',
+    'day': '1',
+    'dayA': '',
+    'dayB': '',
+    'weekday': '',
+    'days': '',
+    'end': '',
+  });
+  post('budgetPeriod', {
+    'date': today,
+    'name': 'Everything else · last month',
+    'series': everything,
+    'periodStart': previous,
+    'amount': '2500.00',
+    'reason': 'A one-off repair',
+  });
   budget(
     'Transport last month',
     'transport',
@@ -905,7 +1071,7 @@ LocalSnapshot _replay(String today, List<BigInt> openings) {
     values: s.revisions.last.values,
   );
   for (final child in cashImportChildren(s, process)) {
-    s = applyFinancialPlan(s, planLocal(s, child));
+    s = _apply(s, child);
   }
   // One waiting for review, with a row to fix and a possible duplicate.
   stage('bank-export-october.csv', 'e5f60718', [
@@ -932,11 +1098,14 @@ const _importHeader = [
 
 final _cache = <String, LocalSnapshot>{};
 
-/// The sample profile for [today], built once a day.
+/// The sample profile for [today], built once a day; the demo build's own
+/// book once it's open, so what's saved there shows everywhere.
 LocalSnapshot demoSample(String today, {bool empty = false}) =>
+    (empty ? null : demoLiveSnapshot?.call()) ??
     _cache.putIfAbsent(
       '$today:$empty',
-      () => demoOverviewSnapshot(today, empty: empty),
+      // Under its latest labels, as a real profile's screens read it.
+      () => demoOverviewSnapshot(today, empty: empty).labelled,
     );
 
 /// The Overview's source for the demo build: the sample profile, with the
@@ -980,20 +1149,6 @@ OverviewSource demoOverviewSource(
         r,
   ]..sort((a, b) => b.date.compareTo(a.date));
 
-  // The Calendar's own sample, so the two agree.
-  final records = demoLife(today, empty: empty).records;
-  final agenda = sortedAgenda([
-    for (final item in lifeAgendaItems(records, today, addCivilDays(today, 30)))
-      if (lifeHubOf(session).calendarShown(item.kind)) item,
-  ]);
-  final life = <OverviewRow>[
-    for (final item in agenda.take(3))
-      nextUpRow(
-        context,
-        LifeRow.record(item, records, today, 'Asia/Manila'),
-        () => open(PreviewSource.agenda),
-      ),
-  ];
   return OverviewSource(
     today: today,
     accepted: s,
@@ -1013,19 +1168,6 @@ OverviewSource demoOverviewSource(
     openRecord: (id, _) =>
         demoMoneySource(context, session).actions.openRecord(id),
     openItem: (id) => demoMoneySource(context, session).actions.openItem(id),
-    shared: empty
-        ? const []
-        : [
-            (
-              icon: Icons.people_outline,
-              title: '1 payment to confirm',
-              subtitle: demoToConfirmLine(today, session.amount),
-              amount: null,
-              onTap: () => open(PreviewSource.settlement),
-            ),
-          ],
-    life: life,
-    lifeMore: agenda.length > 3 ? agenda.length - 3 : 0,
     // Every row Money's Activity holds through today, so both say the same.
     activityCount: moneyActivity(
       s,

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../design_system/kit/kit.dart' show QuickAction;
 import '../prototype/scenarios.dart';
+import '../shared/shared_hub.dart';
+import 'history_page.dart' show HistoryFeed;
 import 'overview_dashboard.dart';
 
 /// The Overview destination: the dashboard, for real profiles and the demo
@@ -12,6 +14,10 @@ class Overview extends StatelessWidget {
     required this.session,
     required this.open,
     this.actions = const [],
+    this.onNew,
+    this.history,
+    this.onHistory,
+    this.groups,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -19,7 +25,24 @@ class Overview extends StatelessWidget {
   /// Quick actions under the header.
   final List<QuickAction> actions;
 
+  /// Opens one of the shell's create actions by its label.
+  final ValueChanged<String>? onNew;
+
+  /// History, for Summary's Recent, and the way to it.
+  final HistoryFeed? history;
+  final VoidCallback? onHistory;
+
+  /// The shell's groups, read only by the Overview.
+  final SharedHub? groups;
+
   @override
-  Widget build(BuildContext context) =>
-      OverviewDashboard(session: session, open: open, actions: actions);
+  Widget build(BuildContext context) => OverviewDashboard(
+    session: session,
+    open: open,
+    actions: actions,
+    onNew: onNew,
+    history: history,
+    onHistory: onHistory,
+    groups: groups,
+  );
 }
