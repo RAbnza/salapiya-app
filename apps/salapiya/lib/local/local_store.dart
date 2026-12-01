@@ -13,7 +13,7 @@ import '../connected/financial_contract.dart';
 import '../life/life_domain.dart';
 import '../lists/list_kinds.dart';
 import '../lists/list_model.dart';
-import '../profile/picture_data.dart' show maxPhotoPng, photoSide, squarePng;
+import '../profile/picture_bytes.dart' show maxPhotoPng, photoSide, squarePng;
 
 export '../lists/list_model.dart';
 

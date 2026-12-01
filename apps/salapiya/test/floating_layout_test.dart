@@ -28,10 +28,20 @@ void main() {
             android ? 'destination-money' : 'destination-overview',
           ),
         );
-        // A phone's Money ends with Charts, folded (24 November).
+        // A phone's Money ends with Charts, folded (24 November). The
+        // Windows Overview's Summary ends with Recent, then the Today,
+        // Groups and At home cards that are on (13): the last one shown.
         final last = android
             ? find.byKey(const ValueKey('money-charts'))
-            : find.textContaining('Tala logged');
+            : [
+                for (final k in [
+                  'overview-home',
+                  'overview-groups',
+                  'overview-today',
+                  'overview-recent',
+                ])
+                  find.byKey(ValueKey(k)),
+              ].firstWhere((f) => f.evaluate().isNotEmpty);
         final dock = find.byKey(const ValueKey('floating-dock-surface'));
         final dockRect = platform == TargetPlatform.android
             ? tester.getRect(dock)

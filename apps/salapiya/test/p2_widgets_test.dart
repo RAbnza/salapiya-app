@@ -66,11 +66,21 @@ void main() {
           await tester.pumpAndSettle();
           expect(runtime.session!.accepted, BigInt.from(10000));
           expect(runtime.session!.projected, BigInt.from(9001));
-          // The waiting purchase counts once: 100.00 less 9.99.
-          expect(
-            find.textContaining('available money is ₱90.01'),
-            findsOneWidget,
-          );
+          // The waiting purchase counts once: 100.00 less 9.99. Windows says
+          // so on the Overview; a phone opens on Money (R11), which says it's
+          // waiting and counts it in its totals.
+          if (mobile) {
+            expect(
+              find.textContaining('1 change is waiting to sync'),
+              findsOneWidget,
+            );
+            expect(find.textContaining('₱90.01'), findsWidgets);
+          } else {
+            expect(
+              find.textContaining('available money is ₱90.01'),
+              findsOneWidget,
+            );
+          }
           expect(find.textContaining('Pending outflow'), findsNothing);
           expect(find.textContaining('LOCAL ONLY'), findsNothing);
           expect(tester.takeException(), isNull);
