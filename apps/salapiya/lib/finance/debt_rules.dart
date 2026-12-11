@@ -1013,6 +1013,89 @@ BigInt debtInstallmentPaid(
           ),
     );
 
+/// A scheduled payment that payments I logged finished (0.9, §9), or a
+/// payment I logged without one ([row] null): when it was paid, the payment
+/// that finished it, and what was applied to it.
+typedef DebtPaidRow = ({
+  FinanceScheduleRow? row,
+  String paidOn,
+  String record,
+  BigInt amount,
+});
+
+/// The scheduled payments of [schedule] that payments logged through
+/// [through] finished. The paid date is the date of the payment that
+/// finished it; a payment in two parts shows when the second came. A row
+/// the historical paid amount covers on its own has no date on record, like
+/// payments before tracking, so it isn't listed. Rows an early payoff
+/// cancelled were never finished, so they aren't either.
+List<DebtPaidRow> debtRowsPaid(
+  LocalSnapshot s,
+  LocalRevision schedule,
+  String through, {
+  List<LocalRevision>? current,
+}) {
+  final records = current ?? s.current;
+  final payments =
+      records
+          .where(
+            (r) =>
+                financeType(r) == 'debtPayment' &&
+                r.date.compareTo(through) <= 0 &&
+                (r.values['scheduleSource'] ?? '').isNotEmpty &&
+                s.revision(r.values['scheduleSource']!).actionId ==
+                    schedule.actionId,
+          )
+          .toList()
+        ..sort(
+          (a, b) => a.date != b.date
+              ? a.date.compareTo(b.date)
+              : a.number.compareTo(b.number),
+        );
+  final allocations = [
+    for (final p in payments) (p, debtAllocations(p.values['allocations'] ?? '')),
+  ];
+  final result = <DebtPaidRow>[];
+  for (final row in financeSchedule(schedule.values['schedule']!)) {
+    final need = row.amount - row.paid;
+    if (need <= BigInt.zero) continue;
+    var applied = BigInt.zero;
+    for (final (p, split) in allocations) {
+      final part = split[row.id];
+      if (part == null || part == BigInt.zero) continue;
+      applied += part;
+      if (applied >= need) {
+        result.add((row: row, paidOn: p.date, record: p.id, amount: applied));
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+/// Payments logged through [through] with nothing applied to a scheduled
+/// payment ("Which payment?" left open, 0.9 §9): each on its own date, with
+/// what went toward the debt.
+List<(LocalRevision, BigInt)> debtPaymentsWithoutRow(
+  LocalSnapshot s,
+  String through, {
+  List<LocalRevision>? current,
+}) => [
+  for (final p in current ?? s.current)
+    if (financeType(p) == 'debtPayment' &&
+        p.date.compareTo(through) <= 0 &&
+        debtAllocations(p.values['allocations'] ?? '').isEmpty)
+      if (_unapplied(p) case final left when left > BigInt.zero) (p, left),
+];
+
+BigInt _unapplied(LocalRevision payment) {
+  try {
+    return parsePhp(payment.values['unapplied'] ?? '');
+  } on FormatException {
+    return BigInt.zero;
+  }
+}
+
 class DebtDueSummary {
   const DebtDueSummary(
     this.schedule,

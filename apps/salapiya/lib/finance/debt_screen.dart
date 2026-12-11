@@ -190,11 +190,17 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
   DuesView view = DuesView.calendar;
   bool debtsOnly = false;
 
-  /// Months ahead of this one that Due and overdue shows (0 for this month).
+  /// Months from this one that Due and overdue shows (0 for this month,
+  /// negative for months behind, 0.9 §9).
   int ahead = 0;
+
+  final _tabs = GlobalKey();
 
   void select(DebtsTab next) {
     ShellNavigation.reportTab(context, next.label);
+    // A phone's page scrolls under the pinned tabs: the new tab opens at its
+    // top, not at Summary's scroll position (0.9, §7).
+    if (next != tab) PinnedTabs.settle(_tabs);
     setState(() => tab = next);
   }
 
@@ -282,8 +288,31 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
               if (!debtsOnly || r.kind == 'Debt due') r,
           ]
         : const <FinancialReminderSource>[];
-    final week = OverviewDues.from(scoped, today, DuePeriod.week);
-    final month = OverviewDues.from(scoped, today, DuePeriod.month);
+    // What I logged as paid, on its due date (0.9, §9), and how far back
+    // the months go: to the oldest scheduled payment, at most twelve.
+    final paid = complete
+        ? paidDueSources(s, today, debtsOnly: debtsOnly)
+        : const <PaidReminder>[];
+    final behind = complete
+        ? duesMonthsBehind(
+            oldestReminderDate(s, debtsOnly: debtsOnly),
+            today,
+          )
+        : 0;
+    // Switching to Debts only can leave the month on show past the limit.
+    final shownAhead = ahead < -behind ? -behind : ahead;
+    final week = OverviewDues.from(
+      scoped,
+      today,
+      DuePeriod.week,
+      paid: paid,
+    );
+    final month = OverviewDues.from(
+      scoped,
+      today,
+      DuePeriod.month,
+      paid: paid,
+    );
     final debtWeek = OverviewDues.from(
       [
         if (complete)
@@ -301,17 +330,18 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       DuesListPage(
         dues: period == DuePeriod.week
             ? week
-            : ahead == 0 || !complete
+            : shownAhead == 0 || !complete
             ? month
-            : monthOf(addMonths(today, ahead)),
+            : monthOf(addMonths(today, shownAhead)),
         amount: amount,
         onOpen: (due) => openDue(source, debts, due),
+        onPaid: source.actions.openRecord,
       ),
       'debts/list',
     );
 
     // Android: one compact row, the date and, at the end, a pill for what is
-    // overdue or due this week, which opens Schedule.
+    // overdue or due in the next 7 days, which opens Schedule.
     final dueCount = overdueCount > 0 ? overdueCount : debtWeek.upcoming.length;
     final duePill = !complete || dueCount == 0
         ? null
@@ -322,7 +352,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             tone: PillTone.overdue,
           )
         : StatusPill(
-            '$dueCount due this week',
+            '$dueCount due in 7 days',
             icon: Icons.event_outlined,
             tone: PillTone.information,
           );
@@ -811,8 +841,10 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         period: period,
         onPeriod: (p) => setState(() => period = p),
         monthAhead: complete ? monthOf : null,
-        ahead: ahead,
+        ahead: shownAhead,
         onAhead: (a) => setState(() => ahead = a),
+        behind: behind,
+        onPaid: actions.openRecord,
         view: view,
         onView: (v) => setState(() => view = v),
         onOpen: (due) => openDue(source, debts, due),
@@ -890,6 +922,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         // Android's header row is already a 48 target; keep the tabs close.
         SizedBox(height: android ? Space.xs : Space.lg),
         PinnedTabs(
+          key: _tabs,
           tabs: AppTabs<DebtsTab>(
             key: const ValueKey('debts-tabs'),
             tabs: [for (final t in tabs) (t, t.label)],
@@ -1027,21 +1060,32 @@ class DuesListPage extends StatelessWidget {
     required this.dues,
     required this.amount,
     required this.onOpen,
+    this.onPaid,
   });
   final OverviewDues dues;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
+
+  /// Opens the payment a paid row stands for (0.9, §9).
+  final ValueChanged<String>? onPaid;
   @override
   Widget build(BuildContext context) => SectionPage(
     title: 'Due and overdue',
     child: SurfaceCard(
       child: dues.isEmpty
-          ? const EmptyState(
+          ? EmptyState(
               icon: Icons.event_available_outlined,
-              title: 'Nothing due in this period',
+              title: dues.past
+                  ? 'Nothing paid or due in this month'
+                  : 'Nothing due in this period',
               message: 'What you track shows here when it is due.',
             )
-          : DuesList(dues: dues, amount: amount, onOpen: onOpen),
+          : DuesList(
+              dues: dues,
+              amount: amount,
+              onOpen: onOpen,
+              onPaid: onPaid,
+            ),
     ),
   );
 }

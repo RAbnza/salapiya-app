@@ -260,8 +260,22 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final sources = complete
         ? overviewDueSources(current, today)
         : const <FinancialReminderSource>[];
-    final week = OverviewDues.from(sources, today, DuePeriod.week);
-    final month = OverviewDues.from(sources, today, DuePeriod.month);
+    // What I logged as paid, on its due date (0.9, §9).
+    final paid = complete
+        ? paidDueSources(current, today)
+        : const <PaidReminder>[];
+    final week = OverviewDues.from(
+      sources,
+      today,
+      DuePeriod.week,
+      paid: paid,
+    );
+    final month = OverviewDues.from(
+      sources,
+      today,
+      DuePeriod.month,
+      paid: paid,
+    );
     final debts = complete
         ? overviewDebtProgress(current, today)
         : const <DebtProgress>[];
@@ -760,8 +774,13 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       available: complete,
       hidden: hidden,
       shown: tab == OverviewTab.summary ? 4 : 6,
-      // This month steps up to twelve months ahead (review of 13).
+      // This month steps up to twelve months ahead (review of 13), and back
+      // to the oldest scheduled payment, at most twelve (0.9, §9).
       monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
+      behind: complete
+          ? duesMonthsBehind(oldestReminderDate(current), today)
+          : 0,
+      onPaid: (id) => source.openRecord(id, 'Payment'),
     );
     final progress = DebtProgressCard(
       key: const ValueKey('overview-debts'),

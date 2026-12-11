@@ -134,6 +134,64 @@ Widget dueRow(
   );
 }
 
+/// "9 Dec", or "9 Dec 2025" outside [today]'s year.
+String _dayMonth(String date, String today) {
+  final d = DateTime.parse(date);
+  final words = '${d.day} ${DateField.monthName(d.month)}';
+  return d.year == DateTime.parse(today).year ? words : '$words ${d.year}';
+}
+
+/// When a paid row was paid (0.9, §9): "Paid 7 Dec", "Paid 9 Dec · due 7
+/// Dec" when it was late, "Paid 3 Dec · no due date" when it had none.
+List<String> paidWhen(PaidReminder p, String today) => [
+  'Paid ${_dayMonth(p.paidOn, today)}',
+  if (p.due == null)
+    'no due date'
+  else if (p.late)
+    'due ${_dayMonth(p.due!, today)}',
+];
+
+/// One paid payment as a list row; it opens the payment I logged.
+Widget paidRow(
+  PaidReminder p,
+  String today,
+  Amount amount,
+  ValueChanged<String>? onOpen,
+) {
+  final (kind, icon) = dueKind(p.kind);
+  return AdaptiveRow(
+    key: ValueKey('paid-${p.id}'),
+    leading: icon,
+    title: p.title,
+    subtitle: detailLine([kind, ...paidWhen(p, today)]),
+    trailing: MoneyAmount(amount(p.amount)),
+    pill: const StatusPill.paid(),
+    onTap: onOpen == null ? null : () => onOpen(p.record),
+  );
+}
+
+/// A group's heading over its rows ("Overdue", "Due in December", "Paid").
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.label, {this.overdue = false});
+  final String label;
+  final bool overdue;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ListRow.horizontalPadding,
+        vertical: Space.xs,
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: overdue ? c.overdue.$1 : c.secondary),
+      ),
+    );
+  }
+}
+
 /// List view: the period heading with "as of", the totals, then every item
 /// of the period in one table (a list of rows when narrow), with no limit,
 /// for reading at a glance or a screenshot.
@@ -143,10 +201,14 @@ class DuesList extends StatelessWidget {
     required this.dues,
     required this.amount,
     required this.onOpen,
+    this.onPaid,
   });
   final OverviewDues dues;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
+
+  /// Opens the payment a paid row stands for (0.9, §9).
+  final ValueChanged<String>? onPaid;
 
   /// A card's statement usually includes its installments.
   bool get _overlap {
@@ -186,10 +248,12 @@ class DuesList extends StatelessWidget {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final items = [...dues.overdue, ...dues.coming];
+    final paid = dues.paid;
     final head = text.labelMedium?.copyWith(color: c.secondary);
     final amountWidth = moneyColumnWidth(context, [
       'Amount',
       for (final i in items) amount(i.amount),
+      for (final p in paid) amount(p.amount),
     ]);
     final rowHeight = isDesktop(context)
         ? Space.compactTwoLineRow
@@ -197,10 +261,28 @@ class DuesList extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         if (narrowAt(context, box.maxWidth, tableBase)) {
-          return ListGroup(
+          // Still due first, then the Paid group, newest first (0.9, §9).
+          return Column(
             key: const ValueKey('dues-list'),
-            leading: true,
-            children: [for (final i in items) dueRow(i, amount, onOpen)],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (items.isNotEmpty)
+                ListGroup(
+                  leading: true,
+                  children: [for (final i in items) dueRow(i, amount, onOpen)],
+                ),
+              if (paid.isNotEmpty) ...[
+                if (items.isNotEmpty) const SizedBox(height: Space.sm),
+                const _GroupLabel('Paid'),
+                ListGroup(
+                  leading: true,
+                  children: [
+                    for (final p in paid)
+                      paidRow(p, dues.today, amount, onPaid),
+                  ],
+                ),
+              ],
+            ],
           );
         }
         Widget cells(List<Widget> children) => Row(
@@ -295,6 +377,73 @@ class DuesList extends StatelessWidget {
                 ),
               ),
             ],
+            // Paid, newest first, under its own heading row (0.9, §9).
+            if (paid.isNotEmpty) ...[
+              if (items.isNotEmpty) Divider(height: 1, color: c.divider),
+              Padding(
+                key: const ValueKey('dues-list-paid'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: Space.sm,
+                  vertical: Space.xs,
+                ),
+                child: Text('Paid', style: head),
+              ),
+            ],
+            for (final p in paid) ...[
+              Divider(height: 1, color: c.divider),
+              Semantics(
+                container: true,
+                onTap: onPaid == null ? null : () => onPaid!(p.record),
+                button: onPaid != null,
+                label: [
+                  p.title,
+                  dueKind(p.kind).$1,
+                  if (p.due != null) civilLabel(p.due!),
+                  'Paid',
+                  ...paidWhen(p, dues.today),
+                  amount(p.amount),
+                ].join(', '),
+                excludeSemantics: true,
+                child: Pressable(
+                  key: ValueKey('paid-${p.id}'),
+                  onTap: onPaid == null ? null : () => onPaid!(p.record),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: Space.sm,
+                    vertical: Space.xs,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: rowHeight),
+                    child: cells([
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(civilLabel(p.date), style: text.bodyMedium),
+                          Text(
+                            p.due == null
+                                ? 'No due date'
+                                : 'Paid ${_dayMonth(p.paidOn, dues.today)}',
+                            style: text.bodySmall?.copyWith(
+                              color: c.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(p.title, style: text.bodyMedium),
+                      Text(
+                        dueKind(p.kind).$1,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                      const Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: StatusPill.paid(),
+                      ),
+                      MoneyAmount(amount(p.amount)),
+                    ]),
+                  ),
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -315,16 +464,30 @@ class DueFigures extends StatelessWidget {
   final bool list;
   @override
   Widget build(BuildContext context) {
+    // Still due, Overdue, then Paid; a past month reads Paid and, while one
+    // of its payments is still open, Missed (0.9, §9).
     final figures = Wrap(
+      key: const ValueKey('dues-figures'),
       spacing: Space.xl,
       runSpacing: Space.md,
-      children: [
-        _Figure(dues.dueLabel, amount(dues.upcomingTotal)),
-        if (dues.overdue.isNotEmpty)
-          _Figure('Overdue', amount(dues.overdueTotal), overdue: true),
-        if (list && dues.overdue.isNotEmpty)
-          _Figure('Total due', amount(dues.overdueTotal + dues.upcomingTotal)),
-      ],
+      children: dues.past
+          ? [
+              _Figure('Paid', amount(dues.paidTotal)),
+              if (dues.overdue.isNotEmpty)
+                _Figure('Missed', amount(dues.missedTotal), overdue: true),
+            ]
+          : [
+              _Figure(dues.dueLabel, amount(dues.upcomingTotal)),
+              if (dues.overdue.isNotEmpty)
+                _Figure('Overdue', amount(dues.overdueTotal), overdue: true),
+              if (list && dues.overdue.isNotEmpty)
+                _Figure(
+                  'Total due',
+                  amount(dues.overdueTotal + dues.upcomingTotal),
+                ),
+              if (dues.paid.isNotEmpty)
+                _Figure('Paid', amount(dues.paidTotal)),
+            ],
     );
     if (dues.expected.isEmpty) return figures;
     // Expected dates stay out of the total; the line says what they add.
@@ -370,17 +533,28 @@ class DuesCard extends StatefulWidget {
     this.monthAhead,
     this.ahead,
     this.onAhead,
+    this.behind = 0,
+    this.onPaid,
   });
   final OverviewDues week, month;
 
-  /// Due and overdue for a month ahead, from its first day (since 0.8, A
+  /// Due and overdue for another month, from its first day (since 0.8, A
   /// fuller Overview's review). With it, This month steps up to
-  /// [duesMonthsAhead] months forward with ‹ ›.
+  /// [duesMonthsAhead] months forward with ‹ ›, and since 0.9 (§9) [behind]
+  /// months back.
   final OverviewDues Function(String month)? monthAhead;
 
-  /// Set these to keep how many months ahead outside the card, as [period].
+  /// Set these to keep the month on show outside the card, as [period]:
+  /// months from this one, negative for months behind.
   final int? ahead;
   final ValueChanged<int>? onAhead;
+
+  /// How many months back ‹ goes (0.9, §9): to the oldest scheduled payment,
+  /// never more than [duesMonthsBackMost].
+  final int behind;
+
+  /// Opens the payment a paid row stands for, by its record id.
+  final ValueChanged<String>? onPaid;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
   final bool available, hidden;
@@ -427,23 +601,17 @@ class _DuesCardState extends State<DuesCard> {
 
   Widget row(DueItem item) => dueRow(item, widget.amount, widget.onOpen);
 
-  Widget group(String label, List<DueItem> items, {bool overdue = false}) {
-    final c = CraftTheme.of(context);
+  Widget group<T>(
+    String label,
+    List<T> items,
+    Widget Function(T) row, {
+    bool overdue = false,
+  }) {
     final shownItems = all ? items : items.take(widget.shown).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ListRow.horizontalPadding,
-            vertical: Space.xs,
-          ),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium
-                ?.copyWith(color: overdue ? c.overdue.$1 : c.secondary),
-          ),
-        ),
+        _GroupLabel(label, overdue: overdue),
         ListGroup(
           leading: true,
           children: [for (final i in shownItems) row(i)],
@@ -475,6 +643,9 @@ class _DuesCardState extends State<DuesCard> {
     final upcoming = day == null || list
         ? dues.coming
         : dues.coming.where((i) => i.date == day).toList();
+    final paid = day == null || list
+        ? dues.paid
+        : dues.paid.where((p) => p.date == day).toList();
     void pickPeriod(DuePeriod p) {
       widget.onPeriod?.call(p);
       widget.onAhead?.call(0);
@@ -486,11 +657,14 @@ class _DuesCardState extends State<DuesCard> {
       });
     }
 
-    final periodLabel = period == DuePeriod.week ? 'week' : 'month';
-    final whole = dues.month == null
-        ? 'this $periodLabel'
-        : monthWords(dues.month!, dues.today);
-    // On This month: ‹ month › to step through the next twelve.
+    // "in the next 7 days", "this month", "in December".
+    final span = dues.month == null
+        ? period == DuePeriod.week
+              ? 'in the next 7 days'
+              : 'this month'
+        : 'in ${monthWords(dues.month!, dues.today)}';
+    // On This month: ‹ month › to step back to the oldest scheduled payment
+    // (at most twelve) and forward through the next twelve.
     final months = period == DuePeriod.month && monthOf != null
         ? Padding(
             padding: const EdgeInsets.only(bottom: Space.sm),
@@ -546,7 +720,7 @@ class _DuesCardState extends State<DuesCard> {
                             key: const ValueKey('dues-month-back'),
                             icon: Icons.chevron_left,
                             tooltip: 'Previous month',
-                            onPressed: ahead == 0
+                            onPressed: ahead <= -widget.behind
                                 ? null
                                 : () => moveMonth(ahead - 1),
                           ),
@@ -570,7 +744,7 @@ class _DuesCardState extends State<DuesCard> {
                         ],
                       ),
                     ),
-                    if (ahead > 0)
+                    if (ahead != 0)
                       labelled
                           ? Tooltip(
                               message: 'Go to the current month',
@@ -610,7 +784,9 @@ class _DuesCardState extends State<DuesCard> {
           upcoming: [for (final i in dues.upcoming) i.amount],
           overdue: [for (final i in dues.overdue) i.amount],
           expected: [for (final i in dues.expected) i.amount],
+          paid: [for (final p in dues.paid) p.amount],
           total: list,
+          past: dues.past,
         ),
       ),
       stackBelow: periodBase + rowBase + Space.xxxl,
@@ -670,7 +846,7 @@ class _DuesCardState extends State<DuesCard> {
                   EmptyState(
                     icon: Icons.event_available_outlined,
                     title:
-                        'Nothing due ${dues.month == null ? whole : 'in $whole'}',
+                        'Nothing ${dues.past ? 'paid or due' : 'due'} $span',
                     message: 'Debts, card statements and recurring bills you track show here when they are due.',
                   ),
                 ],
@@ -684,6 +860,7 @@ class _DuesCardState extends State<DuesCard> {
                     dues: dues,
                     amount: widget.amount,
                     onOpen: widget.onOpen,
+                    onPaid: widget.onPaid,
                   ),
                 ],
               )
@@ -699,7 +876,10 @@ class _DuesCardState extends State<DuesCard> {
                   if (months != null)
                     SwipeChoices<int>(
                       key: const ValueKey('dues-month-swipe'),
-                      choices: [for (var i = 0; i <= duesMonthsAhead; i++) i],
+                      choices: [
+                        for (var i = -widget.behind; i <= duesMonthsAhead; i++)
+                          i,
+                      ],
                       selected: ahead,
                       onSelected: moveMonth,
                       child: DueCalendar(
@@ -725,21 +905,40 @@ class _DuesCardState extends State<DuesCard> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: CardLink(
-                        'Show the whole ${dues.month == null ? periodLabel : 'month'}',
+                        period == DuePeriod.week && dues.month == null
+                            ? 'Show all 7 days'
+                            : 'Show the whole month',
                         icon: Icons.close,
                         onPressed: () => setState(() => day = null),
                       ),
                     ),
                   if (overdue.isNotEmpty)
-                    group('Overdue', overdue, overdue: true),
+                    group('Overdue', overdue, row, overdue: true),
                   if (overdue.isNotEmpty && upcoming.isNotEmpty)
                     const SizedBox(height: Space.sm),
                   if (upcoming.isNotEmpty)
                     group(
                       day == null ? dues.dueLabel : civilLabel(day!),
                       upcoming,
+                      row,
                     ),
-                  if (overdue.isEmpty && upcoming.isEmpty)
+                  // What I logged as paid, newest first, under what's still
+                  // due (0.9, §9).
+                  if (paid.isNotEmpty) ...[
+                    if (overdue.isNotEmpty || upcoming.isNotEmpty)
+                      const SizedBox(height: Space.sm),
+                    group(
+                      'Paid',
+                      paid,
+                      (p) => paidRow(
+                        p,
+                        dues.today,
+                        widget.amount,
+                        widget.onPaid,
+                      ),
+                    ),
+                  ],
+                  if (overdue.isEmpty && upcoming.isEmpty && paid.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(Space.md),
                       child: Text(
@@ -778,15 +977,22 @@ class DueCalendar extends StatelessWidget {
     selected: selected,
     onSelected: onSelected,
     strip: dues.period == DuePeriod.week,
-    spoken: (day) => [
-      civilLabel(day.date),
-      if (day.date == dues.today) 'today',
-      day.count == 0
-          ? 'nothing due'
-          : day.late
-          ? '${_plural(day.count, 'item')}, overdue'
-          : '${_plural(day.count, 'item')} due',
-    ].join(', '),
+    // A check marks a day with something paid (0.9, §9).
+    paid: {for (final p in dues.paid) p.date},
+    spoken: (day) {
+      final paid = dues.paidOn(day.date);
+      return [
+        civilLabel(day.date),
+        if (day.date == dues.today) 'today',
+        if (paid > 0) '$paid paid',
+        if (day.count == 0 && paid == 0)
+          'nothing due'
+        else if (day.count > 0)
+          day.late
+              ? '${_plural(day.count, 'item')}, overdue'
+              : '${_plural(day.count, 'item')} due',
+      ].join(', ');
+    },
   );
 }
 

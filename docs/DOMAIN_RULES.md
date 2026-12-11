@@ -183,6 +183,53 @@ early-repayment or settlement logic; nothing posts money)
   Readers treat a missing or bad value as 0, so every debt saved before 0.9
   reads exactly as it did.
 
+**Paid payments in Schedule (since 0.9)**
+- "Paid" means I logged it. Salapiya tracks payments made elsewhere and never
+  pays anything itself.
+- A scheduled payment counts as paid once my logged payments finish it, by the
+  same rule as above: allocations plus any historical paid amount cover its
+  full amount (`debtRowsPaid`). Its paid date is the date of the payment that
+  finished it. If it was paid in two parts, that's the date of the second, and
+  tapping it opens that payment. The amount shown is what I logged toward it,
+  without the historical part.
+- A payment covered only by a historical paid amount has no date on record, so
+  it isn't shown as paid. Payments before tracking aren't either. Both stay as
+  the line on the debt. An early payoff cancels the payments after it, and they
+  never show as paid. The ones paid before it still do.
+- A debt payment with nothing applied ("Which payment?" left open) shows on the
+  day I logged it, as paid with no due date, for what went toward the debt (its
+  `unapplied` amount; `debtPaymentsWithoutRow`). If a payment covered a
+  scheduled payment and left something unapplied, that leftover isn't its own
+  row. It stays on the payment record.
+- Credit & Installments work the same way under All dues
+  (`paidReminderSources`):
+  - a verified statement is paid once its allocations cover it, on the date of
+    the card payment behind the last one;
+  - an installment plan's row is paid once its applications cover it;
+  - a pay-later month is paid once Pay ‹month› payments cover it.
+  - Recurring bills aren't shown as paid in 0.9.
+- Reversed payments count for nothing, as everywhere else (`current` leaves
+  them out).
+- **Months behind.** Due and overdue goes back to the month of the oldest
+  scheduled payment on record, paid or not, and never more than twelve months
+  (`oldestReminderDate`, `duesMonthsBehind`). This counts debt schedule rows
+  and debt payments with nothing applied, plus card statements, installment
+  rows and pay-later months unless Debts only is chosen.
+  - A past month lists only its own payments. The ones still open stay Overdue
+    and are counted as Missed.
+  - This month and months ahead still pin every overdue payment on top.
+- **The next 7 days.** Since 0.9 the dues' shorter period is today and the six
+  days after (`duesRange`), not Monday to Sunday. On a Friday, Monday's
+  payment is already Due soon, so it belongs in it. This applies to Due and
+  overdue, Money's Due in 7 days tile, the phone's Debts pill and At a glance.
+  Life's week stays Monday to Sunday (`duePeriodRange`).
+- **Paid payments by period.** Paid payments sit in a period by their due date
+  (or the day logged, for one without a due date). The next 7 days and this
+  month also keep anything paid today, so paying something never makes it
+  vanish. Other months go by due date only.
+- Nothing is stored for any of this. It's read from the records that already
+  exist, so it needed no migration.
+
 **Incomplete or not done**
 - Notifications and sync were out of scope and are not touched.
 - There is no loan maturity or final-payoff date field in the app. The last row

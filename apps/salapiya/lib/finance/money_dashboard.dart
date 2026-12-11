@@ -238,7 +238,7 @@ class AccountsTab extends StatelessWidget {
       'Available money',
       'Money in',
       'Money out',
-      'Due this week',
+      'Due in 7 days',
     ];
     final tiles = <Widget>[
       KpiTile(
@@ -366,9 +366,9 @@ class AccountsTab extends StatelessWidget {
         key: const ValueKey('money-due'),
         labels: labels,
         icon: Icons.event_outlined,
-        label: 'Due this week',
-        // What's due this week, as the Overview's tile says; overdue is
-        // counted in the caption only, so the two never differ.
+        label: 'Due in 7 days',
+        // What's due in the next 7 days, as Due and overdue says (0.9, §7);
+        // overdue is counted in the caption only, so the two never differ.
         value: MoneyAmount(
           known(week.upcomingTotal),
           size: MoneySize.tile,
@@ -378,17 +378,17 @@ class AccountsTab extends StatelessWidget {
         caption: !complete
             ? null
             : week.isEmpty
-            ? 'Nothing due this week'
+            ? 'Nothing due in the next 7 days'
             : [
                 if (week.upcoming.isNotEmpty) '${week.upcoming.length} due',
                 if (week.overdue.isNotEmpty) '${week.overdue.length} overdue',
               ].join(' · '),
         onTap: onDues,
         formulas: () => explain(
-          'Due this week',
+          'Due in 7 days',
           duesFormulas(
             amount,
-            label: 'Due this week',
+            label: 'Due in 7 days',
             upcoming: [for (final i in week.upcoming) i.amount],
             overdue: [for (final i in week.overdue) i.amount],
           ),
