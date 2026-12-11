@@ -27,6 +27,8 @@ import '../design_system/kit/kit.dart'
         formHelp,
         AdaptiveRow,
         MoneyAmount,
+        AppButton,
+        LabelAmount,
         AmountField,
         BesideFields,
         AppIconButton,
@@ -236,17 +238,34 @@ List<FinanceInput> debtCadenceInputs({
       required: true,
       help: 'Count from the next payment, for example 12. Up to 120.',
     ),
+    // The same amount each time first: the lender's amount, as the
+    // statement says it (0.9, §4).
     const FinanceInput(
       'splitMode',
       'How are the payments split?',
-      value: 'divide',
+      value: 'equal',
       options: {
-        'divide': 'Divide the debt evenly',
+        'equal': 'The same amount each time',
+        'divide': 'Divide evenly',
         'varied': 'Different amount each time',
       },
     ),
+    const FinanceInput(
+      'installmentAmount',
+      'How much is each payment?',
+      required: true,
+      money: true,
+      help: 'As your lender’s statement says it.',
+    ),
   ],
 ];
+
+/// What each split does, under its label in the radio list (0.9, §4).
+const debtSplitDescriptions = {
+  'equal': 'Type your lender’s amount. The last payment takes what’s left.',
+  'divide': 'Each payment rounded up to the centavo; the last one is smaller.',
+  'varied': 'Type the amount of every payment.',
+};
 
 /// A date as forms, review and their notes write it: "14 Dec 2026", the
 /// same as `DateField` (picked 11 December 2026). Lists and cards keep
@@ -1374,6 +1393,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     },
   };
   String? schedulePreview, scheduleNote, embeddedRows;
+
+  /// The rows a new debt schedule will save, listed on Review (0.9, §4),
+  /// and whether a long list is open.
+  String? previewList;
+  bool allPayments = false;
   bool scheduleFailed = false;
   @override
   late String id = newLocalId();
@@ -1612,13 +1636,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       if (draftFailed) reject('Save the retained input before submitting.');
       if (reviewed == null) {
         await c.reload();
-        schedulePreview = embeddedRows = null;
+        schedulePreview = embeddedRows = previewList = null;
+        allPayments = false;
         final rows = simpleSchedule || embeddedSchedule
             ? cadenceRows()
             : builtPlan
             ? installmentRows()
             : null;
         if (rows != null) schedulePreview = previewRows(rows);
+        if (rows != null && recordType != 'installment') previewList = rows;
         if (embeddedSchedule) embeddedRows = rows;
         reviewed = LocalCommand(
           id: id,
@@ -1733,6 +1759,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     'installmentAmount',
     'totalAmount',
     'paymentAmounts',
+    'paymentChanges',
   ];
 
   /// A new schedule is created from plain answers; the dates are built at
@@ -1803,6 +1830,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'firstDue' => (values['frequency'] ?? '').isNotEmpty,
       'installmentCount' || 'splitMode' =>
         (values['frequency'] ?? '').isNotEmpty && !oneSchedulePayment,
+      // A debt schedule's regular amount, for the same amount each time.
+      'installmentAmount' =>
+        (values['frequency'] ?? '').isNotEmpty &&
+            !oneSchedulePayment &&
+            values['splitMode'] == 'equal',
       // Shown under the account it's about, once the rules ask.
       'acknowledge' => false,
       'providerPayoff' => false,
@@ -2053,8 +2085,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'installmentCount',
         'totalAmount',
         'paymentAmounts',
+        'paymentChanges',
       ]);
-      values['splitMode'] = widget.replacing == null ? 'divide' : '';
+      values['splitMode'] = widget.replacing == null ? 'equal' : '';
     } else if (values['frequency'] == 'once') {
       // One payment has no interval, split or payment amount (R6).
       clearCadence([
@@ -2063,6 +2096,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'installmentCount',
         'totalAmount',
         'paymentAmounts',
+        'paymentChanges',
         'splitMode',
       ]);
     } else if (values['frequency'] != 'custom') {
@@ -2082,7 +2116,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     } else if (values['frequency'] == 'once') {
       // The date stays for when how often is chosen.
       values['frequency'] = '';
-      values['splitMode'] = 'divide';
+      values['splitMode'] = 'equal';
     }
     retain();
   }
@@ -2623,6 +2657,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       final classifying =
           key == 'payment' && recordType == 'debtClassification';
       final options = classifying ? breakdownChoices() : optionsFor(input)!;
+      // A debt schedule's split differs in effect: a radio list that says
+      // what each does (0.9, §4). A card installment plan keeps its own.
+      final split = key == 'splitMode' && recordType != 'installment';
       return pickInput(
         key,
         label,
@@ -2641,7 +2678,10 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             : (_) => picked(key),
         descriptions: accountKeys.contains(key)
             ? balanceLines(options, key)
+            : split
+            ? debtSplitDescriptions
             : const {},
+        style: split ? PickerStyle.radio : PickerStyle.dropdown,
       );
     }
     if (input.money) {
@@ -2688,7 +2728,9 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ...formProblem([
         for (final i in shown) i.key,
         'paymentTotal',
-        if (errorField?.startsWith('payment-') ?? false) errorField,
+        if ((errorField?.startsWith('payment-') ?? false) ||
+            (errorField?.startsWith('same-') ?? false))
+          errorField,
       ]),
       for (final input in shown.where((i) => !i.more)) ...[
         fieldFor(input),
@@ -2715,9 +2757,17 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             recordType != 'installment' &&
             answer('frequency').isNotEmpty &&
             paymentCount != null)
-          answer('splitMode') == 'varied'
-              ? paymentAmountFields()
-              : divideSummary(),
+          switch (answer('splitMode')) {
+            'varied' => paymentAmountFields(),
+            'divide' => divideSummary(),
+            // The same amount: its list follows the amount it repeats.
+            _ => const SizedBox.shrink(),
+          },
+        if (input.key == 'installmentAmount' &&
+            recordType != 'installment' &&
+            answer('frequency').isNotEmpty &&
+            paymentCount != null)
+          sameAmountFields(),
       ],
       if (more.isNotEmpty) ...[
         SizedBox(height: CompactForm.fieldGap(context)),
@@ -2996,6 +3046,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         if (entry.key.startsWith('payment-')) entry.value.text = '';
       }
     }
+    if (keys.contains('paymentChanges')) {
+      for (final entry in fields.entries) {
+        if (entry.key.startsWith('same-')) entry.value.text = '';
+      }
+    }
   }
 
   List<String> get payments => (values['paymentAmounts'] ?? '').split('\n');
@@ -3126,6 +3181,15 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           field: 'paymentTotal',
         );
       }
+    } else if (split == 'equal') {
+      amounts = sameAmounts(target, count);
+      final off = debtTotalDifference(amounts, target);
+      if (off != BigInt.zero) {
+        reject(
+          'The payments add up to ${c.amount(sumMinor(amounts))}: ${totalLine(off, target)}. Check the payments you changed.',
+          field: 'paymentTotal',
+        );
+      }
     } else {
       try {
         amounts = debtSplitAmounts(target, count);
@@ -3145,13 +3209,77 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     }
   }
 
+  /// The regular amount, for the same amount each time.
+  BigInt regularAmount() {
+    final each = amountOf(
+      answer('installmentAmount'),
+      'Enter the amount of each payment, like 1984.67.',
+      field: 'installmentAmount',
+    );
+    if (each <= BigInt.zero) {
+      reject(
+        'Enter an amount above zero for each payment.',
+        field: 'installmentAmount',
+      );
+    }
+    return each;
+  }
+
+  /// The payments I changed from the regular amount, by index.
+  List<String> get changes => (values['paymentChanges'] ?? '').split('\n');
+
+  Map<int, BigInt> changedAmounts(int count) {
+    final typed = changes;
+    return {
+      for (var i = 0; i < count && i < typed.length; i++)
+        if (typed[i].trim().isNotEmpty)
+          i: () {
+            final amount = amountOf(
+              typed[i],
+              'Enter the amount for payment ${i + 1}, like 1984.67.',
+              field: 'same-$i',
+            );
+            if (amount <= BigInt.zero) {
+              reject(
+                'Payment ${i + 1} must be more than zero.',
+                field: 'same-$i',
+              );
+            }
+            return amount;
+          }(),
+    };
+  }
+
+  /// The same amount each time, with any payment I changed (0.9, §4).
+  List<BigInt> sameAmounts(BigInt target, int count) {
+    final each = regularAmount();
+    final changed = changedAmounts(count);
+    try {
+      return debtSameAmounts(target, count, each, changed: changed);
+    } on LocalRuleException catch (e) {
+      reject(e.message, field: e.field ?? 'installmentAmount');
+    }
+  }
+
+  /// "₱0.12 more than you owe", "₱0.12 less than you owe", or that it adds
+  /// up, for a total [off] from [target].
+  String totalLine(BigInt off, BigInt target) => c.amountsHidden
+      ? (off == BigInt.zero
+            ? 'Adds up to what you owe ✓'
+            : off > BigInt.zero
+            ? 'More than you owe'
+            : 'Less than you owe')
+      : off == BigInt.zero
+      ? 'Adds up to ${c.amount(target)} ✓'
+      : off > BigInt.zero
+      ? '${c.amount(off)} more than you owe'
+      : '${c.amount(-off)} less than you owe';
+
   String previewRows(String rows) {
     final list = financeSchedule(rows);
     final amounts = list.map((r) => r.amount).toList();
     final total = sumMinor(amounts);
     final same = amounts.every((a) => a == amounts.first);
-    final lo = amounts.reduce((a, b) => a < b ? a : b);
-    final hi = amounts.reduce((a, b) => a > b ? a : b);
     if (answer('frequency') == 'once') {
       return 'one payment of ${c.amount(total)} on ${DateField.format(DateTime.parse(list.first.date))}';
     }
@@ -3159,11 +3287,80 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'custom' => 'every ${answer('intervalDays')} days',
       final f => f,
     };
+    // As the lender's statement reads (0.9, §4): the regular amount, and a
+    // last one when only that differs.
+    final lastOnly =
+        amounts.length > 1 &&
+        amounts.take(amounts.length - 1).every((a) => a == amounts.first);
     final money = same
         ? '${list.length} payments of ${c.amount(amounts.first)}'
-        : '${list.length} payments totaling ${c.amount(total)} (${c.amount(lo)} to ${c.amount(hi)} each)';
+        : lastOnly
+        ? '${paymentsOf(list.length - 1, amounts.first)} and a last one of ${c.amount(amounts.last)}'
+        : '${list.length} payments adding up to ${c.amount(total)}';
     String day(String date) => DateField.format(DateTime.parse(date));
-    return '$money · $every · first ${day(list.first.date)} · last ${day(list.last.date)}';
+    return '$money · $every · ${day(list.first.date)} to ${day(list.last.date)}';
+  }
+
+  /// Every payment a new schedule saves, its date and amount, on Review
+  /// (0.9, §4, picked 11 December 2026). Up to 12 are all listed; a longer
+  /// schedule shows the first 3, every payment that differs from the
+  /// regular amount, and the last, then "Show all N payments".
+  Widget schedulePaymentList(String rows) {
+    final list = financeSchedule(rows);
+    final text = Theme.of(context).textTheme;
+    final ink = CraftTheme.of(context);
+    const allUpTo = 12, first = 3;
+    // The regular amount: the first one's, as the lender's statement has it.
+    final regular = list.first.amount;
+    Widget row(int i) {
+      final r = list[i];
+      final differs =
+          list.length > allUpTo && i != list.length - 1 && r.amount != regular;
+      return Padding(
+        key: ValueKey('review-payment-$i'),
+        padding: const EdgeInsets.symmetric(vertical: Space.xs),
+        child: LabelAmount(
+          label: Text(
+            '${formDay(r.date)}${differs ? ' · Changed' : ''}',
+            style: text.bodySmall?.copyWith(color: ink.secondary),
+          ),
+          amount: Text(
+            c.amountsHidden ? 'Amount hidden' : c.amount(r.amount),
+            textAlign: TextAlign.end,
+            style: text.bodyMedium?.copyWith(
+              color: ink.text,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final shown = list.length <= allUpTo || allPayments
+        ? [for (var i = 0; i < list.length; i++) i]
+        : [
+            for (var i = 0; i < list.length; i++)
+              if (i < first ||
+                  i == list.length - 1 ||
+                  list[i].amount != regular)
+                i,
+          ];
+    return Column(
+      key: const ValueKey('review-payments'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Open, the fold lists every payment in date order.
+        if (!allPayments)
+          for (final i in shown) row(i),
+        if (list.length > allUpTo)
+          ReviewFold(
+            title: 'Show all ${list.length} payments',
+            open: allPayments,
+            onChanged: (open) => setState(() => allPayments = open),
+            children: [for (final i in shown) row(i)],
+          ),
+      ],
+    );
   }
 
   /// Only the cadence facts worth keeping on the schedule record.
@@ -3182,13 +3379,18 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'frequency': answer('frequency'),
       'firstDue': answer('firstDue'),
       'splitMode': split,
-      'installmentAmount': split == 'divide'
-          ? phpDecimal(financeSchedule(rows).first.amount)
-          : '',
+      'installmentAmount': switch (split) {
+        'divide' => phpDecimal(financeSchedule(rows).first.amount),
+        // The regular amount, as typed from the statement.
+        'equal' => phpDecimal(parsePhp(answer('installmentAmount'))),
+        _ => '',
+      },
       if (answer('frequency') == 'custom')
         'intervalDays': answer('intervalDays'),
-      // Typing each amount is saying they're right (0.9, §5).
-      if (split == 'varied') 'amountsConfirmed': civilToday(),
+      // Typing the amounts is saying they're right (0.9, §5): every one,
+      // or the lender's amount and any I changed (§4).
+      if (split == 'varied' || split == 'equal')
+        'amountsConfirmed': civilToday(),
     };
   }
 
@@ -3289,6 +3491,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ..remove('installmentCount')
       ..remove('totalAmount')
       ..remove('paymentAmounts')
+      ..remove('paymentChanges')
       ..remove('paymentRow')
       ..remove('extraRows');
     if (simplePayment) paymentValues(v);
@@ -3514,31 +3717,71 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     }
   }
 
-  /// One amount per payment, labeled with the date it falls on.
+  /// The date of each payment, or null until the answers give them.
+  List<String>? paymentDates(int? count) {
+    if (count == null) return null;
+    try {
+      return [
+        for (var i = 0; i < count; i++)
+          debtOccurrence(
+            answer('firstDue'),
+            answer('frequency'),
+            i,
+            intervalDays: answer('intervalDays'),
+          ),
+      ];
+    } on FormatException {
+      return null;
+    } on LocalRuleException {
+      return null;
+    }
+  }
+
+  /// What the payments must add up to, or null while it isn't known yet.
+  BigInt? knownTarget() {
+    try {
+      return debtTarget();
+    } on LocalRuleException {
+      return null;
+    }
+  }
+
+  /// "‹n› payments of ₱X", or "One payment of ₱X".
+  String paymentsOf(int n, BigInt amount) =>
+      '${n == 1 ? 'One payment' : '$n payments'} of ${c.amount(amount)}';
+
+  /// The line under a list of payments: how they add up, in `secondary`,
+  /// or the error tone with Review's message when they don't (§7).
+  List<Widget> totalLines(String line) {
+    final text = Theme.of(context).textTheme;
+    final problem = problemFor('paymentTotal');
+    final (error, _) = CraftTheme.of(context).tone(NoticeTone.error);
+    return [
+      Padding(
+        key: anchor('paymentTotal'),
+        padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+        child: Text(
+          line,
+          // A helper line, not a heading (0.9, §7).
+          style: text.bodySmall?.copyWith(
+            color: problem != null ? error : CraftTheme.of(context).secondary,
+          ),
+        ),
+      ),
+      if (problem != null)
+        Text(problem, style: text.bodySmall?.copyWith(color: error)),
+    ];
+  }
+
+  /// One amount per payment, labeled with the date it falls on, and "Fill
+  /// the rest" once some are typed (0.9, §4).
   Widget paymentAmountFields() {
     final count = paymentCount;
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(
       color: CraftTheme.of(context).secondary,
     );
-    List<String>? dates;
-    if (count != null) {
-      try {
-        dates = [
-          for (var i = 0; i < count; i++)
-            debtOccurrence(
-              answer('firstDue'),
-              answer('frequency'),
-              i,
-              intervalDays: answer('intervalDays'),
-            ),
-        ];
-      } on FormatException {
-        dates = null;
-      } on LocalRuleException {
-        dates = null;
-      }
-    }
+    final dates = paymentDates(count);
     final top = EdgeInsets.only(top: CompactForm.fieldGap(context));
     if (count == null || dates == null) {
       return Padding(
@@ -3549,16 +3792,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ),
       );
     }
-    BigInt? target;
-    try {
-      target = debtTarget();
-    } on LocalRuleException {
-      target = null;
-    }
+    final target = knownTarget();
     final entered = payments;
     var total = BigInt.zero, filled = 0;
+    final empty = <int>[];
     for (var i = 0; i < count; i++) {
       final amount = i < entered.length ? entered[i].trim() : '';
+      if (amount.isEmpty) empty.add(i);
       try {
         total += parsePhp(amount);
         filled++;
@@ -3566,8 +3806,27 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         // Counted as not yet entered.
       }
     }
-    final totalProblem = problemFor('paymentTotal');
-    final (error, _) = CraftTheme.of(context).tone(NoticeTone.error);
+    // What's still to assign, spread over the empty boxes the way Divide
+    // evenly does: rounded up, the last one smaller.
+    List<BigInt>? rest;
+    if (target != null && filled > 0 && empty.isNotEmpty && target > total) {
+      try {
+        rest = debtSplitAmounts(target - total, empty.length);
+      } on LocalRuleException {
+        rest = null;
+      }
+    }
+    final String line;
+    if (target == null) {
+      line = '$filled of $count entered · total ${c.amount(total)}';
+    } else if (filled < count && total < target) {
+      line =
+          '$filled of $count entered · ${c.amount(target - total)} still to assign';
+    } else {
+      line =
+          '${filled < count ? '$filled of $count entered · ' : ''}'
+          '${totalLine(total - target, target)}';
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3609,28 +3868,168 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
               },
             ),
           ),
-        Padding(
-          key: anchor('paymentTotal'),
-          padding: top,
-          child: Text(
-            '$filled of $count amounts entered · total ${c.amount(total)}'
-            '${target == null
-                ? ''
-                : total == target
-                ? ' · adds up to the debt'
-                : total < target
-                ? ' · ${c.amount(target - total)} still to assign'
-                : ' · ${c.amount(total - target)} over the debt'}',
-            // A helper line, not a heading (0.9, §7).
-            style: text.bodySmall?.copyWith(
-              color: totalProblem != null
-                  ? error
-                  : CraftTheme.of(context).secondary,
+        if (rest != null) ...[
+          Padding(
+            padding: top,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: AppButton.secondary(
+                key: const ValueKey('native-fill-rest'),
+                c.amountsHidden
+                    ? 'Fill the rest'
+                    : 'Fill the rest with ${c.amount(rest.first)}',
+                onPressed: () => fillRest(empty, rest!),
+              ),
             ),
           ),
+          if (rest.length > 1 && rest.last != rest.first && !c.amountsHidden)
+            Text(
+              'The last one gets ${c.amount(rest.last)}, so the total is exact.',
+              style: muted,
+            ),
+        ],
+        ...totalLines(line),
+      ],
+    );
+  }
+
+  /// Fills each empty payment with its share of what's still to assign.
+  void fillRest(List<int> empty, List<BigInt> amounts) {
+    final list = payments.toList();
+    while (list.length < (paymentCount ?? 0)) {
+      list.add('');
+    }
+    for (var j = 0; j < empty.length; j++) {
+      final amount = phpDecimal(amounts[j]);
+      list[empty[j]] = amount;
+      fields['payment-${empty[j]}']?.text = amount;
+    }
+    values['paymentAmounts'] = list.join('\n');
+    if (errorField == 'paymentTotal' ||
+        (errorField?.startsWith('payment-') ?? false)) {
+      errorField = errorMessage = null;
+    }
+    retain();
+  }
+
+  /// The same amount each time (0.9, §4, picked 11 December 2026): every
+  /// payment has its own box with the regular amount as its hint, so typing
+  /// in one changes only that payment; the last one's hint is what's left.
+  /// Past 12 payments the rest fold, open when a changed one is inside.
+  Widget sameAmountFields() {
+    final count = paymentCount!;
+    final dates = paymentDates(count);
+    // The date questions above still need an answer.
+    if (dates == null) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
+    final muted = text.bodySmall?.copyWith(
+      color: CraftTheme.of(context).secondary,
+    );
+    final top = EdgeInsets.only(top: CompactForm.fieldGap(context));
+    final target = knownTarget();
+    BigInt? each;
+    try {
+      each = parsePhp(answer('installmentAmount'));
+      if (each <= BigInt.zero) each = null;
+    } on FormatException {
+      each = null;
+    }
+    final typed = changes;
+    String typedAt(int i) => i < typed.length ? typed[i].trim() : '';
+    final changed = <int, BigInt>{};
+    for (var i = 0; i < count; i++) {
+      try {
+        final amount = parsePhp(typedAt(i));
+        if (amount > BigInt.zero) changed[i] = amount;
+      } on FormatException {
+        // Not a change yet; Review says what's wrong with it.
+      }
+    }
+    List<BigInt>? amounts;
+    String? summary, line;
+    if (each != null && target != null) {
+      try {
+        amounts = debtSameAmounts(target, count, each, changed: changed);
+      } on LocalRuleException catch (e) {
+        line = e.message;
+      }
+    }
+    if (amounts != null) {
+      final own = [
+        for (var i = 0; i < count; i++)
+          if (amounts[i] != each) i,
+      ];
+      summary = c.amountsHidden
+          ? null
+          : own.isEmpty
+          ? '${paymentsOf(count, each!)}.'
+          : own.length == 1 && own.single == count - 1
+          ? '${paymentsOf(count - 1, each!)} and a last one of ${c.amount(amounts.last)}.'
+          : '${paymentsOf(count - own.length, each!)} and ${own.length} with their own amounts.';
+      line = totalLine(debtTotalDifference(amounts, target!), target);
+    }
+    final lastLeft = !changed.containsKey(count - 1);
+    Widget box(int i) => Padding(
+      key: anchor('same-$i'),
+      padding: top,
+      child: AmountField(
+        key: ValueKey('native-same-$i'),
+        label: 'Payment ${i + 1} · due ${formDay(dates[i])}',
+        controller: fields.putIfAbsent(
+          'same-$i',
+          () => TextEditingController(text: typedAt(i)),
         ),
-        if (totalProblem != null)
-          Text(totalProblem, style: text.bodySmall?.copyWith(color: error)),
+        // Empty is the regular amount; the last one, what's left.
+        hintAmount: i == count - 1 && lastLeft
+            ? (amounts == null ? null : phpDecimal(amounts.last))
+            : each == null
+            ? null
+            : phpDecimal(each),
+        helper: i == count - 1 && lastLeft && count > 1
+            ? 'Takes what’s left unless you change it.'
+            : null,
+        errorText: problemFor('same-$i'),
+        onChanged: (x) {
+          final list = changes.toList();
+          while (list.length <= i) {
+            list.add('');
+          }
+          list[i] = x.trim();
+          values['paymentChanges'] = list.join('\n');
+          if (errorField == 'same-$i' ||
+              errorField == 'paymentTotal' ||
+              errorField == 'installmentAmount') {
+            errorField = errorMessage = null;
+          }
+          retain();
+        },
+      ),
+    );
+    const shownFirst = 12;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (summary != null)
+          Padding(
+            key: const ValueKey('native-same-summary'),
+            padding: top,
+            child: Text(summary, style: muted),
+          ),
+        for (var i = 0; i < count && i < shownFirst; i++) box(i),
+        if (count > shownFirst) ...[
+          SizedBox(height: CompactForm.fieldGap(context)),
+          FormMoreDetails(
+            tapKey: const ValueKey('native-same-more'),
+            label: 'Show all $count payments',
+            open:
+                changed.keys.any((i) => i >= shownFirst) ||
+                ((errorField?.startsWith('same-') ?? false) &&
+                    (int.tryParse(errorField!.substring(5)) ?? 0) >=
+                        shownFirst),
+            children: [for (var i = shownFirst; i < count; i++) box(i)],
+          ),
+        ],
+        if (line != null) ...totalLines(line),
       ],
     );
   }
@@ -3817,6 +4216,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                   ? 'Installment plan to save: $schedulePreview. Check these dates and amounts match your card issuer’s plan.'
                   : 'Payment schedule to save: $schedulePreview. Check these dates and amounts match your loan agreement or lender statement. A payment only counts toward a due date when you log it against that date.',
             ),
+          if (previewList != null) schedulePaymentList(previewList!),
           if (addsDates)
             const FormNote(
               'Saving also adds the next 90 days to Upcoming. Nothing is logged when a date arrives.',

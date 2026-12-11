@@ -476,6 +476,66 @@ void main() {
         });
         expect(debtTasks(book.progress), isEmpty);
       });
+
+      // The same amount each time (0.9, §4).
+      String same(
+        Book book,
+        String name,
+        String rows, {
+        String confirmed = '',
+        String owed = '300.00',
+      }) {
+        final debt = book.debt(name, owed);
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule': rows,
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'equal',
+          'installmentAmount': '100.00',
+          if (confirmed.isNotEmpty) 'amountsConfirmed': confirmed,
+        });
+        return debt;
+      }
+
+      test('the same amount with only the last different never asks', () {
+        final book = Book();
+        final debt = same(
+          book,
+          'Same',
+          'one,2026-11-01,100.00\ntwo,2026-12-01,100.00\n'
+              'three,2027-01-01,100.00',
+        );
+        final last = same(
+          book,
+          'Last smaller',
+          'one,2026-11-01,100.00\ntwo,2026-12-01,100.00\n'
+              'three,2027-01-01,80.00',
+          owed: '280.00',
+        );
+        expect(book.of(debt).due.amountsVary, isFalse);
+        expect(book.of(last).due.amountsVary, isFalse);
+        expect(debtTasks(book.progress), isEmpty);
+      });
+
+      test('changed payments count as varied; typed ones are confirmed', () {
+        final book = Book();
+        const changed =
+            'one,2026-11-01,100.00\ntwo,2026-12-01,120.00\n'
+            'three,2027-01-01,80.00';
+        final typed = same(book, 'Typed', changed, confirmed: today);
+        expect(book.of(typed).due.amountsVary, isTrue);
+        expect(book.of(typed).due.amountsUnconfirmed, isFalse);
+        expect(debtTasks(book.progress), isEmpty);
+        // Without the date (a hand-made record), it asks as varied does.
+        final bare = same(book, 'Bare', changed);
+        expect(book.of(bare).due.amountsUnconfirmed, isTrue);
+        expect(debtTasks(book.progress).single.need, DebtNeed.confirmAmount);
+      });
     });
 
     test('monthly totals cover six calendar months and skip overdue', () {

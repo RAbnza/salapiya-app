@@ -130,18 +130,36 @@ void main() {
   });
 
   test(
-    'totals divide evenly with leftover centavos last; amounts may differ',
+    'divide evenly rounds each payment up, the last smaller; amounts differ',
     () {
       expect(
         debtSplitAmounts(BigInt.from(1000000), 10),
         List.filled(10, BigInt.from(100000)),
       );
       expect(debtSplitAmounts(BigInt.from(1000000), 3), [
-        BigInt.from(333333),
-        BigInt.from(333333),
         BigInt.from(333334),
+        BigInt.from(333334),
+        BigInt.from(333332),
       ]);
+      // The three examples in the 0.9 plan, §4, as the lender bills them.
+      expect(debtSplitAmounts(BigInt.from(2916665), 7), [
+        ...List.filled(6, BigInt.from(416667)),
+        BigInt.from(416663),
+      ]);
+      expect(debtSplitAmounts(BigInt.from(500000), 3), [
+        BigInt.from(166667),
+        BigInt.from(166667),
+        BigInt.from(166666),
+      ]);
+      final gloan = debtSplitAmounts(BigInt.from(2381601), 12);
+      expect(gloan, [
+        ...List.filled(11, BigInt.from(198467)),
+        BigInt.from(198464),
+      ]);
+      expect(sumMinor(gloan), BigInt.from(2381601));
       expect(() => debtSplitAmounts(BigInt.from(2), 3), rejected);
+      // Rounding up would leave the last payment nothing.
+      expect(() => debtSplitAmounts(BigInt.from(5), 4), rejected);
       expect(() => debtSplitAmounts(BigInt.from(100), 0), rejected);
       expect(() => debtSplitAmounts(BigInt.from(100), 121), rejected);
 
@@ -173,6 +191,82 @@ void main() {
       }
     },
   );
+
+  group('the same amount each time (0.9, §4)', () {
+    final owed = BigInt.from(2381601); // ₱23,816.01
+    final each = BigInt.from(198467); // ₱1,984.67
+
+    test('the last payment takes what is left', () {
+      final amounts = debtSameAmounts(owed, 12, each);
+      expect(amounts.take(11), List.filled(11, each));
+      expect(amounts.last, BigInt.from(198464));
+      expect(debtTotalDifference(amounts, owed), BigInt.zero);
+      // Short of the debt: the last one is bigger, and says so; not blocked.
+      final short = debtSameAmounts(
+        BigInt.from(1000000),
+        5,
+        BigInt.from(100000),
+      );
+      expect(short.last, BigInt.from(600000));
+    });
+
+    test('payments 11 and 12 changed, and the total check', () {
+      // Payment 11 changed, the last fills in what's left.
+      final eleven = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470)},
+      );
+      expect(eleven[10], BigInt.from(198470));
+      expect(eleven.last, BigInt.from(198461));
+      expect(debtTotalDifference(eleven, owed), BigInt.zero);
+
+      // Both typed from the statement: it matches.
+      final matches = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198461)},
+      );
+      expect(matches.take(10), List.filled(10, each));
+      expect(debtTotalDifference(matches, owed), BigInt.zero);
+
+      // A typo: ₱0.12 more than I owe.
+      final tooMuch = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198473)},
+      );
+      expect(debtTotalDifference(tooMuch, owed), BigInt.from(12));
+
+      // And ₱0.12 less.
+      final tooLittle = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198449)},
+      );
+      expect(debtTotalDifference(tooLittle, owed), BigInt.from(-12));
+    });
+
+    test('more than owed by a full payment is the count or the amount', () {
+      // 12 × ₱1,984.67 is under a payment over: still fine.
+      expect(debtSameAmounts(owed, 12, each).last, BigInt.from(198464));
+      // 13 payments: the 13th would be nothing.
+      expect(() => debtSameAmounts(owed, 13, each), rejected);
+      // ₱2,165.10 × 12 overshoots by a full payment.
+      expect(() => debtSameAmounts(owed, 12, BigInt.from(216510)), rejected);
+      // Changed payments that leave the last nothing.
+      expect(
+        () => debtSameAmounts(owed, 12, each, changed: {0: owed}),
+        rejected,
+      );
+      expect(() => debtSameAmounts(owed, 12, BigInt.zero), rejected);
+      expect(() => debtSameAmounts(owed, 0, each), rejected);
+    });
+  });
 
   group('schedule persistence and installment settlement', () {
     late LocalFixture f;
@@ -261,6 +355,37 @@ void main() {
           schedule({'frequency': 'custom', 'intervalDays': '14'}),
         ),
       );
+    });
+
+    test('a saved 0.8 even schedule keeps its amounts', () async {
+      // Divide evenly as 0.8 saved it: rounded down, the leftover last.
+      final old = [...List.filled(6, BigInt.from(137142)), BigInt.from(137148)];
+      final rows = debtScheduleRows(
+        firstDue: '2026-10-31',
+        frequency: 'monthly',
+        amounts: old,
+      );
+      final id = await f.post(
+        'debtSchedule',
+        schedule({
+          'schedule': rows,
+          'splitMode': 'divide',
+          'installmentAmount': '1371.42',
+        }),
+      );
+      final s = await f.store.snapshot();
+      final saved = s.revision(id);
+      expect(saved.values['schedule'], rows);
+      expect(
+        financeSchedule(saved.values['schedule']!).map((r) => r.amount),
+        old,
+      );
+      // The new rounding would give other amounts; the saved ones stand.
+      expect(debtSplitAmounts(BigInt.from(960000), 7), isNot(old));
+      final due = await summary('2026-10-01');
+      expect(due.open.map((o) => o.$2), old);
+      expect(due.amountsVary, isFalse);
+      expect(due.amountsUnconfirmed, isFalse);
     });
 
     test('one payment: exactly one row and nothing else (R6)', () async {

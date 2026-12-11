@@ -765,7 +765,7 @@ void main() {
         // The split question is hidden under Not now, so its default isn't
         // an answer.
         expect(find.text('How are the payments split?'), findsNothing);
-        expect(find.text('Divide the debt evenly'), findsNothing);
+        expect(find.text('The same amount each time'), findsNothing);
       } finally {
         await close(tester, f, c);
       }
@@ -820,6 +820,15 @@ void main() {
           '2',
         );
         await tester.pump();
+        // The same amount each time is the default (0.9, §4).
+        await tester.enterText(
+          find.descendant(
+            of: key('native-installmentAmount'),
+            matching: find.byType(TextField),
+          ),
+          '2500.00',
+        );
+        await tester.pump();
         await localTap(tester, submit());
         expect(find.textContaining('Step 2 of 2'), findsOneWidget);
         expect(find.text('Payment schedule'), findsOneWidget);
@@ -860,6 +869,299 @@ void main() {
         // Review is where they show.
         await localTap(tester, submit());
         expect(find.byIcon(Icons.error_outline), findsWidgets);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+  });
+
+  group('payment amounts that match the lender (0.9, §4)', () {
+    Widget editor(
+      LocalFinancialController c,
+      String operation, {
+      Map<String, String> initial = const {},
+    }) => MaterialApp(
+      themeAnimationDuration: Duration.zero,
+      theme: SalapiyaTheme.build(
+        Brightness.light,
+        platform: TargetPlatform.windows,
+      ),
+      home: FinancialEnvironment(
+        production: true,
+        child: NativeFinanceEditor(
+          controller: c,
+          operation: operation,
+          title: 'Form',
+          initial: initial,
+        ),
+      ),
+    );
+
+    Finder key(String k) => find.byKey(ValueKey(k));
+
+    Future<void> type(WidgetTester tester, String k, String value) async {
+      final box = find.descendant(of: key(k), matching: find.byType(TextField));
+      await tester.ensureVisible(box);
+      await tester.enterText(box, value);
+      await tester.pump();
+    }
+
+    String? hintOf(WidgetTester tester, String k) =>
+        tester.widget<AmountField>(key(k)).hintAmount;
+
+    /// Set schedule for a debt of [owed], [count] monthly payments.
+    Future<(LocalFixture, LocalFinancialController, String)> setSchedule(
+      WidgetTester tester,
+      String owed,
+      int count, {
+      String split = 'The same amount each time',
+    }) async {
+      final (f, c, _) = await open(tester);
+      late String debt;
+      await tester.runAsync(() async {
+        debt = await f.post('debtImport', {
+          'name': 'GLoan',
+          'lender': 'Lender',
+          'debtType': 'personal_loan',
+          'amount': owed,
+          'principal': '',
+        });
+        await c.reload();
+      });
+      final record = c.snapshot.current.firstWhere((r) => r.actionId == debt);
+      await tester.pumpWidget(
+        editor(
+          c,
+          'debtSchedule',
+          initial: {
+            'debt': record.id,
+            'firstDue': '2026-12-15',
+            'payBack': 'several',
+          },
+        ),
+      );
+      await localSettle(tester);
+      await localTap(tester, key('native-select-frequency'));
+      await localTap(tester, find.text('Monthly').last);
+      await type(tester, 'native-installmentCount', '$count');
+      if (split != 'The same amount each time') {
+        await localTap(tester, find.text(split).last);
+      }
+      return (f, c, debt);
+    }
+
+    LocalRevision scheduleOf(LocalFinancialController c, String debt) =>
+        c.snapshot.current.singleWhere(
+          (r) => financeType(r) == 'debtSchedule' && r.values['debt'] == debt,
+        );
+
+    testWidgets('the same amount is the default; any payment can change', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 6000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (f, c, debt) = await setSchedule(tester, '23816.01', 12);
+      try {
+        // First and chosen.
+        final picker = tester.widget<OptionPicker<String>>(
+          key('native-select-splitMode'),
+        );
+        expect(picker.value, 'equal');
+        expect(picker.style, PickerStyle.radio);
+        expect(picker.options.first.label, 'The same amount each time');
+        expect(picker.options.first.description, isNotNull);
+
+        await type(tester, 'native-installmentAmount', '1984.67');
+        // Every payment has a box; empty is the regular amount, the last
+        // one what's left.
+        expect(key('native-same-11'), findsOneWidget);
+        expect(hintOf(tester, 'native-same-0'), '1984.67');
+        expect(hintOf(tester, 'native-same-11'), '1984.64');
+        expect(
+          find.text('11 payments of ₱1,984.67 and a last one of ₱1,984.64.'),
+          findsOneWidget,
+        );
+        expect(find.text('Adds up to ₱23,816.01 ✓'), findsOneWidget);
+
+        // Payment 11 is a few centavos off on the statement.
+        await type(tester, 'native-same-10', '1984.70');
+        expect(hintOf(tester, 'native-same-11'), '1984.61');
+        expect(
+          find.text('10 payments of ₱1,984.67 and 2 with their own amounts.'),
+          findsOneWidget,
+        );
+        expect(find.text('Adds up to ₱23,816.01 ✓'), findsOneWidget);
+
+        // A typo in the last one shows before saving, and stops Review.
+        await type(tester, 'native-same-11', '1984.73');
+        expect(find.text('₱0.12 more than you owe'), findsOneWidget);
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsNothing);
+        expect(
+          find.textContaining('₱0.12 more than you owe. Check the payments'),
+          findsOneWidget,
+        );
+        await type(tester, 'native-same-11', '1984.49');
+        expect(find.text('₱0.12 less than you owe'), findsOneWidget);
+        await type(tester, 'native-same-11', '1984.61');
+        expect(find.text('Adds up to ₱23,816.01 ✓'), findsOneWidget);
+
+        // Review lists every payment with its date.
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+        expect(
+          find.textContaining('12 payments adding up to ₱23,816.01'),
+          findsOneWidget,
+        );
+        for (var i = 0; i < 12; i++) {
+          expect(key('review-payment-$i'), findsOneWidget, reason: '$i');
+        }
+        expect(
+          find.descendant(
+            of: key('review-payment-0'),
+            matching: find.text('15 Dec 2026'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: key('review-payment-10'),
+            matching: find.text('₱1,984.70'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: key('review-payment-11'),
+            matching: find.text('15 Nov 2027'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Show all'), findsNothing);
+
+        await localTap(tester, submit());
+        final saved = scheduleOf(c, debt);
+        final rows = financeSchedule(saved.values['schedule']!);
+        expect(rows.map((r) => phpDecimal(r.amount)), [
+          ...List.filled(10, '1984.67'),
+          '1984.70',
+          '1984.61',
+        ]);
+        expect(saved.values['splitMode'], 'equal');
+        expect(saved.values['installmentAmount'], '1984.67');
+        // Typed from the statement: confirmed, so Check amounts won't ask.
+        expect(saved.values['amountsConfirmed'], civilToday());
+        expect(saved.values.containsKey('paymentChanges'), isFalse);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('too many payments of that amount is caught', (tester) async {
+      tester.view.physicalSize = const Size(900, 6000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (f, c, _) = await setSchedule(tester, '23816.01', 13);
+      try {
+        await type(tester, 'native-installmentAmount', '1984.67');
+        expect(
+          find.textContaining('more than you owe by a full payment or more'),
+          findsOneWidget,
+        );
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsNothing);
+        expect(
+          tester.widget<AmountField>(key('native-installmentAmount')).errorText,
+          contains('Check the number of payments or the amount.'),
+        );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('Fill the rest spreads what is left over the empty ones', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (f, c, debt) = await setSchedule(
+        tester,
+        '1000.01',
+        3,
+        split: 'Different amount each time',
+      );
+      try {
+        expect(key('native-fill-rest'), findsNothing);
+        await type(tester, 'native-payment-0', '100.00');
+        expect(
+          find.text('1 of 3 entered · ₱900.01 still to assign'),
+          findsOneWidget,
+        );
+        // Rounded up, the last one smaller.
+        expect(find.text('Fill the rest with ₱450.01'), findsOneWidget);
+        expect(
+          find.text('The last one gets ₱450.00, so the total is exact.'),
+          findsOneWidget,
+        );
+        await localTap(tester, key('native-fill-rest'));
+        expect(
+          c.snapshot.current.where(
+            (r) => r.values['debt'] == debt && financeType(r) == 'debtSchedule',
+          ),
+          isEmpty,
+        );
+        expect(find.text('Adds up to ₱1,000.01 ✓'), findsOneWidget);
+        expect(key('native-fill-rest'), findsNothing);
+        await localTap(tester, submit());
+        await localTap(tester, submit());
+        final rows = financeSchedule(scheduleOf(c, debt).values['schedule']!);
+        expect(rows.map((r) => phpDecimal(r.amount)), [
+          '100.00',
+          '450.01',
+          '450.00',
+        ]);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('a long schedule folds, in the form and on review', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(900, 8000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final (f, c, _) = await setSchedule(tester, '95000.00', 60);
+      try {
+        await type(tester, 'native-installmentAmount', '1583.34');
+        expect(key('native-same-11'), findsOneWidget);
+        expect(key('native-same-12'), findsNothing);
+        expect(find.text('Show all 60 payments'), findsOneWidget);
+        await localTap(tester, key('native-same-more'));
+        expect(key('native-same-59'), findsOneWidget);
+        expect(hintOf(tester, 'native-same-59'), '1582.94');
+        await type(tester, 'native-same-57', '1600.00');
+
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+        // The first 3, the changed one and the last; the rest folded.
+        for (final i in [0, 1, 2, 57, 59]) {
+          expect(key('review-payment-$i'), findsOneWidget, reason: '$i');
+        }
+        expect(key('review-payment-30'), findsNothing);
+        expect(
+          find.descendant(
+            of: key('review-payment-57'),
+            matching: find.textContaining('Changed'),
+          ),
+          findsOneWidget,
+        );
+        await localTap(tester, key('review-fold-Show all 60 payments'));
+        for (var i = 0; i < 60; i++) {
+          expect(key('review-payment-$i'), findsOneWidget, reason: '$i');
+        }
       } finally {
         await close(tester, f, c);
       }

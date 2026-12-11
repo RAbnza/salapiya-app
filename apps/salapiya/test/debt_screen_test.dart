@@ -230,11 +230,8 @@ void main() {
     await localTap(tester, find.text(label).last);
   }
 
+  // A radio list since 0.9 (§4): the option itself is the target.
   Future<void> chooseSplit(WidgetTester tester, String label) async {
-    await localTap(
-      tester,
-      find.byKey(const ValueKey('native-select-splitMode')),
-    );
     await localTap(tester, find.text(label).last);
   }
 
@@ -313,7 +310,15 @@ void main() {
         findsNothing,
       );
       await choose(tester, 'Monthly');
-      expect(find.text('Same amount each time'), findsNothing);
+      // The same amount each time first, then Divide evenly and Different
+      // amount each time (0.9, §4).
+      for (final option in [
+        'The same amount each time',
+        'Divide evenly',
+        'Different amount each time',
+      ]) {
+        expect(find.text(option), findsOneWidget, reason: option);
+      }
       expect(splitEnabled(tester), isFalse, reason: 'needs a payment count');
       expect(
         find.text('Enter how many payments are left first.'),
@@ -336,9 +341,11 @@ void main() {
       );
       await enter(tester, 'installmentCount', '3');
       expect(splitEnabled(tester), isTrue);
+      await chooseSplit(tester, 'Divide evenly');
+      // Rounded up, the last one smaller, as lenders do (0.9, §4).
       expect(
         find.text(
-          'Your debt of ₱1,000.00 will be paid in 3 payments of ₱333.33, with the last payment ₱333.34 so the total is exact.',
+          'Your debt of ₱1,000.00 will be paid in 3 payments of ₱333.34, with the last payment ₱333.32 so the total is exact.',
         ),
         findsOneWidget,
       );
@@ -357,9 +364,7 @@ void main() {
       await enter(tester, 'intervalDays', '10');
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
       expect(
-        find.textContaining(
-          '3 payments totaling ₱1,000.00 (₱333.33 to ₱333.34 each)',
-        ),
+        find.textContaining('2 payments of ₱333.34 and a last one of ₱333.32'),
         findsOneWidget,
       );
       await localTap(tester, find.byKey(const ValueKey('native-submit')));
@@ -372,14 +377,14 @@ void main() {
       );
       expect(
         saved.values['schedule'],
-        'Installment 1,2026-11-30,333.33\n'
-        'Installment 2,2026-12-10,333.33\n'
-        'Installment 3,2026-12-20,333.34',
+        'Installment 1,2026-11-30,333.34\n'
+        'Installment 2,2026-12-10,333.34\n'
+        'Installment 3,2026-12-20,333.32',
       );
       expect(saved.values['frequency'], 'custom');
       expect(saved.values['intervalDays'], '10');
       expect(saved.values['splitMode'], 'divide');
-      expect(saved.values['installmentAmount'], '333.33');
+      expect(saved.values['installmentAmount'], '333.34');
       expect(saved.values['verified'], 'true');
       expect(saved.values.containsKey('installmentCount'), isFalse);
       expect(tester.takeException(), isNull);
@@ -437,6 +442,7 @@ void main() {
       await choose(tester, 'Weekly');
       await enter(tester, 'firstDue', '2026-11-30');
       await enter(tester, 'installmentCount', '3');
+      await chooseSplit(tester, 'Divide evenly');
       expect(
         find.text(
           'Your debt of ₱600.00 will be paid in 3 equal payments of ₱200.00.',
@@ -469,6 +475,7 @@ void main() {
         await choose(tester, 'Monthly');
         await enter(tester, 'firstDue', '2026-01-31');
         await enter(tester, 'installmentCount', '3');
+        await chooseSplit(tester, 'Divide evenly');
         // The split depends on the debt amount, but with none yet it says
         // nothing: errors wait for Review (0.9, §7).
         expect(find.text('Enter the debt amount above first.'), findsNothing);
@@ -635,11 +642,8 @@ void main() {
       );
 
       await enter(tester, 'payment-2', '500.00');
-      expect(
-        find.textContaining('3 of 3 amounts entered · total ₱2,900.00'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('₱100.00 still to assign'), findsOneWidget);
+      // Every box filled and short of the debt (0.9, §4).
+      expect(find.text('₱100.00 less than you owe'), findsOneWidget);
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
       expectProblem('add up to ₱2,900.00, but the debt is ₱3,000.00');
       expect(
@@ -649,12 +653,10 @@ void main() {
       );
 
       await enter(tester, 'payment-1', '500.00');
-      expect(find.textContaining('adds up to the debt'), findsOneWidget);
+      expect(find.text('Adds up to ₱3,000.00 ✓'), findsOneWidget);
       await localTap(tester, find.widgetWithText(FilledButton, 'Review'));
       expect(
-        find.textContaining(
-          '3 payments totaling ₱3,000.00 (₱500.00 to ₱2,000.00 each)',
-        ),
+        find.textContaining('3 payments adding up to ₱3,000.00'),
         findsOneWidget,
       );
       await localTap(tester, find.byKey(const ValueKey('native-submit')));

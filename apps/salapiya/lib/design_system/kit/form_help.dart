@@ -115,7 +115,7 @@ const _byLabel = {
   'How often do you pay?': 'As your lender set it.',
   'When is your next payment due?': 'The date on your lender’s bill or app.',
   'One payment or several?': 'Paid back at once, or on a schedule.',
-  'How are the payments split?': 'The same each time, or different amounts.',
+  'How are the payments split?': 'As your lender bills them.',
   'How often': 'How often it comes.',
   'How you used it': 'Cash into an account, or a purchase it paid for.',
   'Fee taken out up front': 'The fee kept from what you received.',
