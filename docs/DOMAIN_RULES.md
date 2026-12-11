@@ -84,12 +84,35 @@ early-repayment or settlement logic; nothing posts money)
 - Frequency, next due date and number of payments are required; the "how are
   payments split" choice is disabled until a valid payment count (1 to 120) is
   entered.
-- "Divide the debt evenly" takes the total from the debt itself: what is still
-  owed on an existing debt, or the amount entered in the same form (borrowing
-  includes a financed fee). Leftover centavos go on the last payment.
-- "Different amount each time" needs one amount per payment, and the payments
-  must add up to the debt exactly. A fixed "same amount each time" option was
-  removed; older schedules using it still load.
+- Every split adds up to the debt exactly. The debt is what is still owed on
+  an existing debt, or the amount entered in the same form (borrowing
+  includes a financed fee).
+- **The same amount each time** (since 0.9, the first choice and the default):
+  I type the lender's amount; every payment is that amount and the last one
+  is what's left (`debtSameAmounts`). If what's left would be nothing or
+  less, the amount times the count is more than I owe by a full payment or
+  more, and Review says the count or the amount is wrong. A last payment
+  bigger than the others is allowed: it's shown, not blocked.
+- **Changed payments** (since 0.9): any payment can have its own amount, as
+  the statement shows it. The ones I don't change keep the regular amount;
+  the last one fills in what's left unless I typed it too. Once the last one
+  is typed, the total can be off: the form says "Adds up to ₱23,816.01 ✓",
+  "₱0.12 more than you owe" or "₱0.12 less than you owe"
+  (`debtTotalDifference`), and Review refuses anything but an exact total.
+- **Divide evenly** (since 0.9): each payment rounded up to the centavo, the
+  last one smaller, the way lenders do (`debtSplitAmounts`): ₱29,166.65 over 7
+  is ₱4,166.67 × 6 and ₱4,166.63. Before 0.9 it rounded down and put the
+  leftover on the last payment.
+- **Different amount each time** needs one amount per payment. "Fill the
+  rest" spreads what's still to assign over the empty payments by the same
+  rounding as Divide evenly.
+- **Saved schedules keep their amounts.** A schedule stores its rows, and
+  nothing recomputes them from `splitMode`, so a schedule saved before 0.9
+  keeps its rounded-down amounts. The rounding applies only to new ones.
+- The record keeps how they were split (`splitMode`: `equal`, `divide` or
+  `varied`) and, for `equal` and `divide`, the regular amount
+  (`installmentAmount`). The server's cadence check already accepted all
+  three; 0.9 needed no migration.
 - The Update amounts page requires the unpaid payments to add up to what is
   still owed, when I change one. Saving without a change is no longer an
   error (since 0.9): it confirms the amounts as they are.
@@ -97,11 +120,15 @@ early-repayment or settlement logic; nothing posts money)
 **Confirmed payment amounts (since 0.9)**
 - A schedule with a different amount for each payment asks me once to check
   its amounts (Check amounts in Needs your input, and the Payoff card's
-  notice). It stops asking once the schedule carries `amountsConfirmed`, a
-  date stored in the schedule's own values, so it syncs with the schedule.
+  notice). So does the same amount each time with a changed payment besides
+  the last; Divide evenly's smaller last payment doesn't count. It stops
+  asking once the schedule carries `amountsConfirmed`, a date stored in the
+  schedule's own values, so it syncs with the schedule.
 - The date is written when I type the amounts: Set schedule, Add a debt and
-  Log a new loan with Different amount each time, Edit schedule when its
-  amounts change, and Update amounts when I save a change. Pressing **These
+  Log a new loan with Different amount each time or the same amount each
+  time (the lender's amount is typed from the statement, so a new schedule
+  never asks), Edit schedule when its amounts change, and Update amounts
+  when I save a change. Pressing **These
   are right** on Update amounts writes it with the amounts unchanged, as a
   schedule correction with the reason "Confirmed payment amounts" (History
   reads "Payment amounts confirmed").

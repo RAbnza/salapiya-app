@@ -101,10 +101,15 @@ class ReviewFold extends StatefulWidget {
     required this.title,
     required this.children,
     this.open = false,
+    this.onChanged,
   });
   final String title;
   final List<Widget> children;
   final bool open;
+
+  /// Told when it opens or closes, for a caller that shows something else
+  /// while it's open.
+  final ValueChanged<bool>? onChanged;
   @override
   State<ReviewFold> createState() => _ReviewFoldState();
 }
@@ -114,7 +119,11 @@ class _ReviewFoldState extends State<ReviewFold> {
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
-    void toggle() => setState(() => open = !open);
+    void toggle() {
+      setState(() => open = !open);
+      widget.onChanged?.call(open);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

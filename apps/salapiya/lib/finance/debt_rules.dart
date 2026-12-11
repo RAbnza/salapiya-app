@@ -752,18 +752,56 @@ String debtOccurrence(
   return civilDate(day.toIso8601String().substring(0, 10));
 }
 
-/// Splits [total] evenly; any leftover centavos go on the final payment.
+/// Splits [total] the way lenders do (0.9, §4): each payment rounded up to
+/// the centavo, the last one smaller so the total is exact. ₱29,166.65 over 7
+/// is ₱4,166.67 × 6 and ₱4,166.63. Schedules saved before keep their rows.
 List<BigInt> debtSplitAmounts(BigInt total, int count) {
   if (count < 1 || count > 120) reject('Use 1 to 120 payments.');
-  final each = total ~/ BigInt.from(count);
-  if (each <= BigInt.zero || total > maxComponent) {
+  final n = BigInt.from(count);
+  final each = (total + n - BigInt.one) ~/ n;
+  final last = total - each * (n - BigInt.one);
+  if (total <= BigInt.zero || last <= BigInt.zero || total > maxComponent) {
     reject('That amount is too small to split into that many payments.');
   }
-  return [
-    for (var i = 0; i < count; i++)
-      i == count - 1 ? total - each * BigInt.from(count - 1) : each,
-  ];
+  return [for (var i = 0; i < count; i++) i == count - 1 ? last : each];
 }
+
+/// The same amount each time (0.9, §4): every payment is [each] unless
+/// [changed] gives its own amount (by index), and the last one is what's
+/// left unless it was changed too. When what's left is nothing or less, the
+/// amount times the count is more than the debt by a full payment or more:
+/// the count or the amount is wrong. A changed last payment can leave the
+/// total off; [debtTotalDifference] says by how much.
+List<BigInt> debtSameAmounts(
+  BigInt target,
+  int count,
+  BigInt each, {
+  Map<int, BigInt> changed = const {},
+}) {
+  if (count < 1 || count > 120) reject('Use 1 to 120 payments.');
+  if (each <= BigInt.zero || each > maxComponent) {
+    reject('Enter an amount above zero for each payment.');
+  }
+  final amounts = [for (var i = 0; i < count; i++) changed[i] ?? each];
+  if (!changed.containsKey(count - 1)) {
+    final last = target - sumMinor(amounts.take(count - 1));
+    if (last <= BigInt.zero) {
+      reject(
+        changed.isEmpty
+            ? 'That many payments of that amount come to more than you owe by a full payment or more. Check the number of payments or the amount.'
+            : 'These payments come to more than you owe before the last one. Check the number of payments or the amounts.',
+        field: 'installmentAmount',
+      );
+    }
+    amounts[count - 1] = last;
+  }
+  return amounts;
+}
+
+/// How far [amounts] are from [target]: zero when they add up, more than
+/// zero when they're too much, less when they're short.
+BigInt debtTotalDifference(Iterable<BigInt> amounts, BigInt target) =>
+    sumMinor(amounts) - target;
 
 /// Explicit rows for review before saving, one amount per payment; never saved
 /// implicitly. Labels and dates come from the cadence.
@@ -886,8 +924,24 @@ class DebtDueSummary {
       open.where((o) => o.$1.date.compareTo(today) < 0);
   BigInt get overdueAmount => sumMinor(overdue.map((o) => o.$2));
 
-  /// Each payment has its own amount, so the next one should be confirmed.
-  bool get amountsVary => schedule?.values['splitMode'] == 'varied';
+  /// Each payment has its own amount, so the next one should be confirmed:
+  /// Different amount each time, or the same amount each time with some
+  /// payments besides the last changed (0.9, §4). Divide evenly's smaller
+  /// last payment isn't a change.
+  bool get amountsVary {
+    final v = schedule?.values;
+    if (v == null) return false;
+    if (v['splitMode'] == 'varied') return true;
+    if (v['splitMode'] != 'equal') return false;
+    final BigInt each;
+    try {
+      each = parsePhp(v['installmentAmount'] ?? '');
+    } on FormatException {
+      return false;
+    }
+    final rows = financeSchedule(v['schedule']!);
+    return rows.take(rows.length - 1).any((r) => r.amount != each);
+  }
 
   /// Amounts that vary and that I haven't said are right since they last
   /// changed (0.9, §5). Typing them, or These are right on Update payment

@@ -708,6 +708,7 @@ class AmountField extends StatefulWidget {
     this.required = false,
     this.signed = false,
     this.zeroHint = false,
+    this.hintAmount,
     this.onChanged,
   });
   final String label;
@@ -720,6 +721,11 @@ class AmountField extends StatefulWidget {
 
   /// Empty means zero: "0.00" shows as the hint, not as a value.
   final bool zeroHint;
+
+  /// Empty means this amount (a plain amount, "1984.67"): it shows as the
+  /// hint, formatted. The same amount each time lists every payment this way,
+  /// so only a changed one holds a value (0.9, §4).
+  final String? hintAmount;
   final ValueChanged<String>? onChanged;
 
   static const roundedNote = 'Rounded to centavos from the calculator.';
@@ -836,7 +842,11 @@ class _AmountFieldState extends State<AmountField> {
     input: widget.signed ? FieldInput.signedAmount : FieldInput.amount,
     controller: shown,
     focusNode: focus,
-    hintText: widget.zeroHint ? '0.00' : null,
+    hintText: widget.hintAmount != null
+        ? AmountField.formatted(widget.hintAmount!)
+        : widget.zeroHint
+        ? '0.00'
+        : null,
     required: widget.required,
     info: widget.info,
     errorText: widget.errorText,
