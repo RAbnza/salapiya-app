@@ -29,7 +29,7 @@ The pre-redesign design system, including its research and history, is archived 
 7. **Exact and honest.** Money is shown exactly: full centavos, no `1.2K`-style abbreviation in balances, reviews or totals. Use tabular figures and right-align amounts in columns. Unknown is "Not available yet", never `₱0.00`. Sync state ("saved on this device", "synced") is kept separate from business state (e.g. "waiting for the recipient to confirm"). No fake success and no timer-based "Saved".
 8. **Native on each platform, one system.** Windows and Android share components and tokens. Layout and input adapt to the platform ([§2](#2-platform-adaptation-android-vs-windows)).
 9. **Accessible by default.** Touch targets are at least 48×48 where touch is possible. Layouts work at 200% text scale without truncating money. Everything works by keyboard with a visible focus ring. Focus is trapped in modals and returns to the trigger. Screen-reader labels are complete. Windows high contrast and reduced motion are respected. Contrast is at least 4.5:1 for text and 3:1 for essential non-text indicators.
-10. **Restrained motion.** Hover and press feedback take 100–120 ms. Menus and disclosures take 120–160 ms. Panels take at most 220 ms with ease-out and no bounce. No decorative or looping animation, no animated money values, no shimmer. With reduced motion on, all of these are instant.
+10. **Purposeful motion** (since 0.9; it replaced Restrained motion). Motion shows cause and effect: a press answers within a frame, things come from somewhere and go somewhere, and a total I just changed changes in front of me. Every animation is a pattern from the [Motion](#motion-motion) catalog and takes its duration and curve from `Motion`. Only small things overshoot (a press, a chip, the tick); pages, sheets and cards never bounce. Animation never delays data or input, and amounts stay exact: a total rolls only after my own change, and screen readers get the final figure. No shimmer, skeletons, or looping or idle animation. With reduced motion on, every pattern is instant. Sound and haptics are separate switches ([Sound and haptics](#sound-and-haptics-cue)).
 11. **Third-party brands follow their owner's rules.** Sign-in and other provider buttons (e.g. Google) follow the provider's official branding, not the Salapiya theme.
 12. **Brand stays.** The Salapiya logo and name do not change. Purple stays the accent. Use existing logo assets only; never recolor or redraw them.
 
@@ -849,7 +849,7 @@ Five-second question: where do my applications stand, and what's my next step?
   - **Members' pictures.** What a member shares shows on Manage Group's Everyone in this group and on History's rows; everyone else shows their initial. A copy that isn't a 96 × 96 PNG or a built-in id this build knows shows the initial.
   - **Group picture** (27 November, my review; rule as in DATABASE's `groupLook`). A group has a picture too, with the same chooser titled Group picture: the group's initial, a built-in picture or a photo. Everyone in the group sees it; the main admin and admins change it, from a phone header's picture (its pencil) and from Manage Group › This group, which leads with the picture (48), the group's name and **Change picture ›**. A photo goes to the group's private files (R14), so adding one needs a connection; the chooser says so. It shows on the group header (64 on a phone, 32 on Windows), the switcher and the chooser's cards. A photo that hasn't downloaded yet shows the initial.
   - **Demo.** The chooser works in memory, the group picture too; there's no sharing switch.
-- **General** (Settings). **Appearance** (8: theme, text size, reduce motion) beside a stack of **Hide amounts** (its switch in `toggle`) over **Defaults** (4: Default group, Life preferences), then **What to show** (12). On a phone: Appearance, Hide amounts, Defaults, What to show. Notifications has no row here, because it's the next tab.
+- **General** (Settings). **Appearance** (8: theme, text size, reduce motion, and since 0.9 Sounds and, on a phone, Vibration, each with a note; [Sound and haptics](#sound-and-haptics-cue)) beside a stack of **Hide amounts** (its switch in `toggle`) over **Defaults** (4: Default group, Life preferences), then **What to show** (12). On a phone: Appearance, Hide amounts, Defaults, What to show. Notifications has no row here, because it's the next tab.
 - **What to show** (`lib/profile/what_to_show.dart`, since 0.8; tested in `test/what_to_show_test.dart`). One rule: **a tab shows when it's on or has something in it.** Nothing with records is ever hidden.
   - **Sections** (since 16.6, R19, built and approved 29 November). First, across the card: Money, Debts and Life as switches (on unless turned off; "In use" and locked when they hold a record), beside Groups and History, "Always on". Off is `hide:money`, `hide:debts` or `hide:life` in `show`; a profile that never chose keeps every section. Picked over putting the sections under Money and over one Just groups switch.
   - **The card.** Money beside Life, one column under 528 × the text scale. A switch per tab (`SwitchRow`, with a quiet note under the label when it's locked), then "Also keep track of": Debts and loans, Bills shared with others. Caption: "A tab shows when it's on or has something in it. Turning one off keeps everything."
@@ -1166,9 +1166,80 @@ Modals add `modalScrim`.
 
 ### Motion (`Motion`)
 
-- **Durations:** `quick` 100 ms (hover, press), `short` 160 ms (menus, disclosures, tooltips), `medium` 200 ms (panels, sheets, dialogs, page transitions).
-- **Curves:** `enter` is `Curves.easeOutCubic` and `exit` is `Curves.easeInCubic`. Never bounce.
-- **Reduced motion:** always wrap durations in `Motion.of(context, d)`. It returns zero when reduced motion is on, from either the system setting or the profile preference.
+`lib/design_system/motion.dart` (since 0.9; it was in `theme.dart`, which exports it, so `import '../theme.dart'` still brings it). Approved with the 0.9 plan's §10 on 11 December 2026.
+
+| Token | Value | Used for |
+| --- | --- | --- |
+| `quick` | 100 ms | press, hover, focus ring, toggles |
+| `short` | 160 ms | menus, tooltips, chips, the segmented pill, small disclosures, an error message fading in |
+| `medium` | 240 ms | sheets, dialogs, panels, card expand, list insert and remove, a press springing back (200 before 0.9) |
+| `long` | 360 ms | page transitions, rolling amounts, progress bars |
+| `tick` | 450 ms | the success tick, its ring and tick overlapping |
+| `shake` | 300 ms | the error shake |
+| `moment` | 1200 ms | a celebration, rare: Debt paid off |
+| `note` | 3 s | how long a field note stays up; not an animation |
+| `exitOf(d)` | 75% of `d` | something leaving: exits are quicker than entrances |
+| Curves | `enter` easeOutCubic, `exit` easeInCubic, `move` easeInOutCubic, `spring` `Cubic(.34, 1.56, .64, 1)` | enter = appearing, exit = leaving, move = from one place to another on screen, spring = a press or drag released and the tick's pop (a slight overshoot that settles) |
+| Scale | `pressIcon` .94, `pressButton` .96, `pressSurface` .98, `lift` 1.03 | a press by size; a dragged item, when something reorders |
+| Distance | `distance` 24, `shakeDistance` 6 | how far things slide in; how far a field shakes each way |
+| Stagger | `stagger` 30 ms for at most `staggerMax` 6 items; `digitStagger` 20 ms | a list showing for the first time; a rolling amount's digits |
+
+- **Reduced motion:** wrap durations in `Motion.of(context, d)`, or ask `Motion.reduced(context)`. Both read the system setting and Appearance › Reduce motion (app.dart folds the second into the first). Every pattern is then instant: nothing sinks, shakes or rolls, and the tick is drawn still.
+- **Only position, scale and opacity** where possible. No blur, and nothing that redraws a whole screen every frame.
+- **The sweep checks it** (`consistency_sweep_test`, since 0.9): a literal `Duration(…)`, `Curves.…` or `Cubic(…)` given to an animation's `duration`, `curve` or their kin, or inside an `AnimationStyle`, in real-use code outside motion.dart, fails it, as a literal color does. `Duration.zero` (no animation) is allowed.
+- **Slow motion:** the component gallery's Speed switch runs everything at a fifth of its speed (`timeDilation`), to check a new animation against these.
+
+**Patterns.** The catalog every screen picks from. A new pattern needs a decision-log row, the same as a new color.
+
+| Pattern | Motion | Sound | Haptic (Android) | Built |
+| --- | --- | --- | --- | --- |
+| Press | sinks by size (94 / 96 / 98%, half as deep on Windows) over `quick` on `enter`; springs back over `medium` on `spring` | none | none | 0.9 (`PressScale`) |
+| Toggle, segmented, swipe-tab change | `short`, the pill slides | none | selection tick | The slide since 0.8; the haptic comes with the rest of the motion |
+| Disclosure, card expand | size and fade, `medium` on `enter`; collapsing is quicker | none | none | Later |
+| Page forward and back | shared axis: the new page slides 24 and fades in over `long`; back reverses | none | none | Later (pages fade in over `short` and out over `exitOf(short)` meanwhile) |
+| Tab change (bottom bar, rail) | fade through, `short` | none | none | Later |
+| Sheet, dialog | rises from the bottom (phone) or scales from 96% (Windows), `medium`; the scrim fades | none | none | Later |
+| List insert and remove | grows and fades in, or shrinks and fades out, `medium` | none | none | Later |
+| Amount change | rolling digits (below) | none | none | 0.9 (`RollingAmount`), on the totals where I log |
+| Progress change | the bar slides to its new value, `long` on `move` | none | none | Later |
+| Saved | the success tick in `FormStatus` | success | success | 0.9 (`SuccessTick`) |
+| Refused or error | the field shakes 3 times, 6 each way, over `shake`; the message fades in over `short` | error | error | 0.9 (`ErrorShake`) |
+| Reversed or deleted | the row shrinks out, `medium` | soft down | light | Later |
+| Debt paid off | once per debt: the tick large, a burst of brand-purple dots, "Paid off", `moment`; a tap skips it | paid off | heavy, then success | Later |
+| Hide amounts | amounts cross-fade to dots, `short` | none | none | Later |
+| Charts | bars and lines grow in once when the chart first shows (`long`), then move on `move` when the data changes | none | none | Later; charts still don't animate |
+
+- **Press** (`PressScale` in `kit/motion_patterns.dart`): it listens to raw pointers, so it never delays or takes a tap. A quick tap still dips before springing back. A finger that moves past the touch slop (a scroll) lets go at once, so a list doesn't shrink under it. `Pressable` reads its depth from its size when pressed: 56 or less each way is an icon (94%), up to 60 tall and 320 wide a button (96%), anything bigger a row or card (98%). `AppButton` says it's a button and `AppIconButton` an icon, so a full-width phone button still sinks 96%. Windows sinks half as far, because hover leads there. A slot in a bigger control doesn't sink (`Pressable(press: false)`): an option picker's radio row, a table row, `AppTabs`, `MiniSegmented`'s choices, a calendar day, the Go to field and the Windows sidebar's rows. Raw Material buttons outside the kit don't sink.
+- **Saved** (`SuccessTick`): the ring draws from the top, the tick starts before the ring finishes, and a small spring pop ends it, `tick` in all. The success cue plays as the tick lands (80% of the way), not on the tap.
+- **Refused** (`ErrorShake`): `FormInputs.showProblem` brings the field into view (`medium` on `move`), then it shakes and the error cue plays. Each refusal shakes it again. The form helpers' fields shake, and so do the debt forms' own (the payment boxes, the total line, months, the first payment); Life's and Groups' own fields don't yet, but their errors still sound.
+- **Rolling amounts** (`RollingAmount`, `MoneyAmount(roll: true)`, `StatStrip(roll: true)`):
+  - Only after my own change: `LocalStore.commit` marks one (`MyChange`, app.dart connects them), and a total whose figure changes within 2 seconds of the mark rolls. A first build, a screen opening, a sync (which applies rows another way) and Hide amounts never roll.
+  - Each changed digit slides straight from its old value to its new one, up when the total went up and down when it went down, never counting through the values between. Digits are aligned from the right; a new leading digit, comma or sign fades in. They start 20 ms apart from the right, and all finish within `long`.
+  - Layout always uses the final figure, so nothing around it moves, and screen readers only ever get the final figure. At rest it's the same plain `Text` as before. Figures are tabular, so the width never jumps.
+  - A total under a form waits and rolls when the form closes. A total on a tab that isn't showing just swaps.
+  - It rolls on the Overview's tiles and account cards, Money's tiles and account rows, the Debts tiles, What you owe over time's figures (`OwedCard`) and a debt's What you owe (`DebtPayoffCard`). Everything else swaps until the rest of the motion is built.
+  - A screenshot taken mid-roll can show a mix of old and new digits; I accept that for 360 ms.
+
+### Sound and haptics (`Cue`)
+
+Since 0.9. `lib/design_system/cue.dart` is the one API for feedback: screens never play a sound or call `HapticFeedback` themselves. They call `Cue.saved(context)`, `Cue.error`, `Cue.softDown`, `Cue.paidOff` or `Cue.chime`, which play the matching sound and haptic and respect the settings. A change to the sound set touches that file only.
+
+| Cue | Sound (`assets/sounds/`) | Haptic (Android) | Used by |
+| --- | --- | --- | --- |
+| `saved` | `success.wav`: two quick notes going up, 220 ms | success (`successNotification`) | the success tick landing |
+| `error` | `error.wav`: two low muted notes stepping down, 240 ms | error (`errorNotification`) | a refused save's shake |
+| `softDown` | `soft_down.wav`: one low note dipping, 180 ms | light | a row reversed or deleted (later) |
+| `paidOff` | `paid_off.wav`: four notes rising with a shimmer that fades, 1.2 s | heavy, then success | Debt paid off (later) |
+| `chime` | `chime.wav`: a two-note bell, 300 ms | none | an in-app notification (Notifications) |
+
+- **One family:** soft glass tones in E major, quiet (about −14 dBFS), mono 16-bit WAV, about 190 KB for all five. I made them with `tool/make_sounds.dart`, which has no randomness; `assets/sounds/SOURCES.md` says how each was made. pubspec lists each file, so the note isn't bundled.
+- **No sound on presses, typing or navigation.** A money app that clicks on every tap gets muted.
+- **On the key frame:** a pattern calls its cue when its motion lands (the tick, the shake), not on the tap.
+- **Settings:** Settings › General › Appearance › **Sounds** and, on a phone, **Vibration**, both on by default and saved with the profile on this device ([Profile and settings](#profile-and-settings)). Reduce motion doesn't change them.
+- **Quiet when the phone is:** on Android a cue asks MainActivity first (`salapiya/sound`: the ringer isn't on Normal, or Do Not Disturb is on) and plays nothing if so. Reading both needs no permission. Sounds play as system sounds (sonification) without taking audio focus, so music keeps playing. Windows follows its own volume.
+- **Haptics are Android only.** Flutter's success and error haptics need Android 11 (API 30); before that a light tap stands in.
+- **Never in the way:** a cue never breaks what it goes with. With no audio device, or no Media Foundation on Windows, it's silent. Under `flutter test` it plays nothing; tests swap in a recording `CueOutput`.
+- **Package:** `audioplayers` 6.8.1 (ARCHITECTURE §7.1). The sounds load when the app starts, so the first one isn't late.
 
 ### Windows caption buttons (`CaptionButtons`)
 
@@ -1248,6 +1319,7 @@ The kit lives in `apps/salapiya/lib/design_system/kit/`; screens import `kit/kit
 - **Focus ring:** 2 px `focus`, drawn 2 px outside the component and following its radius (`FocusRing`). It shows for keyboard focus only. Stock buttons draw it as a 2 px border from the theme.
 - **Targets:** at least 48×48 on Android. On Windows, 32 (`Space.pointerTarget`) for buttons, fields, segmented controls, icon buttons and the info control; rows are 36 ([§3 Windows density](#windows-density-compact-scale)).
 - **Activation:** Enter and Space activate anything focusable. Esc closes the top overlay.
+- **Press** (since 0.9): a `Pressable` sinks a little while pressed and springs back ([Motion](#motion-motion), Press). `press: false` for a slot in a bigger control.
 - **Screen readers:** a control read as one button (`Semantics(button: true, excludeSemantics: true)` over a `Pressable`) passes the same callback as `onTap` and sets `container: true`. Excluding the child drops the `Pressable`'s tap otherwise, so the button can be heard but not pressed. The consistency pass fixed this in `AppTabs`, `CardLink`, `MiniSegmented`, `ChipButton`, `MonthGrid`, `FormMoreDetails`, the calculator keys, the Google button, `AppTable` rows, the shell's rail buttons, profile card, Go to field and New, and the Overview, Debts, Planning, Shared, Life and Help rows that did the same.
 
 ### Buttons (`AppButton`, `AppIconButton`)
@@ -1262,6 +1334,7 @@ The kit lives in `apps/salapiya/lib/design_system/kit/`; screens import `kit/kit
 
 - **Metrics:** label 14 / 20 semibold (13 / 18 on Windows), height 32 on Windows and 48 on Android (§3), control radius. In a compact form an Android button looks 40 with a 48 hit area.
 - **Busy:** a spinner replaces the icon and the button disables. A button that can be busy has an icon, so its width doesn't change.
+- **Press** (since 0.9): `AppButton` sinks to 96% and `AppIconButton` to 94% while pressed (98% and 97% on Windows), then springs back. A disabled one doesn't move.
 - **Disabled with reason:** pass `disabledReason`. It shows as a tooltip on hover and is read by screen readers.
 - **Red outside a modal** (since 0.8, Meals, then the whole app on 24 November). Delete, Remove, Discard and Let go are in the error color wherever they show, not only as a modal's confirm:
   - a ⋯ menu's item is `DeleteMenuItem` (its icon defaults to a bin; `icon: null` in a menu whose other items have none);
@@ -1286,6 +1359,8 @@ The kit lives in `apps/salapiya/lib/design_system/kit/`; screens import `kit/kit
 - **Error:**
   - The message replaces the helper in the same place, with an error icon, as a live region.
   - The field border turns `error`.
+  - The message fades in over `short` (since 0.9), and a new message fades in again. Screen readers get it at once.
+  - After a refused save the field shakes and the error cue plays ([Motion](#motion-motion), Refused).
   - The form owns validation; the component only displays `errorText`.
 - **Error summary:** with two or more errors, `FormErrorSummary` sits at the top of the form and each entry moves focus to its field. No error pop-ups.
 - **Disabled:** `subtle` fill and `divider` border, and the `disabledReason` replaces the helper. **Read-only:** `subtle` fill and a `divider` border; the text stays selectable.
@@ -1489,6 +1564,7 @@ Checkboxes are the stock widget, themed. Switches are `AppSwitch`: 20 tall on Wi
   - **Owed to you:** `owedToYou`. Pair it with a caption such as "Owed to you".
   - **Screen readers:** the kind is appended, e.g. "Philippine pesos 800.00, owed to you".
 - **Unknown:** a null value shows "Not available yet" in `secondary`, never ₱0.00.
+- **Rolling** (since 0.9): `roll: true` makes a total roll to its new figure after my own change ([Motion](#motion-motion), Rolling amounts). The totals where I log set it; everything else swaps.
 
 ### Empty, loading and error states (`EmptyState`, `LoadingSkeleton`, `ErrorState`)
 
@@ -1621,6 +1697,7 @@ Leaving a form with changes asks first, in the kit's confirmation (`showAppDialo
 - **One step for plain logging** (since 0.8, F33, picked 26 November). Log expense and Log income with nothing to warn about skip this step: the review is one line above a button named for the action ([Money: Accounts and Activity](#money-accounts-and-activity), Logging faster). The same command is planned and saved, and anything the rules raise lands on its field. Every other form, and anything with a consequence (a card, a split, below zero, the latest records, Log again), keeps the Review step.
 - **One screen, with the button in it** (since 24 November). The Review step is `FinancialReview(summary: true)`: the record's name and amount, its date, what it refers to, the account and category it touches and the form's first three details, as compact rows (`ReviewRow(compact:)`, side by side down to 240 wide); then **What changes** (`ReviewFold`), folded, with the balance effects, the other details and the ids. Notes under it (the schedule to save, the 90 days added, "waits to sync") are small lines (`FormNote`), not cards. Saved, it's one green title card (`FormStatus`, key `form-saved`) with the record in a line ("Sample Debt · ₱20,000.00"), what else happened as small lines that lead with the outcome ("Schedule saved: 10 payments of ₱2,000.00 · …", `FormSyncStatus(line:)`), then **View details** (`FinancialReview(receipt: true)`) with everything else and the ids, then Done. A record's own id, and an id with no name, aren't shown as a row any more (a new debt read "Debt d532cf28-…").
 - **A new debt schedule's payments** (since 0.9, §4, picked 11 December 2026). Under "Payment schedule to save: …", every payment is a row with its date ("15 Dec 2026") and its amount at the end, tabular: all of them up to 12; a longer schedule shows the first 3, every payment that differs from the regular amount (marked "Changed") and the last, then **Show all N payments** (`ReviewFold`), which lists every one in date order. The note's summary reads as the statement does: "11 payments of ₱1,984.67 and a last one of ₱1,984.64", or "12 payments adding up to ₱23,816.01" when more than the last differ, then how often and "15 Dec 2026 to 15 Nov 2027". The saved note leads with the same summary. Hidden amounts show "Amount hidden".
+- **The saved card's tick** (since 0.9, picked 11 December 2026): with the success tone, the check in `FormStatus`'s 40 circle is a `SuccessTick`, 28 across, that draws itself and plays the success cue as it lands, once per card. The card's layout doesn't change, so Done still shows without scrolling. Other tones keep their icon.
 - **Not exported from `kit.dart`:** Profile has its own `ReviewRow` model, so screens import `kit/review.dart` by name.
 
 ### Typed confirmation (`showTypedConfirmation`)
@@ -1676,7 +1753,8 @@ A screen's main actions on a phone, where a row of small buttons would read as m
 ### Component gallery (debug only)
 
 - **Where:** `lib/design_system/kit/component_gallery.dart`. It runs only in debug builds started with `--dart-define=SALAPIYA_COMPONENTS=true`. `kDebugMode` is a constant `false` in release, so the gallery is compiled out and has no in-app entry.
-- **What it shows:** every component above, with light and dark side by side on wide windows. "Tabs and swiping" puts `AppTabs` over a `SwipeTabs` card with three tabs: Spending has a bar chart that keeps its drags, and Activity a period control that scrolls at 200% text. Choose Android in the toolbar to swipe, and Reduced motion to see it change without sliding. A toolbar switches the platform behavior (Windows or Android), the theme (Both, Light, Dark or High contrast), text size (100% or 200%) and reduced motion.
+- **What it shows:** every component above, with light and dark side by side on wide windows. "Tabs and swiping" puts `AppTabs` over a `SwipeTabs` card with three tabs: Spending has a bar chart that keeps its drags, and Activity a period control that scrolls at 200% text. Choose Android in the toolbar to swipe, and Reduced motion to see it change without sliding. A toolbar switches the platform behavior (Windows or Android), the theme (Both, Light, Dark or High contrast), text size (100% or 200%), reduced motion and, since 0.9, Speed (Normal or Slow ×5).
+- **Motion and sound** (since 0.9), the first section: the durations drawn as bars, the four curves with Play curves, Press on an icon button, a button and a card, the Saved card with Play, a refused field with Play, a rolling total with Pay and Add, and a button for each of the five sounds. With Speed on Slow ×5 every pattern plays at a fifth of its speed.
 
 ## 6. Form help pattern
 
@@ -2567,6 +2645,7 @@ This inventory covers what the Overview can show without new domain logic. **Rea
 | 2026-11-30 | How it's paid in Spend from the plan, and up front on a plan's items (my question at review: I couldn't find where to use an account I'd set up). Picked over Spend from the plan alone, and over leaving it under More details. | Approved 1 December 2026 |
 | 2026-11-30 | The demo build (my ask): the sample gains SPayLater and Lazada PayLater with purchases over months, and the demo's Money opens the real forms on a throwaway book replayed from the sample (`DemoBook`), so 16.7 can be tried without a profile. Picked over sample data alone, and over leaving the demo as it was. | Approved 1 December 2026 |
 | 2026-11-29 | Credit & Installments, from the code: the month's button says Log, not Pay, because §7 keeps Pay off buttons (the banner's mockups said "Pay December"; my call at review); "Card debt" reads Credit debt wherever cards and pay later are added together; Add a statement moved from the header to each card's page, so the header has room for Monthly report and Add a pay-later account; `WideRow.depth` for a third level. | Approved 1 December 2026 |
+| 2026-12-11 | Motion and sound for 0.9 (the 0.9 plan, §10): Restrained motion (principle 10) gives way to Purposeful motion: tokens from 100 ms to a 1.2 s moment, a pattern catalog every screen picks from (a new pattern needs a row here), press scaled by size (94 / 96 / 98%), small overshoot on small things only, rolling amounts after my own changes (all digits done within 360 ms), charts that grow in once, a Debt paid off moment with a burst of brand-purple dots, five sounds and Android haptics through one `Cue` API, Sounds and Vibration on by default (following silent mode), `audioplayers` for sound. Shimmer, skeletons and looping animation stay banned; reduced motion makes everything instant. Principle 10 and the Motion section are rewritten as it's built. | Approved |
 | 2026-12-11 | Amount fields (0.9 plan, §6, milestone 1): select all on focus, formatted after leaving with the plain value kept for the rules, and "0.00" as a hint where empty means zero, an exception to the placeholder rule. What you owe on it now loses its `*`. | Approved 11 December 2026 |
 | 2026-12-11 | Needs your input's actions are small secondary buttons at the row's end, compact on a phone (picked in the banner). | Approved 11 December 2026 |
 | 2026-12-11 | Update payment amounts has one primary button: These are right while nothing has changed, Save amounts once an amount changes (picked in the banner). The confirmation is stored on the schedule and syncs. | Approved 11 December 2026 |
@@ -2587,4 +2666,9 @@ This inventory covers what the Overview can show without new domain logic. **Rea
 | 2026-12-11 | The Payoff card's last date reads "Last payment", then "If every payment is made as scheduled" (picked in the banner). | Approved 11 December 2026 |
 | 2026-12-11 | An Add a debt record's What this did reads "What you owe +₱…" and "Owed before tracking ₱…", no minus sign; accounts and cards keep Opening balance (picked in the banner). | Approved 11 December 2026 |
 | 2026-12-11 | Every Add a debt record, those saved before 0.9 too, stops counting as Added; Log a new loan and lender charges still count, and cards' opening balances are unchanged (picked in the banner). | Approved 11 December 2026 |
+| 2026-12-11 | The five sounds are made for the app: soft glass tones in E major from `tool/make_sounds.dart`, quiet, with how each was made in `assets/sounds/SOURCES.md` (picked in the banner over a warm wood timbre, and over CC0 recordings). | Approved 11 December 2026 |
+| 2026-12-11 | Saved's success tick sits in `FormStatus`'s 40 circle on the left, where the check was, so the card doesn't change (picked in the banner over a big centred tick, and over a 48 circle). | Approved 11 December 2026 |
+| 2026-12-11 | Sounds and, on a phone, Vibration go after Reduce motion in Appearance, each with a note: "A short sound when something saves or needs a change. Quiet on silent and Do Not Disturb." (Windows: "… Follows the Windows volume.") and "A light buzz with those sounds." (picked in the banner over bare rows, and over a card of their own). | Approved 11 December 2026 |
+| 2026-12-11 | The totals where I log roll first: the Overview's tiles and account cards, Money's tiles and account rows, the Debts tiles, What you owe over time and a debt's What you owe. Credit, Planning, Groups, Life and row amounts wait for the rest of the motion (picked in the banner over every tile and card amount, and over Debts only). | Approved 11 December 2026 |
+| 2026-12-11 | Motion and sound, the system, from the code: the tokens move to `motion.dart` with `medium` at 240 (the shell's scroll to top and chip paging follow it; the error scroll and a page view's step take tokens too); `Pressable` reads its press depth from its size, the kit's buttons name theirs, and slots in bigger controls opt out; Android's silent and Do Not Disturb check is a small MainActivity channel; before Android 11 a light tap stands in for the success and error haptics; the sweep fails a literal duration or curve. | Built; waiting for my review |
 | 2026-12-11 | From the manual check of milestone 3: the first question hides Review until it's answered; Review's What changes says Owed before tracking and shows money answers as amounts; a phone row's lender line breaks only between its parts. | Approved 11 December 2026 |

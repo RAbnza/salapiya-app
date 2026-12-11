@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
+import 'motion.dart';
+
+export 'motion.dart';
+
 // Tokens for the redesign. docs/DESIGN_SYSTEM.md §3 names each one and its
 // use; widgets read them here and never write their own literals.
 
@@ -156,20 +160,6 @@ abstract final class Radii {
   static double cardOf(BuildContext context) => cardFor(Density.of(context));
   static double overlayOf(BuildContext context) =>
       overlayFor(Density.of(context));
-}
-
-abstract final class Motion {
-  static const quick = Duration(milliseconds: 100);
-  static const short = Duration(milliseconds: 160);
-  static const medium = Duration(milliseconds: 200);
-
-  /// How long a small field note stays up.
-  static const note = Duration(seconds: 3);
-  static const Curve enter = Curves.easeOutCubic, exit = Curves.easeInCubic;
-
-  /// [duration], or zero when reduced motion is on.
-  static Duration of(BuildContext context, Duration duration) =>
-      MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
 }
 
 /// Legacy raw colors. Screens still reference these directly; section chats
@@ -382,15 +372,27 @@ class CraftPreferences extends InheritedWidget {
   const CraftPreferences({
     super.key,
     required this.effects,
+    this.sounds = true,
+    this.vibration = true,
     required super.child,
   });
   final bool effects;
+
+  /// Settings › Appearance › Sounds and Vibration (0.9), read by `Cue`.
+  /// Both are on where nothing above says otherwise.
+  final bool sounds, vibration;
   static bool effectsOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CraftPreferences>()?.effects ??
       true;
+
+  /// Read once for a cue, so it doesn't rebuild anything.
+  static CraftPreferences? peek(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CraftPreferences>();
   @override
   bool updateShouldNotify(CraftPreferences oldWidget) =>
-      effects != oldWidget.effects;
+      effects != oldWidget.effects ||
+      sounds != oldWidget.sounds ||
+      vibration != oldWidget.vibration;
 }
 
 abstract final class SalapiyaTheme {

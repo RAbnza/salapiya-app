@@ -252,6 +252,7 @@ class AccountsTab extends StatelessWidget {
           known(total),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: trend
             ? ChangeLine.between(
@@ -298,6 +299,7 @@ class AccountsTab extends StatelessWidget {
           known(month.moneyIn),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: trend
             ? ChangeLine.between(
@@ -333,6 +335,7 @@ class AccountsTab extends StatelessWidget {
           known(month.moneyOut),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: trend
             ? ChangeLine.between(
@@ -370,6 +373,7 @@ class AccountsTab extends StatelessWidget {
           known(week.upcomingTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         caption: !complete
             ? null

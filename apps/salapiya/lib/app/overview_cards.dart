@@ -1622,6 +1622,7 @@ class OwedCard extends StatelessWidget {
                 const SizedBox(height: Space.md),
                 StatStrip(
                   key: const ValueKey('owed-stats'),
+                  roll: true,
                   stats: [
                     (label: 'Today', value: amount(now), detail: null),
                     (

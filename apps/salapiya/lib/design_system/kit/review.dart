@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
 import 'modals.dart';
+import 'motion_patterns.dart';
 
 /// A form's Review step and saved state, moved from `form_presentation.dart`,
 /// `editorial.dart` and `workspace.dart` (Chat 16), same look on tokens.
@@ -166,6 +168,9 @@ class _ReviewFoldState extends State<ReviewFold> {
 }
 
 /// Presentation only: callers supply the authoritative outcome and recovery.
+///
+/// Saved (0.9): with the success tone, the circle's tick draws itself
+/// ([SuccessTick]) and the success cue plays as it lands, once per card.
 class FormStatus extends StatelessWidget {
   const FormStatus({
     super.key,
@@ -211,6 +216,13 @@ class FormStatus extends StatelessWidget {
                         strokeWidth: Space.xxs,
                         color: ink,
                       ),
+                    )
+                  : tone == NoticeTone.success
+                  ? SuccessTick(
+                      key: const ValueKey('form-status-tick'),
+                      size: Space.xl + Space.xs,
+                      color: ink,
+                      onLanded: () => Cue.saved(context),
                     )
                   : Icon(
                       switch (tone) {

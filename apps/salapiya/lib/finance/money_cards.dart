@@ -134,7 +134,7 @@ class _AccountsCardState extends State<AccountsCard> {
                   if (!hidden && share != null) percentLabel(share),
                   if (!hidden) 'This month $change',
                 ]),
-                trailing: MoneyAmount(balance),
+                trailing: MoneyAmount(balance, roll: true),
                 onTap: () => widget.onOpen(a.account.id),
               )
             : AdaptiveRow(
@@ -142,7 +142,7 @@ class _AccountsCardState extends State<AccountsCard> {
                 leading: accountIcon(a.account.kind),
                 title: a.account.name,
                 subtitle: _account(a),
-                trailing: MoneyAmount(balance),
+                trailing: MoneyAmount(balance, roll: true),
                 onTap: () => widget.onOpen(a.account.id),
               ),
       ),

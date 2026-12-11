@@ -54,6 +54,7 @@ class MonthGrid extends StatelessWidget {
         label: spoken(day),
         excludeSemantics: true,
         child: Pressable(
+          press: false,
           key: ValueKey('$keyPrefix$date'),
           radius: Radii.controlOf(context),
           color: isSelected

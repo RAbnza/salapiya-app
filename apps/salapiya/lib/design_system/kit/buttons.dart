@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'motion_patterns.dart';
 
 enum AppButtonVariant { primary, secondary, tertiary, destructive }
 
@@ -158,6 +159,11 @@ class AppButton extends StatelessWidget {
                 label: text,
               ),
     };
+    button = PressScale(
+      enabled: enabled,
+      depth: Motion.pressButton,
+      child: button,
+    );
     if (expand) button = SizedBox(width: double.infinity, child: button);
     final reason = busy
         ? 'Working'
@@ -195,7 +201,13 @@ class AppIconButton extends StatelessWidget {
   final AppIconButtonVariant variant;
   final FocusNode? focusNode;
   @override
-  Widget build(BuildContext context) => switch (variant) {
+  Widget build(BuildContext context) => PressScale(
+    enabled: onPressed != null,
+    depth: Motion.pressIcon,
+    child: _button(context),
+  );
+
+  Widget _button(BuildContext context) => switch (variant) {
     AppIconButtonVariant.standard => IconButton(
       icon: Icon(icon),
       tooltip: tooltip,

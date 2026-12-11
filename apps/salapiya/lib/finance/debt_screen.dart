@@ -481,6 +481,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           kind: MoneyKind.owed,
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: trend
             ? ChangeLine.between(
@@ -540,6 +541,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           known(overdueTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         caption: !complete
             ? null
@@ -566,6 +568,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           complete && nextDate == null ? 'None' : known(nextTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         caption: !complete
             ? null
@@ -602,6 +605,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           known(monthTotal),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         caption: !complete
             ? null

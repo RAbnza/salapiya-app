@@ -2,7 +2,10 @@ package dev.salapiya.salapiya
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.app.NotificationManager
+import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -196,6 +199,29 @@ class MainActivity : FlutterActivity() {
                 } catch (e: Exception) {
                     unavailable(e)
                 }
+            }
+        // Sounds (0.9): Cue asks before each sound whether the phone is on
+        // silent or vibrate, or Do Not Disturb is on, and stays quiet if so.
+        // Reading both needs no permission. "sdk" is the Android version, for
+        // the haptics Flutter only has from Android 11 (API 30).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "salapiya/sound")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "sdk") {
+                    result.success(Build.VERSION.SDK_INT)
+                    return@setMethodCallHandler
+                }
+                if (call.method != "quiet") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager?
+                val notifications =
+                    getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager?
+                val silent = audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
+                val doNotDisturb = notifications != null &&
+                    notifications.currentInterruptionFilter >
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                result.success(silent || doNotDisturb)
             }
     }
 

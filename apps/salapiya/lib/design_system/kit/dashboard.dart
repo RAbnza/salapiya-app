@@ -11,6 +11,7 @@ import 'fields.dart' show InfoControl;
 import 'focus_ring.dart';
 import 'formula.dart';
 import 'money.dart';
+import 'motion_patterns.dart';
 import 'rows.dart';
 import 'states.dart';
 import 'status.dart';
@@ -404,6 +405,7 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
                         child: KeyedSubtree(
                           key: _keyOf(value),
                           child: Pressable(
+                            press: false,
                             key: ValueKey(value),
                             onTap: () => widget.onSelected(value),
                             radius: radius - Space.xxs,
@@ -979,8 +981,11 @@ typedef Stat = ({String label, String value, String? detail});
 /// A row of small figures on a `subtle` panel, under a card's chart. Four
 /// across when they fit, otherwise two.
 class StatStrip extends StatelessWidget {
-  const StatStrip({super.key, required this.stats});
+  const StatStrip({super.key, required this.stats, this.roll = false});
   final List<Stat> stats;
+
+  /// The figures roll after my own change ([RollingAmount], 0.9).
+  final bool roll;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -994,12 +999,20 @@ class StatStrip extends StatelessWidget {
         children: [
           Text(s.label, style: text.bodySmall?.copyWith(color: c.secondary)),
           const SizedBox(height: Space.xxs),
-          Text(
-            s.value,
-            style: text.titleSmall?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          roll
+              ? RollingAmount(
+                  s.value,
+                  softWrap: true,
+                  style: text.titleSmall!.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                )
+              : Text(
+                  s.value,
+                  style: text.titleSmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
           if (s.detail != null)
             Text(
               s.detail!,

@@ -170,6 +170,7 @@ class _RadioList<T> extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: hitTarget(context)),
                   child: Pressable(
+                    press: false,
                     onTap: enabled ? () => picker.onChanged!(o.value) : null,
                     padding: const EdgeInsets.symmetric(
                       horizontal: Space.xs,

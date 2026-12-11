@@ -2661,7 +2661,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     } on FormatException {
       chosen = const [];
     }
-    return Padding(
+    return shaken('terms', Padding(
       key: anchor('terms'),
       padding: gapAbove(),
       child: MonthsOffered(
@@ -2672,7 +2672,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         errorText: problemFor('terms'),
         onChanged: (next) => setState(() => changed('terms', writeTerms(next))),
       ),
-    );
+    ));
   }
 
   /// Pay ‹month› (16.7, picked 29 November): the month's payments folded
@@ -2783,7 +2783,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final text = Theme.of(context).textTheme;
     final chosen = answer('weekdays').split(',').toSet();
     final problem = problemFor('weekdays');
-    return Padding(
+    return shaken('weekdays', Padding(
       key: anchor('weekdays'),
       padding: gapAbove(),
       child: Column(
@@ -2833,7 +2833,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           ],
         ],
       ),
-    );
+    ));
   }
 
   Widget fieldFor(FinanceInput input) {
@@ -3207,7 +3207,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ),
       if (needsConsent) consentInput(),
       dateInput('date', 'Date', required: true),
-      Padding(
+      shaken('certainty', Padding(
         key: anchor('certainty'),
         padding: gapAbove(info: true),
         child: OptionPicker<String>(
@@ -3221,7 +3221,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           options: coverageChoices,
           onChanged: (x) => setState(() => changed('certainty', x)),
         ),
-      ),
+      )),
       if (known) ...[
         amountInput('reduction', 'Lowers what you owe', zeroHint: true),
         amountInput(
@@ -4050,7 +4050,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final problem = problemFor('paymentTotal');
     final (error, _) = CraftTheme.of(context).tone(NoticeTone.error);
     return [
-      Padding(
+      shaken('paymentTotal', Padding(
         key: anchor('paymentTotal'),
         padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
         child: Text(
@@ -4060,7 +4060,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             color: problem != null ? error : CraftTheme.of(context).secondary,
           ),
         ),
-      ),
+      )),
       if (problem != null)
         Text(problem, style: text.bodySmall?.copyWith(color: error)),
     ];
@@ -4133,7 +4133,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           ),
         ),
         for (var i = 0; i < count; i++)
-          Padding(
+          shaken('payment-$i', Padding(
             key: anchor('payment-$i'),
             padding: top,
             child: AmountField(
@@ -4160,7 +4160,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
                 retain();
               },
             ),
-          ),
+          )),
         if (rest != null) ...[
           Padding(
             padding: top,
@@ -4266,7 +4266,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       line = totalLine(debtTotalDifference(amounts, target!), target);
     }
     final lastLeft = !changed.containsKey(count - 1);
-    Widget box(int i) => Padding(
+    Widget box(int i) => shaken('same-$i', Padding(
       key: anchor('same-$i'),
       padding: top,
       child: AmountField(
@@ -4301,7 +4301,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           retain();
         },
       ),
-    );
+    ));
     const shownFirst = 12;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

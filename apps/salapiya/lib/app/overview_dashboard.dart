@@ -415,6 +415,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           source.available == null ? null : amount(source.available!),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && source.available != null
             ? ChangeLine.between(
@@ -454,6 +455,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(spent),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && comparison != null
             ? ChangeLine.between(
@@ -493,6 +495,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(income),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && comparison != null
             ? ChangeLine.between(
@@ -534,6 +537,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(owed.last.$2),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend
             ? ChangeLine.between(

@@ -300,40 +300,49 @@ class LocalStore {
     );
   }
 
+  /// Called after each of my own changes is saved (0.9): app.dart points
+  /// it at `MyChange.mark`, so the totals it changes roll. A sync applies
+  /// rows through [commitAccepted] and never calls it.
+  static void Function()? onCommitted;
+
   Future<String> commit(
     LocalCommand command, {
     bool interrupt = false,
     String? recordedAt,
     Future<void> Function()? afterRevision,
-  }) => db.writeTransaction((tx) async {
-    if ((await connectionIn(tx)) != null) {
-      return queueConnected(tx, command, interrupt: interrupt);
-    }
-    if (command.kind == 'cashImportProcess' && recordedAt == null) {
-      final existing = await tx.getAll(
-        'SELECT id FROM local_command WHERE id=?',
-        [command.id],
-      );
-      if (existing.isEmpty) {
-        await commitAccepted(tx, command);
-        final children = cashImportChildren(await _snapshot(tx), command);
-        for (var i = 0; i < children.length; i++) {
-          await commitAccepted(tx, children[i]);
-          if (interrupt && i == 0) {
-            throw StateError('Injected atomic cash import interruption');
-          }
-        }
-        return command.id;
+  }) async {
+    final id = await db.writeTransaction((tx) async {
+      if ((await connectionIn(tx)) != null) {
+        return queueConnected(tx, command, interrupt: interrupt);
       }
-    }
-    return commitAccepted(
-      tx,
-      command,
-      interrupt: interrupt,
-      recordedAt: recordedAt,
-      afterRevision: afterRevision,
-    );
-  });
+      if (command.kind == 'cashImportProcess' && recordedAt == null) {
+        final existing = await tx.getAll(
+          'SELECT id FROM local_command WHERE id=?',
+          [command.id],
+        );
+        if (existing.isEmpty) {
+          await commitAccepted(tx, command);
+          final children = cashImportChildren(await _snapshot(tx), command);
+          for (var i = 0; i < children.length; i++) {
+            await commitAccepted(tx, children[i]);
+            if (interrupt && i == 0) {
+              throw StateError('Injected atomic cash import interruption');
+            }
+          }
+          return command.id;
+        }
+      }
+      return commitAccepted(
+        tx,
+        command,
+        interrupt: interrupt,
+        recordedAt: recordedAt,
+        afterRevision: afterRevision,
+      );
+    });
+    onCommitted?.call();
+    return id;
+  }
 
   Future<String> commitAccepted(
     SqliteWriteContext tx,
