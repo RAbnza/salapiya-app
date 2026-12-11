@@ -115,12 +115,15 @@ class OptionPicker<T> extends StatelessWidget {
 class _Segmented<T> extends StatelessWidget {
   const _Segmented({required this.picker});
   final OptionPicker<T> picker;
+  // As wide as the fields around it, with equal segments, on both
+  // platforms (0.9, §7).
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.centerStart,
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
     child: Semantics(
       label: picker.label,
       child: SegmentedButton<T>(
+        expandedInsets: EdgeInsets.zero,
         segments: [
           for (final o in picker.options)
             ButtonSegment(
@@ -242,27 +245,43 @@ class _DropdownState<T> extends State<_Dropdown<T>> {
     final picker = widget.picker;
     final enabled = picker.onChanged != null;
     final input = Theme.of(context).inputDecorationTheme;
+    // Where the field's text starts: its content padding plus the outline's
+    // gap, so a menu item's text starts at the same place.
+    final outline = input.enabledBorder ?? input.border;
+    final textInset = EdgeInsets.symmetric(
+      horizontal:
+          (input.contentPadding?.resolve(Directionality.of(context)).left ??
+              Space.md) +
+          (outline is OutlineInputBorder ? outline.gapPadding : 0),
+    );
     return LayoutBuilder(
       builder: (context, box) => MenuAnchor(
         controller: menu,
         alignmentOffset: const Offset(0, Space.xs),
+        // Without this the panel takes its items' width and ignores the
+        // minimum below: menus came out narrower than their field.
+        crossAxisUnconstrained: false,
         style: MenuStyle(
           minimumSize: WidgetStatePropertyAll(Size(box.maxWidth, 0)),
           maximumSize: WidgetStatePropertyAll(
             Size(box.maxWidth, double.infinity),
           ),
         ),
+        // The menu is the field's width; each item's text starts where the
+        // field's does, and the chosen one has a check at its end, so there's
+        // no empty slot before every item (0.9, §7).
         menuChildren: [
           for (final o in picker.options)
             MenuItemButton(
               onPressed: () => picker.onChanged?.call(o.value),
-              leadingIcon: Icon(
-                o.value == picker.value ? Icons.check : null,
-                color: c.primary,
-              ),
+              style: MenuItemButton.styleFrom(padding: textInset),
+              trailingIcon: o.value == picker.value
+                  ? Icon(Icons.check, color: c.primary)
+                  : null,
               child: ConstrainedBox(
+                // Room for the check at the end, so long labels wrap.
                 constraints: BoxConstraints(
-                  maxWidth: box.maxWidth - Space.xxxl - Space.xl,
+                  maxWidth: box.maxWidth - textInset.horizontal - Space.xxxl,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: Space.sm),

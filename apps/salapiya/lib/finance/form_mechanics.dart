@@ -76,6 +76,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
     String? info,
     bool required = false,
     bool signed = false,
+    bool zeroHint = false,
   }) => Padding(
     key: anchor(key),
     padding: gapAbove(info: info != null),
@@ -85,6 +86,7 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
       controller: controllerFor(key),
       required: required,
       signed: signed,
+      zeroHint: zeroHint,
       helper: helper ?? formHelp(key, label),
       info: info,
       errorText: problemFor(key),

@@ -1730,4 +1730,181 @@ void main() {
     expect(icon.left - title.right, greaterThanOrEqualTo(Space.sm));
     expect((icon.center.dy - title.center.dy).abs(), lessThan(1));
   });
+
+  group('Form alignment (0.9, §7)', () {
+    Widget form(
+      List<Widget> fields, {
+      required TargetPlatform platform,
+      double width = 400,
+    }) => MaterialApp(
+      theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: fields,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+      testWidgets('a segmented control is as wide as its field on '
+          '${platform.name}', (tester) async {
+        await tester.pumpWidget(
+          form([
+            OptionPicker<String>(
+              key: const ValueKey('two'),
+              label: 'One payment or several?',
+              style: PickerStyle.segmented,
+              value: 'once',
+              options: const [
+                PickerOption(value: 'once', label: 'One payment'),
+                PickerOption(value: 'several', label: 'Several'),
+              ],
+              onChanged: (_) {},
+            ),
+            const HelpTextField(key: ValueKey('text'), label: 'Debt name'),
+          ], platform: platform),
+        );
+        final segmented = tester.getRect(find.byType(SegmentedButton<String>));
+        final field = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('text')),
+            matching: find.byType(TextField),
+          ),
+        );
+        expect(segmented.left, field.left);
+        expect(segmented.width, field.width);
+        // Equal segments.
+        final one = tester.getRect(find.text('One payment'));
+        final several = tester.getRect(find.text('Several'));
+        expect(
+          (one.center.dx - segmented.left - segmented.width / 4).abs(),
+          lessThan(1),
+        );
+        expect(
+          (several.center.dx - segmented.left - segmented.width * 3 / 4).abs(),
+          lessThan(1),
+        );
+      });
+
+      testWidgets('trailing icons line up on ${platform.name}', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          form([
+            DateField(
+              label: 'When is your next payment due?',
+              value: DateTime(2026, 12, 14),
+              required: true,
+              onChanged: (_) {},
+            ),
+            AmountField(label: 'Amount', controller: TextEditingController()),
+            OptionPicker<String>(
+              label: 'How often do you pay?',
+              style: PickerStyle.dropdown,
+              value: 'monthly',
+              options: const [
+                PickerOption(value: 'weekly', label: 'Weekly'),
+                PickerOption(value: 'monthly', label: 'Monthly'),
+              ],
+              onChanged: (_) {},
+            ),
+            DateField(
+              label: 'Optional date',
+              value: DateTime(2026, 12, 14),
+              onChanged: (_) {},
+            ),
+          ], platform: platform),
+        );
+        final calendar = find.byIcon(Icons.calendar_today_outlined);
+        final x = [
+          tester.getCenter(calendar.first).dx,
+          tester.getCenter(find.byIcon(Icons.calculate_outlined)).dx,
+          tester.getCenter(find.byIcon(Icons.expand_more)).dx,
+          // With a Clear button before it, the calendar keeps its place.
+          tester.getCenter(calendar.last).dx,
+        ];
+        for (final dx in x) {
+          expect((dx - x.first).abs(), lessThan(0.5), reason: '$x');
+        }
+      });
+
+      testWidgets('a dropdown menu is as wide as its field on '
+          '${platform.name}', (tester) async {
+        await tester.pumpWidget(
+          form([
+            OptionPicker<String>(
+              key: const ValueKey('often'),
+              label: 'How often do you pay?',
+              style: PickerStyle.dropdown,
+              value: 'monthly',
+              options: const [
+                PickerOption(value: 'weekly', label: 'Weekly'),
+                PickerOption(value: 'monthly', label: 'Monthly'),
+              ],
+              onChanged: (_) {},
+            ),
+          ], platform: platform),
+        );
+        final field = tester.getRect(find.byType(InputDecorator));
+        await tester.tap(find.byType(InputDecorator));
+        await tester.pumpAndSettle();
+        final item = tester.getRect(
+          find.widgetWithText(MenuItemButton, 'Weekly'),
+        );
+        expect(item.width, closeTo(field.width, 0.5));
+        // The text starts where the field's does: no empty slot before it.
+        final label = tester.getRect(find.text('Weekly'));
+        final shown = tester.getRect(
+          find.descendant(
+            of: find.byType(InputDecorator),
+            matching: find.text('Monthly'),
+          ),
+        );
+        expect((label.left - shown.left).abs(), lessThan(1));
+        // Only the chosen one has a check, at its end.
+        final check = tester.getRect(find.byIcon(Icons.check));
+        expect(check.center.dx, greaterThan(item.center.dx));
+      });
+    }
+
+    testWidgets('the date picker writes dates as the field does and hands '
+        'focus back to the field', (tester) async {
+      final notes = FocusNode();
+      addTearDown(notes.dispose);
+      await tester.pumpWidget(
+        form([
+          HelpTextField(label: 'Notes', focusNode: notes),
+          DateField(
+            key: const ValueKey('due'),
+            label: 'When is your next payment due?',
+            value: DateTime(2026, 12, 11),
+            required: true,
+            onChanged: (_) {},
+          ),
+        ], platform: TargetPlatform.android),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(notes.hasFocus, isTrue);
+      await tester.tap(find.byKey(const ValueKey('due')));
+      await tester.pumpAndSettle();
+      expect(find.text('11 Dec 2026'), findsWidgets);
+      expect(find.text('Fri, Dec 11'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      // Back on the date field, so a phone's keyboard stays closed.
+      expect(notes.hasFocus, isFalse);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'PickField',
+      );
+    });
+  });
 }

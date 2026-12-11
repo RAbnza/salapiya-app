@@ -616,50 +616,58 @@ class DueNextCard extends StatelessWidget {
   }
 }
 
-/// What needs the user: a schedule, an amount to check, a breakdown.
+/// What needs the user: a schedule, an amount to check, a breakdown. Each
+/// row's action is a small button at its end, not a text link (0.9, §5).
 class NeedsInputCard extends StatelessWidget {
   const NeedsInputCard({super.key, required this.tasks, required this.actions});
   final List<DebtTask> tasks;
   final DebtActions actions;
   @override
-  Widget build(BuildContext context) => OverviewCard(
-    title: 'Needs your input',
-    caption: 'Small things that keep these figures right',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListGroup(
-          children: [
-            for (final t in tasks)
-              AdaptiveRow(
-                key: ValueKey('need-${t.need.name}-${t.debt.debt.actionId}'),
-                title: t.debt.debt.title,
-                subtitle: switch (t.need) {
-                  DebtNeed.schedule => 'No payment schedule yet',
-                  DebtNeed.confirmAmount => 'Each payment has its own amount',
-                  DebtNeed.breakdown => 'A payment has no breakdown yet',
-                },
-                trailing: switch (t.need) {
-                  DebtNeed.schedule => CardLink(
-                    'Set schedule',
-                    onPressed: () => actions.schedule(t.debt),
-                  ),
-                  DebtNeed.confirmAmount => CardLink(
-                    'Check amounts',
-                    onPressed: () => actions.updateAmounts(t.debt),
-                  ),
-                  DebtNeed.breakdown => CardLink(
-                    'Break down',
-                    onPressed: () => actions.breakDown(t.debt, null),
-                  ),
-                },
-              ),
-          ],
-        ),
-        const ListEnd(key: ValueKey('needs-end')),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final card = OverviewCard(
+      title: 'Needs your input',
+      caption: 'Small things that keep these figures right',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListGroup(
+            children: [
+              for (final t in tasks)
+                AdaptiveRow(
+                  key: ValueKey('need-${t.need.name}-${t.debt.debt.actionId}'),
+                  title: t.debt.debt.title,
+                  subtitle: switch (t.need) {
+                    DebtNeed.schedule => 'No payment schedule yet',
+                    DebtNeed.confirmAmount => 'Each payment has its own amount',
+                    DebtNeed.breakdown => 'A payment has no breakdown yet',
+                  },
+                  trailing: switch (t.need) {
+                    DebtNeed.schedule => AppButton.secondary(
+                      'Set schedule',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.schedule(t.debt),
+                    ),
+                    DebtNeed.confirmAmount => AppButton.secondary(
+                      'Check amounts',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.updateAmounts(t.debt),
+                    ),
+                    DebtNeed.breakdown => AppButton.secondary(
+                      'Break down',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.breakDown(t.debt, null),
+                    ),
+                  },
+                ),
+            ],
+          ),
+          const ListEnd(key: ValueKey('needs-end')),
+        ],
+      ),
+    );
+    // A phone's buttons a step smaller, the touch target still 48.
+    return isDesktop(context) ? card : CompactButtons(child: card);
+  }
 }
 
 /// A bar per calendar month with its exact values, for the Schedule and
@@ -1164,7 +1172,7 @@ class DebtPayoffCard extends StatelessWidget {
               ],
             ),
           ],
-          if (due.amountsVary && closeSoon && next != null) ...[
+          if (due.amountsUnconfirmed && closeSoon && next != null) ...[
             const SizedBox(height: Space.md),
             InlineNotice(
               hidden

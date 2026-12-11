@@ -136,6 +136,39 @@ void main() {
     }
   });
 
+  testWidgets('the payment left is selected on focus; typing replaces it', (
+    tester,
+  ) async {
+    sized(tester);
+    final (f, c, _) = await open(tester);
+    try {
+      await tester.pumpWidget(app(c, prefill(c)));
+      await localSettle(tester);
+      final shown = tester.widget<TextField>(amountField()).controller!;
+      expect(shown.text, '400.00');
+      await tester.tap(amountField());
+      await tester.pumpAndSettle();
+      expect(shown.selection.start, 0);
+      expect(shown.selection.end, shown.text.length);
+      // One key over the selection: no "Up to two decimals." note.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '3',
+          selection: TextSelection.collapsed(offset: 1),
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('field-note')), findsNothing);
+      await tester.enterText(amountField(), '350.00');
+      await tester.pump();
+      await localTap(tester, submit());
+      await localTap(tester, submit());
+      expect(payment(c).values['amount'], '350.00');
+    } finally {
+      await close(tester, f, c);
+    }
+  });
+
   testWidgets('more than what is left stays unapplied, and says so', (
     tester,
   ) async {
@@ -435,6 +468,68 @@ void main() {
       }
     });
 
+    testWidgets('a breakdown starts empty with a zero hint and saves zeros', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, debt) = await open(tester);
+      try {
+        final record = c.snapshot.current.firstWhere((r) => r.actionId == debt);
+        // A payment with no breakdown yet.
+        await tester.pumpWidget(app(c, {'debt': record.id}));
+        await localSettle(tester);
+        await tester.enterText(amountField(), '250.00');
+        await tester.pump();
+        await localTap(tester, submit());
+        await localTap(tester, submit());
+        // A fresh editor, not the payment form's state.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          editor(
+            c,
+            'debtClassification',
+            initial: {'debt': record.id, 'payment': payment(c).id},
+          ),
+        );
+        await localSettle(tester);
+        TextField box(String key) => tester.widget<TextField>(
+          find.descendant(
+            of: find.byKey(ValueKey('native-$key')),
+            matching: find.byType(TextField),
+          ),
+        );
+        for (final key in ['reduction', 'interest', 'fee']) {
+          expect(box(key).controller!.text, isEmpty, reason: key);
+          expect(box(key).decoration!.hintText, '0.00', reason: key);
+        }
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('native-reduction')),
+            matching: find.byType(TextField),
+          ),
+          '250.00',
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('native-reason')),
+            matching: find.byType(TextField),
+          ),
+          'Lender statement',
+        );
+        await tester.pump();
+        await localTap(tester, find.byKey(const ValueKey('native-submit')));
+        await localTap(tester, find.byKey(const ValueKey('native-submit')));
+        final breakdown = c.snapshot.current.singleWhere(
+          (r) => financeType(r) == 'debtClassification',
+        );
+        expect(breakdown.values['reduction'], '250.00');
+        expect(breakdown.values['interest'], '0.00');
+        expect(breakdown.values['fee'], '0.00');
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
     testWidgets('not enough money marks the account, then asks to go on', (
       tester,
     ) async {
@@ -624,6 +719,147 @@ void main() {
           DebtProgressCard.progressLine(d, c.amount, hidden: true),
           'One payment on ${civilLabel(due)}',
         );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+  });
+
+  group('the schedule forms (0.9, §5 and §7)', () {
+    Widget editor(
+      LocalFinancialController c,
+      String operation, {
+      Map<String, String> initial = const {},
+    }) => MaterialApp(
+      themeAnimationDuration: Duration.zero,
+      theme: SalapiyaTheme.build(Brightness.light, platform: TargetPlatform.windows),
+      home: FinancialEnvironment(
+        production: true,
+        child: NativeFinanceEditor(
+          controller: c,
+          operation: operation,
+          title: 'Form',
+          initial: initial,
+        ),
+      ),
+    );
+
+    Finder key(String k) => find.byKey(ValueKey(k));
+
+    testWidgets('Add a debt with Not now reviews only what was asked', (
+      tester,
+    ) async {
+      sized(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        await tester.pumpWidget(
+          editor(
+            c,
+            'debtImport',
+            initial: {'name': 'Cash loan', 'lender': 'Ana', 'amount': '900.00'},
+          ),
+        );
+        await localSettle(tester);
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+        // The split question is hidden under Not now, so its default isn't
+        // an answer.
+        expect(find.text('How are the payments split?'), findsNothing);
+        expect(find.text('Divide the debt evenly'), findsNothing);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('Set schedule points at the question on screen and reads '
+        'plainly', (tester) async {
+      sized(tester);
+      final (f, c, _) = await open(tester);
+      late String debt;
+      await tester.runAsync(() async {
+        debt = await f.post('debtImport', {
+          'name': 'Test no schedule',
+          'lender': 'Lender',
+          'debtType': 'personal_loan',
+          'amount': '5000.00',
+          'principal': '',
+        });
+        await c.reload();
+      });
+      try {
+        final record = c.snapshot.current.firstWhere((r) => r.actionId == debt);
+        final due = _offset(3);
+        await tester.pumpWidget(
+          editor(
+            c,
+            'debtSchedule',
+            initial: {'debt': record.id, 'firstDue': due},
+          ),
+        );
+        await localSettle(tester);
+        await localTap(tester, submit());
+        // How often isn't on screen yet; One payment or several? is.
+        expect(key('native-select-frequency'), findsNothing);
+        expect(
+          find.descendant(
+            of: key('native-select-payBack'),
+            matching: find.text('Choose one payment or several.'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Choose how often you pay.'), findsNothing);
+
+        await localTap(tester, find.text('Several'));
+        await localTap(tester, key('native-select-frequency'));
+        await localTap(tester, find.text('Monthly').last);
+        await tester.enterText(
+          find.descendant(
+            of: key('native-installmentCount'),
+            matching: find.byType(TextField),
+          ),
+          '2',
+        );
+        await tester.pump();
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+        expect(find.text('Payment schedule'), findsOneWidget);
+        expect(
+          find.text(
+            'First payment · ${DateField.format(DateTime.parse(due))}',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Test no schedule payment schedule'), findsNothing);
+        // The debt once, and no date as stored.
+        expect(find.text('Debt'), findsOneWidget);
+        expect(find.textContaining(due), findsNothing);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('no error shows before Review', (tester) async {
+      sized(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        await tester.pumpWidget(editor(c, 'debtImport'));
+        await localSettle(tester);
+        Finder box(String k) =>
+            find.descendant(of: key(k), matching: find.byType(TextField));
+        // Into each required field and out again, empty.
+        await tester.tap(box('native-name'));
+        await tester.pump();
+        await tester.tap(box('native-lender'));
+        await tester.pump();
+        await tester.tap(box('native-amount'));
+        await tester.pump();
+        await localTap(tester, find.text('One payment'));
+        await localTap(tester, find.text('Several'));
+        expect(find.byIcon(Icons.error_outline), findsNothing);
+        expect(find.textContaining('Enter the debt amount'), findsNothing);
+        // Review is where they show.
+        await localTap(tester, submit());
+        expect(find.byIcon(Icons.error_outline), findsWidgets);
       } finally {
         await close(tester, f, c);
       }

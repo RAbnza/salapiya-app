@@ -295,6 +295,10 @@ String recordLabel(LocalRevision r) {
   };
   return switch (r.change) {
     'reverse' => '$base, then reversed',
+    'replace'
+        when type == 'debtSchedule' &&
+            r.values['reason'] == amountsConfirmedReason =>
+      'Payment amounts confirmed',
     'replace' when type == 'debtSchedule' => 'Payment schedule edited',
     'replace' => '$base, then corrected',
     _ => base,
@@ -334,12 +338,13 @@ enum DebtNeed { schedule, confirmAmount, breakdown }
 
 typedef DebtTask = ({DebtProgress debt, DebtNeed need});
 
-/// What needs the user: a schedule to set, a varied amount to confirm before
-/// it falls due, and payments to break down.
+/// What needs the user: a schedule to set, varied amounts to confirm before
+/// the next one falls due (once, until they change), and payments to break
+/// down.
 List<DebtTask> debtTasks(List<DebtProgress> debts) => [
   for (final d in debts) ...[
     if (!d.scheduled && !d.paidOff) (debt: d, need: DebtNeed.schedule),
-    if (d.due.amountsVary &&
+    if (d.due.amountsUnconfirmed &&
         const {
           DebtDueStatus.overdue,
           DebtDueStatus.dueToday,

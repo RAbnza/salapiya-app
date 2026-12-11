@@ -1307,6 +1307,15 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
   String? errorText;
   bool busy = false, saved = false, syncBlocked = false;
 
+  /// Saved with nothing changed: These are right (0.9, §5).
+  bool confirmedOnly = false;
+
+  /// Any unpaid payment's amount differs from the schedule's.
+  bool get edited => [
+    for (var i = 0; i < rows.length; i++)
+      if (paid[i] < rows[i].amount) _amount(i) != rows[i].amount,
+  ].any((x) => x);
+
   /// What is still owed on this debt; the unpaid payments must add up to it.
   BigInt get owed => -financeBalance(
     c.snapshot,
@@ -1356,11 +1365,10 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
           '${r.id},${r.date},${phpDecimal(amount)}${r.paid > BigInt.zero ? ',${phpDecimal(r.paid)}' : ''}',
         );
       }
-      if (!changed) reject('No amounts were changed.');
       // A schedule change needs the latest records.
       if (c.connected) await c.syncLatest?.call();
       await c.reload();
-      if (scheduled != owed) {
+      if (changed && scheduled != owed) {
         reject(
           'The unpaid payments add up to ${c.amount(scheduled)}, but you still owe ${c.amount(owed)}. They must match exactly.',
           field: 'total',
@@ -1375,20 +1383,27 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
         values: {
           'replace': current.id,
           'replaceVersion': '${current.number}',
-          'reason': 'Updated payment amounts',
+          // These are right keeps the rows as they are and only says so.
+          'reason': changed
+              ? 'Updated payment amounts'
+              : amountsConfirmedReason,
           'schedule': lines.join('\n'),
           // One payment has no split (R6); its row's amount is enough.
-          if ((current.values['frequency'] ?? '').isNotEmpty &&
+          if (changed &&
+              (current.values['frequency'] ?? '').isNotEmpty &&
               current.values['frequency'] != 'once') ...{
             'splitMode': 'varied',
             'installmentAmount': '',
           },
+          // Typed or confirmed: Needs your input won't ask until they change.
+          'amountsConfirmed': civilToday(),
         },
       );
       planLocal(c.snapshot, command);
       await c.store.commit(command);
       await c.reload();
       saved = true;
+      confirmedOnly = !changed;
     } on LocalRuleException catch (e) {
       if (isSyncBlock(e)) {
         blocked = true;
@@ -1433,16 +1448,19 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
     return CompactForm(
       child: SectionPage(
         title: 'Update payment amounts',
-        caption: 'Change any payment that is not paid yet.',
+        caption:
+            'Check them against your lender’s statement. Change any payment not paid yet.',
         maxWidth: Space.formMaxWidth,
         child: SurfaceCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (saved) ...[
-                const InlineNotice(
-                  'The payment schedule now uses the new amounts.',
-                  title: 'Amounts saved',
+                InlineNotice(
+                  confirmedOnly
+                      ? 'Needs your input won’t ask about these amounts again unless they change.'
+                      : 'The payment schedule now uses the new amounts.',
+                  title: confirmedOnly ? 'Amounts confirmed' : 'Amounts saved',
                   tone: NoticeTone.success,
                   live: true,
                 ),
@@ -1520,13 +1538,18 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
                   child: SizedBox(
                     width: isDesktop(context) ? null : double.infinity,
                     child: FilledButton(
+                      key: const ValueKey('amounts-save'),
                       onPressed: busy ? null : save,
+                      // Nothing changed: the one action is saying they're
+                      // right (picked 11 December 2026).
                       child: Text(
                         busy
                             ? 'Saving…'
                             : syncBlocked
                             ? 'Sync and save'
-                            : 'Save amounts',
+                            : edited
+                            ? 'Save amounts'
+                            : 'These are right',
                       ),
                     ),
                   ),
