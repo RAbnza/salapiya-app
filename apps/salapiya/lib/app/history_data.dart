@@ -252,7 +252,10 @@ String? moneyWhat(LocalRevision r) {
   final type = financeType(r);
   if (r.change == 'reverse') return 'Reversed ${_noun(moneyLabel(r))}';
   if (r.change == 'replace') {
-    return type == 'debtSchedule'
+    return type == 'debtSchedule' &&
+            r.values['reason'] == amountsConfirmedReason
+        ? 'Confirmed payment amounts'
+        : type == 'debtSchedule'
         ? 'Edited a payment schedule'
         : 'Corrected ${_noun(moneyLabel(r))}';
   }

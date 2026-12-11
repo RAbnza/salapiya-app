@@ -395,6 +395,89 @@ void main() {
       expect(tasks.single.debt.debt.actionId, soon);
     });
 
+    group('Check amounts asks once (0.9, §5)', () {
+      String varied(Book book, String name, {String confirmed = ''}) {
+        final debt = book.debt(name, '300.00');
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule':
+              'one,2026-11-01,100.00\ntwo,2026-12-01,150.00\n'
+              'three,2027-01-01,50.00',
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'varied',
+          'installmentAmount': '',
+          if (confirmed.isNotEmpty) 'amountsConfirmed': confirmed,
+        });
+        return debt;
+      }
+
+      LocalRevision scheduleOf(Book book, String debt) => book.s.current
+          .firstWhere(
+            (r) =>
+                financeType(r) == 'debtSchedule' && r.values['debt'] == debt,
+          );
+
+      test('an unconfirmed schedule asks; a confirmed one doesn’t', () {
+        final book = Book();
+        final asked = varied(book, 'Saved before 0.9');
+        varied(book, 'Typed in', confirmed: '2026-10-29');
+        final tasks = debtTasks(book.progress);
+        expect(tasks.single.need, DebtNeed.confirmAmount);
+        expect(tasks.single.debt.debt.actionId, asked);
+        expect(book.of(asked).due.amountsUnconfirmed, isTrue);
+      });
+
+      test('These are right clears the row and keeps the amounts', () {
+        final book = Book();
+        final debt = varied(book, 'GLoan');
+        final before = scheduleOf(book, debt);
+        // What Update payment amounts saves with nothing changed.
+        book.post('financeCorrection', {
+          'replace': before.id,
+          'replaceVersion': '${before.number}',
+          'reason': amountsConfirmedReason,
+          'schedule': before.values['schedule']!,
+          'amountsConfirmed': today,
+        });
+        final after = scheduleOf(book, debt);
+        expect(after.number, before.number + 1);
+        expect(after.values['schedule'], before.values['schedule']);
+        expect(after.values['splitMode'], 'varied');
+        expect(debtTasks(book.progress), isEmpty);
+        expect(recordLabel(after), 'Payment amounts confirmed');
+      });
+
+      test('amounts typed in Set schedule don’t create the task', () {
+        final book = Book();
+        // Set schedule's command carries the day they were typed.
+        varied(book, 'New', confirmed: today);
+        expect(debtTasks(book.progress), isEmpty);
+      });
+
+      test('an even split never asks', () {
+        final book = Book();
+        final debt = book.debt('Even', '200.00');
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule': 'one,2026-11-01,100.00\ntwo,2026-12-01,100.00',
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'divide',
+          'installmentAmount': '100.00',
+        });
+        expect(debtTasks(book.progress), isEmpty);
+      });
+    });
+
     test('monthly totals cover six calendar months and skip overdue', () {
       final book = Book();
       book.schedule(

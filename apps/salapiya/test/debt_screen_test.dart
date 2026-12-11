@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/overview_data.dart' show overviewDebtProgress;
 import 'package:salapiya/design_system/kit/kit.dart'
     show AmountField, DateField, HelpTextField, OptionPicker;
 import 'package:salapiya/design_system/theme.dart';
@@ -468,11 +469,10 @@ void main() {
         await choose(tester, 'Monthly');
         await enter(tester, 'firstDue', '2026-01-31');
         await enter(tester, 'installmentCount', '3');
-        expect(
-          find.text('Enter the debt amount above first.'),
-          findsOneWidget,
-          reason: 'the split depends on the debt amount',
-        );
+        // The split depends on the debt amount, but with none yet it says
+        // nothing: errors wait for Review (0.9, §7).
+        expect(find.text('Enter the debt amount above first.'), findsNothing);
+        expect(find.textContaining('Your debt of'), findsNothing);
         await enter(tester, 'amount', '6000.00');
         await tester.pump();
         expect(
@@ -677,6 +677,82 @@ void main() {
       expect(schedule.values['installmentAmount'], '');
       expect(schedule.values.containsKey('paymentAmounts'), isFalse);
       expect(debt.values.containsKey('splitMode'), isFalse);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      await closeWithWidgetClock(tester, f.close);
+    }
+  });
+
+  testWidgets('These are right confirms unchanged amounts, with no error', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final f = (await tester.runAsync(LocalFixture.open))!;
+    late LocalFinancialController controller;
+    late String scheduleId;
+    await tester.runAsync(() async {
+      final debt = await f.post('debtImport', {
+        'name': 'GLoan',
+        'lender': 'Synthetic lender',
+        'debtType': 'installment_loan',
+        'amount': '3000.00',
+        'principal': '',
+      });
+      // Saved before 0.9: varied amounts and no confirmation.
+      scheduleId = await f.post('debtSchedule', {
+        'name': 'GLoan schedule',
+        'debt': debt,
+        'schedule':
+            'Installment 1,${_offset(2)},2000.00\n'
+            'Installment 2,${_offset(32)},1000.00',
+        'verified': 'true',
+        'reference': 'note',
+        'frequency': 'monthly',
+        'firstDue': _offset(2),
+        'splitMode': 'varied',
+        'installmentAmount': '',
+      });
+      controller = LocalFinancialController(f.store, await f.store.snapshot());
+    });
+    try {
+      List<DebtTask> tasks() =>
+          debtTasks(overviewDebtProgress(controller.snapshot, civilToday()));
+      expect(tasks().single.need, DebtNeed.confirmAmount);
+      await tester.pumpWidget(
+        _app(
+          NativeScheduleAmounts(controller: controller, scheduleId: scheduleId),
+        ),
+      );
+      await localSettle(tester);
+      Finder button() => find.byKey(const ValueKey('amounts-save'));
+      expect(
+        find.descendant(of: button(), matching: find.text('These are right')),
+        findsOneWidget,
+      );
+      // Changing an amount turns it into Save amounts; changing it back,
+      // into These are right again.
+      await tester.enterText(find.byKey(const ValueKey('amount-0')), '1500.00');
+      await tester.pump();
+      expect(
+        find.descendant(of: button(), matching: find.text('Save amounts')),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(const ValueKey('amount-0')), '2000.00');
+      await tester.pump();
+      await localTap(tester, button());
+      expect(find.text('No amounts were changed.'), findsNothing);
+      expect(find.text('Amounts confirmed'), findsOneWidget);
+      final current = controller.snapshot.current.firstWhere(
+        (r) => financeType(r) == 'debtSchedule',
+      );
+      expect(current.number, 2);
+      expect(current.values['amountsConfirmed'], civilToday());
+      expect(current.values['splitMode'], 'varied');
+      expect(tasks(), isEmpty);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());

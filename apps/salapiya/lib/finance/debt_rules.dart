@@ -661,6 +661,10 @@ const debtScheduleFrequencies = {
 /// How installment amounts were chosen: the same each time, a total divided
 /// evenly, or a different amount for each payment.
 const debtSplitModes = {'equal', 'divide', 'varied'};
+
+/// The reason a schedule correction gives when it only says its amounts are
+/// right (These are right, 0.9). History names it by this.
+const amountsConfirmedReason = 'Confirmed payment amounts';
 const debtDueSoonDays = 7;
 
 /// Optional descriptive cadence on a debt schedule. The explicit rows remain the
@@ -884,6 +888,13 @@ class DebtDueSummary {
 
   /// Each payment has its own amount, so the next one should be confirmed.
   bool get amountsVary => schedule?.values['splitMode'] == 'varied';
+
+  /// Amounts that vary and that I haven't said are right since they last
+  /// changed (0.9, §5). Typing them, or These are right on Update payment
+  /// amounts, writes `amountsConfirmed` on the schedule; a schedule saved
+  /// before 0.9 has none and asks once.
+  bool get amountsUnconfirmed =>
+      amountsVary && (schedule?.values['amountsConfirmed'] ?? '').isEmpty;
 
   /// Calendar days from today to the next installment; negative when overdue.
   int? get daysUntilNext => next == null

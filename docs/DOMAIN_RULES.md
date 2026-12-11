@@ -91,7 +91,25 @@ early-repayment or settlement logic; nothing posts money)
   must add up to the debt exactly. A fixed "same amount each time" option was
   removed; older schedules using it still load.
 - The Update amounts page requires the unpaid payments to add up to what is
-  still owed.
+  still owed, when I change one. Saving without a change is no longer an
+  error (since 0.9): it confirms the amounts as they are.
+
+**Confirmed payment amounts (since 0.9)**
+- A schedule with a different amount for each payment asks me once to check
+  its amounts (Check amounts in Needs your input, and the Payoff card's
+  notice). It stops asking once the schedule carries `amountsConfirmed`, a
+  date stored in the schedule's own values, so it syncs with the schedule.
+- The date is written when I type the amounts: Set schedule, Add a debt and
+  Log a new loan with Different amount each time, Edit schedule when its
+  amounts change, and Update amounts when I save a change. Pressing **These
+  are right** on Update amounts writes it with the amounts unchanged, as a
+  schedule correction with the reason "Confirmed payment amounts" (History
+  reads "Payment amounts confirmed").
+- It's a statement from me that the amounts match my lender, not a payment:
+  nothing is posted, no balance changes, and saved amounts stay as saved.
+- Schedules saved before 0.9 have no date, so a varied one asks once more
+  near its due date. The server stores the value as it stores any other
+  schedule value, so it needed no migration.
 - A debt and its first schedule are created in one form but saved as two
   records (debt first, then schedule).
 
