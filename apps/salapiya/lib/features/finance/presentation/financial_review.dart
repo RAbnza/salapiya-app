@@ -103,10 +103,20 @@ class FinancialReview extends StatelessWidget {
         .where((c) => c.id == p.category)
         .firstOrNull
         ?.name;
+    // Add a debt (0.9, §3): a debt I already had, as on the record page,
+    // never "Opening balance · Decreases by ₱…". Accounts and cards keep it.
+    final opening =
+        p.ledger == 'equity' &&
+        plan.revision != null &&
+        financeType(plan.revision!) == 'debtImport';
     return ReviewRow(
-      labels[p.ledger] ?? p.ledger.replaceAll('_', ' '),
+      opening
+          ? 'Owed before tracking'
+          : labels[p.ledger] ?? p.ledger.replaceAll('_', ' '),
       hidden
           ? 'Amounts hidden'
+          : opening
+          ? amount(p.amount.abs())
           : known
           ? '${value.isNegative ? 'Decreases by' : 'Increases by'} ${amount(value.abs())}'
           : 'Changes by ${amount(p.amount)}',

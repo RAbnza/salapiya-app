@@ -271,6 +271,14 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final daily = dailySpending(accepted, start, today);
     final comparison = complete ? SpendingComparison(accepted, today) : null;
     final owed = debtBalanceByMonth(accepted, today);
+    // Opening balances since last month's end aren't Added (0.9, §3): the
+    // badge and the chart's "Since end of …" compare like for like.
+    final openings = debtOpeningsBetween(accepted, owed[owed.length - 2].$1, today);
+    final openingsCount = debtOpeningsCount(
+      accepted,
+      owed[owed.length - 2].$1,
+      today,
+    );
     final budgets = complete
         ? activeBudgets(accepted, today)
         : const <BudgetProgress>[];
@@ -530,7 +538,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         change: showTrend
             ? ChangeLine.between(
                 owed.last.$2,
-                owed[owed.length - 2].$2,
+                owed[owed.length - 2].$2 + openings,
                 versus: 'since ${_dayMonth(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -548,7 +556,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             words: 'each debt’s balance',
             why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
             total: owed.last.$2,
-            before: owed[owed.length - 2].$2,
+            before: owed[owed.length - 2].$2 + openings,
             since: _dayMonth(owed[owed.length - 2].$1),
           ),
           seeAll: () => open(PreviewSource.debt),
@@ -577,6 +585,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       debts: debts,
       amount: amount,
       monthLabel: monthLabel,
+      openings: openings,
+      openingsCount: openingsCount,
       available: complete,
       hidden: hidden,
     );

@@ -411,6 +411,9 @@ void main() {
       try {
         await tester.pumpWidget(editor(c, 'debtImport'));
         await localSettle(tester);
+        // Add a debt asks its first question first (0.9, §3).
+        expect(find.byKey(const ValueKey('native-name')), findsNothing);
+        await localTap(tester, find.text('Already paying'));
         expect(find.byKey(const ValueKey('native-principal')), findsNothing);
         await localTap(tester, find.byKey(const ValueKey('form-more-details')));
         expect(find.byKey(const ValueKey('native-principal')), findsOneWidget);
@@ -853,6 +856,7 @@ void main() {
       try {
         await tester.pumpWidget(editor(c, 'debtImport'));
         await localSettle(tester);
+        await localTap(tester, find.text('Already paying'));
         Finder box(String k) =>
             find.descendant(of: key(k), matching: find.byType(TextField));
         // Into each required field and out again, empty.
@@ -1168,6 +1172,272 @@ void main() {
     });
   });
 
+  group('debts I was already paying (0.9, §3)', () {
+    Widget editor(
+      LocalFinancialController c, {
+      Map<String, String> initial = const {},
+    }) => MaterialApp(
+      themeAnimationDuration: Duration.zero,
+      theme: SalapiyaTheme.build(
+        Brightness.light,
+        platform: TargetPlatform.windows,
+      ),
+      home: FinancialEnvironment(
+        production: true,
+        child: NativeFinanceEditor(
+          controller: c,
+          operation: 'debtImport',
+          title: 'Add a debt',
+          initial: initial,
+        ),
+      ),
+    );
+
+    Finder key(String k) => find.byKey(ValueKey(k));
+
+    Future<void> type(WidgetTester tester, String k, String value) async {
+      final box = find.descendant(of: key(k), matching: find.byType(TextField));
+      await tester.ensureVisible(box);
+      await tester.enterText(box, value);
+      await tester.pump();
+    }
+
+    String owedText(WidgetTester tester) =>
+        tester.widget<AmountField>(key('native-amount')).controller.text;
+
+    void tall(WidgetTester tester) {
+      tester.view.physicalSize = const Size(900, 5000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('it asks first; a new loan opens Log a new loan', (
+      tester,
+    ) async {
+      tall(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        await tester.pumpWidget(editor(c));
+        await localSettle(tester);
+        expect(
+          find.textContaining('Is this a new loan, or one you’re already'),
+          findsOneWidget,
+        );
+        // Nothing else until it's answered.
+        expect(key('native-name'), findsNothing);
+        expect(key('native-amount'), findsNothing);
+        expect(submit(), findsNothing);
+        await localTap(tester, find.text('A new loan'));
+        expect(find.text('Log a new loan'), findsWidgets);
+        expect(
+          tester.widget<AmountField>(key('native-amount')).label,
+          'Amount borrowed',
+        );
+        expect(key('native-select-debtStart'), findsNothing);
+        // Already paying keeps the form.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(editor(c));
+        await localSettle(tester);
+        await localTap(tester, find.text('Already paying'));
+        expect(key('native-name'), findsOneWidget);
+        expect(submit(), findsOneWidget);
+        expect(find.text('Add a debt'), findsWidgets);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('it works out the payments left; the lender figure wins', (
+      tester,
+    ) async {
+      tall(tester);
+      final (f, c, _) = await open(tester);
+      final next = _offset(14);
+      final last = debtOccurrence(next, 'monthly', 6);
+      try {
+        await tester.pumpWidget(
+          editor(
+            c,
+            initial: {'name': 'GLoan', 'lender': 'GCash', 'firstDue': next},
+          ),
+        );
+        await localSettle(tester);
+        await localTap(tester, find.text('Several'));
+        // Monthly to start; payments left and the split aren't asked.
+        expect(
+          tester
+              .widget<OptionPicker<String>>(key('native-select-frequency'))
+              .value,
+          'monthly',
+        );
+        expect(key('native-installmentCount'), findsNothing);
+        expect(key('native-select-splitMode'), findsNothing);
+        await type(tester, 'native-installmentAmount', '1984.67');
+        await type(tester, 'native-paymentsInAll', '12');
+        await type(tester, 'native-paymentsBefore', '5');
+
+        // What it works out, and What you owe now filled in from it.
+        expect(
+          find.text(
+            '7 payments left of ₱1,984.67 · ${formDay(next)} to ${formDay(last)}',
+          ),
+          findsOneWidget,
+        );
+        expect(owedText(tester), '13892.69');
+        expect(
+          find.text(
+            'Worked out: 7 × ₱1,984.67. Change it to match your lender’s statement.',
+          ),
+          findsOneWidget,
+        );
+        // The payments carry the lender's numbers.
+        expect(
+          find.textContaining('Payment 6 · due ${formDay(next)}'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Payment 12 · due ${formDay(last)}'),
+          findsOneWidget,
+        );
+
+        // The statement says ₱13,892.66: kept, with the difference said.
+        await type(tester, 'native-amount', '13892.66');
+        expect(
+          find.text(
+            '₱0.03 less than 7 × ₱1,984.67, so the last payment is ₱1,984.64.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            '7 payments left: 6 of ₱1,984.67 and a last one of ₱1,984.64 · ${formDay(next)} to ${formDay(last)}',
+          ),
+          findsOneWidget,
+        );
+        // Changing what it's worked from keeps my figure.
+        await type(tester, 'native-installmentAmount', '1984.67');
+        expect(owedText(tester), '13892.66');
+        // Use ₱13,892.69 goes back to the worked-out figure.
+        expect(find.text('Use ₱13,892.69'), findsOneWidget);
+        await localTap(tester, key('native-use-worked-out'));
+        expect(owedText(tester), '13892.69');
+        expect(key('native-use-worked-out'), findsNothing);
+        await type(tester, 'native-amount', '13892.66');
+
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsOneWidget);
+        // Payments in all, already paid and left are among the details.
+        await localTap(tester, find.text('What changes'));
+        expect(find.text('Payments left'), findsOneWidget);
+        expect(find.text('How many have you already paid?'), findsOneWidget);
+        // Money reads as money, and the other side is a debt I already had.
+        expect(find.text('₱1,984.67'), findsWidgets);
+        expect(find.text('1984.67'), findsNothing);
+        expect(find.text('Owed before tracking'), findsOneWidget);
+        expect(find.text('Opening balance'), findsNothing);
+        expect(find.textContaining('Decreases by'), findsNothing);
+        expect(
+          find.textContaining('6 payments of ₱1,984.67 and a last one of'),
+          findsWidgets,
+        );
+        await localTap(tester, submit());
+        expect(find.text('Debt added'), findsOneWidget);
+
+        final debt = c.snapshot.current.singleWhere(
+          (r) => financeType(r) == 'debtImport' && r.title == 'GLoan',
+        );
+        // Payments before tracking stay on the debt as a statement.
+        expect(debt.values[debtPaymentsBeforeKey], '5');
+        expect(debt.values['amount'], '13892.66');
+        for (final k in ['paymentsInAll', 'debtStart', 'owedTyped']) {
+          expect(debt.values.containsKey(k), isFalse, reason: k);
+        }
+        expect(
+          c.snapshot.current.where((r) => financeType(r) == 'debtPayment'),
+          isEmpty,
+        );
+        final schedule = c.snapshot.current.singleWhere(
+          (r) =>
+              financeType(r) == 'debtSchedule' &&
+              r.values['debt'] == debt.actionId,
+        );
+        final rows = financeSchedule(schedule.values['schedule']!);
+        expect(rows.map((r) => r.id).first, 'Installment 6');
+        expect(rows.map((r) => r.id).last, 'Installment 12');
+        expect(rows.last.amount, BigInt.from(198464));
+        expect(sumMinor(rows.map((r) => r.amount)), BigInt.from(1389266));
+        expect(schedule.values['splitMode'], 'equal');
+        expect(schedule.values['installmentAmount'], '1984.67');
+        expect(schedule.values['amountsConfirmed'], isNotEmpty);
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('more paid than in all says so on that field', (tester) async {
+      tall(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        await tester.pumpWidget(
+          editor(
+            c,
+            initial: {'name': 'GLoan', 'lender': 'GCash', 'firstDue': _offset(14)},
+          ),
+        );
+        await localSettle(tester);
+        await localTap(tester, find.text('Several'));
+        await type(tester, 'native-installmentAmount', '1984.67');
+        await type(tester, 'native-paymentsInAll', '12');
+        await type(tester, 'native-paymentsBefore', '12');
+        expect(key('native-already-paying'), findsNothing);
+        await localTap(tester, submit());
+        expect(find.textContaining('Step 2 of 2'), findsNothing);
+        expect(
+          find.text(
+            'That’s every payment. Payments already made must be fewer than payments in all.',
+          ),
+          findsOneWidget,
+        );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+
+    testWidgets('Not now: what I owe as typed, and nothing before tracking', (
+      tester,
+    ) async {
+      tall(tester);
+      final (f, c, _) = await open(tester);
+      try {
+        await tester.pumpWidget(editor(c));
+        await localSettle(tester);
+        await localTap(tester, find.text('Already paying'));
+        await type(tester, 'native-name', 'Family loan');
+        await type(tester, 'native-lender', 'Ana');
+        await type(tester, 'native-amount', '3000.00');
+        expect(key('native-paymentsBefore'), findsNothing);
+        await localTap(tester, submit());
+        await localTap(tester, submit());
+        expect(find.text('Debt added'), findsOneWidget);
+        final debt = c.snapshot.current.singleWhere(
+          (r) => financeType(r) == 'debtImport' && r.title == 'Family loan',
+        );
+        expect(debt.values['amount'], '3000.00');
+        expect(debt.values.containsKey(debtPaymentsBeforeKey), isFalse);
+        expect(
+          c.snapshot.current.where(
+            (r) =>
+                financeType(r) == 'debtSchedule' &&
+                r.values['debt'] == debt.actionId,
+          ),
+          isEmpty,
+        );
+      } finally {
+        await close(tester, f, c);
+      }
+    });
+  });
+
   group('changes that need the latest records', () {
     Widget charge(LocalFinancialController c, String debtId) => MaterialApp(
       themeAnimationDuration: Duration.zero,
@@ -1333,14 +1603,17 @@ void main() {
                 controller: c,
                 operation: 'debtImport',
                 title: 'Add a debt',
+                // A debt I'm already paying (0.9, §3): 3 payments in all,
+                // none made yet.
                 initial: {
                   'name': 'New loan',
                   'lender': 'Lender',
                   'amount': '600.00',
                   'frequency': 'monthly',
                   'firstDue': _offset(10),
-                  'installmentCount': '3',
-                  'splitMode': 'divide',
+                  'installmentAmount': '200.00',
+                  'paymentsInAll': '3',
+                  'paymentsBefore': '0',
                 },
               ),
             ),
@@ -1463,7 +1736,8 @@ void main() {
           ),
         );
         await localSettle(tester);
-        final count = find.byKey(const ValueKey('native-installmentCount'));
+        // Add a debt counts payments in all (0.9, §3).
+        final count = find.byKey(const ValueKey('native-paymentsInAll'));
         await tester.enterText(count, '1.5');
         await tester.pump();
         expect(find.text('Whole numbers only.'), findsOneWidget);

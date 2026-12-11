@@ -249,6 +249,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           debtOwed[i].$2 + (i < cardOwed.length ? cardOwed[i].$2 : BigInt.zero),
         ),
     ];
+    // Opening balances since last month's end aren't Added (0.9, §3).
+    final openings = debtOpeningsBetween(s, owed[owed.length - 2].$1, today);
+    final openingsCount = debtOpeningsCount(s, owed[owed.length - 2].$1, today);
     final owedTotal = summary.owed + credit.owed;
     final overdueCount = summary.overdue.length + credit.overdue.length;
     final overdueTotal =
@@ -482,7 +485,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         change: trend
             ? ChangeLine.between(
                 owed.last.$2,
-                owed[owed.length - 2].$2,
+                owed[owed.length - 2].$2 + openings,
                 versus: 'since ${civilLabel(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -522,6 +525,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             total: owedTotal,
             now: owed.last.$2,
             before: owed[owed.length - 2].$2,
+            openings: openings,
             since: civilLabel(owed[owed.length - 2].$1),
           ),
         ),
@@ -662,6 +666,8 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       debts: debts,
       amount: amount,
       monthLabel: (date) => date == today ? 'Today' : civilMonth(date),
+      openings: openings,
+      openingsCount: openingsCount,
       available: complete,
       hidden: hidden,
     );

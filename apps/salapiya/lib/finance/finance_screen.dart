@@ -199,21 +199,21 @@ class FinanceInput {
 List<FinanceInput> debtCadenceInputs({
   required bool editing,
   required bool embedded,
-}) => [
+  bool alreadyPaying = false,
+}) {
   // A new schedule asks this first (0.8, R6): one payment needs only its
   // date; several asks how often, how many and how they're split.
-  if (!editing)
-    FinanceInput(
-      'payBack',
-      'One payment or several?',
-      help: embedded ? 'Optional. You can add the schedule later.' : null,
-      options: {
-        'once': 'One payment',
-        'several': 'Several',
-        if (embedded) '': 'Not now',
-      },
-    ),
-  FinanceInput(
+  final payBack = FinanceInput(
+    'payBack',
+    'One payment or several?',
+    help: embedded ? 'Optional. You can add the schedule later.' : null,
+    options: {
+      'once': 'One payment',
+      'several': 'Several',
+      if (embedded) '': 'Not now',
+    },
+  );
+  final frequency = FinanceInput(
     'frequency',
     'How often do you pay?',
     options: {
@@ -224,41 +224,83 @@ List<FinanceInput> debtCadenceInputs({
       'yearly': 'Yearly',
       'custom': 'Custom',
     },
-  ),
-  const FinanceInput(
+  );
+  const interval = FinanceInput(
     'intervalDays',
     'Pay every how many days?',
     help: 'For example, type 14 for every two weeks.',
-  ),
-  const FinanceInput('firstDue', 'When is your next payment due?'),
-  if (!editing) ...[
-    const FinanceInput(
-      'installmentCount',
-      'How many payments are left?',
-      required: true,
-      help: 'Count from the next payment, for example 12. Up to 120.',
-    ),
-    // The same amount each time first: the lender's amount, as the
-    // statement says it (0.9, §4).
-    const FinanceInput(
-      'splitMode',
-      'How are the payments split?',
-      value: 'equal',
-      options: {
-        'equal': 'The same amount each time',
-        'divide': 'Divide evenly',
-        'varied': 'Different amount each time',
-      },
-    ),
-    const FinanceInput(
-      'installmentAmount',
-      'How much is each payment?',
-      required: true,
-      money: true,
-      help: 'As your lender’s statement says it.',
-    ),
-  ],
-];
+  );
+  const firstDue = FinanceInput('firstDue', 'When is your next payment due?');
+  const count = FinanceInput(
+    'installmentCount',
+    'How many payments are left?',
+    required: true,
+    help: 'Count from the next payment, for example 12. Up to 120.',
+  );
+  // The same amount each time first: the lender's amount, as the
+  // statement says it (0.9, §4).
+  const split = FinanceInput(
+    'splitMode',
+    'How are the payments split?',
+    value: 'equal',
+    options: {
+      'equal': 'The same amount each time',
+      'divide': 'Divide evenly',
+      'varied': 'Different amount each time',
+    },
+  );
+  const each = FinanceInput(
+    'installmentAmount',
+    'How much is each payment?',
+    required: true,
+    money: true,
+    help: 'As your lender’s statement says it.',
+  );
+  // A debt I'm already paying (0.9, §3) asks what the lender's papers say,
+  // in their order: the amount, payments in all, how many are made, and
+  // when the next is due. Payments left are worked out, and the payments
+  // are always the same amount each time, any of them changeable.
+  if (alreadyPaying) {
+    return [
+      payBack,
+      frequency,
+      interval,
+      each,
+      const FinanceInput(
+        'paymentsInAll',
+        'How many payments in all?',
+        required: true,
+        help: 'As your lender’s papers say it, for example 12.',
+      ),
+      const FinanceInput(
+        debtPaymentsBeforeKey,
+        'How many have you already paid?',
+        required: true,
+        help: 'Payments made before you started tracking. Enter 0 if none.',
+      ),
+      count,
+      split,
+      firstDue,
+    ];
+  }
+  return [
+    if (!editing) payBack,
+    frequency,
+    interval,
+    firstDue,
+    if (!editing) ...[count, split, each],
+  ];
+}
+
+/// Add a debt's first question (0.9, §3, picked 11 December 2026). A new
+/// loan opens Log a new loan; one I'm already paying stays on this form.
+const debtStartInput = FinanceInput(
+  'debtStart',
+  'Is this a new loan, or one you’re already paying?',
+  required: true,
+  help: 'A new loan opens Log a new loan.',
+  options: {'new': 'A new loan', 'paying': 'Already paying'},
+);
 
 /// What each split does, under its label in the radio list (0.9, §4).
 const debtSplitDescriptions = {
@@ -821,15 +863,25 @@ List<FinanceInput> financeInputs(
           'flexible_manual': 'Flexible credit',
         },
       ),
+      // Add a debt asks how it's paid back before what's owed (0.9, §3):
+      // for one I'm already paying, What you owe now is worked out from the
+      // payments left.
+      if (op == 'debtImport' && !editing)
+        ...debtCadenceInputs(
+          editing: false,
+          embedded: true,
+          alreadyPaying: true,
+        ),
       FinanceInput(
         'amount',
         op == 'debtImport' ? 'What you owe now' : 'Amount borrowed',
         required: true,
         money: true,
       ),
+      // The original amount, in plain words (0.9, §3); the stored key stays.
       const FinanceInput(
         'principal',
-        'Original principal',
+        'What you borrowed',
         money: true,
         more: true,
         help: 'Leave this blank if you do not know it.',
@@ -841,6 +893,13 @@ List<FinanceInput> financeInputs(
           money: true,
           more: true,
           help: 'Only if your lender confirmed it. Leave this blank otherwise.',
+        ),
+      if (op == 'debtImport' && editing)
+        const FinanceInput(
+          debtPaymentsBeforeKey,
+          'Payments before you started tracking',
+          more: true,
+          help: 'How many you’d made when you added it. Leave it blank for none.',
         ),
       if (op == 'borrowing') ...[
         const FinanceInput(
@@ -876,7 +935,8 @@ List<FinanceInput> financeInputs(
           more: true,
         ),
       ],
-      if (!editing) ...debtCadenceInputs(editing: false, embedded: true),
+      if (op == 'borrowing' && !editing)
+        ...debtCadenceInputs(editing: false, embedded: true),
     ],
     'debtPayment' || 'debtClassification' || 'debtPayoff' => [
       debt,
@@ -1235,6 +1295,7 @@ List<FinanceInput> financeInputs(
     'debtClassification',
   }.contains(op);
   return [
+    if (op == 'debtImport' && !editing) debtStartInput,
     FinanceInput(
       'name',
       switch (op) {
@@ -1367,6 +1428,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         !widget.initial.containsKey('payBack') &&
         (widget.initial['frequency'] ?? '').isNotEmpty)
       'payBack': widget.initial['frequency'] == 'once' ? 'once' : 'several',
+    // Opened with answers already given: a debt I'm already paying (0.9).
+    if (inputs.any((i) => i.key == 'debtStart') && widget.initial.isNotEmpty)
+      'debtStart': 'paying',
+    // A prefilled What you owe now is kept as given, like a typed one.
+    if (inputs.any((i) => i.key == 'debtStart') &&
+        (widget.initial['amount'] ?? '').isNotEmpty)
+      'owedTyped': 'true',
     ...?widget.replacing?.values,
     if (widget.replacing?.values['endExclusive'] case final end?)
       'lastDay': lastDay(end),
@@ -1468,12 +1536,20 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   /// already) and dates as the form writes them (0.9, §5).
   Map<String, String> get standardDetails => {
     for (final input in inputs)
-      if (!['name', 'amount', 'date', 'acknowledge', 'debt'].contains(
-            input.key,
-          ) &&
+      if (![
+            'name',
+            'amount',
+            'date',
+            'acknowledge',
+            'debt',
+            'debtStart',
+          ].contains(input.key) &&
           visible(input) &&
           (values[input.key] ?? '').isNotEmpty)
         input.label: shownValue(input),
+    // What a debt I'm already paying works out (0.9, §3).
+    if (alreadyPaying && paymentCount != null)
+      'Payments left': '$paymentCount',
     if ((values['reason'] ?? '').isNotEmpty) 'Reason': values['reason']!,
   };
 
@@ -1482,6 +1558,14 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (dateKeys.contains(input.key)) {
       final day = DateTime.tryParse(value);
       if (day != null) return DateField.format(day);
+    }
+    // Money as everywhere else on Review: "₱1,984.67", not "1984.67".
+    if (input.money) {
+      try {
+        return c.amount(parsePhp(value));
+      } on Object {
+        return value;
+      }
     }
     return optionsFor(input)?[value] ?? value;
   }
@@ -1596,6 +1680,19 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
               ? 'once'
               : 'several';
         }
+        // A draft of Add a debt from before 0.9 is a debt I'm already
+        // paying; its payments left become payments in all, none made.
+        if (inputs.any((i) => i.key == 'debtStart') &&
+            (values['debtStart'] ?? '').isEmpty) {
+          values['debtStart'] = 'paying';
+          if ((values['paymentsInAll'] ?? '').isEmpty &&
+              (values['installmentCount'] ?? '').isNotEmpty) {
+            values['paymentsInAll'] = values['installmentCount']!;
+            values[debtPaymentsBeforeKey] = '0';
+          }
+          // Its amount was typed, so it stays as typed.
+          if ((values['amount'] ?? '').isNotEmpty) values['owedTyped'] = 'true';
+        }
       }
     } catch (_) {
       error = 'Saved input could not be read. Reopen this profile.';
@@ -1606,6 +1703,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
 
   @override
   void retain() {
+    syncOwed();
     setState(() => dirty = true);
     final frozen = Map<String, String>.from(values), command = id;
     writes = writes
@@ -1774,14 +1872,104 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   /// One payment (0.8, R6): only its date, and its amount is the debt.
   bool get oneSchedulePayment => values['frequency'] == 'once';
 
+  /// Add a debt for one I'm already paying, in several payments (0.9, §3):
+  /// payments left are worked out from payments in all and those made.
+  bool get alreadyPaying =>
+      recordType == 'debtImport' &&
+      widget.replacing == null &&
+      values['debtStart'] == 'paying' &&
+      values['payBack'] == 'several';
+
+  /// Payments made before tracking, as typed; null until it's a number.
+  int? get paymentsMade => int.tryParse(answer(debtPaymentsBeforeKey));
+
+  /// The first payment's number on the lender's count: payment 6 after 5
+  /// made before tracking.
+  int get firstNumber =>
+      alreadyPaying && (paymentsMade ?? 0) > 0 ? paymentsMade! + 1 : 1;
+
   /// How many payments are left, once a usable number has been entered.
   int? get paymentCount {
+    if (alreadyPaying) {
+      final all = int.tryParse(answer('paymentsInAll')), made = paymentsMade;
+      if (all == null || made == null) return null;
+      try {
+        return debtPaymentsLeft(all, made);
+      } on LocalRuleException {
+        return null;
+      }
+    }
     final n = int.tryParse(answer('installmentCount'));
     return n != null && n >= 1 && n <= 120 ? n : null;
   }
 
+  /// How the payments are split: always the same amount each time for a
+  /// debt I'm already paying, as the lender bills it.
+  String get splitChoice => alreadyPaying ? 'equal' : answer('splitMode');
+
+  /// What I'm already paying works out to (0.9, §3), from the lender's
+  /// amount, the payments left and any I changed; null until those are in.
+  /// [owed] is What you owe now when I typed it.
+  DebtAlreadyPaying? workedOut({BigInt? owed}) {
+    final left = paymentCount;
+    if (!alreadyPaying || left == null) return null;
+    try {
+      final each = parsePhp(answer('installmentAmount'));
+      final changed = <int, BigInt>{};
+      final typed = changes;
+      for (var i = 0; i < left && i < typed.length; i++) {
+        if (typed[i].trim().isEmpty) continue;
+        final amount = parsePhp(typed[i]);
+        if (amount > BigInt.zero) changed[i] = amount;
+      }
+      return debtAlreadyPaying(each, left, owed: owed, changed: changed);
+    } on FormatException {
+      return null;
+    } on LocalRuleException {
+      return null;
+    }
+  }
+
+  /// What you owe now follows the worked-out figure until I type my own,
+  /// because the lender's statement wins (0.9, §3). "Use ₱X" goes back to
+  /// the worked-out figure.
+  void syncOwed() {
+    if (!alreadyPaying || values['owedTyped'] == 'true') return;
+    final worked = workedOut();
+    final text = worked == null ? '' : phpDecimal(worked.workedOut);
+    if ((values['amount'] ?? '') == text) return;
+    values['amount'] = text;
+    fields['amount']?.text = text;
+  }
+
+  /// Typing What you owe now on Add a debt keeps that figure, even while
+  /// it's emptied to type another.
+  @override
+  void changed(String key, String value) {
+    if (key == 'amount' &&
+        recordType == 'debtImport' &&
+        widget.replacing == null) {
+      values['owedTyped'] = 'true';
+    }
+    super.changed(key, value);
+  }
+
+  /// "Use ₱X": back to the worked-out figure.
+  void useWorkedOut() {
+    values['owedTyped'] = '';
+    if (errorField == 'amount') errorField = errorMessage = null;
+    retain();
+  }
+
+  /// Add a debt's first question isn't answered yet (0.9, §3).
+  bool get awaitingStart =>
+      inputs.any((i) => i.key == 'debtStart') &&
+      values['debtStart'] != 'paying';
+
   /// Cadence inputs appear only when they apply to the answers so far.
   bool visible(FinanceInput input) {
+    // Add a debt shows only its first question until it's answered (0.9).
+    if (awaitingStart && input.key != 'debtStart') return false;
     if (simpleSchedule &&
         const {
           'name',
@@ -1828,6 +2016,12 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'frequency' when inputs.any((i) => i.key == 'payBack') =>
         values['payBack'] == 'several',
       'firstDue' => (values['frequency'] ?? '').isNotEmpty,
+      // A debt I'm already paying: payments left are worked out, and its
+      // split is always the same amount each time (0.9, §3).
+      'paymentsInAll' => alreadyPaying && (values['frequency'] ?? '').isNotEmpty,
+      debtPaymentsBeforeKey when widget.replacing == null =>
+        alreadyPaying && (values['frequency'] ?? '').isNotEmpty,
+      'installmentCount' || 'splitMode' when alreadyPaying => false,
       'installmentCount' || 'splitMode' =>
         (values['frequency'] ?? '').isNotEmpty && !oneSchedulePayment,
       // A debt schedule's regular amount, for the same amount each time.
@@ -2066,6 +2260,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   static const wholeNumberKeys = {
     'billDay',
     'installmentCount',
+    'paymentsInAll',
+    debtPaymentsBeforeKey,
     'intervalDays',
     'interval',
     'monthDay',
@@ -2118,7 +2314,38 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       values['frequency'] = '';
       values['splitMode'] = 'equal';
     }
+    // Most lenders bill monthly: a debt I'm already paying starts there.
+    if (choice == 'several' &&
+        alreadyPaying &&
+        (values['frequency'] ?? '').isEmpty) {
+      values['frequency'] = 'monthly';
+    }
     retain();
+  }
+
+  /// Add a debt's first question (0.9, §3): a new loan opens Log a new loan
+  /// in this page's place, with any name, lender and type already typed.
+  void debtStartChanged(String choice) {
+    if (choice != 'new') {
+      retain();
+      return;
+    }
+    final carried = {
+      for (final key in const ['name', 'lender', 'debtType', 'notes'])
+        if (answer(key).isNotEmpty) key: answer(key),
+    };
+    unawaited(writes.then((_) => c.store.discardDraft(draftKey)));
+    replaceDemoPage(
+      context,
+      NativeFinanceEditor(
+        controller: c,
+        operation: 'borrowing',
+        title: 'Log a new loan',
+        initial: carried,
+      ),
+      'finance/borrowing',
+      title: 'Log a new loan',
+    );
   }
 
   /// Payments on the chosen debt that still have no breakdown.
@@ -2133,6 +2360,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   }
 
   String? helpFor(FinanceInput input) {
+    if (input.key == 'amount' && alreadyPaying) return owedHelp();
     if (input.key == 'amount' && recordType == 'debtPayoff') {
       final debt = debtFor(values['debt']);
       if (debt != null) {
@@ -2642,6 +2870,17 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         required: !input.optional,
       );
     }
+    if (key == 'debtStart') {
+      return pickInput(
+        key,
+        label,
+        input.options!,
+        required: true,
+        helper: input.help,
+        style: PickerStyle.segmented,
+        onChanged: debtStartChanged,
+      );
+    }
     if (key == 'payBack') {
       return pickInput(
         key,
@@ -2723,6 +2962,18 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       if (widget.replacing != null && !inputs.any((i) => i.key == 'reason'))
         const FinanceInput('reason', 'Why you are changing this'),
     ];
+    // Add a debt (0.9, §3): One payment's date comes after the amount it
+    // says, so What you owe now and Balance as of follow One payment or
+    // several? unless the payments work them out.
+    if (recordType == 'debtImport' &&
+        widget.replacing == null &&
+        !alreadyPaying) {
+      final due = shown.where((i) => i.key == 'firstDue').firstOrNull;
+      if (due != null) {
+        shown.remove(due);
+        shown.insert(shown.indexWhere((i) => i.key == 'date') + 1, due);
+      }
+    }
     final more = shown.where((i) => i.more).toList();
     return [
       ...formProblem([
@@ -2765,9 +3016,17 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           },
         if (input.key == 'installmentAmount' &&
             recordType != 'installment' &&
+            !alreadyPaying &&
             answer('frequency').isNotEmpty &&
             paymentCount != null)
           sameAmountFields(),
+        // A debt I'm already paying (0.9, §3, picked 11 December 2026): what
+        // it works out under the next due date, the difference under What
+        // you owe now, and every payment left after Balance as of.
+        if (input.key == 'firstDue' && alreadyPaying) alreadyPayingLine(),
+        if (input.key == 'amount' && alreadyPaying) ...useWorkedOutButton(),
+        if (input.key == 'date' && alreadyPaying && paymentCount != null)
+          sameAmountFields(summary: false),
       ],
       if (more.isNotEmpty) ...[
         SizedBox(height: CompactForm.fieldGap(context)),
@@ -3143,6 +3402,27 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         amounts: [debtTarget()],
       );
     }
+    // A debt I'm already paying: payments left from payments in all and
+    // those made, each with its error on its own field (0.9, §3).
+    if (alreadyPaying) {
+      final all = int.tryParse(answer('paymentsInAll'));
+      if (all == null) {
+        reject(
+          'Enter how many payments there are in all, a whole number like 12.',
+          field: 'paymentsInAll',
+        );
+      }
+      final made = paymentsMade;
+      if (made == null) {
+        reject(
+          'Enter how many payments you’ve already made, or 0.',
+          field: debtPaymentsBeforeKey,
+        );
+      }
+      debtPaymentsLeft(all, made);
+      // The lender's amount is asked first, so its problem comes first.
+      regularAmount();
+    }
     final count = paymentCount;
     if (count == null) {
       reject(
@@ -3150,7 +3430,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         field: 'installmentCount',
       );
     }
-    final split = answer('splitMode');
+    final split = splitChoice;
     if (split.isEmpty) {
       reject('Choose how the payments are split.', field: 'splitMode');
     }
@@ -3203,6 +3483,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         frequency: answer('frequency'),
         amounts: amounts,
         intervalDays: answer('intervalDays'),
+        firstNumber: firstNumber,
       );
     } on FormatException catch (e) {
       reject(e.message, field: 'firstDue');
@@ -3236,12 +3517,12 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           i: () {
             final amount = amountOf(
               typed[i],
-              'Enter the amount for payment ${i + 1}, like 1984.67.',
+              'Enter the amount for payment ${i + firstNumber}, like 1984.67.',
               field: 'same-$i',
             );
             if (amount <= BigInt.zero) {
               reject(
-                'Payment ${i + 1} must be more than zero.',
+                'Payment ${i + firstNumber} must be more than zero.',
                 field: 'same-$i',
               );
             }
@@ -3374,7 +3655,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         'intervalDays': '',
       };
     }
-    final split = answer('splitMode');
+    final split = splitChoice;
     return {
       'frequency': answer('frequency'),
       'firstDue': answer('firstDue'),
@@ -3574,6 +3855,18 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     if (widget.replacing == null &&
         ['debtImport', 'borrowing'].contains(widget.operation)) {
       v.removeWhere((k, _) => cadenceKeys.contains(k));
+      // Add a debt's own answers (0.9, §3): only payments made before
+      // tracking stay on the debt, and only when there are some. Payments
+      // in all are worked out again from it and the schedule.
+      v
+        ..remove('debtStart')
+        ..remove('owedTyped')
+        ..remove('paymentsInAll');
+      if (!alreadyPaying || (paymentsMade ?? 0) < 1) {
+        v.remove(debtPaymentsBeforeKey);
+      } else {
+        v[debtPaymentsBeforeKey] = '$paymentsMade';
+      }
     } else if (simpleSchedule) {
       final debt = debtFor(values['debt']);
       if (debt == null) {
@@ -3916,8 +4209,12 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   /// payment has its own box with the regular amount as its hint, so typing
   /// in one changes only that payment; the last one's hint is what's left.
   /// Past 12 payments the rest fold, open when a changed one is inside.
-  Widget sameAmountFields() {
+  /// A debt I'm already paying says what it makes above What you owe now,
+  /// so its list has no [summary] of its own, and its payments carry the
+  /// lender's numbers ("Payment 6").
+  Widget sameAmountFields({bool summary = true}) {
     final count = paymentCount!;
+    final first = firstNumber;
     final dates = paymentDates(count);
     // The date questions above still need an answer.
     if (dates == null) return const SizedBox.shrink();
@@ -3946,7 +4243,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       }
     }
     List<BigInt>? amounts;
-    String? summary, line;
+    String? said, line;
     if (each != null && target != null) {
       try {
         amounts = debtSameAmounts(target, count, each, changed: changed);
@@ -3959,7 +4256,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         for (var i = 0; i < count; i++)
           if (amounts[i] != each) i,
       ];
-      summary = c.amountsHidden
+      said = c.amountsHidden || !summary
           ? null
           : own.isEmpty
           ? '${paymentsOf(count, each!)}.'
@@ -3974,7 +4271,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       padding: top,
       child: AmountField(
         key: ValueKey('native-same-$i'),
-        label: 'Payment ${i + 1} · due ${formDay(dates[i])}',
+        label: 'Payment ${i + first} · due ${formDay(dates[i])}',
         controller: fields.putIfAbsent(
           'same-$i',
           () => TextEditingController(text: typedAt(i)),
@@ -4009,11 +4306,11 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (summary != null)
+        if (said != null)
           Padding(
             key: const ValueKey('native-same-summary'),
             padding: top,
-            child: Text(summary, style: muted),
+            child: Text(said, style: muted),
           ),
         for (var i = 0; i < count && i < shownFirst; i++) box(i),
         if (count > shownFirst) ...[
@@ -4031,6 +4328,120 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ],
         if (line != null) ...totalLines(line),
       ],
+    );
+  }
+
+  /// What What you owe now says under it on a debt I'm already paying
+  /// (0.9, §3, picked 11 December 2026): where the figure comes from while
+  /// it's worked out, and by how much the lender's figure differs once I
+  /// type it, with what that makes the last payment.
+  String? owedHelp() {
+    final worked = workedOut();
+    if (worked == null) return null;
+    final left = paymentCount!;
+    final each = parsePhp(answer('installmentAmount'));
+    final plain = worked.workedOut == each * BigInt.from(left);
+    final payments = plain
+        ? '$left × ${c.amount(each)}'
+        : 'the payments left';
+    if (values['owedTyped'] != 'true') {
+      return c.amountsHidden
+          ? 'Worked out from the payments left. Change it to match your lender’s statement.'
+          : 'Worked out: $payments. Change it to match your lender’s statement.';
+    }
+    final BigInt owed;
+    try {
+      owed = parsePhp(answer('amount'));
+    } on FormatException {
+      return null;
+    }
+    final off = owed - worked.workedOut;
+    if (off == BigInt.zero) {
+      return c.amountsHidden
+          ? 'Matches the payments left.'
+          : 'Matches $payments.';
+    }
+    final DebtAlreadyPaying? mine = workedOut(owed: owed);
+    final last = mine == null ? null : c.amount(mine.amounts.last);
+    if (c.amountsHidden) {
+      return off < BigInt.zero
+          ? 'Less than the payments left, so the last payment is smaller.'
+          : 'More than the payments left, so the last payment is bigger.';
+    }
+    final by = off < BigInt.zero
+        ? '${c.amount(-off)} less than $payments'
+        : '${c.amount(off)} more than $payments';
+    return last == null ? '$by.' : '$by, so the last payment is $last.';
+  }
+
+  /// "Use ₱13,892.69": back to the worked-out figure, once my own differs.
+  List<Widget> useWorkedOutButton() {
+    final worked = workedOut();
+    if (worked == null || values['owedTyped'] != 'true') return const [];
+    try {
+      if (parsePhp(answer('amount')) == worked.workedOut) return const [];
+    } on FormatException {
+      // Empty or not an amount yet: offer the worked-out figure.
+    }
+    return [
+      Padding(
+        padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AppButton.secondary(
+            key: const ValueKey('native-use-worked-out'),
+            c.amountsHidden
+                ? 'Use the worked-out amount'
+                : 'Use ${c.amount(worked.workedOut)}',
+            onPressed: useWorkedOut,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// What a debt I'm already paying works out to, under the next due date
+  /// (0.9, §3): "7 payments left: 6 of ₱1,984.67 and a last one of
+  /// ₱1,984.64 · 25 Dec 2026 to 25 Jun 2027".
+  Widget alreadyPayingLine() {
+    final left = paymentCount;
+    final dates = paymentDates(left);
+    final worked = workedOut();
+    if (left == null || dates == null || worked == null) {
+      return const SizedBox.shrink();
+    }
+    // The last payment as What you owe now makes it, when that's typed.
+    var amounts = worked.amounts;
+    if (values['owedTyped'] == 'true') {
+      try {
+        amounts =
+            workedOut(owed: parsePhp(answer('amount')))?.amounts ?? amounts;
+      } on FormatException {
+        // Not an amount yet: the worked-out payments stand.
+      }
+    }
+    final each = amounts.first;
+    final lastOnly = amounts.take(left - 1).every((a) => a == each);
+    final what = c.amountsHidden
+        ? (left == 1 ? 'One payment left' : '$left payments left')
+        : left == 1
+        ? 'One payment left of ${c.amount(amounts.single)}'
+        : amounts.every((a) => a == each)
+        ? '$left payments left of ${c.amount(each)}'
+        : lastOnly
+        ? '$left payments left: ${left - 1} of ${c.amount(each)} and a last one of ${c.amount(amounts.last)}'
+        : '$left payments left, adding up to ${c.amount(sumMinor(amounts))}';
+    final when = left == 1
+        ? formDay(dates.single)
+        : '${formDay(dates.first)} to ${formDay(dates.last)}';
+    return Padding(
+      key: const ValueKey('native-already-paying'),
+      padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+      child: Text(
+        '$what · $when',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: CraftTheme.of(context).secondary),
+      ),
     );
   }
 
@@ -4223,34 +4634,38 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
             ),
           ...syncNotices(),
         ],
-        SizedBox(height: CompactForm.groupGap(context)),
-        actions(
-          FilledButton(
-            key: const ValueKey('native-submit'),
-            onPressed: busy || draftFailed || unknown ? null : save,
-            child: Text(
-              busy
-                  ? 'Saving…'
-                  : reviewed == null
-                  ? 'Review'
-                  : syncBlocked
-                  ? 'Sync and save'
-                  // The form's own name: it says what it does.
-                  : widget.title,
+        // Add a debt's first question (0.9, §3): nothing else, Review
+        // included, until it's answered.
+        if (!awaitingStart) ...[
+          SizedBox(height: CompactForm.groupGap(context)),
+          actions(
+            FilledButton(
+              key: const ValueKey('native-submit'),
+              onPressed: busy || draftFailed || unknown ? null : save,
+              child: Text(
+                busy
+                    ? 'Saving…'
+                    : reviewed == null
+                    ? 'Review'
+                    : syncBlocked
+                    ? 'Sync and save'
+                    // The form's own name: it says what it does.
+                    : widget.title,
+              ),
             ),
+            reviewed == null
+                ? null
+                : TextButton(
+                    onPressed: busy || unknown
+                        ? null
+                        : () => setState(() {
+                            reviewed = null;
+                            plan = null;
+                          }),
+                    child: const Text('Edit'),
+                  ),
           ),
-          reviewed == null
-              ? null
-              : TextButton(
-                  onPressed: busy || unknown
-                      ? null
-                      : () => setState(() {
-                          reviewed = null;
-                          plan = null;
-                        }),
-                  child: const Text('Edit'),
-                ),
-        ),
+        ],
         if (unknown) FormEvidence(children: [SelectableText('Change: $id')]),
       ],
     ],

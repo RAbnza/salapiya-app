@@ -43,6 +43,50 @@ String frequencyLabel(LocalRevision? schedule) {
   };
 }
 
+/// When a debt's payments fall, from its schedule (0.9, §3): "Due every
+/// 25th", "Due every Monday", "Due every 25 Dec" or "Due every 14 days".
+/// Null for one payment, a schedule without a cadence, or nothing left.
+String? dueEvery(DebtProgress d) {
+  final v = d.due.schedule?.values ?? const <String, String>{};
+  final first = DateTime.tryParse(v['firstDue'] ?? '');
+  if (first == null || d.paidOff || d.finished) return null;
+  String ordinal(int n) {
+    final tens = n % 100;
+    return '$n${tens >= 11 && tens <= 13 ? 'th' : const {1: 'st', 2: 'nd', 3: 'rd'}[n % 10] ?? 'th'}';
+  }
+
+  const weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  final days = int.tryParse(v['intervalDays'] ?? '') ?? 0;
+  return switch (v['frequency']) {
+    'weekly' => 'Due every ${weekdays[first.weekday - 1]}',
+    'monthly' => 'Due every ${ordinal(first.day)}',
+    'yearly' => 'Due every ${first.day} ${DateField.monthName(first.month)}',
+    'custom' when days > 0 => 'Due every ${_plural(days, 'day')}',
+    _ => null,
+  };
+}
+
+/// The line under a debt's name in Your debts (0.9, §3, picked 11 December
+/// 2026): "GCash · Due every 25th · 7 left".
+String debtUnderName(DebtProgress d) => debtUnderNameParts(d).join(' · ');
+
+/// [debtUnderName]'s parts, for a phone's `detailLine`, which wraps between
+/// them and never inside one.
+List<String> debtUnderNameParts(DebtProgress d) => [
+  if ((d.debt.values['lender'] ?? '').isNotEmpty) d.debt.values['lender']!,
+  ?dueEvery(d),
+  if (d.scheduled && !d.paidOff && !d.finished && !d.onePayment)
+    '${d.left} left',
+];
+
 String debtTypeLabel(String? type) => switch (type) {
   'personal_loan' => 'Personal loan',
   'installment_loan' => 'Installment loan',
@@ -121,6 +165,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
           done: d.finished ? d.total : d.done,
           total: d.total,
           fraction: d.fraction,
+          before: d.before,
         );
 
   List<Widget> progress(DebtProgress d) {
@@ -151,7 +196,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   AppTableRow row(DebtProgress d) {
     final text = Theme.of(context).textTheme;
     final c = CraftTheme.of(context);
-    final lender = d.debt.values['lender'] ?? '';
+    final lender = debtUnderName(d);
     final name = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -246,7 +291,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   /// Log payment stays at its end.
   Widget phoneRow(DebtProgress d, Widget? log) {
     final c = CraftTheme.of(context);
-    final lender = d.debt.values['lender'] ?? '';
+    final lender = debtUnderNameParts(d);
     final next = d.due.next;
     final days = d.due.daysUntilNext;
     final late = !d.paidOff && d.due.status == DebtDueStatus.overdue;
@@ -266,7 +311,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             // The status and lender, then when and how far along, each on
             // its own line, so neither wraps mid-way (24 November).
             subtitle: [
-              detailLine([if (lender.isNotEmpty) lender]),
+              detailLine(lender),
               detailLine([
                 if (d.onePayment && !d.paidOff && !d.finished)
                   'One payment on ${civilLabel(d.rows.single.date)}'
@@ -274,7 +319,9 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                   if (!late && !d.paidOff && next != null)
                     'Next ${civilLabel(next.$1.date)}',
                   if (d.scheduled && !d.paidOff)
-                    '${d.done} of ${d.total} logged',
+                    d.before > 0
+                        ? '${d.done} of ${d.total}'
+                        : '${d.done} of ${d.total} logged',
                 ],
               ]),
             ].where((l) => l.isNotEmpty).join('\n'),
@@ -1138,6 +1185,7 @@ class DebtPayoffCard extends StatelessWidget {
               total: d.total,
               fraction: d.fraction,
               track: c.surface,
+              before: d.before,
             ),
             const SizedBox(height: Space.xs + Space.xxs),
           ],
@@ -1145,6 +1193,13 @@ class DebtPayoffCard extends StatelessWidget {
             DebtProgressCard.progressLine(d, amount, hidden: hidden),
             style: text.bodySmall?.copyWith(color: c.secondary),
           ),
+          // My statement, not payment records (0.9, §3).
+          if (DebtProgressCard.beforeLine(d) case final line?)
+            Text(
+              line,
+              key: const ValueKey('debt-before-tracking'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
           if (d.scheduled) ...[
             const SizedBox(height: Space.md),
             StatStrip(
@@ -1164,10 +1219,12 @@ class DebtPayoffCard extends StatelessWidget {
                       ? 'Nothing overdue'
                       : _plural(overdue.length, 'payment'),
                 ),
+                // When the schedule ends, said plainly (0.9, §8, picked 11
+                // December 2026): a lender's payoff can come sooner.
                 (
-                  label: 'Last scheduled payment',
+                  label: 'Last payment',
                   value: civilDay(due.finalScheduledDue!),
-                  detail: 'Not a payoff date',
+                  detail: 'If every payment is made as scheduled',
                 ),
               ],
             ),
@@ -1240,9 +1297,12 @@ class AboutDebtCard extends StatelessWidget {
           _ => 'Same each time',
         }),
         if (each.isNotEmpty) fact('Each payment', amount(parsePhp(each))),
+        // My statement on the debt, not payment records (0.9, §3).
+        if (d.before > 0)
+          fact('Paid before tracking', _plural(d.before, 'payment')),
       ],
       fact(
-        'Original principal',
+        'What you borrowed',
         original.isEmpty ? null : amount(parsePhp(original)),
       ),
       fact(

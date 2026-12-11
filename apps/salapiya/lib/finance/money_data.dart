@@ -847,8 +847,9 @@ typedef RecordEffect = ({
   String? detail,
   BigInt amount,
 
-  /// Money moving in or out of an account, shown with its sign.
-  bool cash,
+  /// Shown with its sign: money moving in or out of an account, or what an
+  /// Add a debt record put on what you owe (0.9, §3).
+  bool signed,
 });
 
 /// Each posting in words, signed as the person sees it: money leaving an
@@ -881,15 +882,26 @@ List<RecordEffect> recordEffects(
     'equity',
   };
   final names = {for (final a in s.accounts) a.id: a.name};
+  // Add a debt (0.9, §3, picked 11 December 2026): a debt I already had, so
+  // its other side reads "Owed before tracking" with no minus sign, never
+  // "Opening balance −₱…". Accounts' and cards' opening balances keep theirs.
+  final opening = financeType(r) == 'debtImport';
   return [
     for (final p in r.postings)
       (
         label: p.account != null
             ? names[p.account] ?? 'Account'
+            : opening && p.ledger == 'equity'
+            ? 'Owed before tracking'
             : words[p.ledger] ?? p.ledger.replaceAll('_', ' '),
         detail: p.category != null ? categoryName(p.category) : null,
-        amount: credits.contains(p.ledger) ? -p.amount : p.amount,
-        cash: p.account != null,
+        amount: opening && p.ledger == 'equity'
+            ? p.amount.abs()
+            : credits.contains(p.ledger)
+            ? -p.amount
+            : p.amount,
+        signed:
+            p.account != null || (opening && p.ledger == 'debt_liability'),
       ),
   ];
 }

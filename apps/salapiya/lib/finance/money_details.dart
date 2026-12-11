@@ -975,7 +975,7 @@ class RecordDetailView extends StatelessWidget {
               for (final e in effects)
                 _Effect(
                   e.label,
-                  e.cash
+                  e.signed
                       ? signedAmount(e.amount, amount, hidden: hidden)
                       : amount(e.amount),
                   detail: e.detail,

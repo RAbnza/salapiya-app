@@ -28,6 +28,22 @@ void planDebt(FinanceRuleContext c) {
       reject('Choose a debt type.');
     }
     if (c.value('principal').isNotEmpty) c.money('principal');
+    // Payments before tracking (0.9, §3): a statement on the debt, never a
+    // payment record. Nothing is posted for it.
+    final before = c.value(debtPaymentsBeforeKey);
+    if (before.isNotEmpty) {
+      final n = int.tryParse(before);
+      if (op != 'debtImport') {
+        reject('Payments before tracking only go on a debt you already had.');
+      }
+      if (n == null || n < 1 || n >= debtMaxPaymentsInAll) {
+        reject(
+          'Enter how many payments you’d already made, as a whole number from 1 to ${debtMaxPaymentsInAll - 1}.',
+          field: debtPaymentsBeforeKey,
+        );
+      }
+      v[debtPaymentsBeforeKey] = '$n';
+    }
     v['debt'] = c.old?.actionId ?? c.command.id;
     c.total = c.money('amount');
     if (op == 'debtImport' &&
@@ -803,13 +819,113 @@ List<BigInt> debtSameAmounts(
 BigInt debtTotalDifference(Iterable<BigInt> amounts, BigInt target) =>
     sumMinor(amounts) - target;
 
+/// Payments before tracking (0.9, §3): how many payments of a debt I was
+/// already paying I'd made before I added it. It's a statement from me on
+/// the debt record, never a payment record: nothing is posted, no account
+/// moves, nothing shows in Activity, and no scheduled payment counts it as
+/// paid. The term is these plus the schedule's rows, never stored.
+const debtPaymentsBeforeKey = 'paymentsBefore';
+
+/// The most payments in all a debt I'm already paying can have; what's left
+/// still has the schedule's limit of 120.
+const debtMaxPaymentsInAll = 240;
+
+/// How many payments [debt] had before tracking; 0 when it has none, or the
+/// value isn't a usable number (debts added before 0.9 have none).
+int debtPaymentsBefore(LocalRevision debt) {
+  final n = int.tryParse(debt.values[debtPaymentsBeforeKey] ?? '');
+  return n != null && n >= 1 && n < debtMaxPaymentsInAll ? n : 0;
+}
+
+/// Payments left on a debt I'm already paying (0.9, §3): payments in all
+/// minus the ones I'd already made.
+int debtPaymentsLeft(int inAll, int made) {
+  if (inAll < 1 || inAll > debtMaxPaymentsInAll) {
+    reject(
+      'Use 1 to $debtMaxPaymentsInAll payments in all.',
+      field: 'paymentsInAll',
+    );
+  }
+  if (made < 0) {
+    reject(
+      'Enter how many payments you’ve already made, or 0.',
+      field: debtPaymentsBeforeKey,
+    );
+  }
+  if (made >= inAll) {
+    reject(
+      'That’s every payment. Payments already made must be fewer than payments in all.',
+      field: debtPaymentsBeforeKey,
+    );
+  }
+  final left = inAll - made;
+  if (left > 120) {
+    reject(
+      'That leaves more than 120 payments, the most a schedule can hold.',
+      field: 'paymentsInAll',
+    );
+  }
+  return left;
+}
+
+/// What the form works out for a debt I'm already paying (0.9, §3).
+typedef DebtAlreadyPaying = ({
+  /// Each payment left, the last one what's left of [owed].
+  List<BigInt> amounts,
+
+  /// The payments left at the lender's amount: [each] × left, with any
+  /// changed payment counted as typed.
+  BigInt workedOut,
+
+  /// What I owe now: [workedOut] until I type the lender's own figure.
+  BigInt owed,
+
+  /// [owed] − [workedOut]: below zero when the lender's figure is less.
+  BigInt difference,
+});
+
+/// The payments left of a debt I'm already paying: [left] payments of
+/// [each], the last one what's left of [owed], which is the worked-out
+/// figure unless the lender's statement says otherwise (the statement
+/// wins). Built on the same amount each time (`debtSameAmounts`), so a
+/// lower figure makes the last payment smaller, a higher one makes it
+/// bigger (shown, not blocked), and one short by a full payment or more is
+/// refused.
+DebtAlreadyPaying debtAlreadyPaying(
+  BigInt each,
+  int left, {
+  BigInt? owed,
+  Map<int, BigInt> changed = const {},
+}) {
+  if (left < 1 || left > 120) reject('Use 1 to 120 payments.');
+  if (each <= BigInt.zero || each > maxComponent) {
+    reject(
+      'Enter an amount above zero for each payment.',
+      field: 'installmentAmount',
+    );
+  }
+  final workedOut = sumMinor([
+    for (var i = 0; i < left; i++) changed[i] ?? each,
+  ]);
+  final target = owed ?? workedOut;
+  return (
+    amounts: debtSameAmounts(target, left, each, changed: changed),
+    workedOut: workedOut,
+    owed: target,
+    difference: target - workedOut,
+  );
+}
+
 /// Explicit rows for review before saving, one amount per payment; never saved
-/// implicitly. Labels and dates come from the cadence.
+/// implicitly. Labels and dates come from the cadence. [firstNumber] is the
+/// first payment's number: a debt I'm already paying counts from the
+/// lender's ("Installment 6" after 5 made before tracking).
 String debtScheduleRows({
   required String firstDue,
   required String frequency,
   required List<BigInt> amounts,
   String intervalDays = '',
+  int firstNumber = 1,
 }) {
   if (amounts.isEmpty || amounts.length > 120) {
     reject('Use 1 to 120 payments.');
@@ -821,7 +937,7 @@ String debtScheduleRows({
   }
   return [
     for (var i = 0; i < amounts.length; i++)
-      'Installment ${i + 1},${debtOccurrence(firstDue, frequency, i, intervalDays: intervalDays)},${phpDecimal(amounts[i])}',
+      'Installment ${firstNumber + i},${debtOccurrence(firstDue, frequency, i, intervalDays: intervalDays)},${phpDecimal(amounts[i])}',
   ].join('\n');
 }
 
