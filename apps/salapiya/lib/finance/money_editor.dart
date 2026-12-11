@@ -462,7 +462,7 @@ class _MoneyEditorState extends State<MoneyEditor>
     return [
       // Chips, as everywhere a purchase picks its months (my review, 1
       // December).
-      Padding(
+      shaken('months', Padding(
         key: anchor('months'),
         padding: gapAbove(),
         child: MonthsChoice(
@@ -476,7 +476,7 @@ class _MoneyEditorState extends State<MoneyEditor>
           errorText: problemFor('months'),
           onChanged: (v) => setState(() => changed('months', v)),
         ),
-      ),
+      )),
       if (over) ...[
         amountInput(
           'monthly',
@@ -484,7 +484,7 @@ class _MoneyEditorState extends State<MoneyEditor>
           required: true,
           helper: 'As the provider’s app shows it.',
         ),
-        Padding(
+        shaken('first', Padding(
           key: anchor('first'),
           padding: gapAbove(),
           child: MonthYearField(
@@ -496,7 +496,7 @@ class _MoneyEditorState extends State<MoneyEditor>
             none: 'The month after it’s bought',
             onChanged: (v) => setState(() => changed('first', v)),
           ),
-        ),
+        )),
         if (sum != null)
           Padding(
             key: const ValueKey('money-months-total'),

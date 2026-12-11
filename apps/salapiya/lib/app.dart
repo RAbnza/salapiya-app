@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'design_system/cue.dart';
+import 'design_system/kit/motion_patterns.dart' show MyChange;
 import 'design_system/theme.dart';
 import 'gallery/gallery.dart';
 import 'gallery/settings.dart';
@@ -11,6 +13,7 @@ import 'app/window_chrome.dart';
 import 'prototype/scenarios.dart';
 import 'local/local_profile_view.dart';
 import 'local/local_runtime.dart';
+import 'local/local_store.dart' show LocalStore;
 import 'features/finance/presentation/financial_widgets.dart';
 
 class SalapiyaApp extends StatefulWidget {
@@ -39,6 +42,10 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
   @override
   void initState() {
     super.initState();
+    // 0.9: my own saves roll the totals they change, and the sounds load
+    // before the first one plays.
+    LocalStore.onCommitted = MyChange.mark;
+    Cue.warmUp();
     if (licensesRegistered) return;
     licensesRegistered = true;
     for (final family in ['nunitosans', 'geist', 'sourcesans3']) {
@@ -87,6 +94,8 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
           ),
           child: CraftPreferences(
             effects: settings.effects && !media.highContrast,
+            sounds: settings.sounds,
+            vibration: settings.vibration,
             child: Theme(
               data: Theme.of(context).copyWith(
                 filledButtonTheme: FilledButtonThemeData(

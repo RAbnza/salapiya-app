@@ -1177,6 +1177,7 @@ class DebtPayoffCard extends StatelessWidget {
             kind: MoneyKind.owed,
             size: MoneySize.card,
             textAlign: TextAlign.start,
+            roll: true,
           ),
           const SizedBox(height: Space.md),
           if (d.fraction != null) ...[

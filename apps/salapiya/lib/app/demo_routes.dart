@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../design_system/kit/section_page.dart';
+import '../design_system/motion.dart';
 import '../features/finance/presentation/financial_widgets.dart';
 
 export '../design_system/kit/section_page.dart' show RouteEscape;
@@ -63,10 +64,10 @@ PageRouteBuilder<T> _demoRoute<T>(
     ),
     transitionDuration: reduced
         ? Duration.zero
-        : const Duration(milliseconds: 160),
+        : Motion.short,
     reverseTransitionDuration: reduced
         ? Duration.zero
-        : const Duration(milliseconds: 120),
+        : Motion.exitOf(Motion.short),
     pageBuilder: (_, _, _) => page,
     transitionsBuilder: (_, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),

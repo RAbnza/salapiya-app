@@ -292,6 +292,7 @@ class AppTable extends StatelessWidget {
                       label: r.spoken,
                       excludeSemantics: true,
                       child: Pressable(
+                        press: false,
                         key: ValueKey('row-${r.id}'),
                         onTap: r.onTap,
                         padding: padding,

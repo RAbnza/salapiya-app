@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'motion_patterns.dart';
 
 /// True where input is pointer and keyboard first (Windows, macOS, Linux),
 /// which also use the compact scale ([Density]). Reads the theme's platform
@@ -77,6 +78,7 @@ class Pressable extends StatefulWidget {
     this.autofocus = false,
     this.padding = EdgeInsets.zero,
     this.overlay = false,
+    this.press = true,
   });
   final Widget child;
   final VoidCallback? onTap;
@@ -94,6 +96,11 @@ class Pressable extends StatefulWidget {
   /// Paint the hover and pressed fill over the child (for opaque artwork)
   /// instead of behind it.
   final bool overlay;
+
+  /// Sink a little while pressed ([PressScale], 0.9). Off for a slot in a
+  /// bigger control: a field's option, a table row, a tab, a segmented
+  /// choice, a calendar day, the Windows sidebar.
+  final bool press;
   @override
   State<Pressable> createState() => _PressableState();
 }
@@ -128,27 +135,30 @@ class _PressableState extends State<Pressable> {
         onTapDown: enabled ? (_) => set(() => pressed = true) : null,
         onTapUp: enabled ? (_) => set(() => pressed = false) : null,
         onTapCancel: enabled ? () => set(() => pressed = false) : null,
-        child: FocusRing(
-          visible: focused,
-          radius: radius,
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.quick),
-            curve: Motion.enter,
-            padding: widget.padding,
-            decoration: BoxDecoration(
-              color: active && !widget.overlay
-                  ? (widget.hoverColor ?? c.subtle)
-                  : widget.color,
-              borderRadius: BorderRadius.circular(radius),
-              border: widget.border,
+        child: PressScale(
+          enabled: enabled && widget.press,
+          child: FocusRing(
+            visible: focused,
+            radius: radius,
+            child: AnimatedContainer(
+              duration: Motion.of(context, Motion.quick),
+              curve: Motion.enter,
+              padding: widget.padding,
+              decoration: BoxDecoration(
+                color: active && !widget.overlay
+                    ? (widget.hoverColor ?? c.subtle)
+                    : widget.color,
+                borderRadius: BorderRadius.circular(radius),
+                border: widget.border,
+              ),
+              foregroundDecoration: widget.overlay
+                  ? BoxDecoration(
+                      color: active ? widget.hoverColor ?? c.subtle : null,
+                      borderRadius: BorderRadius.circular(radius),
+                    )
+                  : null,
+              child: widget.child,
             ),
-            foregroundDecoration: widget.overlay
-                ? BoxDecoration(
-                    color: active ? widget.hoverColor ?? c.subtle : null,
-                    borderRadius: BorderRadius.circular(radius),
-                  )
-                : null,
-            child: widget.child,
           ),
         ),
       ),

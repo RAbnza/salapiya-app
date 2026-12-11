@@ -343,18 +343,31 @@ class HelpField extends StatelessWidget {
             Semantics(
               container: true,
               liveRegion: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline, size: Space.lg, color: error),
-                  const SizedBox(width: Space.xs),
-                  Expanded(
-                    child: Text(
-                      errorText!,
-                      style: text.bodySmall?.copyWith(color: error),
+              // The message fades in (0.9, the error pattern); a new message
+              // fades in again.
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(errorText),
+                tween: Tween(begin: 0, end: 1),
+                duration: Motion.of(context, Motion.short),
+                curve: Motion.enter,
+                builder: (_, t, child) => Opacity(
+                  opacity: t,
+                  alwaysIncludeSemantics: true,
+                  child: child,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline, size: Space.lg, color: error),
+                    const SizedBox(width: Space.xs),
+                    Expanded(
+                      child: Text(
+                        errorText!,
+                        style: text.bodySmall?.copyWith(color: error),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             )
           else

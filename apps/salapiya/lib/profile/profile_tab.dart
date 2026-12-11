@@ -376,6 +376,7 @@ class _Appearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = source.settings;
+    final phone = Theme.of(context).platform == TargetPlatform.android;
     return OverviewCard(
       key: const ValueKey('profile-appearance'),
       title: 'Appearance',
@@ -422,6 +423,26 @@ class _Appearance extends StatelessWidget {
             value: settings.reduceMotion,
             onChanged: (v) => settings.change(() => settings.reduceMotion = v),
           ),
+          // 0.9 (§10): a cue's sound and, on a phone, its vibration.
+          SwitchRow(
+            label: 'Sounds',
+            switchKey: const ValueKey('profile-sounds'),
+            note: phone
+                ? 'A short sound when something saves or needs a change. '
+                      'Quiet on silent and Do Not Disturb.'
+                : 'A short sound when something saves or needs a change. '
+                      'Follows the Windows volume.',
+            value: settings.sounds,
+            onChanged: (v) => settings.change(() => settings.sounds = v),
+          ),
+          if (phone)
+            SwitchRow(
+              label: 'Vibration',
+              switchKey: const ValueKey('profile-vibration'),
+              note: 'A light buzz with those sounds.',
+              value: settings.vibration,
+              onChanged: (v) => settings.change(() => settings.vibration = v),
+            ),
         ],
       ),
     );

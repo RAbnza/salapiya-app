@@ -91,6 +91,8 @@ class LocalRuntime extends ChangeNotifier {
         ThemeMode.system;
     settings.effects = preferences['effects'] != 'false';
     settings.reduceMotion = preferences['reduceMotion'] == 'true';
+    settings.sounds = preferences['sounds'] != 'false';
+    settings.vibration = preferences['vibration'] != 'false';
     settings.compact = preferences['compact'] == 'true';
     settings.textScale = [
       1.0,
@@ -173,6 +175,8 @@ class LocalRuntime extends ChangeNotifier {
       'theme': settings.themeMode.name,
       'effects': '${settings.effects}',
       'reduceMotion': '${settings.reduceMotion}',
+      'sounds': '${settings.sounds}',
+      'vibration': '${settings.vibration}',
       'compact': '${settings.compact}',
       'textScale': '${settings.textScale}',
       'hideAmounts': '${s.hideAmounts}',

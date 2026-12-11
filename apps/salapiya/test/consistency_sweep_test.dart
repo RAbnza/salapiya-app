@@ -76,6 +76,23 @@ List<File> realUseFiles() => [
 
 String _path(File f) => f.path.replaceAll('\\', '/');
 
+/// A literal duration or curve handed to an animation (0.9 motion check):
+/// `duration:`, `curve:` and their kin, or an `AnimationStyle`, given a
+/// `Duration(…)`, `Curves.…` or `Cubic(…)` instead of a `Motion` token.
+/// `Duration.zero` means no animation and is allowed; so is a parameter's
+/// default in a framework override's signature (`Curve curve = Curves.ease`).
+bool literalMotion(String line) {
+  const names =
+      'duration|reverseDuration|transitionDuration|reverseTransitionDuration|'
+      'animationDuration|curve|reverseCurve|sizeCurve|switchInCurve|'
+      'switchOutCurve|firstCurve|secondCurve';
+  final given = RegExp(
+    '\\b($names)\\s*:\\s*(const\\s+)?(Duration\\(|Curves\\.|Cubic\\()',
+  );
+  final style = RegExp(r'AnimationStyle\([^)]*Duration\(');
+  return given.hasMatch(line) || style.hasMatch(line);
+}
+
 /// Every match of [pattern] in real-use code, as "file:line: text".
 List<String> hits(RegExp pattern, {bool Function(String match)? allowed}) => [
   for (final f in realUseFiles())
@@ -248,6 +265,38 @@ void main() {
                       !labellessHints.any(s[1]!.startsWith) &&
                       !emptyValues.contains(s[1]))
                     '${_path(f)}:${i + 1}: ${s[1]}',
+      ];
+      expect(found, isEmpty);
+    });
+
+    test('the motion check catches a literal duration or curve', () {
+      final lines = [
+        'duration: const Duration(milliseconds: 250),',
+        'curve: Curves.easeOutCubic,',
+        'transitionDuration: Duration(milliseconds: 160),',
+        "animationStyle: const AnimationStyle(duration: Duration(seconds: 1)),",
+        'reverseCurve: Cubic(.2, 0, 0, 1),',
+        // Allowed: tokens, no animation, and a framework override's default.
+        'duration: Motion.of(context, Motion.short),',
+        'curve: Motion.spring,',
+        'duration: Duration.zero,',
+        'Curve curve = Curves.ease,',
+        'await Future<void>.delayed(const Duration(milliseconds: 200));',
+      ];
+      expect(
+        [for (final l in lines) if (literalMotion(l)) l],
+        lines.take(5).toList(),
+      );
+    });
+
+    test('real-use code takes durations and curves from Motion (0.9)', () {
+      // As the color check does for colors: a widget's animation reads
+      // `Motion`, so the same kind of change always moves the same way.
+      final found = [
+        for (final f in realUseFiles())
+          if (_path(f) != 'lib/design_system/motion.dart')
+            for (final (i, line) in f.readAsLinesSync().indexed)
+              if (literalMotion(line)) '${_path(f)}:${i + 1}: ${line.trim()}',
       ];
       expect(found, isEmpty);
     });

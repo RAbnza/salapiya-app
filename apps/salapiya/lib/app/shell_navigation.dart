@@ -820,6 +820,7 @@ class _NavRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.navItem),
           child: Pressable(
+            press: false,
             radius: Radii.nav,
             onTap: onPressed,
             color: selected ? c.subtle : null,
@@ -921,6 +922,7 @@ class _TabRow extends StatelessWidget {
                     selected: selected,
                     button: true,
                     child: Pressable(
+                      press: false,
                       radius: Radii.nav,
                       onTap: onPressed,
                       color: selected ? c.subtle : null,
@@ -1283,6 +1285,7 @@ class _UtilityRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.navItem),
           child: Pressable(
+            press: false,
             radius: Radii.nav,
             onTap: onTap,
             padding: const EdgeInsets.symmetric(
@@ -1569,6 +1572,7 @@ class GoToField extends StatelessWidget {
       child: SizedBox(
         height: Space.navSearch,
         child: Pressable(
+          press: false,
           radius: Radii.nav,
           key: const ValueKey('shell-goto'),
           onTap: onTap,

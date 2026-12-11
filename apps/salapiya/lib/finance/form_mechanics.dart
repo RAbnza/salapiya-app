@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../connected/financial_contract.dart' show dependencySensitive;
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/kit/review.dart' show FormNote;
 import '../design_system/theme.dart';
@@ -29,17 +30,30 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
   final anchors = <String, GlobalKey>{};
   String? errorField, errorMessage;
 
-  /// The problem shows in place (§6); this brings it into view.
+  /// How many times each field has been refused, so it shakes each time
+  /// (0.9, [ErrorShake]).
+  final shakes = <String, int>{};
+
+  /// The problem shows in place (§6); this brings it into view, then the
+  /// field shakes and the error cue plays.
   Future<void> showProblem(String message, String? field) async {
     final target = field == null ? null : anchors[field]?.currentContext;
     if (target != null && target.mounted) {
       await Scrollable.ensureVisible(
         target,
         alignment: .15,
-        duration: const Duration(milliseconds: 250),
+        duration: Motion.of(context, Motion.medium),
+        curve: Motion.move,
       );
     }
+    if (!mounted) return;
+    if (field != null) setState(() => shakes[field] = (shakes[field] ?? 0) + 1);
+    Cue.error(context);
   }
+
+  /// [child] shakes when the field [key] is refused.
+  Widget shaken(String key, Widget child) =>
+      ErrorShake(trigger: shakes[key] ?? 0, child: child);
 
   String? problemFor(String key) => errorField == key ? errorMessage : null;
 
@@ -77,20 +91,23 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
     bool required = false,
     bool signed = false,
     bool zeroHint = false,
-  }) => Padding(
-    key: anchor(key),
-    padding: gapAbove(info: info != null),
-    child: AmountField(
-      key: ValueKey('$fieldPrefix$key'),
-      label: label,
-      controller: controllerFor(key),
-      required: required,
-      signed: signed,
-      zeroHint: zeroHint,
-      helper: helper ?? formHelp(key, label),
-      info: info,
-      errorText: problemFor(key),
-      onChanged: (x) => changed(key, x),
+  }) => shaken(
+    key,
+    Padding(
+      key: anchor(key),
+      padding: gapAbove(info: info != null),
+      child: AmountField(
+        key: ValueKey('$fieldPrefix$key'),
+        label: label,
+        controller: controllerFor(key),
+        required: required,
+        signed: signed,
+        zeroHint: zeroHint,
+        helper: helper ?? formHelp(key, label),
+        info: info,
+        errorText: problemFor(key),
+        onChanged: (x) => changed(key, x),
+      ),
     ),
   );
 
@@ -102,20 +119,23 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
     bool required = false,
     int lines = 1,
     FieldInput? input,
-  }) => Padding(
-    key: anchor(key),
-    padding: gapAbove(info: info != null),
-    child: HelpTextField(
-      key: ValueKey('$fieldPrefix$key'),
-      label: label,
-      input: input,
-      controller: controllerFor(key),
-      helper: helper ?? formHelp(key, label),
-      info: info,
-      required: required,
-      maxLines: lines,
-      errorText: problemFor(key),
-      onChanged: (x) => changed(key, x),
+  }) => shaken(
+    key,
+    Padding(
+      key: anchor(key),
+      padding: gapAbove(info: info != null),
+      child: HelpTextField(
+        key: ValueKey('$fieldPrefix$key'),
+        label: label,
+        input: input,
+        controller: controllerFor(key),
+        helper: helper ?? formHelp(key, label),
+        info: info,
+        required: required,
+        maxLines: lines,
+        errorText: problemFor(key),
+        onChanged: (x) => changed(key, x),
+      ),
     ),
   );
 
@@ -130,33 +150,36 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
     ValueChanged<String>? onChanged,
     Map<String, String> descriptions = const {},
     PickerStyle style = PickerStyle.dropdown,
-  }) => Padding(
-    key: anchor(key),
-    padding: gapAbove(info: info != null),
-    child: OptionPicker<String>(
-      key: ValueKey('${fieldPrefix}select-$key'),
-      label: label,
-      style: style,
-      required: required,
-      helper: helper ?? formHelp(key, label),
-      info: info,
-      disabledReason: disabledReason,
-      errorText: problemFor(key),
-      value: values[key],
-      options: [
-        for (final e in options.entries)
-          PickerOption(
-            value: e.key,
-            label: e.value,
-            description: descriptions[e.key],
-          ),
-      ],
-      onChanged: disabledReason != null
-          ? null
-          : (x) {
-              changed(key, x);
-              onChanged?.call(x);
-            },
+  }) => shaken(
+    key,
+    Padding(
+      key: anchor(key),
+      padding: gapAbove(info: info != null),
+      child: OptionPicker<String>(
+        key: ValueKey('${fieldPrefix}select-$key'),
+        label: label,
+        style: style,
+        required: required,
+        helper: helper ?? formHelp(key, label),
+        info: info,
+        disabledReason: disabledReason,
+        errorText: problemFor(key),
+        value: values[key],
+        options: [
+          for (final e in options.entries)
+            PickerOption(
+              value: e.key,
+              label: e.value,
+              description: descriptions[e.key],
+            ),
+        ],
+        onChanged: disabledReason != null
+            ? null
+            : (x) {
+                changed(key, x);
+                onChanged?.call(x);
+              },
+      ),
     ),
   );
 
@@ -165,18 +188,21 @@ mixin FormInputs<T extends StatefulWidget> on State<T> {
     String label, {
     String? helper,
     bool required = false,
-  }) => Padding(
-    key: anchor(key),
-    padding: gapAbove(),
-    child: DateField(
-      key: ValueKey('$fieldPrefix$key'),
-      label: label,
-      required: required,
-      helper: helper ?? formHelp(key, label),
-      value: DateTime.tryParse(answer(key)),
-      errorText: problemFor(key),
-      onChanged: (d) =>
-          changed(key, d == null ? '' : d.toIso8601String().substring(0, 10)),
+  }) => shaken(
+    key,
+    Padding(
+      key: anchor(key),
+      padding: gapAbove(),
+      child: DateField(
+        key: ValueKey('$fieldPrefix$key'),
+        label: label,
+        required: required,
+        helper: helper ?? formHelp(key, label),
+        value: DateTime.tryParse(answer(key)),
+        errorText: problemFor(key),
+        onChanged: (d) =>
+            changed(key, d == null ? '' : d.toIso8601String().substring(0, 10)),
+      ),
     ),
   );
 

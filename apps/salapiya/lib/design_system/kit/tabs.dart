@@ -75,6 +75,7 @@ class AppTabs<T> extends StatelessWidget {
               child: TouchArea(
                 onTap: () => onSelected(value),
                 child: Pressable(
+                  press: false,
                   onTap: () => onSelected(value),
                   radius: Radii.pill,
                   color: value == selected ? c.primary : c.subtle,
@@ -126,6 +127,7 @@ class AppTabs<T> extends StatelessWidget {
                 on: value == selected,
                 onTap: () => onSelected(value),
                 child: Pressable(
+                  press: false,
                   onTap: () => onSelected(value),
                   child: Container(
                     constraints: BoxConstraints(minHeight: hitTarget(context)),

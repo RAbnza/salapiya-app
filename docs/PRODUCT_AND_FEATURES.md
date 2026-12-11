@@ -210,6 +210,7 @@ Compact main navigation, readable touch targets, system Back and predictive back
 - Show honest saved, synced and confirmed states, without technical queue words in everyday flows.
 - Reports say which filters, dates and coverage they use, any local changes still pending, and when they last synced, where that matters.
 - Light, dark and system theme, text scaling, screen-reader labels, reduced motion, and status cues that don't rely on color.
+- Sounds and Vibration (since 0.9): a short sound, and on a phone a light buzz, when something saves or a save is refused. Never on presses, typing or navigation. Both are on by default and switch off in Settings › General › Appearance, saved with the profile on each device. Sounds stay quiet when the phone is on silent or Do Not Disturb, and follow the Windows volume. They work offline: the five sounds are bundled with the app.
 - Never show data that's still downloading as an empty account, a zero balance or a complete report.
 ### 6. Profiles, Google identity, and onboarding
 

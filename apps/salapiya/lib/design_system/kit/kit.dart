@@ -17,6 +17,7 @@ export 'focus_ring.dart';
 export 'formula.dart';
 export 'modals.dart';
 export 'money.dart';
+export 'motion_patterns.dart';
 export 'month_grid.dart';
 export 'option_picker.dart';
 export 'provider_sign_in.dart';
