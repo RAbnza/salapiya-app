@@ -140,11 +140,55 @@ early-repayment or settlement logic; nothing posts money)
 - A debt and its first schedule are created in one form but saved as two
   records (debt first, then schedule).
 
+**Debts I was already paying (since 0.9)**
+- Add a debt starts with "Is this a new loan, or one you’re already paying?".
+  A new loan opens Log a new loan instead, carrying the name, lender, type and
+  notes. Already paying asks how much each payment is, how many payments in
+  all (1 to 240) and how many I've already paid (0 up to one fewer than in
+  all). Payments left is in all minus already paid, at most 120, the most a
+  schedule holds (`debtPaymentsLeft`).
+- What I owe now is worked out as each payment times payments left, with any
+  changed payment counted (`debtAlreadyPaying`), and it's filled in for me.
+  If I type my lender's figure instead, it wins: the payments are the same
+  amount each time and the last one is what's left, by the same rule as
+  `debtSameAmounts` (₱13,892.66 over 7 at ₱1,984.67 is 6 × ₱1,984.67 and a
+  last ₱1,984.64). Short by a full payment or more is refused.
+- **Payments before tracking are a statement from me, never a payment
+  record.** The debt keeps the count as `paymentsBefore`, only when it's 1 or
+  more. Nothing is posted, no account moves, and they never show in Activity,
+  Paid over time, Payments you logged, History's payments or any allocation.
+  They have no dates on record. The term (payments in all) is worked out as
+  `paymentsBefore` plus the schedule's rows, never stored, so Edit schedule
+  can't make the two disagree.
+- The remaining payments keep the lender's numbers: a loan 5 payments into 12
+  stores "Installment 6" to "Installment 12". Progress counts the ones before
+  tracking as made: "5 of 12 · 7 left".
+- The schedule is the same amount each time with `amountsConfirmed`, since
+  the amount is typed from the lender's statement, so Check amounts never
+  asks for it.
+- **An opening balance isn't new borrowing.** An Add a debt record puts what
+  I already owed on What you owe on its Balance as of date. The chart draws it
+  there, as recorded, but "Since end of …" and the change badge compare like
+  for like: they add every Add a debt opening balance dated after last
+  month's end to the month-end figure (`debtOpeningsBetween`), so it never
+  counts as Added. This applies to every Add a debt record, those saved
+  before 0.9 too, without changing any of them. Log a new loan and lender
+  charges still count as added; cards' opening balances are unchanged.
+- An Add a debt record's What this did reads "What you owe +₱29,166.65" and
+  "Owed before tracking ₱29,166.65", with no minus sign. Accounts' and cards'
+  Opening balance lines are unchanged.
+- The server's `p4_command` has no allowlist on a debt's values, and
+  corrections merge old values, so `paymentsBefore` needed no migration. The
+  Dart planner checks it: a whole number from 1 to 239, on Add a debt only.
+  Readers treat a missing or bad value as 0, so every debt saved before 0.9
+  reads exactly as it did.
+
 **Incomplete or not done**
 - Notifications and sync were out of scope and are not touched.
 - There is no loan maturity or final-payoff date field in the app. The last row
-  of the schedule is shown as "Last scheduled payment", labeled separately from
-  the next payment and as not a lender payoff date.
+  of the schedule is shown as "Last payment", with "If every payment is made as
+  scheduled" under it (since 0.9; it read "Last scheduled payment · Not a
+  payoff date" before), labeled separately from the next payment.
 - No "amount to be decided later" state: every payment needs an amount when
   saved. An estimate can be corrected later with Update amounts.
 - The exact-total rule does not allow schedules whose total exceeds the debt

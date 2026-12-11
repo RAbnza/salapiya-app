@@ -838,33 +838,51 @@ class DebtProgressCard extends StatelessWidget {
   );
 
   /// The line under the bar. With amounts hidden it keeps to the count.
+  /// A debt with payments before tracking (0.9, §3) counts the lender's
+  /// way, "5 of 12 · 7 left · ₱13,892.66 to pay", since not all of them
+  /// were logged; every other debt reads as before.
   static String progressLine(
     DebtProgress d,
     Amount amount, {
     bool hidden = false,
-  }) => d.closed
-      ? 'Closed with a payoff'
-      : d.settled
-      ? d.onePayment
-            ? 'Payment logged'
-            : d.scheduled
-            ? 'All ${_plural(d.total, 'payment')} logged'
-            : 'Nothing left to pay'
-      : d.scheduleFinished
-      ? hidden
-            ? d.onePayment
-                  ? 'Payment logged'
-                  : 'All ${_plural(d.total, 'payment')} logged'
-            : '${d.onePayment ? 'Payment logged' : 'All ${_plural(d.total, 'payment')} logged'} · ${amount(d.outstanding)} still owed'
-      : !d.scheduled
-      ? 'No payment schedule yet'
-      : d.onePayment
-      ? hidden
-            ? 'One payment on ${civilLabel(d.rows.single.date)}'
-            : 'One payment on ${civilLabel(d.rows.single.date)} · ${amount(d.scheduledLeft)} left'
-      : hidden
-      ? '${d.done} of ${_plural(d.total, 'payment')} logged'
-      : '${d.done} of ${_plural(d.total, 'payment')} logged · ${amount(d.scheduledLeft)} of ${amount(d.scheduledTotal)} left';
+  }) {
+    final all = d.before > 0
+        ? 'All ${_plural(d.total, 'payment')} made'
+        : 'All ${_plural(d.total, 'payment')} logged';
+    return d.closed
+        ? 'Closed with a payoff'
+        : d.settled
+        ? d.onePayment
+              ? 'Payment logged'
+              : d.scheduled
+              ? all
+              : 'Nothing left to pay'
+        : d.scheduleFinished
+        ? hidden
+              ? d.onePayment
+                    ? 'Payment logged'
+                    : all
+              : '${d.onePayment ? 'Payment logged' : all} · ${amount(d.outstanding)} still owed'
+        : !d.scheduled
+        ? 'No payment schedule yet'
+        : d.onePayment
+        ? hidden
+              ? 'One payment on ${civilLabel(d.rows.single.date)}'
+              : 'One payment on ${civilLabel(d.rows.single.date)} · ${amount(d.scheduledLeft)} left'
+        : d.before > 0
+        ? hidden
+              ? '${d.done} of ${d.total} · ${d.left} left'
+              : '${d.done} of ${d.total} · ${d.left} left · ${amount(d.scheduledLeft)} to pay'
+        : hidden
+        ? '${d.done} of ${_plural(d.total, 'payment')} logged'
+        : '${d.done} of ${_plural(d.total, 'payment')} logged · ${amount(d.scheduledLeft)} of ${amount(d.scheduledTotal)} left';
+  }
+
+  /// The debt's statement of payments before tracking (0.9, §3): "5
+  /// payments before you started tracking", or null with none.
+  static String? beforeLine(DebtProgress d) => d.before == 0
+      ? null
+      : '${_plural(d.before, 'payment')} before you started tracking';
 
   @override
   Widget build(BuildContext context) {
@@ -876,6 +894,7 @@ class DebtProgressCard extends StatelessWidget {
             done: d.finished ? d.total : d.done,
             total: d.total,
             fraction: d.fraction,
+            before: d.before,
           );
     Widget line(DebtProgress d) => Text(
       progressLine(d, amount, hidden: hidden),
@@ -1511,7 +1530,7 @@ class _SpendingCardState extends State<SpendingCard> {
 /// O6: what you owe at each month end, then today, with the figures that
 /// matter most beside it and what each debt holds of the total.
 class OwedCard extends StatelessWidget {
-  const OwedCard({
+  OwedCard({
     super.key,
     required this.owed,
     required this.debts,
@@ -1519,7 +1538,15 @@ class OwedCard extends StatelessWidget {
     required this.monthLabel,
     this.available = true,
     this.hidden = false,
-  });
+    BigInt? openings,
+    this.openingsCount = 0,
+  }) : openings = openings ?? BigInt.zero;
+
+  /// What Add a debt records put on what you owe since last month's end
+  /// (`debtOpeningsBetween`, 0.9, §3): debts I already had, so "Since end
+  /// of …" leaves them out of Added. The line still draws them as recorded.
+  final BigInt openings;
+  final int openingsCount;
 
   /// Month ends, then today (`debtBalanceByMonth`).
   final List<(String, BigInt)> owed;
@@ -1539,7 +1566,7 @@ class OwedCard extends StatelessWidget {
     // The theme's first series, purple, as the other charts (24 November).
     final color = c.chartSeries.first;
     final now = owed.last.$2, before = owed[owed.length - 2];
-    final change = now - before.$2;
+    final change = now - before.$2 - openings;
     final peak = owed.reduce((a, b) => b.$2 > a.$2 ? b : a);
     final byDebt = debts.where((d) => d.outstanding > BigInt.zero).toList()
       ..sort((a, b) => b.outstanding.compareTo(a.outstanding));
@@ -1561,6 +1588,7 @@ class OwedCard extends StatelessWidget {
                 beforeLabel: monthLabel(before.$1),
                 peak: peak.$2,
                 peakLabel: monthLabel(peak.$1),
+                openings: openings,
               ),
             ),
       child: !available
@@ -1612,6 +1640,15 @@ class OwedCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (openings > BigInt.zero) ...[
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    'Not counted as added: ${amount(openings)} you already '
+                    'owed when you added ${openingsCount == 1 ? '1 debt' : '$openingsCount debts'}.',
+                    key: const ValueKey('owed-openings'),
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                  ),
+                ],
                 if (byDebt.isNotEmpty) ...[
                   const SizedBox(height: Space.lg),
                   Text(

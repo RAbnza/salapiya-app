@@ -21,6 +21,7 @@ List<FormulaLine> owedFormulas(
   BigInt? now,
   BigInt? before,
   String? since,
+  BigInt? openings,
 }) => [
   FormulaLine(
     name: 'What you owe',
@@ -33,14 +34,26 @@ List<FormulaLine> owedFormulas(
         ? 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it, through today. Credit debt is on Credit & Installments, not here.'
         : 'A debt’s balance is what you borrowed and any charges you logged, less your payments. A card’s or pay-later account’s is its purchases, interest and fees less its payments, as Credit & Installments shows it; it counts once.',
   ),
-  if (now != null && before != null && before != BigInt.zero)
+  if (openings != null && openings > BigInt.zero && before != null)
+    FormulaLine(
+      name: 'Not counted as added',
+      formula: 'What you already owed on each debt you added since then',
+      worked: a(openings),
+      result: a(openings),
+      why: 'A debt you add is one you already had when you started tracking it, not new borrowing, so the change below counts it as owed at the month’s end too.',
+    ),
+  if (now != null &&
+      before != null &&
+      before + (openings ?? BigInt.zero) != BigInt.zero)
     changeFormula(
       a,
       name: since == null ? 'Since last month' : 'Since $since',
       now: now,
-      before: before,
-      basisPoints: changeBasisPoints(now, before),
-      why: 'Every debt’s balance at the month’s end, from what you logged through then.',
+      before: before + (openings ?? BigInt.zero),
+      basisPoints: changeBasisPoints(now, before + (openings ?? BigInt.zero)),
+      why: openings != null && openings > BigInt.zero
+          ? 'Every debt’s balance at the month’s end, from what you logged through then, plus what you already owed on the debts you added since.'
+          : 'Every debt’s balance at the month’s end, from what you logged through then.',
     ),
 ];
 

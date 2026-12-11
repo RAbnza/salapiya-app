@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/overview_cards.dart' show DebtProgressCard;
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/finance/debt_data.dart';
 import 'package:salapiya/connected/financial_contract.dart';
@@ -624,6 +625,109 @@ void main() {
       final book = Book();
       final initial = debtPaymentInitial(book.of(book.debt('Loan', '10.00')));
       expect(initial.keys, unorderedEquals(['debt', 'name']));
+    });
+  });
+
+  group('debts I was already paying (0.9, §3)', () {
+    String amount(BigInt v) => '₱${phpDecimal(v)}';
+
+    /// 12 payments in all, 5 made before tracking: Add a debt with what I
+    /// owe now and the 7 payments left, numbered as the lender does.
+    String paying(Book book, {String date = '2026-02-01'}) {
+      final id = book.post('debtImport', {
+        'date': date,
+        'name': 'GLoan',
+        'lender': 'GCash',
+        'debtType': 'personal_loan',
+        'amount': '700.00',
+        'principal': '1200.00',
+        'paymentsBefore': '5',
+      });
+      book.post('debtSchedule', {
+        'date': date,
+        'name': 'Schedule record',
+        'debt': id,
+        'verified': 'true',
+        'reference': 'Agreement',
+        'schedule': [
+          for (final (i, day) in const [
+            '2026-11-25',
+            '2026-12-25',
+            '2027-01-25',
+            '2027-02-25',
+            '2027-03-25',
+            '2027-04-25',
+            '2027-05-25',
+          ].indexed)
+            'Installment ${i + 6},$day,100.00',
+        ].join('\n'),
+      });
+      return id;
+    }
+
+    test('progress counts payments before tracking as made', () {
+      final book = Book();
+      final d = book.of(paying(book));
+      expect(d.before, 5);
+      expect(d.total, 12);
+      expect(d.done, 5);
+      expect(d.left, 7);
+      expect(d.fraction, closeTo(5 / 12, 1e-9));
+      expect(
+        DebtProgressCard.progressLine(d, amount),
+        '5 of 12 · 7 left · ₱700.00 to pay',
+      );
+      expect(
+        DebtProgressCard.progressLine(d, amount, hidden: true),
+        '5 of 12 · 7 left',
+      );
+      expect(
+        DebtProgressCard.beforeLine(d),
+        '5 payments before you started tracking',
+      );
+    });
+
+    test('payments before tracking move no money and log no payment', () {
+      final book = Book();
+      final id = paying(book);
+      final debt = book.s.current.firstWhere((r) => r.actionId == id);
+      expect(debt.postings.where((p) => p.account != null), isEmpty);
+      expect(book.of(id).outstanding, BigInt.from(70000));
+      expect(book.of(id).due.open, hasLength(7));
+    });
+
+    test('an opening balance is not Added; a lender charge still is', () {
+      final book = Book();
+      final id = paying(book, date: '2026-10-15');
+      book.charge(id, '25.00');
+      expect(
+        debtOpeningsBetween(book.s, '2026-09-30', today),
+        BigInt.from(70000),
+      );
+      expect(debtOpeningsCount(book.s, '2026-09-30', today), 1);
+      // Before last month's end, it's in the month-end figure already.
+      expect(debtOpeningsBetween(book.s, '2026-10-15', today), BigInt.zero);
+      final owed = debtBalanceByMonth(book.s, today);
+      final before = owed[owed.length - 2].$2;
+      final change =
+          owed.last.$2 -
+          before -
+          debtOpeningsBetween(book.s, owed[owed.length - 2].$1, today);
+      expect(change, BigInt.from(2500));
+    });
+
+    test('a debt added before 0.9 reads as it did', () {
+      final book = Book();
+      final id = book.debt('Loan', '300.00');
+      book.schedule(id, 'one,2026-09-01,100.00\ntwo,2026-12-01,200.00');
+      final d = book.of(id);
+      expect(d.before, 0);
+      expect(d.total, 2);
+      expect(DebtProgressCard.beforeLine(d), isNull);
+      expect(
+        DebtProgressCard.progressLine(d, amount),
+        startsWith('0 of 2 payments logged'),
+      );
     });
   });
 }

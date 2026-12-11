@@ -1055,8 +1055,13 @@ class SegmentBar extends StatelessWidget {
     required this.total,
     this.fraction,
     this.track,
+    this.before = 0,
   });
   final int done, total;
+
+  /// The first [before] of [done] steps: payments made before tracking
+  /// (0.9, §3), in `priorStep`, outlined in `primary` in high contrast.
+  final int before;
 
   /// Used for the continuous bar; defaults to [done] of [total].
   final double? fraction;
@@ -1086,7 +1091,14 @@ class SegmentBar extends StatelessWidget {
               Expanded(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: i < done ? c.primary : track ?? c.subtle,
+                    color: i < before
+                        ? c.priorStep
+                        : i < done
+                        ? c.primary
+                        : track ?? c.subtle,
+                    border: i < before && c.highContrast
+                        ? Border.all(color: c.primary)
+                        : null,
                     borderRadius: BorderRadius.circular(Space.xxs),
                   ),
                 ),

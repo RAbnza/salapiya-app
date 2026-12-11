@@ -16,8 +16,40 @@ Future<T?> openDemoPage<T>(
 }) async {
   if (!(ModalRoute.of(context)?.isCurrent ?? true)) return null;
   final origin = FocusManager.instance.primaryFocus;
+  final route = _demoRoute<T>(context, page, name, title);
+  final result = await Navigator.of(context).push<T>(route);
+  await route.completed;
+  // A page replaced by another (Add a debt's "A new loan") is still covered:
+  // focus comes back only when its opener shows again.
+  final opener = origin?.context;
+  if (opener != null &&
+      opener.mounted &&
+      (ModalRoute.of(opener)?.isCurrent ?? true)) {
+    origin!.requestFocus();
+  }
+  return result;
+}
+
+/// Puts [page] in place of the current page, as the same kind of route, for
+/// a form that hands over to another (Add a debt's "A new loan" opens Log a
+/// new loan).
+Future<void> replaceDemoPage(
+  BuildContext context,
+  Widget page,
+  String name, {
+  String? title,
+}) => Navigator.of(
+  context,
+).pushReplacement<void, void>(_demoRoute<void>(context, page, name, title));
+
+PageRouteBuilder<T> _demoRoute<T>(
+  BuildContext context,
+  Widget page,
+  String name,
+  String? title,
+) {
   final reduced = MediaQuery.disableAnimationsOf(context);
-  final route = PageRouteBuilder<T>(
+  return PageRouteBuilder<T>(
     settings: RouteSettings(
       name: name,
       arguments:
@@ -39,10 +71,6 @@ Future<T?> openDemoPage<T>(
     transitionsBuilder: (_, animation, _, child) =>
         FadeTransition(opacity: animation, child: child),
   );
-  final result = await Navigator.of(context).push<T>(route);
-  await route.completed;
-  if (origin?.context != null) origin!.requestFocus();
-  return result;
 }
 
 class DemoPage extends StatelessWidget {

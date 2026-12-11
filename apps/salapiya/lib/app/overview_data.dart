@@ -318,8 +318,19 @@ class DebtProgress {
   /// after a later lender charge.
   bool get scheduleFinished => !closed && finished && outstanding > BigInt.zero;
   bool get paidOff => closed || settled;
-  int get total => rows.length;
+
+  /// Payments made before tracking (0.9, §3): my statement on the debt,
+  /// never payment records. They count in [total] and [done] as whole
+  /// payments, so a loan 5 payments into 12 reads "5 of 12". 0 without a
+  /// schedule, and for every debt added before 0.9.
+  int get before => scheduled ? debtPaymentsBefore(debt) : 0;
+
+  /// Payments in all: those before tracking and the schedule's.
+  int get total => before + rows.length;
   int get done => total - due.open.length;
+
+  /// Payments still to make.
+  int get left => due.open.length;
   BigInt get scheduledTotal => sumMinor(rows.map((r) => r.amount));
   BigInt get scheduledLeft => sumMinor(due.open.map((o) => o.$2));
 
@@ -329,14 +340,16 @@ class DebtProgress {
       due.schedule?.values['frequency'] == 'once' && rows.length == 1;
 
   /// Share of the scheduled amount covered, for the bar only. Null without a
-  /// schedule. A closed debt shows a full bar.
-  double? get fraction => !scheduled
-      ? null
-      : finished
-      ? 1
-      : scheduledTotal == BigInt.zero
-      ? 0
-      : (scheduledTotal - scheduledLeft) / scheduledTotal;
+  /// schedule. A closed debt shows a full bar. Payments before tracking
+  /// count as whole payments of the term.
+  double? get fraction {
+    if (!scheduled) return null;
+    if (finished) return 1;
+    final tracked = scheduledTotal == BigInt.zero
+        ? 0.0
+        : (scheduledTotal - scheduledLeft) / scheduledTotal;
+    return before == 0 ? tracked : (before + tracked * rows.length) / total;
+  }
 
   /// The pill label: the debt status, or a display label when there is no
   /// status to show. These are never stored (DOMAIN_RULES).
@@ -528,6 +541,43 @@ List<(String, BigInt)> debtBalanceByMonth(
     for (final d in [...ends, today]) (d, owed(d)),
   ];
 }
+
+/// Opening balances (0.9, §3): what Add a debt records put on what you owe
+/// after [from], through [to]. Each is a debt I already had when I started
+/// tracking it, not new borrowing, so "Since end of …" and the change badge
+/// leave it out of Added. Log a new loan and lender charges still count.
+/// Applies to every Add a debt record, those from before 0.9 too; no saved
+/// record changes.
+BigInt debtOpeningsBetween(LocalSnapshot s, String from, String to) =>
+    -sumMinor(
+      s.current
+          .where((r) => financeType(r) == 'debtImport')
+          .expand((r) => r.postings)
+          .where(
+            (p) =>
+                p.ledger == 'debt_liability' &&
+                p.amount < BigInt.zero &&
+                p.date.compareTo(from) > 0 &&
+                p.date.compareTo(to) <= 0,
+          )
+          .map((p) => p.amount),
+    );
+
+/// The Add a debt records whose opening balance falls after [from], through
+/// [to]: how many debts "Not counted as added" speaks of.
+int debtOpeningsCount(LocalSnapshot s, String from, String to) => s.current
+    .where(
+      (r) =>
+          financeType(r) == 'debtImport' &&
+          r.postings.any(
+            (p) =>
+                p.ledger == 'debt_liability' &&
+                p.amount < BigInt.zero &&
+                p.date.compareTo(from) > 0 &&
+                p.date.compareTo(to) <= 0,
+          ),
+    )
+    .length;
 
 /// O8: an active budget covering today, with its spending.
 class BudgetProgress {

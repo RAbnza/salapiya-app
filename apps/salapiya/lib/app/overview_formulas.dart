@@ -82,8 +82,10 @@ List<FormulaLine> owedChartFormulas(
   required String beforeLabel,
   required BigInt peak,
   required String peakLabel,
+  BigInt? openings,
 }) {
-  final change = now - before;
+  final opened = openings ?? BigInt.zero;
+  final change = now - before - opened;
   return [
     FormulaLine(
       name: 'Today',
@@ -92,10 +94,22 @@ List<FormulaLine> owedChartFormulas(
       result: a(now),
       why: 'Each point on the line is the same sum at a month’s end. Under the chart, By debt shows each debt’s part of it.',
     ),
+    if (opened > BigInt.zero)
+      FormulaLine(
+        name: 'Not counted as added',
+        formula: 'What you already owed on each debt you added since the end of $beforeLabel',
+        worked: a(opened),
+        result: a(opened),
+        why: 'A debt you add is one you already had when you started tracking it, not new borrowing. The line shows it where it was recorded; the change leaves it out.',
+      ),
     FormulaLine(
       name: 'Since end of $beforeLabel',
-      formula: 'Today − at the end of last month',
-      worked: '${a(now)} − ${a(before)}',
+      formula: opened > BigInt.zero
+          ? 'Today − at the end of last month − not counted as added'
+          : 'Today − at the end of last month',
+      worked: opened > BigInt.zero
+          ? '${a(now)} − ${a(before)} − ${a(opened)}'
+          : '${a(now)} − ${a(before)}',
       result: change < BigInt.zero
           ? '${a(-change)} paid down'
           : change > BigInt.zero

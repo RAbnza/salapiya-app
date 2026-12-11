@@ -268,6 +268,80 @@ void main() {
     });
   });
 
+  group('debts I was already paying (0.9, §3)', () {
+    final each = BigInt.from(198467);
+
+    test('payments left are payments in all minus those made', () {
+      expect(debtPaymentsLeft(12, 5), 7);
+      expect(debtPaymentsLeft(12, 0), 12);
+      expect(debtPaymentsLeft(240, 120), 120);
+      // Every payment made, or more, leaves nothing to schedule.
+      expect(() => debtPaymentsLeft(12, 12), rejected);
+      expect(() => debtPaymentsLeft(12, 13), rejected);
+      expect(() => debtPaymentsLeft(12, -1), rejected);
+      expect(() => debtPaymentsLeft(0, 0), rejected);
+      expect(() => debtPaymentsLeft(241, 200), rejected);
+      // More than 120 left is more than a schedule holds.
+      expect(() => debtPaymentsLeft(121, 0), rejected);
+    });
+
+    test('worked out: the lender amount for every payment left', () {
+      final paying = debtAlreadyPaying(each, 7);
+      expect(paying.workedOut, BigInt.from(1389269));
+      expect(paying.owed, paying.workedOut);
+      expect(paying.difference, BigInt.zero);
+      expect(paying.amounts, List.filled(7, each));
+    });
+
+    test('the lender figure wins: the last payment takes what is left', () {
+      // ₱13,892.66 owed: 6 × ₱1,984.67 and a last one of ₱1,984.64.
+      final lower = debtAlreadyPaying(each, 7, owed: BigInt.from(1389266));
+      expect(lower.amounts.take(6), List.filled(6, each));
+      expect(lower.amounts.last, BigInt.from(198464));
+      expect(lower.difference, BigInt.from(-3));
+      expect(sumMinor(lower.amounts), BigInt.from(1389266));
+      // More than worked out: the last one is bigger, shown, not blocked.
+      final higher = debtAlreadyPaying(each, 7, owed: BigInt.from(1439269));
+      expect(higher.amounts.last, BigInt.from(248467));
+      expect(higher.difference, BigInt.from(50000));
+    });
+
+    test('owed short by a full payment or more is refused', () {
+      expect(
+        () => debtAlreadyPaying(each, 7, owed: BigInt.from(1190802)),
+        rejected,
+      );
+      expect(() => debtAlreadyPaying(BigInt.zero, 7), rejected);
+      expect(() => debtAlreadyPaying(each, 0), rejected);
+    });
+
+    test('changed payments count in the worked-out figure', () {
+      final paying = debtAlreadyPaying(
+        each,
+        7,
+        changed: {5: BigInt.from(198460)},
+      );
+      expect(paying.workedOut, BigInt.from(1389262));
+      expect(paying.amounts[5], BigInt.from(198460));
+      expect(paying.amounts.last, each);
+    });
+
+    test('rows count from the lender\'s number', () {
+      final rows = financeSchedule(
+        debtScheduleRows(
+          firstDue: '2026-12-25',
+          frequency: 'monthly',
+          amounts: debtAlreadyPaying(each, 7).amounts,
+          firstNumber: 6,
+        ),
+      );
+      expect(rows.first.id, 'Installment 6');
+      expect(rows.first.date, '2026-12-25');
+      expect(rows.last.id, 'Installment 12');
+      expect(rows.last.date, '2027-06-25');
+    });
+  });
+
   group('schedule persistence and installment settlement', () {
     late LocalFixture f;
     late String account, debt, legacy;
@@ -386,6 +460,48 @@ void main() {
       expect(due.open.map((o) => o.$2), old);
       expect(due.amountsVary, isFalse);
       expect(due.amountsUnconfirmed, isFalse);
+    });
+
+    test('payments before tracking are a statement, never a payment', () async {
+      final before = await f.store.snapshot();
+      final id = await f.post('debtImport', {
+        'name': 'GLoan',
+        'lender': 'GCash',
+        'debtType': 'installment_loan',
+        'amount': '13892.66',
+        'principal': '',
+        debtPaymentsBeforeKey: '5',
+      });
+      final s = await f.store.snapshot();
+      final saved = s.revision(id);
+      expect(saved.values[debtPaymentsBeforeKey], '5');
+      expect(debtPaymentsBefore(saved), 5);
+      // Only the opening balance is posted: no account, no payment.
+      expect(saved.postings.map((p) => p.ledger), [
+        'debt_liability',
+        'equity',
+      ]);
+      expect(saved.postings.every((p) => p.account == null), isTrue);
+      expect(
+        s.current.where((r) => financeType(r) == 'debtPayment'),
+        isEmpty,
+      );
+      expect(s.balance(account), before.balance(account));
+      // A debt from before 0.9 has none.
+      expect(debtPaymentsBefore(s.revision(debt)), 0);
+      for (final bad in ['0', '240', 'five', '-1']) {
+        await expectLater(
+          f.command('debtImport', {
+            'name': 'Bad',
+            'lender': 'GCash',
+            'debtType': 'installment_loan',
+            'amount': '100.00',
+            'principal': '',
+            debtPaymentsBeforeKey: bad,
+          }).then((c) => planLocal(s, c)),
+          rejected,
+        );
+      }
     });
 
     test('one payment: exactly one row and nothing else (R6)', () async {

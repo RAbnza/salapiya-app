@@ -7,7 +7,8 @@ import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/app/overview_demo.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
-import 'package:salapiya/finance/debt_cards.dart' show AboutDebtCard;
+import 'package:salapiya/finance/debt_cards.dart'
+    show AboutDebtCard, debtUnderName, dueEvery;
 import 'package:salapiya/finance/debt_data.dart';
 import 'package:salapiya/finance/debt_demo.dart';
 import 'package:salapiya/finance/debt_screen.dart';
@@ -686,6 +687,47 @@ void main() {
       expect(find.text('Applied to'), findsNothing);
       expect(find.byType(AdaptiveRow), findsWidgets);
     });
+
+    testWidgets('rows say when payments fall and how many are left, under '
+        'the name (0.9, §3)', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final today = civilToday();
+      final debts = overviewDebtProgress(demoSample(today), today);
+      final timed = debts.where((d) => dueEvery(d) != null).toList();
+      expect(timed, isNotEmpty);
+      for (final d in timed) {
+        expect(
+          dueEvery(d),
+          matches(
+            RegExp(
+              r'^Due every (\d+(st|nd|rd|th)|[A-Z][a-z]+day|\d+ [A-Z][a-z]{2}|\d+ days?)$',
+            ),
+          ),
+        );
+        expect(debtUnderName(d), contains('${d.left} left'));
+        expect(debtUnderName(d), isNot(contains(' - Due')));
+      }
+      for (final (platform, width) in [(windows, 1440.0), (android, 412.0)]) {
+        await show(tester, session, platform: platform, width: width);
+        final yours = find.byKey(const ValueKey('debts-yours'));
+        for (final d in timed) {
+          // A phone's detail lines keep each part whole with no-break spaces.
+          final words = find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                (w.data ?? w.textSpan?.toPlainText() ?? '')
+                    .replaceAll(' ', ' ')
+                    .contains(debtUnderName(d)),
+          );
+          expect(
+            find.descendant(of: yours, matching: words),
+            findsWidgets,
+            reason: '$platform ${d.debt.title}',
+          );
+        }
+      }
+    });
   });
 
   group('details', () {
@@ -740,8 +782,11 @@ void main() {
       expect(find.text('Log a payment'), findsOneWidget);
       expect(find.byType(SegmentBar), findsOneWidget);
       expect(find.textContaining('2 of 6 payments logged'), findsOneWidget);
-      expect(find.text('Last scheduled payment'), findsOneWidget);
-      expect(find.text('Not a payoff date'), findsOneWidget);
+      expect(find.text('Last payment'), findsOneWidget);
+      expect(
+        find.text('If every payment is made as scheduled'),
+        findsOneWidget,
+      );
       expect(find.text('Payments you logged'), findsOneWidget);
       expect(find.text('About this debt'), findsOneWidget);
     });
@@ -807,7 +852,7 @@ void main() {
       );
       expect(find.text('Schedule not set'), findsOneWidget);
       expect(find.text('Set schedule'), findsOneWidget);
-      expect(find.text('Last scheduled payment'), findsNothing);
+      expect(find.text('Last payment'), findsNothing);
       expect(find.text('Not available yet'), findsWidgets);
     });
 
