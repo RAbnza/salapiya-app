@@ -547,6 +547,36 @@ void main() {
       );
     });
 
+    // 0.9, §7: Schedule opened at Summary's scroll position, its first
+    // card's title hidden under the pinned tabs.
+    testWidgets('a phone opens Schedule at its top, under the tabs', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, platform: android, width: 412, height: 800);
+      final scroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, greaterThan(400));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('debts-tabs')),
+          matching: find.text('Schedule'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tabs = tester.getSize(find.byKey(const ValueKey('debts-tabs')));
+      final title = tester.getTopLeft(find.text('Due and overdue'));
+      // Below the pinned row and on screen.
+      expect(title.dy, greaterThanOrEqualTo(tabs.height));
+      expect(title.dy, lessThan(400));
+      expect(scroll.position.pixels, lessThan(400));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Debts only leaves card statements out', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);

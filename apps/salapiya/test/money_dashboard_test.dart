@@ -290,7 +290,7 @@ void main() {
       expect(where.dy, lessThan(900));
     });
 
-    testWidgets('Due this week matches the Overview’s figure', (tester) async {
+    testWidgets('Due in 7 days matches the Overview’s figure', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440);
@@ -315,7 +315,7 @@ void main() {
         find.descendant(
           of: tile,
           // The tile leaves out a part that's empty, so on a day with
-          // nothing upcoming this week it reads "1 overdue".
+          // nothing upcoming in 7 days it reads "1 overdue".
           matching: find.text(
             [
               if (week.upcoming.isNotEmpty) '${week.upcoming.length} due',
@@ -978,7 +978,7 @@ void main() {
         today,
         DuePeriod.week,
       );
-      await open(tester, 'Due this week');
+      await open(tester, 'Due in 7 days');
       expect(
         find.textContaining('= ${session.amount(week.upcomingTotal)}'),
         findsWidgets,

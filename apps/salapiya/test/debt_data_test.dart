@@ -193,9 +193,14 @@ void main() {
       final sources = overviewDueSources(book.s, today);
       final week = OverviewDues.from(sources, today, DuePeriod.week);
       final month = OverviewDues.from(sources, today, DuePeriod.month);
-      expect((week.start, week.end), ('2026-10-26', '2026-11-01'));
+      // Since 0.9 (§7) the next 7 days: on this Friday, Monday is in it.
+      expect((week.start, week.end), ('2026-10-30', '2026-11-05'));
       expect(week.overdue.map((i) => i.date), ['2026-10-25', '2026-10-26']);
-      expect(week.upcoming.map((i) => i.date), ['2026-10-31', '2026-11-01']);
+      expect(week.upcoming.map((i) => i.date), [
+        '2026-10-31',
+        '2026-11-01',
+        '2026-11-02',
+      ]);
       expect((month.start, month.end), ('2026-10-01', '2026-10-31'));
       expect(month.upcoming.map((i) => i.date), ['2026-10-31']);
       expect(book.summary.thisMonth.map((p) => p.date), ['2026-10-31']);
