@@ -194,10 +194,13 @@ class _ModalEntranceState extends State<ModalEntrance> {
   }
 }
 
-/// Tab change on the bottom bar and the Windows sidebar: fade through. The
-/// tab I left is gone at once, so it takes no more taps, and the new one
-/// fades in over [Motion.short] on [Motion.enter]. [index] is the tab
-/// showing; [child] keeps every tab (an `IndexedStack`).
+/// Tab change on the bottom bar and the Windows sidebar. The tab I left is
+/// gone at once, so it takes no more taps. On Windows the new one fades in
+/// over [Motion.short] on [Motion.enter] (fade through). On a phone it
+/// slides in the full width from the side it lies on, as a section's tabs
+/// do: from the right when it's after the one I left, from the left when
+/// it's before, over [Motion.long] (13 December). [index] is the tab
+/// showing, in dock order; [child] keeps every tab (an `IndexedStack`).
 class TabFade extends StatefulWidget {
   const TabFade({super.key, required this.index, required this.child});
   final int index;
@@ -208,41 +211,60 @@ class TabFade extends StatefulWidget {
 }
 
 class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
-  late final controller = AnimationController(
-    vsync: this,
-    value: 1,
-    duration: Motion.short,
-  );
-  late final opacity = CurvedAnimation(parent: controller, curve: Motion.enter);
+  late final controller = AnimationController(vsync: this, value: 1);
+  late final eased = CurvedAnimation(parent: controller, curve: Motion.enter);
+
+  /// 1 slides in from the right, -1 from the left, 0 fades.
+  double _side = 0;
+  double _width = 0;
+  int _moves = 0;
 
   @override
   void didUpdateWidget(TabFade old) {
     super.didUpdateWidget(old);
     if (old.index == widget.index) return;
-    if (Motion.reduced(context)) {
+    final slide = !isDesktop(context);
+    final duration = Motion.of(context, slide ? Motion.long : Motion.short);
+    final run = ++_moves;
+    if (duration == Duration.zero) {
       controller.value = 1;
       return;
     }
-    // Hidden for the frame that builds it; the fade's clock starts after.
-    controller.value = 0;
-    final run = ++_moves;
+    _side = slide ? (widget.index > old.index ? 1 : -1) : 0;
+    controller
+      ..duration = duration
+      ..value = 0;
+    // Held back for the frame that builds it; the clock starts after.
     afterThisFrame(() {
       if (mounted && run == _moves) controller.forward();
     });
   }
 
-  int _moves = 0;
-
   @override
   void dispose() {
-    opacity.dispose();
+    eased.dispose();
     controller.dispose();
     super.dispose();
   }
 
+  // The same widgets moving and at rest, so no tab is built again.
   @override
-  Widget build(BuildContext context) =>
-      FadeTransition(opacity: opacity, child: widget.child);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      _width = box.maxWidth;
+      return AnimatedBuilder(
+        animation: eased,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(_side * _width * (1 - eased.value), 0),
+          child: child,
+        ),
+        child: FadeTransition(
+          opacity: _side == 0 ? eased : kAlwaysCompleteAnimation,
+          child: widget.child,
+        ),
+      );
+    },
+  );
 }
 
 /// Runs [then] once the frame being built (or the next one) has been laid

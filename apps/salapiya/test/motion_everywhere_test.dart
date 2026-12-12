@@ -222,7 +222,11 @@ void main() {
   });
 
   group('Tabs', () {
-    Widget tabs(int index, {required bool reduced}) => harness(
+    Widget tabs(
+      int index, {
+      required bool reduced,
+      TargetPlatform platform = TargetPlatform.windows,
+    }) => harness(
       SizedBox(
         width: 300,
         height: 100,
@@ -230,18 +234,32 @@ void main() {
           index: index,
           child: IndexedStack(
             index: index,
-            children: const [Text('One'), Text('Two')],
+            children: const [Text('One'), Text('Two'), Text('Three')],
           ),
         ),
       ),
       reduced: reduced,
+      platform: platform,
     );
 
-    testWidgets('the new tab fades in over short', (tester) async {
+    double shift(WidgetTester tester) => tester
+        .widget<Transform>(
+          find.ancestor(
+            of: find.byType(FadeTransition),
+            matching: find.byType(Transform),
+          ).first,
+        )
+        .transform
+        .getTranslation()
+        .x;
+
+    testWidgets('on Windows the new tab fades in over short', (tester) async {
       await tester.pumpWidget(tabs(0, reduced: false));
       await tester.pumpWidget(tabs(1, reduced: false));
+      await tester.pump();
       await tester.pump(Motion.short ~/ 2);
       expect(opacityOf(tester, find.text('Two')), lessThan(1));
+      expect(shift(tester), 0);
       await tester.pump(Motion.short);
       expect(opacityOf(tester, find.text('Two')), 1);
     });
@@ -258,11 +276,39 @@ void main() {
       expect(opacityOf(tester, find.text('Two')), 1);
     });
 
-    testWidgets('with reduced motion it shows at once', (tester) async {
-      await tester.pumpWidget(tabs(0, reduced: true));
-      await tester.pumpWidget(tabs(1, reduced: true));
-      expect(opacityOf(tester, find.text('Two')), 1);
+    testWidgets('on a phone the new tab slides in from its side over long', (
+      tester,
+    ) async {
+      const android = TargetPlatform.android;
+      await tester.pumpWidget(tabs(0, reduced: false, platform: android));
+      await tester.pumpWidget(tabs(2, reduced: false, platform: android));
+      // A slow frame first: the slide hasn't started.
+      await tester.pump(Motion.long * 2);
+      expect(shift(tester), 300);
+      await tester.pump(Motion.long ~/ 4);
+      expect(shift(tester), allOf(greaterThan(0), lessThan(300)));
+      expect(opacityOf(tester, find.text('Three')), 1);
+      await tester.pump(Motion.long);
+      expect(shift(tester), 0);
+      // Back to an earlier tab: it comes from the left.
+      await tester.pumpWidget(tabs(1, reduced: false, platform: android));
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(shift(tester), allOf(lessThan(0), greaterThan(-300)));
+      await tester.pumpAndSettle();
+      expect(shift(tester), 0);
     });
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      testWidgets('with reduced motion it shows at once (${platform.name})', (
+        tester,
+      ) async {
+        await tester.pumpWidget(tabs(0, reduced: true, platform: platform));
+        await tester.pumpWidget(tabs(1, reduced: true, platform: platform));
+        expect(opacityOf(tester, find.text('Two')), 1);
+        expect(shift(tester), 0);
+      });
+    }
   });
 
   group('Disclosure', () {

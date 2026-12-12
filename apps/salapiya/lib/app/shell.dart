@@ -1908,7 +1908,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       final gutter = Space.pageGutter(width);
       final side = (box.maxWidth - Space.contentMaxWidth) / 2;
       final inset = side > gutter ? side : gutter;
-      // Tab change (0.9, §10): the new destination fades in.
+      // Tab change (0.9, §10): the new destination fades in on Windows and
+      // slides in from its side of the dock on a phone.
       return TabFade(
         index: navigation.destination.index,
         child: IndexedStack(
