@@ -232,26 +232,25 @@ void main() {
         height: 100,
         child: TabFade(
           index: index,
-          child: IndexedStack(
-            index: index,
-            children: const [Text('One'), Text('Two'), Text('Three')],
-          ),
+          children: const [Built('One'), Built('Two'), Built('Three')],
         ),
       ),
       reduced: reduced,
       platform: platform,
     );
 
-    double shift(WidgetTester tester) => tester
+    double shift(WidgetTester tester, [String of = 'Three']) => tester
         .widget<Transform>(
-          find.ancestor(
-            of: find.byType(FadeTransition),
-            matching: find.byType(Transform),
-          ).first,
+          find.ancestor(of: find.text(of), matching: find.byType(Transform))
+              .first,
         )
         .transform
         .getTranslation()
         .x;
+
+    // A hidden tab is offstage, as in an IndexedStack.
+    bool drawn(WidgetTester tester, String label) =>
+        find.text(label).evaluate().isNotEmpty;
 
     testWidgets('on Windows the new tab fades in over short', (tester) async {
       await tester.pumpWidget(tabs(0, reduced: false));
@@ -259,7 +258,9 @@ void main() {
       await tester.pump();
       await tester.pump(Motion.short ~/ 2);
       expect(opacityOf(tester, find.text('Two')), lessThan(1));
-      expect(shift(tester), 0);
+      expect(shift(tester, 'Two'), 0);
+      // The tab I left is gone at once.
+      expect(drawn(tester, 'One'), isFalse);
       await tester.pump(Motion.short);
       expect(opacityOf(tester, find.text('Two')), 1);
     });
@@ -276,27 +277,58 @@ void main() {
       expect(opacityOf(tester, find.text('Two')), 1);
     });
 
-    testWidgets('on a phone the new tab slides in from its side over long', (
+    testWidgets('on a phone the two tabs slide together over long', (
       tester,
     ) async {
       const android = TargetPlatform.android;
+      Built.made = 0;
       await tester.pumpWidget(tabs(0, reduced: false, platform: android));
       await tester.pumpWidget(tabs(2, reduced: false, platform: android));
       // A slow frame first: the slide hasn't started.
       await tester.pump(Motion.long * 2);
       expect(shift(tester), 300);
+      expect(shift(tester, 'One'), 0);
       await tester.pump(Motion.long ~/ 4);
-      expect(shift(tester), allOf(greaterThan(0), lessThan(300)));
+      // The new tab comes from the right; the one I left goes out left,
+      // the two a width apart.
+      final x = shift(tester);
+      expect(x, allOf(greaterThan(0), lessThan(300)));
+      expect(shift(tester, 'One'), x - 300);
+      expect(drawn(tester, 'One'), isTrue);
       expect(opacityOf(tester, find.text('Three')), 1);
       await tester.pump(Motion.long);
       expect(shift(tester), 0);
+      expect(drawn(tester, 'One'), isFalse);
       // Back to an earlier tab: it comes from the left.
       await tester.pumpWidget(tabs(1, reduced: false, platform: android));
       await tester.pump();
       await tester.pump(Motion.long ~/ 4);
-      expect(shift(tester), allOf(lessThan(0), greaterThan(-300)));
+      expect(shift(tester, 'Two'), allOf(lessThan(0), greaterThan(-300)));
+      expect(shift(tester), greaterThan(0));
       await tester.pumpAndSettle();
-      expect(shift(tester), 0);
+      expect(shift(tester, 'Two'), 0);
+      // Every tab was made once, and kept.
+      expect(Built.made, 3);
+    });
+
+    testWidgets('the tab sliding out takes no taps', (tester) async {
+      const android = TargetPlatform.android;
+      await tester.pumpWidget(tabs(0, reduced: false, platform: android));
+      await tester.pumpWidget(tabs(1, reduced: false, platform: android));
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(
+        tester
+            .widget<IgnorePointer>(
+              find.ancestor(
+                of: find.text('One'),
+                matching: find.byType(IgnorePointer),
+              ).first,
+            )
+            .ignoring,
+        isTrue,
+      );
+      await tester.pumpAndSettle();
     });
 
     for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
@@ -306,7 +338,8 @@ void main() {
         await tester.pumpWidget(tabs(0, reduced: true, platform: platform));
         await tester.pumpWidget(tabs(1, reduced: true, platform: platform));
         expect(opacityOf(tester, find.text('Two')), 1);
-        expect(shift(tester), 0);
+        expect(shift(tester, 'Two'), 0);
+        expect(drawn(tester, 'One'), isFalse);
       });
     }
   });

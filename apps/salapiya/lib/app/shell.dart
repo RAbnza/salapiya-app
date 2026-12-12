@@ -1908,13 +1908,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       final gutter = Space.pageGutter(width);
       final side = (box.maxWidth - Space.contentMaxWidth) / 2;
       final inset = side > gutter ? side : gutter;
-      // Tab change (0.9, §10): the new destination fades in on Windows and
-      // slides in from its side of the dock on a phone.
+      // Tab change (0.9, §10): the new destination fades in on Windows; on
+      // a phone it slides in from its side of the dock as the old one
+      // slides out. Every destination keeps its state, as in an
+      // IndexedStack.
       return TabFade(
         index: navigation.destination.index,
-        child: IndexedStack(
-        index: navigation.destination.index,
-        sizing: StackFit.expand,
         children: [
           for (final destination in AppDestination.values)
             // A destination this platform doesn't have isn't built (Android's
@@ -1945,7 +1944,6 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 ),
               ),
         ],
-        ),
       );
     },
   );

@@ -115,20 +115,57 @@ void main() {
     ) async {
       final selected = await pumpSwipe(tester);
       final home = tester.getTopLeft(body()).dx;
-      // Forward: in from the right.
+      double x(String tab) => tester.getTopLeft(find.text(tab)).dx;
+      // Forward: in from the right, and the view I left goes out left,
+      // the two moving together.
       selected.value = 'Three';
+      // It starts after the frame that builds it.
+      await tester.pump();
       await tester.pump();
       await tester.pump(Motion.long ~/ 4);
-      expect(tester.getTopLeft(body()).dx, greaterThan(home));
+      expect(x('Three'), greaterThan(home));
+      expect(x('One'), lessThan(home));
+      final gap = x('Three') - x('One');
+      await tester.pump(Motion.long ~/ 4);
+      expect(x('Three') - x('One'), moreOrLessEquals(gap));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(body()).dx, home);
-      // Back: in from the left.
+      expect(find.text('One'), findsNothing);
+      // Back: in from the left, the view I left going out right.
       selected.value = 'One';
+      // It starts after the frame that builds it.
+      await tester.pump();
       await tester.pump();
       await tester.pump(Motion.long ~/ 4);
-      expect(tester.getTopLeft(body()).dx, lessThan(home));
+      expect(x('One'), lessThan(home));
+      expect(x('Three'), greaterThan(home));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(body()).dx, home);
+      expect(find.text('Three'), findsNothing);
+    });
+
+    testWidgets('the view sliding out keeps its state and takes no taps', (
+      tester,
+    ) async {
+      var made = 0, taps = 0;
+      final selected = await pumpSwipe(
+        tester,
+        content: (tab) => GestureDetector(
+          onTap: () => taps++,
+          child: _Counted(tab, onMade: () => made++),
+        ),
+      );
+      expect(made, 1);
+      selected.value = 'Two';
+      await tester.pump();
+      // Before the slide starts, the view leaving is still where it was.
+      await tester.tapAt(tester.getCenter(find.text('One')));
+      expect(taps, 0);
+      await tester.pump(Motion.long ~/ 4);
+      // One was moved out, not built again; Two was built once.
+      expect(made, 2);
+      await tester.pumpAndSettle();
+      expect(made, 2);
     });
 
     testWidgets('a slow frame building the tab doesn’t use up the slide', (
@@ -141,9 +178,10 @@ void main() {
       // The next frame comes late, as after a heavy build: the slide is
       // still to come, then plays.
       await tester.pump(Motion.long * 2);
-      expect(tester.getTopLeft(body()).dx, greaterThan(home));
+      expect(tester.getTopLeft(find.text('Two')).dx, greaterThan(home));
+      expect(tester.getTopLeft(find.text('One')).dx, home);
       await tester.pump(Motion.long ~/ 4);
-      final mid = tester.getTopLeft(body()).dx;
+      final mid = tester.getTopLeft(find.text('Two')).dx;
       expect(mid, greaterThan(home));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(body()).dx, home);
@@ -1964,4 +2002,24 @@ void main() {
       );
     });
   });
+}
+
+/// Counts how often its state is made: a view moved out keeps its state.
+class _Counted extends StatefulWidget {
+  const _Counted(this.label, {required this.onMade});
+  final String label;
+  final VoidCallback onMade;
+  @override
+  State<_Counted> createState() => _CountedState();
+}
+
+class _CountedState extends State<_Counted> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMade();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
 }

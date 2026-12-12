@@ -642,9 +642,12 @@ void main() {
 
       await tester.tap(find.text('This month'));
       await tester.pump();
-      // It starts after the frame that builds it, then takes long.
+      // It starts after the frame that builds it, then takes long; the
+      // view leaving goes once it's done, on the frame after.
       await tester.pump(Motion.long);
       await tester.pump(Motion.long);
+      await tester.pump(Motion.quick);
+      await tester.pump();
       expect(find.text('Item 2026-11-01'), findsNothing);
       expect(find.text('Item 2026-10-31'), findsOneWidget);
 
@@ -707,6 +710,11 @@ void main() {
           tester.getTopRight(find.byWidget(e.widget)).dx,
       }, hasLength(1));
       await tester.tap(find.text('This month'));
+      await tester.pump();
+      // The old view slides out first.
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.quick);
       await tester.pump();
       expect(find.text('Item 2026-11-01'), findsNothing);
       expect(find.textContaining('This month · 1–31 Oct'), findsOneWidget);
