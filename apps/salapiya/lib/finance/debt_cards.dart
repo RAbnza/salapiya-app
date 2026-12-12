@@ -507,6 +507,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
               )
             : AppTable(
                 key: const ValueKey('debts-table'),
+                animate: true,
                 columns: const [
                   (label: 'Debt', flex: 4, width: null),
                   (label: 'Status', flex: 2, width: null),
@@ -811,7 +812,8 @@ class MonthBarsCard extends StatelessWidget {
                     '$summary by month: ${[for (final m in months) '${civilMonth(m.$1)} ${amount(m.$2)}'].join(', ')}.',
               ),
               const SizedBox(height: Space.md),
-              StatStrip(stats: stats),
+              // They roll after my own payment (0.9, §10).
+              StatStrip(stats: stats, roll: true),
               // Room between the figures above and the disclosure.
               const SizedBox(height: Space.lg),
               ChartValues(
@@ -880,6 +882,7 @@ class BreakdownsCard extends StatelessWidget {
               ),
               const SizedBox(height: Space.sm),
               ListGroup(
+                animate: true,
                 children: [
                   for (final p in rows)
                     AdaptiveRow(
@@ -998,6 +1001,7 @@ class _PaymentHistoryCardState extends State<PaymentHistoryCard> {
               children: [
                 AppTable(
                   key: const ValueKey('payments-table'),
+                  animate: true,
                   columns: [
                     (label: 'Date', flex: 0, width: dateColumn),
                     if (widget.showDebt) (label: 'Debt', flex: 3, width: null),
@@ -1121,6 +1125,8 @@ class _RecordsCardState extends State<RecordsCard> {
               children: [
                 AppTable(
                   key: const ValueKey('records-table'),
+                  // A record I log or reverse grows in or shrinks out.
+                  animate: true,
                   columns: [
                     (label: 'Date', flex: 0, width: dateColumn),
                     (label: 'What happened', flex: 3, width: null),

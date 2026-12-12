@@ -6,6 +6,7 @@ import '../theme.dart';
 import 'dashboard.dart';
 import 'focus_ring.dart';
 import 'money.dart';
+import 'motion_transitions.dart' show AnimatedEntries;
 import 'rows.dart';
 
 /// One column of an [AppTable]: a fixed [width], or a [flex] share of what's
@@ -91,8 +92,13 @@ class AppTable extends StatelessWidget {
     this.measure,
     this.equalMoney = false,
     this.ruleBefore,
+    this.animate = false,
   });
   final List<AppTableColumn> columns;
+
+  /// List insert and remove (0.9, §10), by each row's [AppTableRow.id]: see
+  /// `ListGroup.animate`.
+  final bool animate;
   final List<String> moneyColumns;
   final List<AppTableRow> rows;
 
@@ -125,20 +131,25 @@ class AppTable extends StatelessWidget {
   /// The narrow table: rows under their group headers, with hairlines only
   /// between the rows of a group.
   Widget _groupedList(BuildContext context) {
+    Widget keyed(AppTableRow r) =>
+        animate ? KeyedSubtree(key: ValueKey(r.id), child: r.narrow) : r.narrow;
     if (rows.every((r) => r.header == null)) {
-      return ListGroup(children: [for (final r in rows) r.narrow]);
+      return ListGroup(
+        animate: animate,
+        children: [for (final r in rows) keyed(r)],
+      );
     }
     final children = <Widget>[];
     var group = <Widget>[];
     void close() {
       if (group.isEmpty) return;
-      children.add(ListGroup(children: group));
+      children.add(ListGroup(animate: animate, children: group));
       group = [];
     }
 
     for (final r in rows) {
       if (r.header == null) {
-        group.add(r.narrow);
+        group.add(keyed(r));
       } else {
         close();
         children.add(
@@ -253,6 +264,48 @@ class AppTable extends StatelessWidget {
         horizontal: Space.sm,
         vertical: Space.xs,
       );
+      // A row and the hairline above it, as one piece that can move.
+      List<Widget> rowParts(int n, AppTableRow r) => [
+        if (n > 0 && r.header == null && rows[n - 1].header == null)
+          Divider(height: 1, color: c.divider),
+        if (r.header != null)
+          _GroupHeader(first: n == 0, inset: Space.sm, child: r.header!)
+        else
+          _HoverRow(
+            key: ValueKey('hover-${r.id}'),
+            enabled: r.onTap != null,
+            child: Row(
+              children: [
+                if (leadWidth != null)
+                  SizedBox(width: leadWidth, child: r.lead),
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    onTap: r.onTap,
+                    button: r.onTap != null,
+                    label: r.spoken,
+                    excludeSemantics: true,
+                    child: Pressable(
+                      press: false,
+                      key: ValueKey('row-${r.id}'),
+                      onTap: r.onTap,
+                      // The row's own hover fill spans the action too.
+                      hoverColor: Colors.transparent,
+                      padding: padding,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minHeight),
+                        child: cells(r.cells, [
+                          for (final m in r.money) MoneyAmount(m),
+                        ], rule: minHeight),
+                      ),
+                    ),
+                  ),
+                ),
+                action(r.action),
+              ],
+            ),
+          ),
+      ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -274,47 +327,21 @@ class AppTable extends StatelessWidget {
             ),
           ),
           Divider(height: 1, color: c.divider),
-          for (final (n, r) in rows.indexed) ...[
-            if (n > 0 && r.header == null && rows[n - 1].header == null)
-              Divider(height: 1, color: c.divider),
-            if (r.header != null)
-              _GroupHeader(first: n == 0, inset: Space.sm, child: r.header!)
-            else
-              _HoverRow(
-                key: ValueKey('hover-${r.id}'),
-                enabled: r.onTap != null,
-                child: Row(
-                  children: [
-                    if (leadWidth != null)
-                      SizedBox(width: leadWidth, child: r.lead),
-                    Expanded(
-                      child: Semantics(
-                        container: true,
-                        onTap: r.onTap,
-                        button: r.onTap != null,
-                        label: r.spoken,
-                        excludeSemantics: true,
-                        child: Pressable(
-                          press: false,
-                          key: ValueKey('row-${r.id}'),
-                          onTap: r.onTap,
-                          // The row's own hover fill spans the action too.
-                          hoverColor: Colors.transparent,
-                          padding: padding,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: minHeight),
-                            child: cells(r.cells, [
-                              for (final m in r.money) MoneyAmount(m),
-                            ], rule: minHeight),
-                          ),
-                        ),
-                      ),
+          if (animate && {for (final r in rows) r.id}.length == rows.length)
+            AnimatedEntries(
+              children: [
+                for (final (n, r) in rows.indexed)
+                  KeyedSubtree(
+                    key: ValueKey(r.id),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rowParts(n, r),
                     ),
-                    action(r.action),
-                  ],
-                ),
-              ),
-          ],
+                  ),
+              ],
+            )
+          else
+            for (final (n, r) in rows.indexed) ...rowParts(n, r),
         ],
       );
     },

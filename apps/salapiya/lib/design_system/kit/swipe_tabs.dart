@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
+import 'motion_transitions.dart' show shownNow;
 
 /// Swiping between the views of an [AppTabs] page, on Android. It wraps what
 /// sits under the tab row; the row itself stays the way to choose by tap,
@@ -14,7 +16,8 @@ import 'focus_ring.dart';
 /// goes to the next or previous entry of [tabs]. It stops at the first and
 /// last, where the content gives a little ([edgeTravel]) and springs back.
 /// The content follows the finger and the new view slides in; with reduced
-/// motion it doesn't move, and the tab just changes.
+/// motion it doesn't move, and the tab just changes. A tap on the row slides
+/// the new view in the same way, from the side it lies on (12 December).
 ///
 /// Under a [SwipeArea] the swipe starts anywhere in that area, such as the
 /// empty space below a short tab; without one, only on [child].
@@ -82,6 +85,9 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   _SwipeAreaState? _area;
   double width = 0, travelled = 0;
 
+  /// The change in hand came from a swipe, which already slid it in.
+  bool _swiped = false;
+
   int get index => widget.tabs.indexOf(widget.selected);
   bool get still => Motion.of(context, Motion.short) == Duration.zero;
 
@@ -107,10 +113,25 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   @override
   void didUpdateWidget(SwipeTabs<T> old) {
     super.didUpdateWidget(old);
-    // A tap on the row while the content is away brings it back.
-    if (old.selected != widget.selected && !offset.isAnimating) {
-      offset.value = 0;
+    if (old.selected == widget.selected) return;
+    if (_swiped) {
+      _swiped = false;
+      return;
     }
+    // A tap on the row: the new view comes in from the side it lies on, as a
+    // swipe would bring it. The next tab comes from the right.
+    final from = widget.tabs.indexOf(old.selected);
+    final duration = Motion.of(context, Motion.medium);
+    if (!swipes ||
+        from < 0 ||
+        duration == Duration.zero ||
+        !shownNow(context)) {
+      offset.stop();
+      offset.value = 0;
+      return;
+    }
+    offset.value = (index > from ? 1 : -1) * width;
+    offset.animateTo(0, duration: duration, curve: Motion.enter);
   }
 
   @override
@@ -165,7 +186,11 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
       offset.value = offset.value + step * width;
       offset.animateTo(0, duration: Motion.short, curve: Motion.enter);
     }
+    Cue.selection(context);
+    _swiped = true;
     widget.onSelected(widget.tabs[to]);
+    // In case the page didn't take the change.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _swiped = false);
   }
 
   /// Springs back to where it was.

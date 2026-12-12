@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../design_system/craft.dart';
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/measured_layout.dart';
 import '../design_system/theme.dart';
@@ -1428,7 +1429,11 @@ class _ThemeSwitch extends StatelessWidget {
                           ),
                           child: Pressable(
                             key: ValueKey('theme-${mode.name}'),
-                            onTap: () => onChanged(mode),
+                            onTap: () {
+                              // A choice changed ticks (0.9, §10).
+                              if (!on) Cue.selection(context);
+                              onChanged(mode);
+                            },
                             radius: Radii.nav - Space.xxs,
                             color: on ? c.surface : null,
                             hoverColor: on ? c.surface : null,
@@ -1862,10 +1867,9 @@ Future<void> showGoTo(
     () => isDesktop(context)
         ? showDialog<GoToEntry>(
             context: context,
-            animationStyle: Motion.of(context, Motion.medium) == Duration.zero
-                ? AnimationStyle.noAnimation
-                : null,
-            builder: (context) => _GoToDialog(entries, records),
+            animationStyle: modalAnimationStyle(context),
+            builder: (context) =>
+                ModalEntrance(child: _GoToDialog(entries, records)),
           )
         : Navigator.of(context, rootNavigator: true).push<GoToEntry>(
             MaterialPageRoute(

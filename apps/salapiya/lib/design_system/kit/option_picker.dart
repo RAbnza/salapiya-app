@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'fields.dart';
 import 'focus_ring.dart';
@@ -138,7 +139,9 @@ class _Segmented<T> extends StatelessWidget {
         onSelectionChanged: picker.onChanged == null
             ? null
             : (s) {
-                if (s.isNotEmpty) picker.onChanged!(s.first);
+                if (s.isEmpty) return;
+                Cue.selection(context);
+                picker.onChanged!(s.first);
               },
       ),
     ),

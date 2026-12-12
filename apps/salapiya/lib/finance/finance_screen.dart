@@ -1,3 +1,4 @@
+import '../design_system/cue.dart';
 import '../design_system/theme.dart';
 import '../features/finance/presentation/financial_review.dart';
 
@@ -11,6 +12,7 @@ import '../app/overview_data.dart'
     show
         DebtProgress,
         addCivilDays,
+        debtRecord,
         budgetPeriodOn,
         monthEnd,
         monthStart,
@@ -1482,6 +1484,16 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ].join(':');
   Future<void> writes = Future.value();
   String? error, result;
+
+  /// The debt this save paid off, for the paid-off moment (0.9, §10): once
+  /// per debt, on the device where I logged it.
+  String? paidOffDebt;
+
+  /// Debts paid off in [s] today.
+  static Set<String> paidOffIn(LocalSnapshot s) => {
+    for (final d in overviewDebtProgress(s, civilToday()))
+      if (d.paidOff) d.debt.actionId,
+  };
   bool loading = true,
       busy = false,
       draftFailed = false,
@@ -1759,8 +1771,17 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       } else if (await refreshBeforeSaving()) {
         rechecked = true;
       } else {
+        final paidBefore = paidOffIn(c.snapshot);
         await c.store.commit(reviewed!);
         await c.reload();
+        // A debt this save took to nothing left gets the moment, once.
+        final paidNow = paidOffIn(c.snapshot)
+            .difference(paidBefore)
+            .difference(c.paidOffShown);
+        if (paidNow.isNotEmpty) {
+          paidOffDebt = debtRecord(c.snapshot, paidNow.first)?.title;
+          c.markPaidOffShown(paidNow.first);
+        }
         await c.store.discardDraft(draftKey);
         await saveEmbeddedSchedule();
         await saveRecurringDates();
@@ -4537,17 +4558,24 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         // View details, so Done shows without scrolling (24 November).
         FormStatus(
           key: const ValueKey('form-saved'),
-          title: widget.replacing != null
+          title: paidOffDebt != null
+              ? 'Paid off'
+              : widget.replacing != null
               ? 'Changes saved'
               : savedTitles[widget.operation] ?? 'Saved',
-          message:
-              FinancialReview.recordLine(
-                plan,
-                c.amount,
-                hidden: c.amountsHidden,
-              ) ??
-              'Saved securely on this device.',
+          message: [
+            if (paidOffDebt != null) '$paidOffDebt · nothing left to pay',
+            FinancialReview.recordLine(
+                  plan,
+                  c.amount,
+                  hidden: c.amountsHidden,
+                ) ??
+                'Saved securely on this device.',
+          ].join('\n'),
           tone: NoticeTone.success,
+          paidOff: paidOffDebt != null,
+          // A reversal lands soft (0.9, §10).
+          cue: widget.operation == 'financeReversal' ? Cue.softDown : null,
         ),
         if (scheduleNote != null)
           FormNote(

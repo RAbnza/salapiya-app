@@ -30,6 +30,23 @@ class LocalFinancialController extends FinancialController {
 
   /// Runs the existing sync, for a change that needs the latest records.
   Future<void> Function()? syncLatest;
+
+  /// Debts whose paid-off moment has shown on this device (0.9, §10), by
+  /// action id, so it plays once per debt. Saved with the profile's
+  /// preferences here, not synced; the newest 500.
+  Set<String> paidOffShown = {};
+
+  /// Saves [paidOffShown]; the runtime connects it.
+  void Function()? onPaidOffShown;
+
+  /// Notes that [debt]'s moment has shown.
+  void markPaidOffShown(String debt) {
+    paidOffShown.add(debt);
+    while (paidOffShown.length > 500) {
+      paidOffShown.remove(paidOffShown.first);
+    }
+    onPaidOffShown?.call();
+  }
   String decimal(BigInt value) => amountsHidden ? '••••' : phpDecimal(value);
   final Map<String, String> synchronizationStates = {};
   @override

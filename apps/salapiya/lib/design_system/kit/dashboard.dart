@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/rendering.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'buttons.dart';
 import 'charts.dart';
@@ -12,6 +13,8 @@ import 'focus_ring.dart';
 import 'formula.dart';
 import 'money.dart';
 import 'motion_patterns.dart';
+import 'motion_transitions.dart'
+    show HideFade, ProgressFill, ProgressTween, Reveal;
 import 'rows.dart';
 import 'states.dart';
 import 'status.dart';
@@ -176,7 +179,14 @@ class AppSwitch extends StatelessWidget {
   final String? label;
   @override
   Widget build(BuildContext context) {
-    final change = onChanged;
+    final onChanged = this.onChanged;
+    // A toggle ticks (0.9, §10).
+    final change = onChanged == null
+        ? null
+        : (bool v) {
+            Cue.selection(context);
+            onChanged(v);
+          };
     return Semantics(
       label: label,
       child: TouchArea(
@@ -357,6 +367,12 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
 
   GlobalKey _keyOf(T value) => _keys.putIfAbsent(value, GlobalKey.new);
 
+  /// A new choice ticks (0.9, §10); the chosen one again doesn't.
+  void select(T value) {
+    if (value != widget.selected) Cue.selection(context);
+    widget.onSelected(value);
+  }
+
   /// Where the chosen option sits, once laid out.
   void _measure({bool reveal = false}) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -442,13 +458,13 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
               children: [
                 for (final (value, name) in widget.options)
                   TouchArea(
-                    onTap: () => widget.onSelected(value),
+                    onTap: () => select(value),
                     readAsArea: true,
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xxs),
                       child: Semantics(
                         container: true,
-                        onTap: () => widget.onSelected(value),
+                        onTap: () => select(value),
                         button: true,
                         selected: value == selected,
                         inMutuallyExclusiveGroup: true,
@@ -459,7 +475,7 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
                           child: Pressable(
                             press: false,
                             key: ValueKey(value),
-                            onTap: () => widget.onSelected(value),
+                            onTap: () => select(value),
                             radius: radius - Space.xxs,
                             // Until the sliding pill is measured, the chosen
                             // option draws its own.
@@ -866,24 +882,19 @@ class KpiTile extends StatelessWidget with PairCard {
                   ],
                 ],
               );
-              return beside
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(child: figures),
-                        const SizedBox(width: Space.md),
-                        SizedBox(
-                          width: sparkWidth,
-                          height: sparkHeight,
-                          child: Sparkline(values: spark),
-                        ),
-                      ],
-                    )
-                  : Column(
+              // The figures keep one place in the tree whether the line is
+              // beside them, under them or gone (Hide amounts drops it), so
+              // the amount cross-fades and rolls instead of being rebuilt.
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         figures,
-                        if (drawn) ...[
+                        if (drawn && !beside) ...[
                           const SizedBox(height: Space.sm),
                           SizedBox(
                             height: sparkHeight,
@@ -891,7 +902,18 @@ class KpiTile extends StatelessWidget with PairCard {
                           ),
                         ],
                       ],
-                    );
+                    ),
+                  ),
+                  if (beside) ...[
+                    const SizedBox(width: Space.md),
+                    SizedBox(
+                      width: sparkWidth,
+                      height: sparkHeight,
+                      child: Sparkline(values: spark),
+                    ),
+                  ],
+                ],
+              );
             },
           ),
           if (caption != null) ...[
@@ -933,10 +955,12 @@ class SlimBar extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 ColoredBox(color: track ?? c.subtle),
-                FractionallySizedBox(
-                  alignment: AlignmentDirectional.centerStart,
-                  widthFactor: fraction.clamp(0, 1).toDouble(),
-                  child: ColoredBox(color: color ?? c.primary),
+                // Progress change (0.9, §10): the fill slides to its new
+                // value over `long` on `move`; the first build starts there.
+                ProgressTween(
+                  value: fraction.clamp(0, 1).toDouble(),
+                  builder: (context, value) =>
+                      ProgressFill(fraction: value, color: color ?? c.primary),
                 ),
               ],
             ),
@@ -1059,20 +1083,25 @@ class StatStrip extends StatelessWidget {
         children: [
           Text(s.label, style: text.bodySmall?.copyWith(color: c.secondary)),
           const SizedBox(height: Space.xxs),
-          roll
-              ? RollingAmount(
-                  s.value,
-                  softWrap: true,
-                  style: text.titleSmall!.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
+          // Hide amounts cross-fades (0.9, §10).
+          HideFade(
+            text: s.value,
+            alignment: AlignmentDirectional.centerStart,
+            child: roll
+                ? RollingAmount(
+                    s.value,
+                    softWrap: true,
+                    style: text.titleSmall!.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                : Text(
+                    s.value,
+                    style: text.titleSmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                )
-              : Text(
-                  s.value,
-                  style: text.titleSmall?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+          ),
           if (s.detail != null)
             Text(
               s.detail!,
@@ -1152,37 +1181,57 @@ class SegmentBar extends StatelessWidget {
         track: track,
       );
     }
+    // Progress change (0.9, §10): "5 of 12" to "6 of 12" fills the new
+    // step from its start over `long` on `move`. At rest each step is one
+    // box, as before.
     return ExcludeSemantics(
       child: SizedBox(
         height: Space.sm,
-        // Stretch: a childless box would otherwise lay out 0 tall.
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < total; i++) ...[
-              if (i > 0) const SizedBox(width: Space.xxs),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: i < before
-                        ? c.priorStep
-                        : i < done
-                        ? c.primary
-                        : track ?? c.subtle,
-                    // High contrast outlines the steps that aren't solid
-                    // primary, so they read on any fill, a hovered row's
-                    // included (0.9, §7).
-                    border: !c.highContrast || (i >= before && i < done)
-                        ? null
-                        : Border.all(color: i < before ? c.primary : c.border),
-                    borderRadius: BorderRadius.circular(Space.xxs),
-                  ),
-                ),
-              ),
+        child: ProgressTween(
+          value: done.toDouble(),
+          builder: (context, value) => Row(
+            // Stretch: a childless box would otherwise lay out 0 tall.
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < total; i++) ...[
+                if (i > 0) const SizedBox(width: Space.xxs),
+                Expanded(child: step(c, i, (value - i).clamp(0, 1))),
+              ],
             ],
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// One step, [fill] of it done: whole steps are one box; a step filling
+  /// draws its done colour over the track, scaled from its start.
+  Widget step(CraftTheme c, int i, double fill) {
+    final empty = track ?? c.subtle;
+    final ink = i < before ? c.priorStep : c.primary;
+    final radius = BorderRadius.circular(Space.xxs);
+    // High contrast outlines the steps that aren't solid primary, so they
+    // read on any fill, a hovered row's included (0.9, §7).
+    final border = !c.highContrast || (i >= before && i < done)
+        ? null
+        : Border.all(color: i < before ? c.primary : c.border);
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill >= 1 ? ink : empty,
+        border: border,
+        borderRadius: radius,
+      ),
+    );
+    if (fill <= 0 || fill >= 1) return box;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        box,
+        ClipRRect(
+          borderRadius: radius,
+          child: ProgressFill(fraction: fill, color: ink),
+        ),
+      ],
     );
   }
 }
@@ -1446,11 +1495,19 @@ class _FoldCardState extends State<FoldCard> {
             ),
           ),
         ),
-        if (open)
-          for (final child in widget.children) ...[
-            SizedBox(height: Space.cardGapOf(context)),
-            child,
-          ],
+        // Card expand (0.9, §10): the cards grow open under the row.
+        Reveal(
+          open: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final child in widget.children) ...[
+                SizedBox(height: Space.cardGapOf(context)),
+                child,
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }

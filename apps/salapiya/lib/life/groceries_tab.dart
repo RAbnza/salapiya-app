@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../app/overview_cards.dart' show civilLabel;
@@ -351,9 +352,21 @@ class _GroceryShoppingState extends State<GroceryShopping> {
           color: c.divider,
           indent: table ? 0 : Space.target,
         );
-        List<Widget> rowsOf(List<ListItem> items) => [
-          for (final (n, i) in items.indexed) ...[if (n > 0) line, row(i)],
-        ];
+        // List insert and remove (0.9, §10): an item I add grows in, and
+        // one I tick leaves its group and grows into the cart.
+        Widget rowsOf(String group, List<ListItem> items) => AnimatedEntries(
+          key: ValueKey('grocery-group-$group'),
+          children: [
+            for (final (n, i) in items.indexed)
+              KeyedSubtree(
+                key: ValueKey('grocery-entry-${i.id}'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [if (n > 0) line, row(i)],
+                ),
+              ),
+          ],
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -383,7 +396,7 @@ class _GroceryShoppingState extends State<GroceryShopping> {
               ),
             for (final (label, rows) in groups) ...[
               if (label != null) _Eyebrow(label),
-              ...rowsOf(rows),
+              rowsOf(label ?? '', rows),
             ],
             if (cart.isNotEmpty) ...[
               Semantics(
@@ -414,7 +427,7 @@ class _GroceryShoppingState extends State<GroceryShopping> {
                   ),
                 ),
               ),
-              if (cartOpen || l.toGet.isEmpty) ...rowsOf(cart),
+              if (cartOpen || l.toGet.isEmpty) rowsOf('in the cart', cart),
             ],
             if (widget.footer && l.items.isNotEmpty && !selecting) ...[
               const SizedBox(height: Space.sm),
@@ -615,7 +628,11 @@ CardMenu listMenu(
               ),
             );
             if (yes == true && context.mounted) {
-              await run(() => g.delete(l), 'List deleted');
+              await run(() async {
+                await g.delete(l);
+                // Deleted (0.9, §10).
+                if (context.mounted) Cue.softDown(context);
+              }, 'List deleted');
               if (context.mounted) Navigator.of(context).maybePop();
             }
           },
@@ -909,6 +926,7 @@ class UsualItemsPage extends StatelessWidget {
                 )
               else
                 ListGroup(
+                  animate: true,
                   children: [
                     for (final u in g.usual)
                       AdaptiveRow(
@@ -1030,6 +1048,7 @@ class YourListsTable extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppTable(
+          animate: true,
           dense: true,
           columns: const [
             (label: 'List', flex: 3, width: null),

@@ -55,6 +55,10 @@ abstract final class Motion {
   /// A dragged item lifts to this, with the overlay shadow.
   static const double lift = 1.03;
 
+  /// A Windows dialog, or a donut showing for the first time, scales up
+  /// from this as it fades in.
+  static const double enterScale = .96;
+
   /// How far things slide when they enter.
   static const double distance = 24;
 

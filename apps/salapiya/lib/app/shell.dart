@@ -1908,7 +1908,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       final gutter = Space.pageGutter(width);
       final side = (box.maxWidth - Space.contentMaxWidth) / 2;
       final inset = side > gutter ? side : gutter;
-      return IndexedStack(
+      // Tab change (0.9, §10): the new destination fades in.
+      return TabFade(
+        index: navigation.destination.index,
+        child: IndexedStack(
         index: navigation.destination.index,
         sizing: StackFit.expand,
         children: [
@@ -1941,6 +1944,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 ),
               ),
         ],
+        ),
       );
     },
   );
@@ -1977,10 +1981,51 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           final isExpanded =
               canExpand && (expanded ?? !widget.settings.compact);
           final paged = navigation.hasPages;
+          // On a phone the header and the dock belong to the destinations'
+          // route, so a page slides in over them and they move back with
+          // the screen under it, instead of vanishing as it starts (0.9,
+          // §10). Covered by a page, they're offstage.
           final showDock =
-              !desktop &&
-              !paged &&
-              MediaQuery.viewInsetsOf(context).bottom == 0;
+              !desktop && MediaQuery.viewInsetsOf(context).bottom == 0;
+          final Widget dock = Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: MeasureSize(
+              onChanged: (size) {
+                if (mounted && dockHeight != size.height) {
+                  setState(() => dockHeight = size.height);
+                }
+              },
+              child: ShellBottomBar(
+                destinations: navigation.shown,
+                selected: navigation.destination,
+                select: dockSelect,
+                onNew: showNewSheet,
+              ),
+            ),
+          );
+          final Widget home = desktop
+              ? destinations(false)
+              : Column(
+                  children: [
+                    header(
+                      context,
+                      desktop: false,
+                      rail: rail,
+                      titleBar: titleBar,
+                    ),
+                    Expanded(
+                      // The scroll viewport extends behind the dock. Only
+                      // its trailing content padding reserves final-item
+                      // clearance.
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [destinations(showDock), if (showDock) dock],
+                      ),
+                    ),
+                  ],
+                );
           return TitleBarSlot(
             items: TitleBarItems(
               navigation: navigation,
@@ -2088,7 +2133,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                 Expanded(
                                   child: Column(
                                     children: [
-                                      if (desktop || !paged)
+                                      if (desktop)
                                         header(
                                           context,
                                           desktop: desktop,
@@ -2114,42 +2159,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                     key: const ValueKey(
                                                       'shell-destinations',
                                                     ),
-                                                    child: destinations(
-                                                      showDock,
-                                                    ),
+                                                    child: home,
                                                   ),
                                                 ],
                                                 onDidRemovePage: (_) {},
                                               ),
                                             ),
-                                            // The scroll viewport extends behind the dock. Only its
-                                            // trailing content padding reserves final-item clearance.
-                                            if (showDock)
-                                              Positioned(
-                                                left: 0,
-                                                right: 0,
-                                                bottom: 0,
-                                                child: MeasureSize(
-                                                  onChanged: (size) {
-                                                    if (mounted &&
-                                                        dockHeight !=
-                                                            size.height) {
-                                                      setState(
-                                                        () => dockHeight =
-                                                            size.height,
-                                                      );
-                                                    }
-                                                  },
-                                                  child: ShellBottomBar(
-                                                    destinations:
-                                                        navigation.shown,
-                                                    selected:
-                                                        navigation.destination,
-                                                    select: dockSelect,
-                                                    onNew: showNewSheet,
-                                                  ),
-                                                ),
-                                              ),
                                           ],
                                         ),
                                       ),

@@ -1070,7 +1070,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('dues-open-page')));
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    // A page comes in over `long` (0.9, §10); the page under it goes
+    // offstage the frame after.
+    await tester.pump(Motion.long + Motion.quick);
+    await tester.pump();
     expect(find.byType(DuesListPage), findsOneWidget);
     expect(find.byType(AppTabs<DebtsTab>), findsNothing);
     expect(find.textContaining('as of'), findsOneWidget);

@@ -102,15 +102,18 @@ class LocalRuntime extends ChangeNotifier {
     final life = DurableLifeController(store);
     await life.initialize();
     final financialView = await store.financialView();
-    session = LocalSession(
-      LocalFinancialController(
-        store,
-        financialView.$1,
-        accepted: financialView.$2,
-      ),
-      this,
-      life,
+    final finance = LocalFinancialController(
+      store,
+      financialView.$1,
+      accepted: financialView.$2,
     );
+    // Debts whose paid-off moment has shown here (0.9, §10).
+    finance.paidOffShown = {
+      for (final id in (preferences['paidOffShown'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
+    finance.onPaidOffShown = () => settings.change(() {});
+    session = LocalSession(finance, this, life);
     previousSession?.dispose();
     session!.profile.name = await store.displayName();
     session!.profile.profileId = store.owner;
@@ -187,6 +190,10 @@ class LocalRuntime extends ChangeNotifier {
       'sharedDismissed': ?(s.sharedDismissed.isEmpty
           ? null
           : s.sharedDismissed.join(',')),
+      // Debts whose paid-off moment has shown on this device (0.9).
+      'paidOffShown': ?(s.localFinance.paidOffShown.isEmpty
+          ? null
+          : s.localFinance.paidOffShown.join(',')),
       // What to show, Getting started and the Calendar's newer sources. A
       // build from before 0.8 doesn't know these keys and drops them at its
       // next save, so everything shows there.

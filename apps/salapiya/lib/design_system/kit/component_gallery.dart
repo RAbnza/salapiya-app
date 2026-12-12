@@ -326,7 +326,7 @@ class _Motion extends StatefulWidget {
 
 class _MotionState extends State<_Motion> with SingleTickerProviderStateMixin {
   late final curves = AnimationController(vsync: this, duration: Motion.long);
-  int saved = 0, shakes = 0;
+  int saved = 0, shakes = 0, paidOff = 0;
   int total = 12500000;
   String? error;
 
@@ -481,6 +481,26 @@ class _MotionState extends State<_Motion> with SingleTickerProviderStateMixin {
             title: 'Payment logged',
             message: '${_php(250000)} to GLoan · today',
             tone: NoticeTone.success,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: label('Paid off: the tick, a burst, the paid-off sound'),
+              ),
+              AppButton.secondary(
+                'Play',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () => setState(() => paidOff++),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          FormStatus(
+            key: ValueKey('gallery-paid-off-$paidOff'),
+            title: 'Paid off',
+            message: 'GLoan · nothing left to pay',
+            tone: NoticeTone.success,
+            paidOff: true,
           ),
           Row(
             children: [

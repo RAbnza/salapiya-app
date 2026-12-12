@@ -438,31 +438,34 @@ class _SharedPrivateFormState extends State<SharedPrivateForm>
     ];
   }
 
-  Widget fundingConsent() => Padding(
-    key: anchor('acknowledgeFunding'),
-    padding: gapAbove(),
-    child: OptionPicker<String>(
-      helper: 'Say yes only if what you paid really changed.',
-      key: const ValueKey('native-select-acknowledgeFunding'),
-      label: 'This changes what you paid',
-      style: PickerStyle.radio,
-      value: answer('acknowledgeFunding'),
-      options: const [
-        PickerOption(
-          value: 'true',
-          label: 'That is right',
-          description: 'Update what you paid in your record.',
-        ),
-        PickerOption(
-          value: 'false',
-          label: 'Let me check',
-          description: 'Keep what your record says for now.',
-        ),
-      ],
-      onChanged: (x) {
-        if (errorField == 'fundingAmount') errorField = errorMessage = null;
-        changed('acknowledgeFunding', x);
-      },
+  Widget fundingConsent() => shaken(
+    'acknowledgeFunding',
+    Padding(
+      key: anchor('acknowledgeFunding'),
+      padding: gapAbove(),
+      child: OptionPicker<String>(
+        helper: 'Say yes only if what you paid really changed.',
+        key: const ValueKey('native-select-acknowledgeFunding'),
+        label: 'This changes what you paid',
+        style: PickerStyle.radio,
+        value: answer('acknowledgeFunding'),
+        options: const [
+          PickerOption(
+            value: 'true',
+            label: 'That is right',
+            description: 'Update what you paid in your record.',
+          ),
+          PickerOption(
+            value: 'false',
+            label: 'Let me check',
+            description: 'Keep what your record says for now.',
+          ),
+        ],
+        onChanged: (x) {
+          if (errorField == 'fundingAmount') errorField = errorMessage = null;
+          changed('acknowledgeFunding', x);
+        },
+      ),
     ),
   );
 
