@@ -8,6 +8,7 @@ import 'buttons.dart';
 import 'compact_form.dart';
 import 'fields.dart';
 import 'focus_ring.dart';
+import 'motion_transitions.dart';
 
 /// A modal's body as short paragraphs.
 class ModalParagraphs extends StatelessWidget {
@@ -229,19 +230,19 @@ Future<T?> showAppDialog<T>(
 }) => restoringFocus(
   () => showDialog<T>(
     context: context,
-    animationStyle: Motion.of(context, Motion.medium) == Duration.zero
-        ? AnimationStyle.noAnimation
-        : null,
-    builder: (context) => Dialog(
-      insetPadding: const EdgeInsets.all(Space.lg),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: ModalScaffold<T>(
-          title: title,
-          body: body,
-          primary: primary,
-          secondary: secondary,
-          extra: extra,
+    animationStyle: modalAnimationStyle(context),
+    builder: (context) => ModalEntrance(
+      child: Dialog(
+        insetPadding: const EdgeInsets.all(Space.lg),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: ModalScaffold<T>(
+            title: title,
+            body: body,
+            primary: primary,
+            secondary: secondary,
+            extra: extra,
+          ),
         ),
       ),
     ),
@@ -264,9 +265,7 @@ Future<T?> showAppSheet<T>(
     useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
-    sheetAnimationStyle: Motion.of(context, Motion.medium) == Duration.zero
-        ? AnimationStyle.noAnimation
-        : null,
+    sheetAnimationStyle: modalAnimationStyle(context),
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ModalScaffold<T>(

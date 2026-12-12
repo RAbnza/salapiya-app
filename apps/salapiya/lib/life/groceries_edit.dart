@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show TextInputFormatter;
 
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../lists/list_kinds.dart' show listValueOk;
@@ -71,6 +72,8 @@ class GrocerySelectionBar extends StatelessWidget {
     try {
       await source.saveMany(list, deletes: items);
       source.stopSelecting();
+      // Deleted (0.9, §10): the rows shrink out.
+      if (context.mounted) Cue.softDown(context);
       if (context.mounted) {
         groceriesToast(context, n == 1 ? '1 item deleted' : '$n items deleted');
       }

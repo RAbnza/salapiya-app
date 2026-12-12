@@ -218,6 +218,7 @@ Compact main navigation, readable touch targets, system Back and predictive back
 - Reports say which filters, dates and coverage they use, any local changes still pending, and when they last synced, where that matters.
 - Light, dark and system theme, text scaling, screen-reader labels, reduced motion, and status cues that don't rely on color.
 - Sounds and Vibration (since 0.9): a short sound, and on a phone a light buzz, when something saves or a save is refused. Never on presses, typing or navigation. Both are on by default and switch off in Settings › General › Appearance, saved with the profile on each device. Sounds stay quiet when the phone is on silent or Do Not Disturb, and follow the Windows volume. They work offline: the five sounds are bundled with the app.
+- Motion (since 0.9): pages slide in, tabs and dialogs fade, rows I add or remove grow in and shrink out, progress bars and totals move to their new values, and charts grow in the first time they show. When a save pays a debt off, its Saved card plays a short Paid off moment, once per debt on each device; a tap skips it. A reversal or a delete plays a soft low sound. With Reduce motion on, everything is instant.
 - Never show data that's still downloading as an empty account, a zero balance or a complete report.
 ### 6. Profiles, Google identity, and onboarding
 

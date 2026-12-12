@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../design_system/components.dart';
+import '../design_system/kit/motion_transitions.dart';
 import 'demo_routes.dart';
 
 class DemoActionPage extends StatefulWidget {
@@ -26,10 +27,9 @@ class _DemoActionPageState extends State<DemoActionPage> {
     final discard = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      animationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      builder: (context) => AlertDialog(
+      animationStyle: modalAnimationStyle(context),
+      builder: (context) => ModalEntrance(
+        child: AlertDialog(
         title: const Text('Discard demo draft?'),
         content: const Text(
           'Your note exists only in this session. No financial operation has occurred.',
@@ -45,6 +45,7 @@ class _DemoActionPageState extends State<DemoActionPage> {
             child: const Text('Discard demo draft'),
           ),
         ],
+        ),
       ),
     );
     asking = false;

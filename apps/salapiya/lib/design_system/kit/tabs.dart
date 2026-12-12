@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
 import 'dashboard.dart' show TouchArea;
@@ -40,6 +41,11 @@ class AppTabs<T> extends StatelessWidget {
     final c = CraftTheme.of(context);
     final style = Theme.of(context).textTheme.labelLarge;
     final phone = !isDesktop(context);
+    // A tab change ticks (0.9, §10), only when it changes.
+    void select(T value) {
+      if (value != selected) Cue.selection(context);
+      onSelected(value);
+    }
 
     Widget semantics({
       required Key key,
@@ -71,12 +77,12 @@ class AppTabs<T> extends StatelessWidget {
               key: ValueKey(value),
               label: label,
               on: value == selected,
-              onTap: () => onSelected(value),
+              onTap: () => select(value),
               child: TouchArea(
-                onTap: () => onSelected(value),
+                onTap: () => select(value),
                 child: Pressable(
                   press: false,
-                  onTap: () => onSelected(value),
+                  onTap: () => select(value),
                   radius: Radii.pill,
                   color: value == selected ? c.primary : c.subtle,
                   hoverColor: value == selected ? c.primary : null,
@@ -125,10 +131,10 @@ class AppTabs<T> extends StatelessWidget {
                 key: ValueKey(value),
                 label: label,
                 on: value == selected,
-                onTap: () => onSelected(value),
+                onTap: () => select(value),
                 child: Pressable(
                   press: false,
-                  onTap: () => onSelected(value),
+                  onTap: () => select(value),
                   child: Container(
                     constraints: BoxConstraints(minHeight: hitTarget(context)),
                     padding: const EdgeInsets.symmetric(horizontal: Space.xs),

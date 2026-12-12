@@ -177,25 +177,28 @@ class _LifeApplicationFormState extends State<LifeApplicationForm>
 
   String get saveLabel => adding ? 'Add application' : 'Save changes';
 
-  Widget duplicateInput() => Padding(
-    key: anchor('duplicateConsent'),
-    padding: gapAbove(),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const InlineNotice(
-          'You already have this company and role. Applying again is fine: it’s kept as a separate application.',
-          tone: NoticeTone.warning,
-        ),
-        SizedBox(height: CompactForm.fieldGap(context)),
-        SwitchRow(
-          label: 'This is a separate application',
-          note: 'Keep it apart from an earlier one to the same company.',
-          switchKey: const ValueKey('life-field-duplicateConsent'),
-          value: values['duplicateConsent'] == 'true',
-          onChanged: (on) => changed('duplicateConsent', '$on'),
-        ),
-      ],
+  Widget duplicateInput() => shaken(
+    'duplicateConsent',
+    Padding(
+      key: anchor('duplicateConsent'),
+      padding: gapAbove(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const InlineNotice(
+            'You already have this company and role. Applying again is fine: it’s kept as a separate application.',
+            tone: NoticeTone.warning,
+          ),
+          SizedBox(height: CompactForm.fieldGap(context)),
+          SwitchRow(
+            label: 'This is a separate application',
+            note: 'Keep it apart from an earlier one to the same company.',
+            switchKey: const ValueKey('life-field-duplicateConsent'),
+            value: values['duplicateConsent'] == 'true',
+            onChanged: (on) => changed('duplicateConsent', '$on'),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -203,12 +206,15 @@ class _LifeApplicationFormState extends State<LifeApplicationForm>
   List<Widget> salaryInputs() {
     if (lockedSalary) {
       return [
-        Padding(
-          key: anchor('salaryMin'),
-          padding: gapAbove(),
-          child: const FactRow(
-            'Expected salary',
-            'Amount hidden. Turn off Hide amounts to change this.',
+        shaken(
+          'salaryMin',
+          Padding(
+            key: anchor('salaryMin'),
+            padding: gapAbove(),
+            child: const FactRow(
+              'Expected salary',
+              'Amount hidden. Turn off Hide amounts to change this.',
+            ),
           ),
         ),
       ];

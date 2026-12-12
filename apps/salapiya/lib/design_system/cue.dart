@@ -49,11 +49,11 @@ abstract final class Cue {
   static void error(BuildContext context) =>
       _cue(context, CueSound.error, const [CueHaptic.error]);
 
-  /// Reversed or deleted: the row leaves (milestone 7).
+  /// Reversed or deleted: a reversal saves, or a row is deleted.
   static void softDown(BuildContext context) =>
       _cue(context, CueSound.softDown, const [CueHaptic.light]);
 
-  /// A debt paid off: the moment (milestone 7). Heavy, then success.
+  /// A debt paid off: the moment's tick lands. Heavy, then success.
   static void paidOff(BuildContext context) => _cue(
     context,
     CueSound.paidOff,
@@ -64,15 +64,22 @@ abstract final class Cue {
   static void chime(BuildContext context) =>
       _cue(context, CueSound.chime, const []);
 
+  /// A toggle, a segmented choice or a tab changed: the selection tick, no
+  /// sound (no sound on presses or navigation).
+  static void selection(BuildContext context) =>
+      _cue(context, null, const [CueHaptic.selection]);
+
   static void _cue(
     BuildContext context,
-    CueSound sound,
+    CueSound? sound,
     List<CueHaptic> haptics,
   ) {
     final preferences = CraftPreferences.peek(context);
     final android = Theme.of(context).platform == TargetPlatform.android;
     final out = output;
-    if (preferences?.sounds ?? true) unawaited(_safely(() => out.play(sound)));
+    if (sound != null && (preferences?.sounds ?? true)) {
+      unawaited(_safely(() => out.play(sound)));
+    }
     if (android && (preferences?.vibration ?? true) && haptics.isNotEmpty) {
       unawaited(
         _safely(() async {

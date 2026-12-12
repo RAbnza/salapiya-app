@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart' show overviewDebtProgress;
 import '../connected/financial_contract.dart' show applyFinancialPlan;
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
@@ -207,6 +208,9 @@ Future<void> openDebtReversal(
     if (reason == null) return false;
     try {
       await saveDebtReversal(c, debt.actionId, reason: reason, ids: ids);
+      // Reversed (0.9, §10): soft down once, as the review closes; the rows
+      // underneath leave silently.
+      if (context.mounted) Cue.softDown(context);
       return true;
     } on LocalRuleException catch (e) {
       key.currentState?.fail(

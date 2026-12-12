@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../design_system/kit/motion_transitions.dart';
 import '../design_system/kit/section_page.dart';
 import '../design_system/motion.dart';
 import '../features/finance/presentation/financial_widgets.dart';
@@ -62,15 +63,14 @@ PageRouteBuilder<T> _demoRoute<T>(
             _ => null,
           },
     ),
-    transitionDuration: reduced
-        ? Duration.zero
-        : Motion.short,
+    // Page forward and back (0.9, §10): instant with reduced motion.
+    transitionDuration: reduced ? Duration.zero : Motion.long,
     reverseTransitionDuration: reduced
         ? Duration.zero
-        : Motion.exitOf(Motion.short),
+        : Motion.exitOf(Motion.long),
     pageBuilder: (_, _, _) => page,
-    transitionsBuilder: (_, animation, _, child) =>
-        FadeTransition(opacity: animation, child: child),
+    transitionsBuilder: (_, animation, secondary, child) =>
+        PageMotion(animation: animation, secondary: secondary, child: child),
   );
 }
 

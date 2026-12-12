@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'motion_patterns.dart';
+import 'motion_transitions.dart' show HideFade;
 
 /// What an amount means to the user. Only owed-to-you has its own color;
 /// "you owe" stays neutral, with the words beside it (§3).
@@ -139,7 +140,14 @@ class MoneyAmount extends StatelessWidget {
         crossAxisAlignment: align,
         mainAxisSize: MainAxisSize.min,
         children: [
-          value,
+          // Hide amounts cross-fades (0.9, §10).
+          HideFade(
+            text: text,
+            alignment: textAlign == TextAlign.end
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            child: value,
+          ),
           if (caption != null)
             Text(
               caption!,

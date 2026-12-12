@@ -49,6 +49,14 @@ String _listNow() => DateTime.now().toUtc().toIso8601String();
 int _bit(Object? v) => v == 1 || v == true || v == 't' || v == 'true' ? 1 : 0;
 
 extension ListsStore on LocalStore {
+  /// One of my own changes (0.9, §10): saved, then marked, so the rows it
+  /// adds or removes move (`LocalStore.onCommitted`).
+  Future<T> _mine<T>(Future<T> Function(SqliteWriteContext tx) run) async {
+    final result = await db.writeTransaction(run);
+    LocalStore.onCommitted?.call();
+    return result;
+  }
+
   // Reads. Deleted rows (tombstones from the service) never show.
 
   Future<List<ListDoc>> lists({
@@ -134,7 +142,7 @@ extension ListsStore on LocalStore {
     String? id,
     int expectedVersion = 0,
     String? groupId,
-  }) => db.writeTransaction(
+  }) => _mine(
     (tx) => _putList(
       tx,
       kind: kind,
@@ -149,20 +157,18 @@ extension ListsStore on LocalStore {
     String id, {
     required bool archived,
     required int expectedVersion,
-  }) => db.writeTransaction(
-    (tx) => _archiveList(tx, id, archived, expectedVersion),
-  );
+  }) => _mine((tx) => _archiveList(tx, id, archived, expectedVersion));
 
   /// A list is archived before it's deleted; its items go with it.
   Future<void> deleteList(String id, {required int expectedVersion}) =>
-      db.writeTransaction((tx) => _deleteList(tx, id, expectedVersion));
+      _mine((tx) => _deleteList(tx, id, expectedVersion));
 
   Future<String> putItem({
     required String listId,
     required Map<String, String> fields,
     String? id,
     int expectedVersion = 0,
-  }) => db.writeTransaction(
+  }) => _mine(
     (tx) => _putItem(
       tx,
       listId: listId,
@@ -176,16 +182,14 @@ extension ListsStore on LocalStore {
     String id, {
     required bool archived,
     required int expectedVersion,
-  }) => db.writeTransaction(
-    (tx) => _archiveItem(tx, id, archived, expectedVersion),
-  );
+  }) => _mine((tx) => _archiveItem(tx, id, archived, expectedVersion));
 
   Future<void> deleteItem(String id, {required int expectedVersion}) =>
-      db.writeTransaction((tx) => _deleteItem(tx, id, expectedVersion));
+      _mine((tx) => _deleteItem(tx, id, expectedVersion));
 
   /// Ticking always applies; the last tick to reach the service wins.
   Future<void> tick(String itemId, bool done) =>
-      db.writeTransaction((tx) => _tick(tx, itemId, done));
+      _mine((tx) => _tick(tx, itemId, done));
 
   /// Drops what I tried. The service's copy stays as it is.
   Future<void> keepTheirs(String conflictId) => db.execute(

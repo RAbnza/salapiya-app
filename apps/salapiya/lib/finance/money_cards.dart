@@ -821,6 +821,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
               children: [
                 AppTable(
                   key: const ValueKey('activity-table'),
+                  animate: true,
                   dense: true,
                   columns: [
                     (label: 'Description', flex: 3, width: null),
@@ -900,6 +901,7 @@ class _RecordListCardState extends State<RecordListCard> {
               children: [
                 AppTable(
                   key: const ValueKey('record-list-table'),
+                  animate: true,
                   dense: true,
                   columns: const [
                     (label: 'Date', flex: 0, width: dateColumn),

@@ -18,6 +18,7 @@ export 'formula.dart';
 export 'modals.dart';
 export 'money.dart';
 export 'motion_patterns.dart';
+export 'motion_transitions.dart';
 export 'month_grid.dart';
 export 'option_picker.dart';
 export 'provider_sign_in.dart';

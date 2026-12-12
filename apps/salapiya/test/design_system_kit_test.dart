@@ -110,6 +110,45 @@ void main() {
       expect(tester.getTopLeft(body()), home);
     });
 
+    testWidgets('a tap on the row slides the new view in from its side', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      // Forward: in from the right.
+      selected.value = 'Three';
+      await tester.pump();
+      await tester.pump(Motion.medium ~/ 4);
+      expect(tester.getTopLeft(body()).dx, greaterThan(home));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+      // Back: in from the left.
+      selected.value = 'One';
+      await tester.pump();
+      await tester.pump(Motion.medium ~/ 4);
+      expect(tester.getTopLeft(body()).dx, lessThan(home));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+    });
+
+    for (final (name, platform, reduced) in [
+      ('with reduced motion', TargetPlatform.android, true),
+      ('on Windows', TargetPlatform.windows, false),
+    ]) {
+      testWidgets('a tap on the row just changes $name', (tester) async {
+        final selected = await pumpSwipe(
+          tester,
+          platform: platform,
+          reduced: reduced,
+        );
+        final home = tester.getTopLeft(body()).dx;
+        selected.value = 'Two';
+        await tester.pump();
+        expect(tester.getTopLeft(body()).dx, home);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+    }
+
     testWidgets('a slow drag counts only past a third of the width', (
       tester,
     ) async {

@@ -458,6 +458,8 @@ void main() {
       expect(find.byKey(const ValueKey('dues-month')), findsNothing);
       await tester.tap(find.text('This month'));
       await tester.pump();
+      // The month slides in from the right, as a swipe would bring it.
+      await tester.pump(Motion.medium);
       Text month() =>
           tester.widget<Text>(find.byKey(const ValueKey('dues-month')));
       expect(month().data, 'October 2026');
@@ -638,6 +640,7 @@ void main() {
 
       await tester.tap(find.text('This month'));
       await tester.pump();
+      await tester.pump(Motion.medium);
       expect(find.text('Item 2026-11-01'), findsNothing);
       expect(find.text('Item 2026-10-31'), findsOneWidget);
 

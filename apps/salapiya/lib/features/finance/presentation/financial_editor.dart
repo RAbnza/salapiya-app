@@ -5,7 +5,8 @@ import 'package:flutter/services.dart' show TextInputFormatter;
 
 import '../../../app/demo_routes.dart';
 import '../../../design_system/editorial.dart';
-import '../../../design_system/kit/kit.dart' show FieldInput, InputGuard;
+import '../../../design_system/kit/kit.dart'
+    show FieldInput, InputGuard, ModalEntrance, modalAnimationStyle;
 import '../../../design_system/kit/review.dart';
 import '../../../design_system/theme.dart';
 import '../application/financial_controller.dart';
@@ -674,7 +675,9 @@ class _FinancialEditorState extends State<FinancialEditor> {
     }
     final discard = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      animationStyle: modalAnimationStyle(context),
+      builder: (context) => ModalEntrance(
+        child: AlertDialog(
         title: const Text('Leave this demo draft?'),
         content: const Text(
           'Editing and review preserve your entries. Leaving this workflow discards the unsubmitted draft.',
@@ -689,6 +692,7 @@ class _FinancialEditorState extends State<FinancialEditor> {
             child: const Text('Discard draft'),
           ),
         ],
+        ),
       ),
     );
     if (discard == true && mounted) {

@@ -567,9 +567,11 @@ class GroupSummaryCard extends StatelessWidget {
                 Flexible(child: Text(label, style: text.bodyMedium)),
               ],
             ),
+            // Balances roll after my own change (0.9, §10).
             amount: MoneyAmount(
               amount(value),
               kind: value == BigInt.zero ? MoneyKind.neutral : kind,
+              roll: true,
             ),
           ),
         );
@@ -616,6 +618,7 @@ class GroupSummaryCard extends StatelessWidget {
                   : MoneyKind.owed,
               size: MoneySize.tile,
               textAlign: TextAlign.start,
+              roll: true,
             ),
           const SizedBox(height: Space.sm),
           line(Icons.north_east, 'You owe', totals.owe, MoneyKind.owed),
@@ -637,7 +640,10 @@ class GroupSummaryCard extends StatelessWidget {
                       : 'Your part of the ${amount(g.spending)} the group spent',
                   style: text.bodyMedium,
                 ),
-                amount: MoneyAmount(amount(mine?.part ?? BigInt.zero)),
+                amount: MoneyAmount(
+                  amount(mine?.part ?? BigInt.zero),
+                  roll: true,
+                ),
               ),
             ),
             Text(

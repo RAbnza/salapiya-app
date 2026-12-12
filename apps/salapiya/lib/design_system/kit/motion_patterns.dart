@@ -257,6 +257,172 @@ class _TickPainter extends CustomPainter {
       old.ring != ring || old.tick != tick || old.color != color;
 }
 
+/// Debt paid off (0.9, §10), once per debt, in the form's Saved card: a
+/// large tick draws as [SuccessTick] does and, as it lands, [onLanded]
+/// fires (`Cue.paidOff` goes there) and a burst of [dots] spreads out from
+/// it and fades, [Motion.moment] in all. [child] (the words) shows under
+/// the tick from the first frame. A tap skips to the still end, playing
+/// the cue then if the tick hadn't landed. With reduced motion it's still
+/// from the start, with no dots, and [onLanded] fires straight away.
+class PaidOffMoment extends StatefulWidget {
+  const PaidOffMoment({
+    super.key,
+    required this.size,
+    required this.color,
+    required this.dots,
+    required this.child,
+    this.onLanded,
+  });
+  final double size;
+
+  /// The tick's colour and the dots' (the brand purple).
+  final Color color, dots;
+  final Widget child;
+  final VoidCallback? onLanded;
+
+  /// How many dots burst out.
+  static const dotCount = 12;
+
+  /// Where the tick lands, as a share of [Motion.moment].
+  static double get landsAt =>
+      Motion.tick.inMicroseconds *
+      SuccessTick.landsAt /
+      Motion.moment.inMicroseconds;
+
+  @override
+  State<PaidOffMoment> createState() => _PaidOffMomentState();
+}
+
+class _PaidOffMomentState extends State<PaidOffMoment>
+    with SingleTickerProviderStateMixin {
+  late final controller = AnimationController(
+    vsync: this,
+    duration: Motion.moment,
+  );
+  bool landed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(() {
+      if (!landed && controller.value >= PaidOffMoment.landsAt) land();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (Motion.reduced(context)) {
+        controller.value = 1;
+        land();
+      } else {
+        controller.forward();
+      }
+    });
+  }
+
+  void land() {
+    if (landed) return;
+    landed = true;
+    widget.onLanded?.call();
+  }
+
+  /// A tap: straight to the still end.
+  void skip() {
+    if (!controller.isAnimating) return;
+    controller.stop();
+    controller.value = 1;
+    land();
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tickShare = Motion.tick.inMicroseconds / Motion.moment.inMicroseconds;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: skip,
+      child: AnimatedBuilder(
+        animation: controller,
+        child: widget.child,
+        builder: (context, words) {
+          final v = controller.value;
+          final t = (v / tickShare).clamp(0.0, 1.0);
+          final land = PaidOffMoment.landsAt;
+          final burst = v <= land ? 0.0 : ((v - land) / (1 - land));
+          double part(double from, double to, Curve curve) =>
+              curve.transform(((t - from) / (to - from)).clamp(0.0, 1.0));
+          final pop = .92 + .08 * part(.6, 1, Motion.spring);
+          return CustomPaint(
+            painter: burst <= 0 || burst >= 1
+                ? null
+                : _BurstPainter(
+                    color: widget.dots,
+                    progress: Motion.enter.transform(burst),
+                    from: widget.size / 2,
+                    center: widget.size / 2,
+                  ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ExcludeSemantics(
+                  child: Transform.scale(
+                    scale: t == 0 ? .92 : pop,
+                    child: CustomPaint(
+                      size: Size.square(widget.size),
+                      painter: _TickPainter(
+                        color: widget.color,
+                        ring: part(0, .62, Motion.enter),
+                        tick: part(.4, SuccessTick.landsAt, Motion.enter),
+                      ),
+                    ),
+                  ),
+                ),
+                words!,
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The paid-off moment's dots: out from the tick's ring, fading as they go.
+class _BurstPainter extends CustomPainter {
+  const _BurstPainter({
+    required this.color,
+    required this.progress,
+    required this.from,
+    required this.center,
+  });
+  final Color color;
+  final double progress, from, center;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, center);
+    final travel = from * 1.6;
+    final paint = Paint()..color = color.withValues(alpha: 1 - progress);
+    for (var i = 0; i < PaidOffMoment.dotCount; i++) {
+      final angle = 2 * math.pi * i / PaidOffMoment.dotCount + math.pi / 12;
+      // Every other dot goes a little further, so the burst isn't a ring.
+      final reach = from + travel * progress * (i.isEven ? 1 : .7);
+      canvas.drawCircle(
+        c + Offset(math.cos(angle), math.sin(angle)) * reach,
+        Space.xs * (1 - progress * .5),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BurstPainter old) =>
+      old.progress != progress || old.color != color;
+}
+
 /// Refused or error: the field shakes three times, [Motion.shakeDistance]
 /// each way, over [Motion.shake], each time [trigger] goes up. Still with
 /// reduced motion.

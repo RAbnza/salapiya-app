@@ -10,6 +10,7 @@ import 'calculator.dart';
 import 'compact_form.dart';
 import 'focus_ring.dart';
 import 'modals.dart';
+import 'motion_transitions.dart' show ModalEntrance;
 import 'rows.dart';
 
 /// The ⓘ control from §6. It says what a field or option *does*.
@@ -962,7 +963,7 @@ class _DateFieldState extends State<DateField> {
         builder: (context, child) => Localizations.override(
           context: context,
           delegates: const [_FormDates()],
-          child: child,
+          child: ModalEntrance(child: child!),
         ),
       ),
     );

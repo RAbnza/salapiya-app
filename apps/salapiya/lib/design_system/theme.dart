@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
+import 'kit/motion_transitions.dart' show SalapiyaPageTransitions;
 import 'motion.dart';
 
 export 'motion.dart';
@@ -554,6 +555,13 @@ abstract final class SalapiyaTheme {
       fontFamily: 'Geist',
       extensions: [c],
       textTheme: textTheme,
+      // Page forward and back (0.9, §10), for routes the theme builds.
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          for (final p in TargetPlatform.values)
+            p: const SalapiyaPageTransitions(),
+        },
+      ),
       // Standalone icons on Windows; Android keeps Flutter's default.
       iconTheme: dense
           ? IconThemeData(

@@ -427,20 +427,23 @@ class _PlanSpendFormState extends State<PlanSpendForm>
   Widget monthsPick(PlanAccount a, String key, {String label = 'Months'}) {
     final picked = int.tryParse(answer(key));
     final choices = {...a.choices, ?picked}.toList()..sort();
-    return Padding(
-      key: anchor(key),
-      padding: gapAbove(),
-      child: MonthsChoice(
-        keyPrefix: 'plan-spend-$key',
-        label: label,
-        required: true,
-        options: {
-          for (final t in choices) '$t': t == 1 ? '1 month' : '$t months',
-        },
-        value: values[key],
-        helper: 'One of the months it offers. Add others in its setup.',
-        errorText: problemFor(key),
-        onChanged: (v) => setState(() => changed(key, v)),
+    return shaken(
+      key,
+      Padding(
+        key: anchor(key),
+        padding: gapAbove(),
+        child: MonthsChoice(
+          keyPrefix: 'plan-spend-$key',
+          label: label,
+          required: true,
+          options: {
+            for (final t in choices) '$t': t == 1 ? '1 month' : '$t months',
+          },
+          value: values[key],
+          helper: 'One of the months it offers. Add others in its setup.',
+          errorText: problemFor(key),
+          onChanged: (v) => setState(() => changed(key, v)),
+        ),
       ),
     );
   }

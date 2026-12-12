@@ -993,15 +993,18 @@ class _SharedBillFormState extends State<SharedBillForm>
       for (final p in people)
         typedAmount(values['paid:${p.key}']) ?? BigInt.zero,
     ].fold(BigInt.zero, (a, b) => a + b);
-    return Column(
-      key: anchor('paid'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final p in people)
-          amountInput('paid:${p.key}', personLabel(group, p.key, me)),
-        FormRunningTotal(label: 'Paid', sum: sum, total: total, amount: a),
-        if (errorField == 'paid') fieldError(errorMessage!),
-      ],
+    return shaken(
+      'paid',
+      Column(
+        key: anchor('paid'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final p in people)
+            amountInput('paid:${p.key}', personLabel(group, p.key, me)),
+          FormRunningTotal(label: 'Paid', sum: sum, total: total, amount: a),
+          if (errorField == 'paid') fieldError(errorMessage!),
+        ],
+      ),
     );
   }
 
@@ -1026,55 +1029,58 @@ class _SharedBillFormState extends State<SharedBillForm>
     final extra = live == null
         ? const <String>[]
         : extraCentavo({'method': 'equal', 'shares': live});
-    return Column(
-      key: anchor('shares'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final p in people)
-          PersonCheck(
-            key: ValueKey('include-${p.key}'),
-            name: personLabel(group, p.key, me),
-            value: values['include:${p.key}'] == 'yes',
-            onChanged: (yes) => include(p.key, yes),
-            trailing:
-                parts == null ||
-                    ((parts[p.key] ?? BigInt.zero) == BigInt.zero &&
-                        (paid?[p.key] ?? BigInt.zero) == BigInt.zero)
-                ? null
-                : BillResult(
-                    key: ValueKey('result-${p.key}'),
-                    part: parts[p.key] ?? BigInt.zero,
-                    paid: paid == null ? null : paid[p.key] ?? BigInt.zero,
-                    amount: a,
-                  ),
-          ),
-        if (exact)
-          for (final p in included)
-            amountInput(
-              helper: 'This person’s share of the bill.',
-              'share:$p',
-              '${personLabel(group, p, me)}’s part',
+    return shaken(
+      'shares',
+      Column(
+        key: anchor('shares'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final p in people)
+            PersonCheck(
+              key: ValueKey('include-${p.key}'),
+              name: personLabel(group, p.key, me),
+              value: values['include:${p.key}'] == 'yes',
+              onChanged: (yes) => include(p.key, yes),
+              trailing:
+                  parts == null ||
+                      ((parts[p.key] ?? BigInt.zero) == BigInt.zero &&
+                          (paid?[p.key] ?? BigInt.zero) == BigInt.zero)
+                  ? null
+                  : BillResult(
+                      key: ValueKey('result-${p.key}'),
+                      part: parts[p.key] ?? BigInt.zero,
+                      paid: paid == null ? null : paid[p.key] ?? BigInt.zero,
+                      amount: a,
+                    ),
             ),
-        if (exact)
-          FormRunningTotal(label: 'Parts', sum: sum, total: total, amount: a),
-        if (extra.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.xs),
-            child: Text(
-              'The extra centavo goes to ${extra.map((p) => personLabel(group, p, me)).join(' and ')}.',
-              style: text.bodySmall?.copyWith(color: c.secondary),
+          if (exact)
+            for (final p in included)
+              amountInput(
+                helper: 'This person’s share of the bill.',
+                'share:$p',
+                '${personLabel(group, p, me)}’s part',
+              ),
+          if (exact)
+            FormRunningTotal(label: 'Parts', sum: sum, total: total, amount: a),
+          if (extra.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                'The extra centavo goes to ${extra.map((p) => personLabel(group, p, me)).join(' and ')}.',
+                style: text.bodySmall?.copyWith(color: c.secondary),
+              ),
             ),
-          ),
-        if (parts != null && paid == null)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.xs),
-            child: Text(
-              'What each person owes shows once Who paid adds up to the total.',
-              style: text.bodySmall?.copyWith(color: c.secondary),
+          if (parts != null && paid == null)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                'What each person owes shows once Who paid adds up to the total.',
+                style: text.bodySmall?.copyWith(color: c.secondary),
+              ),
             ),
-          ),
-        if (errorField == 'shares') fieldError(errorMessage!),
-      ],
+          if (errorField == 'shares') fieldError(errorMessage!),
+        ],
+      ),
     );
   }
 
@@ -1581,28 +1587,31 @@ class _SharedRefundFormState extends State<SharedRefundForm>
     final sum = [
       for (final p in people) typedAmount(values['$key:$p']) ?? BigInt.zero,
     ].fold(BigInt.zero, (a, b) => a + b);
-    return Column(
-      key: anchor(anchorKey),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final p in people)
-          amountInput(
-            '$key:$p',
-            personLabel(group, p, me),
-            helper: 'Up to ${a(room[p] ?? BigInt.zero)}',
-          ),
-        FormRunningTotal(label: label, sum: sum, total: total, amount: a),
-        if (errorField == anchorKey)
-          Padding(
-            padding: const EdgeInsets.only(top: Space.xs),
-            child: Text(
-              errorMessage!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: CraftTheme.of(context).tone(NoticeTone.error).$1,
+    return shaken(
+      anchorKey,
+      Column(
+        key: anchor(anchorKey),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final p in people)
+            amountInput(
+              '$key:$p',
+              personLabel(group, p, me),
+              helper: 'Up to ${a(room[p] ?? BigInt.zero)}',
+            ),
+          FormRunningTotal(label: label, sum: sum, total: total, amount: a),
+          if (errorField == anchorKey)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                errorMessage!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: CraftTheme.of(context).tone(NoticeTone.error).$1,
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 

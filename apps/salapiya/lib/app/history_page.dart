@@ -670,6 +670,7 @@ class _HistoryTableState extends State<HistoryTable> {
       children: [
         AppTable(
           key: const ValueKey('history-rows'),
+          animate: true,
           dense: true,
           columns: const [
             (label: 'Part', flex: 0, width: Space.xxxl + Space.lg),
