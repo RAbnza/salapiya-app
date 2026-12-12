@@ -197,7 +197,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
   final _tabs = GlobalKey();
 
   void select(DebtsTab next) {
-    ShellNavigation.reportTab(context, next.label);
+    ShellNavigation.reportTab(context, next.label, of: AppDestination.debts);
     // A phone's page scrolls under the pinned tabs: the new tab opens at its
     // top, not at Summary's scroll position (0.9, §7).
     if (next != tab) PinnedTabs.settle(_tabs);
@@ -706,6 +706,9 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       hidden: hidden,
     );
 
+    // Summary's medium order, set by summaryTab (null on other tabs).
+    List<GridCard>? medium;
+
     (List<GridCard>, List<Widget>) summaryTab() {
       // No debts: one card and its one action, not four ₱0.00 tiles and a
       // column of empty cards.
@@ -736,6 +739,47 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
               tasks: tasks,
               actions: actions,
             );
+      // A phone's two main actions, once there's a debt (0.9, §7; picked 12
+      // December): real buttons right under the accent, Log a payment first.
+      final open = debts.any((d) => !d.closed);
+      final phoneActions = !android || debts.isEmpty
+          ? null
+          : Row(
+              key: const ValueKey('debts-actions'),
+              children: [
+                if (open) ...[
+                  Expanded(
+                    child: AppButton(
+                      'Log a payment',
+                      key: const ValueKey('debts-log-payment'),
+                      expand: true,
+                      onPressed: () => actions.logPayment(null, null),
+                    ),
+                  ),
+                  const SizedBox(width: Space.sm),
+                ],
+                Expanded(
+                  child: AppButton.secondary(
+                    'Add a debt',
+                    key: const ValueKey('debts-add-debt'),
+                    icon: Icons.add,
+                    expand: true,
+                    onPressed: actions.addDebt,
+                  ),
+                ),
+              ],
+            );
+      // Medium: what needs input first after the tiles, full width; wide
+      // keeps it beside the chart (0.9, §7; picked 12 December).
+      if (needs != null) {
+        medium = [
+          for (final t in tiles) (t, 3, 6),
+          (needs, 5, 12),
+          (yourDebts(), 8, 12),
+          (dueNext(), 4, 12),
+          (owedOverTime(), 7, 12),
+        ];
+      }
       return (
         [
           for (final t in tiles) (t, 3, 6),
@@ -745,19 +789,22 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           ?(needs == null ? null : (needs, 5, 12)),
         ],
         // A phone's order, from its question (picked 24 November): the
-        // accent, the debts, what needs input, the ways into Debts' pages,
-        // then the chart folded. A narrow Windows window keeps its column.
+        // accent, its two actions, the debts, what needs input, the ways
+        // into Debts' pages, then the chart folded. A narrow Windows window
+        // keeps its column, with what needs input first after the tiles
+        // (0.9, §7: it was last, easy to miss).
         !android
             ? [
                 KeyedSubtree(child: tiles.first),
                 ...tiles.skip(1),
+                ?needs,
                 dueNext(),
                 yourDebts(),
-                ?needs,
                 owedOverTime(),
               ]
             : [
                 KeyedSubtree(child: tiles.first),
+                ?phoneActions,
                 yourDebts(),
                 ?needs,
                 PlacesCard(
@@ -944,6 +991,7 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                 DashboardGrid(
                   key: ValueKey(('debts-grid', tab)),
                   cards: android ? null : wide,
+                  medium: android ? null : medium,
                   stacked: stacked,
                 ),
               ],
@@ -1176,30 +1224,7 @@ class DebtDetailView extends StatelessWidget {
         () => actions.openRecord(d.debt.id),
       ),
     ];
-    return MenuAnchor(
-      useRootOverlay: true,
-      alignmentOffset: const Offset(0, Space.xs),
-      // Edit details first, the debt's own actions, then View record.
-      menuChildren: [
-        for (final (key, label, icon, run) in items) ...[
-          if (key == 'debt-view-record') const Divider(height: 1),
-          MenuItemButton(
-            key: ValueKey(key),
-            leadingIcon: Icon(icon),
-            onPressed: run,
-            child: Text(label),
-          ),
-          if (key == 'debt-edit-details') const Divider(height: 1),
-        ],
-      ],
-      builder: (context, controller, _) => AppIconButton(
-        key: const ValueKey('debt-more'),
-        icon: Icons.more_horiz,
-        tooltip: 'More actions',
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
-      ),
-    );
+    return _DebtMoreMenu(items: items);
   }
 
   @override
@@ -1624,4 +1649,79 @@ int oldestDays(DebtsSummary summary, CreditInDebts credit) {
     summary.oldestOverdueDays,
     ...credits,
   ].fold(0, (a, b) => b > a ? b : a);
+}
+
+/// A debt page's ⋯ (0.9, §7: the open menu touched the screen's edge).
+/// Flutter keeps a menu that would spill off the right flush with the edge,
+/// and it reads its safe area from the app's overlay, not from here. So once
+/// it's open, the menu is placed again from its measured width with its right
+/// edge one gutter in from the screen's.
+class _DebtMoreMenu extends StatefulWidget {
+  const _DebtMoreMenu({required this.items});
+  final List<(String, String, IconData, VoidCallback)> items;
+  @override
+  State<_DebtMoreMenu> createState() => _DebtMoreMenuState();
+}
+
+class _DebtMoreMenuState extends State<_DebtMoreMenu> {
+  final _controller = MenuController();
+  final _first = GlobalKey();
+
+  /// Set once the open menu is at its measured place, so placing it (which
+  /// reports another open) doesn't repeat; the button clears it.
+  bool _placed = false;
+
+  void _place() {
+    if (!mounted || !_controller.isOpen || _placed) return;
+    final item = _first.currentContext?.findRenderObject();
+    final anchor = context.findRenderObject();
+    if (item is! RenderBox || anchor is! RenderBox) return;
+    final media = MediaQuery.of(context);
+    final left = anchor.localToGlobal(Offset.zero).dx;
+    final want =
+        media.size.width - media.padding.right - Space.lg - item.size.width;
+    final dx = want - left;
+    // Only ever moved in from the right; a menu that fits stays where it is.
+    if (dx >= 0) return;
+    _placed = true;
+    _controller.open(position: Offset(dx, anchor.size.height + Space.xs));
+  }
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    controller: _controller,
+    useRootOverlay: true,
+    alignmentOffset: const Offset(0, Space.xs),
+    reservedPadding: const EdgeInsets.symmetric(
+      horizontal: Space.lg,
+      vertical: Space.sm,
+    ),
+    onOpen: () => WidgetsBinding.instance.addPostFrameCallback((_) => _place()),
+    // Edit details first, the debt's own actions, then View record.
+    menuChildren: [
+      for (final (key, label, icon, run) in widget.items) ...[
+        if (key == 'debt-view-record') const Divider(height: 1),
+        KeyedSubtree(
+          key: key == 'debt-edit-details' ? _first : null,
+          child: MenuItemButton(
+            key: ValueKey(key),
+            leadingIcon: Icon(icon),
+            onPressed: run,
+            child: Text(label),
+          ),
+        ),
+        if (key == 'debt-edit-details') const Divider(height: 1),
+      ],
+    ],
+    builder: (context, controller, _) => AppIconButton(
+      key: const ValueKey('debt-more'),
+      icon: Icons.more_horiz,
+      tooltip: 'More actions',
+      onPressed: () {
+        if (controller.isOpen) return controller.close();
+        _placed = false;
+        controller.open();
+      },
+    ),
+  );
 }

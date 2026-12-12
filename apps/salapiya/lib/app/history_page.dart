@@ -308,7 +308,11 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void choose(HistoryPart? next) {
-    ShellNavigation.reportTab(context, next?.label ?? 'All');
+    ShellNavigation.reportTab(
+      context,
+      next?.label ?? 'All',
+      of: AppDestination.history,
+    );
     setState(() => part = next);
   }
 

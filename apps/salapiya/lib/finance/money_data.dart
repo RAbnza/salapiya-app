@@ -730,8 +730,14 @@ class RecordActions {
     this.blocked,
     this.shared = false,
     this.superseded,
+    this.reverseWithDependents = false,
   });
   final bool correct, reverse, refund, adjust, checkAgain;
+
+  /// A debt or new loan that other records name (its schedule, payments,
+  /// breakdowns, payoff, charges): reversed only together with them, from
+  /// its record page (0.9, §8).
+  final bool reverseWithDependents;
 
   /// Why Correct and Reverse are off, when they are.
   final String? blocked;
@@ -742,7 +748,13 @@ class RecordActions {
   /// The current version's id, when this is an earlier one.
   final String? superseded;
 
-  bool get any => correct || reverse || refund || adjust || checkAgain;
+  bool get any =>
+      correct ||
+      reverse ||
+      refund ||
+      adjust ||
+      checkAgain ||
+      reverseWithDependents;
 }
 
 /// Money records are corrected with Money's forms; others have their own
@@ -805,6 +817,12 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
       'savingsGoal',
       'recurrence',
     }.contains(type);
+    // A debt added by mistake: it and what names it are reversed together
+    // (0.9, §8), so its page lists them instead of saying only "Reverse
+    // those first".
+    if (depended && const {'debtImport', 'borrowing'}.contains(type)) {
+      return const RecordActions(reverseWithDependents: true);
+    }
     return RecordActions(
       correct: !depended || replaceable,
       reverse: !depended && !permanent,
@@ -1023,6 +1041,7 @@ class MoneyActions {
     required this.openFile,
     this.logAgain,
     this.changeMonths,
+    this.reverseDebt,
   });
 
   /// Log again (0.8, S1): the record's form, filled in and dated today.
@@ -1032,6 +1051,10 @@ class MoneyActions {
   /// Change months on a purchase over months (0.8, R20). Null where it
   /// isn't offered, as in the demo.
   final void Function(LocalRevision purchase)? changeMonths;
+
+  /// Reverses a debt together with every record that depends on it (0.9,
+  /// §8). Null where it isn't offered, as in the demo.
+  final void Function(LocalRevision debt)? reverseDebt;
   final void Function(String? account) logExpense, logIncome, logTransfer;
   final void Function() addAccount, addCategory, openCategories, openDrafts;
   final void Function(String account) checkBalance, adjustBalance, archive;

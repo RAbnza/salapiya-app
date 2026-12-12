@@ -230,6 +230,33 @@ early-repayment or settlement logic; nothing posts money)
 - Nothing is stored for any of this. It's read from the records that already
   exist, so it needed no migration.
 
+**Reversing a debt with what depends on it (since 0.9)**
+- A record that others depend on still can't be reversed alone: every step
+  keeps the existing rule (`financeDependsOn`). For a debt added by mistake
+  (an Add a debt or Log a new loan record) the record page now lists what
+  depends on it and can reverse them all together (`debt_reversal.dart`).
+- The list is every current record that depends on the debt, directly or
+  through another one (a breakdown on a payment, a payment on a schedule),
+  files left out. Each shows what it is, its date and its amount.
+- They're reversed in an order where nothing is reversed before what depends
+  on it: an early payoff first, then lender charges and waivers, then
+  breakdowns, then payments, newest first, then the schedule, and the debt
+  last (`debtDependents`).
+- One Why? covers them all. Each reversal is its own append-only
+  `financeReversal` with that reason; nothing is deleted or changed in place.
+  Review plans the whole chain against the records first, so a step the rules
+  would refuse stops it before anything is saved.
+- It saves one step at a time. On a connected profile it syncs between steps,
+  since the next step needs the last one on the server. Each step's id is made
+  once per form and a saved step is skipped, so a retry never reverses
+  anything twice. If steps are saved but haven't synced, it says so and the
+  record page finishes the rest later.
+- It changes my records only; no money moves. Review shows what changes: what
+  I owe on the debt and each account's balance (a payment comes back to the
+  account it was logged from).
+- Other records that are depended on keep today's message ("Other records
+  depend on this one. Reverse those first.").
+
 **Incomplete or not done**
 - Notifications and sync were out of scope and are not touched.
 - There is no loan maturity or final-payoff date field in the app. The last row
@@ -1523,6 +1550,7 @@ This pulls together System Architecture §15.2 and Database Architecture §12. E
 - Recurring bills have no established card/statement relationship. When card projections are selected, recurring outflows require the user's explicit confirmation that they are independent; otherwise they remain excluded for overlap review. Likewise, unlinked recorded future cash pauses compatible recurring expectations until supported links or explicit independence resolve possible duplication. Effective links to currently eligible actions deduct the recognized amount once; names, dates and amounts never establish a guessed match. Individual expected sources can be excluded explicitly. Recorded future cash cannot be excluded to simulate cancelling a real posting. Multiple unpaid statements and provider reconciliation gaps remain coverage warnings.
 - Optional dated what-if adjustments are signed by explicit inflow/outflow choice, exact positive amounts and user labels. They are visibly separate from recorded evidence and expected sources, held only in the current client/request. No scenario is saved or changes source records. Unknown/foreign/stale selection IDs fail safely.
 - Savings show current reservations and supported funding separately. Projected closing minus current reservations is a labelled aggregate comparison, not an account-level availability guarantee or another cash balance. Budgets remain category allowances and never expected spending. Loan schedules, benefits/receivables, unrecorded living costs, unknown future card charges and provider rules are outside the supported automatic source set and are disclosed; users may add explicit assumptions.
+- Since 0.9 the app's forecast says how much debt it leaves out: "Debt payments not included · ₱X due", where X is the unpaid scheduled debt payments due on or before the forecast's last day, overdue ones included, from the same rows as Debt due reminders (`debtDueThrough`). A debt closed by an early payoff counts nothing. Exact cents; nothing is added to the forecast itself, and the line is hidden at ₱0.00.
 - Bounded source inventories fail closed rather than silently truncate: 500 recurring definitions, 1,000 rule revisions, 10,000 relevant stored occurrences/active cash-account suggestions, 100 cards, and 5,000 forecast candidates; at most 20 adjustments, 100 exclusions and 100 card selections. A conservative 100,000-step calendar-history work guard also bounds old rule anchors. Superseded/ended rules are skipped for new generation while retained commitments remain visible. UI contribution and daily views page locally from the complete bounded snapshot. Totals always use every included source. Cross-currency expectations are excluded without inventing conversion rates.
 
 ### Acceptance

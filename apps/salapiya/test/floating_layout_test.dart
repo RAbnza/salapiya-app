@@ -63,6 +63,15 @@ void main() {
             greaterThan(dockRect!.bottom),
           );
           expect(dockRect.bottom, lessThanOrEqualTo(900 - 24 - 16));
+          // 0.9, §7: nothing shows under the bar. An opaque band, full
+          // width, runs from the dock's top to the viewport's bottom.
+          final backing = find.byKey(const ValueKey('floating-dock-backing'));
+          final band = tester.getRect(backing);
+          expect(band.top, dockRect.top);
+          expect(band.left, 0);
+          expect(band.right, 412);
+          expect(band.bottom, tester.getBottomLeft(scroll).dy);
+          expect(tester.widget<ColoredBox>(backing).color.a, 1);
         }
         final controller = tester
             .widget<SingleChildScrollView>(scroll)

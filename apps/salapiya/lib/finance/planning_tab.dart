@@ -47,7 +47,9 @@ class PlanningTab extends StatelessWidget {
     String? known(BigInt v) => complete ? amount(v) : null;
     Widget words(String text) =>
         MoneyAmount(text, size: MoneySize.tile, textAlign: TextAlign.start);
-    const labels = ['Budgets', 'Set aside', 'Coming up', 'Cash forecast'];
+    // Forecast, not Cash forecast: a phone's paired tile wrapped the longer
+    // name beside its icons (0.9, §7). The card and page keep the full name.
+    const labels = ['Budgets', 'Set aside', 'Coming up', 'Forecast'];
     final next = upcoming.firstOrNull;
     final aside = savingsReserved(s);
     void explain(
@@ -140,7 +142,7 @@ class PlanningTab extends StatelessWidget {
         key: const ValueKey('planning-forecast'),
         labels: labels,
         icon: Icons.insights_outlined,
-        label: 'Cash forecast',
+        label: 'Forecast',
         value: MoneyAmount(
           complete && forecast != null && forecast.daily.isNotEmpty
               ? amount(forecast.daily.values.last)
@@ -283,6 +285,9 @@ class PlanningTab extends StatelessWidget {
       available: complete,
       hidden: hidden,
       onOpen: actions.openForecast,
+      debtDue: forecast == null || forecast.daily.isEmpty
+          ? null
+          : debtDueThrough(s, forecast.daily.keys.last, today: today),
     );
     final items = _RecurringCard(
       key: const ValueKey('planning-recurring-card'),

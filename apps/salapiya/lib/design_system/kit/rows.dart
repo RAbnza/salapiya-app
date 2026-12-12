@@ -193,11 +193,20 @@ class ListRow extends StatelessWidget {
 
 /// Rows separated by hairlines inset to the text start; none after the last.
 class ListGroup extends StatelessWidget {
-  const ListGroup({super.key, required this.children, this.leading = false});
+  const ListGroup({
+    super.key,
+    required this.children,
+    this.leading = false,
+    this.endIndent = 0,
+  });
   final List<Widget> children;
 
   /// True when the rows have leading icons, so dividers start at the text.
   final bool leading;
+
+  /// Where the dividers stop short of the right edge: the New sheet's rows
+  /// reach into its gutter, so their lines end where the gutter starts.
+  final double endIndent;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -210,6 +219,7 @@ class ListGroup extends StatelessWidget {
             indent: leading
                 ? ListRow.textInset(context)
                 : ListRow.horizontalPadding,
+            endIndent: endIndent,
           ),
         row,
       ],

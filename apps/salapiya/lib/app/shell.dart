@@ -1299,10 +1299,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       context,
       title: 'New',
       primary: null,
+      // The rows' own padding brings their icons under the title, and the
+      // headings start there too (0.9, §7).
+      bodySide: Space.dialogPadding - ListRow.horizontalPadding,
       body: StatefulBuilder(
         builder: (context, setSheet) {
           ListGroup rows(List<NewItem> items) => ListGroup(
             leading: true,
+            endIndent: ListRow.horizontalPadding,
             children: [
               for (final item in items)
                 ListRow(
@@ -1313,24 +1317,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 ),
             ],
           );
-          List<Widget> grouped(List<NewGroup> groups, {bool first = true}) => [
+          List<Widget> grouped(List<NewGroup> groups) => [
             for (final (i, group) in groups.indexed) ...[
+              if (i > 0) const _NewGroupLine(),
               if (groups.length > 1 && group.heading != null)
-                _NewHeading(
-                  group.heading!,
-                  padding: EdgeInsets.fromLTRB(
-                    ListRow.horizontalPadding,
-                    i == 0 && first ? 0 : Space.md,
-                    ListRow.horizontalPadding,
-                    Space.xs,
-                  ),
-                ),
+                _NewHeading(group.heading!),
               rows(group.items),
             ],
           ];
-          // Every group under its heading; Money's opens on a short list
-          // and More shows the whole one, nothing twice; Calculator is
-          // under Utilities, after a section line (picked 24 November).
+          // Every group under its heading, with the same full-width line
+          // between each (0.9, §7; was a thick line before Utilities only);
+          // Money's opens on a short list and More shows the whole one,
+          // nothing twice; Calculator is under Utilities, always last.
           final hasMore =
               short.expand((g) => g.items).length <
               all.expand((g) => g.items).length;
@@ -1354,16 +1352,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                     ],
                   ),
               ],
-              const SectionRule(),
-              const _NewHeading(
-                'Utilities',
-                padding: EdgeInsets.fromLTRB(
-                  ListRow.horizontalPadding,
-                  0,
-                  ListRow.horizontalPadding,
-                  Space.xs,
-                ),
-              ),
+              const _NewGroupLine(),
+              const _NewHeading('Utilities'),
               ListGroup(
                 leading: true,
                 children: [
@@ -1659,10 +1649,17 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         child: Row(
           children: [
             Expanded(
-              child: Semantics(
-                header: true,
-                child: ShellBreadcrumb(crumbs: crumbs),
-              ),
+              // The Overview's lone crumb only repeated its page heading
+              // (0.9, §7), so the heading names the page there; any page
+              // opened on it brings the trail back.
+              child:
+                  navigation.destination == AppDestination.overview &&
+                      crumbs.length == 1
+                  ? const SizedBox.shrink(key: ValueKey('breadcrumb-hidden'))
+                  : Semantics(
+                      header: true,
+                      child: ShellBreadcrumb(crumbs: crumbs),
+                    ),
             ),
             const SizedBox(width: Space.md),
             if (!titleBar) ...[
@@ -1789,13 +1786,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 : width == WidthClass.compact
                 ? dockLabel(navigation.destination)
                 : navigation.destination.label,
-            // Android: the Salapiya mark on a section's start, the ← away
-            // from it (picked 24 November).
+            // Android: the Salapiya mark on every tab of a dock section; a
+            // tab is a peer, not a page, so it has no ← (picked 12 December,
+            // was the ← away from a section's start). Pages bring their own
+            // ←, and the system gesture still steps back through stepBack.
             logo: desktop
                 ? navigation.destination == AppDestination.overview
-                : atStart,
+                : true,
             actions: actions,
-            onBack: !desktop && !atStart ? stepBack : null,
           );
     // The status row is as tall as its targets, and its spare height under
     // the pill is the header's gap on Android. On Windows the title bar
@@ -2177,8 +2175,31 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
 /// A group's heading in the + sheet and the New menu: the bell panel's
 /// eyebrow. A heading to screen readers, never a focus stop.
+/// The line between the New sheet's groups: a full-width hairline, the same
+/// between every group (0.9, §7).
+class _NewGroupLine extends StatelessWidget {
+  const _NewGroupLine();
+  @override
+  Widget build(BuildContext context) => Divider(
+    key: const ValueKey('new-group-line'),
+    height: Space.lg,
+    thickness: 1,
+    indent: ListRow.horizontalPadding,
+    endIndent: ListRow.horizontalPadding,
+    color: CraftTheme.of(context).divider,
+  );
+}
+
 class _NewHeading extends StatelessWidget {
-  const _NewHeading(this.label, {required this.padding});
+  const _NewHeading(
+    this.label, {
+    this.padding = const EdgeInsets.fromLTRB(
+      ListRow.horizontalPadding,
+      0,
+      ListRow.horizontalPadding,
+      Space.xs,
+    ),
+  });
   final String label;
   final EdgeInsetsGeometry padding;
   @override
@@ -2208,7 +2229,7 @@ class _CloseMenu extends DismissAction {
   void invoke(DismissIntent intent) => menu.close();
 }
 
-/// Android's app bar row: the logo on Overview, the title, and the actions
+/// Android's app bar row: the logo, the title, and the actions
 /// at the end. When the title doesn't fit beside them (at large text), it
 /// drops to its own line under them, rather than being cut or broken.
 class _AppBarRow extends StatelessWidget {
@@ -2216,14 +2237,10 @@ class _AppBarRow extends StatelessWidget {
     required this.title,
     required this.logo,
     required this.actions,
-    this.onBack,
   });
   final String title;
   final bool logo;
   final List<Widget> actions;
-
-  /// Android's ← at the start, while there's a step to go back to.
-  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -2235,7 +2252,6 @@ class _AppBarRow extends StatelessWidget {
         maxLines: 1,
       )..layout();
       final needed =
-          (onBack == null ? 0 : hitTarget(context)) +
           (logo ? Space.xl + Space.sm : 0) +
           painter.width +
           Space.sm +
@@ -2247,20 +2263,11 @@ class _AppBarRow extends StatelessWidget {
         child: Text(title, style: style),
       );
       const mark = BrandMark(size: Space.xl);
-      final back = onBack == null
-          ? null
-          : AppIconButton(
-              key: const ValueKey('shell-back'),
-              icon: Icons.arrow_back,
-              tooltip: 'Back',
-              onPressed: onBack,
-            );
       if (needed <= box.maxWidth) {
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: hitTarget(context)),
           child: Row(
             children: [
-              ?back,
               if (logo) ...[mark, const SizedBox(width: Space.sm)],
               Expanded(child: heading),
               const SizedBox(width: Space.sm),
@@ -2272,7 +2279,7 @@ class _AppBarRow extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [?back, if (logo) mark, const Spacer(), ...actions]),
+          Row(children: [if (logo) mark, const Spacer(), ...actions]),
           heading,
         ],
       );

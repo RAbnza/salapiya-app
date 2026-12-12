@@ -239,33 +239,36 @@ void main() {
 
   group('Back on Android', () {
     // Picked 24 November: Back goes to the section's start, then Money's,
-    // then leaves; the ← shows only away from a start, the logo on one.
+    // then leaves. Picked 12 December (0.9, §7): every tab of a dock section
+    // has the logo and no ←; a tab is a peer, not a page.
     Finder logo() => find.descendant(
       of: find.byType(SalapiyaShell),
       matching: find.byType(BrandMark),
     );
 
-    androidTest('a section start has the logo and no ←; a tab away from it '
-        'has the ←, which goes to the start', (tester) async {
+    androidTest('every tab of every section has the logo and no ←', (
+      tester,
+    ) async {
       await pumpDemo(tester, size: const Size(412, 900));
       final shell = shellOf(tester);
       expect(shell.destination, AppDestination.money);
-      expect(key('shell-back'), findsNothing);
-      expect(logo(), findsWidgets);
-
-      await tapKey(tester, 'nav-life');
-      // Life's start: no ←, even though Money is behind it.
-      expect(shell.destination, AppDestination.life);
-      expect(key('shell-back'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
-      await tester.pumpAndSettle();
-      expect(shell.tab, 'Tasks');
-      expect(key('shell-back'), findsOneWidget);
-
-      await tapKey(tester, 'shell-back');
-      expect(shell.destination, AppDestination.life);
-      expect(shell.tab, 'Calendar');
-      expect(key('shell-back'), findsNothing);
+      for (final (destination, tab) in [
+        (AppDestination.money, 'Accounts'),
+        (AppDestination.money, 'Cards'),
+        (AppDestination.debts, 'Summary'),
+        (AppDestination.debts, 'Schedule'),
+        (AppDestination.shared, null),
+        (AppDestination.life, 'Calendar'),
+        (AppDestination.life, 'Tasks'),
+        (AppDestination.history, 'Money'),
+      ]) {
+        await shell.select(destination, tab: tab);
+        await tester.pumpAndSettle();
+        final where = '${destination.name} › $tab';
+        expect(shell.destination, destination, reason: where);
+        expect(key('shell-back'), findsNothing, reason: where);
+        expect(logo(), findsWidgets, reason: where);
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -301,8 +304,8 @@ void main() {
       await shellOf(tester).select(AppDestination.history, tab: 'Money');
       await tester.pumpAndSettle();
       expect(find.text('History · Money'), findsNothing);
-      // The chip is away from History's start, so the ← is there.
-      expect(key('shell-back'), findsOneWidget);
+      // A chip is a tab like any other: the logo, no ← (0.9).
+      expect(key('shell-back'), findsNothing);
     });
   });
 
@@ -593,6 +596,36 @@ void main() {
         'Calculator',
       ]);
       expect(find.text('DEBTS'), findsOneWidget);
+      // 0.9, §7: the title, the headings and the rows' icons share one left
+      // edge, and the same line sits between every group.
+      final left = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text('New'),
+            ),
+          )
+          .dx;
+      expect(tester.getTopLeft(find.text('LOG')).dx, left);
+      expect(tester.getTopLeft(find.text('DEBTS')).dx, left);
+      expect(tester.getTopLeft(find.text('UTILITIES')).dx, left);
+      expect(
+        tester
+            .getTopLeft(
+              find
+                  .descendant(
+                    of: key('new-Log expense'),
+                    matching: find.byType(Icon),
+                  )
+                  .first,
+            )
+            .dx,
+        left,
+      );
+      final lines = tester.widgetList<Divider>(key('new-group-line')).toList();
+      expect(lines, hasLength(2));
+      expect(lines.map((d) => (d.height, d.thickness)).toSet(), hasLength(1));
+      expect(find.byType(SectionRule), findsNothing);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 

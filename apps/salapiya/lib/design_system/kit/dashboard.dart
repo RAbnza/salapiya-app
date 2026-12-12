@@ -107,6 +107,58 @@ class AmountWithLink extends StatelessWidget {
   }
 }
 
+/// An amount with its link's words right under it, both ending on one
+/// right edge, and the pair one target (0.9, §7; picked 12 December): on a
+/// phone the 48 touch area takes in the amount, so the row needn't grow for
+/// a separate link. For a row whose only action is the link (a debt's
+/// payments); [AmountWithLink] keeps the link apart where the row opens too.
+class AmountOverLink extends StatelessWidget {
+  const AmountOverLink({
+    super.key,
+    required this.amount,
+    required this.label,
+    required this.onPressed,
+  });
+  final Widget amount;
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return TouchArea(
+      onTap: onPressed,
+      readAsArea: true,
+      alignment: AlignmentDirectional.centerEnd,
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          onTap: onPressed,
+          child: Pressable(
+            onTap: onPressed,
+            padding: const EdgeInsetsDirectional.only(
+              start: Space.xs,
+              top: Space.xxs,
+              bottom: Space.xxs,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                amount,
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: c.primary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A switch at the compact scale: 20 tall on Windows and 24 on Android, in
 /// step with the fields and buttons around it. On Android it keeps a 48 hit
 /// area. Give it a [label] when no text beside it says what it does.
@@ -866,20 +918,28 @@ class SlimBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(Radii.pill),
-        child: SizedBox(
-          height: Space.xs + Space.xxs,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: track ?? c.subtle),
-              FractionallySizedBox(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: fraction.clamp(0, 1).toDouble(),
-                child: ColoredBox(color: color ?? c.primary),
-              ),
-            ],
+      child: DecoratedBox(
+        // High contrast outlines the track, so it reads on any fill (0.9).
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: c.highContrast ? Border.all(color: c.border) : null,
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Radii.pill),
+          child: SizedBox(
+            height: Space.xs + Space.xxs,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: track ?? c.subtle),
+                FractionallySizedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: fraction.clamp(0, 1).toDouble(),
+                  child: ColoredBox(color: color ?? c.primary),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1109,9 +1169,12 @@ class SegmentBar extends StatelessWidget {
                         : i < done
                         ? c.primary
                         : track ?? c.subtle,
-                    border: i < before && c.highContrast
-                        ? Border.all(color: c.primary)
-                        : null,
+                    // High contrast outlines the steps that aren't solid
+                    // primary, so they read on any fill, a hovered row's
+                    // included (0.9, §7).
+                    border: !c.highContrast || (i >= before && i < done)
+                        ? null
+                        : Border.all(color: i < before ? c.primary : c.border),
                     borderRadius: BorderRadius.circular(Space.xxs),
                   ),
                 ),

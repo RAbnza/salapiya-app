@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/finance/credit_data.dart'
@@ -239,6 +242,7 @@ void main() {
         // No debts at all: one card and its one action, no tiles of zeros.
         expect(find.text('No debts yet'), findsOneWidget);
         expect(find.byKey(const ValueKey('debts-add-first')), findsOneWidget);
+        expect(find.byKey(const ValueKey('debts-actions')), findsNothing);
         expect(find.byKey(const ValueKey('debts-next')), findsNothing);
         expect(find.textContaining('₱0.00'), findsNothing);
         await everyTab(tester, 'empty $platform $width', platform: platform);
@@ -312,60 +316,87 @@ void main() {
       }
     });
 
-    testWidgets('a debt’s pill is centred on its name and lender, or under '
-        'them', (tester) async {
+    // 0.9, §7: each pill sat wherever its name ended; now it's in its own
+    // Status column, so every pill starts at one x, and hovering a row keeps
+    // its bar and fills the row up to the end of Log payment.
+    testWidgets('the debts table keeps status in a column, and hover keeps '
+        'the bar', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      // A phone's rows say the status in words (see the next test). On
-      // Windows the pill sits beside the name and lender together, centred
-      // on both lines (26 November), and under them when both don't fit.
-      for (final (platform, width) in [(windows, 1440.0)]) {
-        await show(tester, session, platform: platform, width: width);
-        final yours = find.byKey(const ValueKey('debts-yours'));
-        final cells = find.descendant(
-          of: yours,
-          matching: find.byType(OverflowBar),
-        );
-        expect(cells, findsWidgets);
-        for (final cell in cells.evaluate()) {
-          final bar = find.byWidget(cell.widget);
-          final words = find
-              .descendant(of: bar, matching: find.byType(Column))
-              .first;
-          final pill = find.descendant(
-            of: bar,
-            matching: find.byType(StatusPill),
-          );
-          final room = tester.renderObject<RenderBox>(bar).constraints.maxWidth;
-          final fits =
-              tester.getSize(words).width +
-                  Space.sm +
-                  tester.getSize(pill).width <=
-              room;
-          if (fits) {
-            expect(
-              (tester.getCenter(pill).dy - tester.getCenter(words).dy).abs(),
-              lessThan(1),
-              reason: '$platform $width',
-            );
-          } else {
-            expect(
-              tester.getTopLeft(pill).dy,
-              greaterThanOrEqualTo(tester.getBottomLeft(words).dy),
-            );
-          }
-        }
-      }
+      await show(tester, session, platform: windows, width: 1440);
+      final yours = find.byKey(const ValueKey('debts-yours'));
+      expect(
+        find.descendant(of: yours, matching: find.text('Status')),
+        findsOneWidget,
+      );
+      final pills = find.descendant(
+        of: find.byKey(const ValueKey('debts-table')),
+        matching: find.byType(StatusPill),
+      );
+      expect(pills, findsWidgets);
+      expect({
+        for (var i = 0; i < pills.evaluate().length; i++)
+          tester.getTopLeft(pills.at(i)).dx,
+      }, hasLength(1));
+      expect(
+        tester.getTopLeft(pills.first).dx,
+        moreOrLessEquals(
+          tester
+              .getTopLeft(
+                find.descendant(of: yours, matching: find.text('Status')),
+              )
+              .dx,
+        ),
+      );
+
+      // Hover the first debt's row.
+      final d = overviewDebtProgress(
+        demoSample(civilToday()),
+        civilToday(),
+      ).firstWhere((d) => d.fraction != null && !d.paidOff);
+      final row = find.byKey(ValueKey('row-debt-${d.debt.actionId}'));
+      final hover = find.byKey(ValueKey('hover-debt-${d.debt.actionId}'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(row));
+      await tester.pumpAndSettle();
+      final c = CraftTheme.of(tester.element(row));
+      final fill = tester.widget<AnimatedContainer>(
+        find
+            .descendant(of: hover, matching: find.byType(AnimatedContainer))
+            .first,
+      );
+      expect((fill.decoration! as BoxDecoration).color, c.subtle);
+      // The fill spans Log payment's column too.
+      final log = find.byKey(ValueKey('debt-log-${d.debt.actionId}'));
+      expect(
+        tester.getTopRight(hover).dx,
+        greaterThanOrEqualTo(tester.getTopRight(log).dx),
+      );
+      // The bar's empty steps aren't the hover fill.
+      final steps = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.descendant(of: row, matching: find.byType(SegmentBar)),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((b) => (b.decoration as BoxDecoration).color)
+          .toSet();
+      expect(steps, isNot(contains(c.subtle)));
+      expect(steps, contains(c.divider));
     });
 
-    testWidgets('a phone: the accent, the debts, the card of rows, then '
-        'Charts folded; two tabs', (tester) async {
+    testWidgets('a phone: the accent, its two actions, the debts, the card '
+        'of rows, then Charts folded; two tabs', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: android, width: 412);
       double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
       final order = [
         'debts-owed',
+        'debts-actions',
         'debts-yours',
         'debts-places',
         'debts-charts',
@@ -410,6 +441,33 @@ void main() {
         find.descendant(of: row, matching: find.byType(StatusPill)),
         findsNothing,
       );
+      // 0.9, §7: the caption's bar is on a phone's rows too, under the
+      // lines and in line with their text.
+      for (final d in overviewDebtProgress(
+        demoSample(civilToday()),
+        civilToday(),
+      ).where((d) => d.fraction != null)) {
+        final bar = find.byKey(ValueKey('row-debt-bar-${d.debt.actionId}'));
+        expect(bar, findsOneWidget, reason: d.debt.title);
+        expect(
+          find.descendant(of: bar, matching: find.byType(SegmentBar)),
+          findsOneWidget,
+        );
+        final text = find
+            .descendant(
+              of: find.byKey(ValueKey('row-debt-${d.debt.actionId}')),
+              matching: find.text(d.debt.title),
+            )
+            .first;
+        expect(
+          tester
+              .getTopLeft(
+                find.descendant(of: bar, matching: find.byType(SegmentBar)),
+              )
+              .dx,
+          tester.getTopLeft(text).dx,
+        );
+      }
       // Charts are folded; Payments you logged opens as a page.
       expect(find.byKey(const ValueKey('debts-owed-trend')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('debts-charts')));
@@ -451,12 +509,31 @@ void main() {
       );
     });
 
-    testWidgets('Android has no page title or action buttons', (tester) async {
+    testWidgets('Android has no page title or quick actions; Summary has '
+        'its two buttons once a debt exists', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: android, width: 360);
       expect(find.byKey(const ValueKey('debts-quick-actions')), findsNothing);
       expect(find.byType(PageHeader), findsNothing);
+      // 0.9, §7 (picked 12 December): Log a payment and Add a debt, real
+      // buttons of one size, side by side under the accent.
+      final log = find.byKey(const ValueKey('debts-log-payment'));
+      final add = find.byKey(const ValueKey('debts-add-debt'));
+      expect(log, findsOneWidget);
+      expect(add, findsOneWidget);
+      expect(tester.getSize(log), tester.getSize(add));
+      expect(tester.getSize(log).height, greaterThanOrEqualTo(Space.target));
+      expect(tester.getTopLeft(log).dy, tester.getTopLeft(add).dy);
+      expect(tester.getTopLeft(log).dx, lessThan(tester.getTopLeft(add).dx));
+      expect(
+        find.descendant(of: log, matching: find.text('Log a payment')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: add, matching: find.text('Add a debt')),
+        findsOneWidget,
+      );
       final pill = find.byKey(const ValueKey('debts-dues-pill'));
       expect(pill, findsOneWidget);
       await tester.tap(pill);
@@ -681,6 +758,56 @@ void main() {
       expect(paid, hasLength(1));
     });
 
+    // 0.9, §7 (picked 12 December): a phone's payment rows put the amount
+    // over Log payment on one right edge, and stay short.
+    testWidgets('a phone: each payment row\'s amount and Log payment share '
+        'one right edge', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await detail(
+        tester,
+        session,
+        'Phone installment',
+        platform: android,
+        width: 412,
+      );
+      final pairs = find.byType(AmountOverLink);
+      expect(pairs, findsWidgets);
+      final rights = <double>{};
+      for (final e in pairs.evaluate()) {
+        final pair = find.byWidget(e.widget);
+        final amount = tester.getTopRight(
+          find.descendant(of: pair, matching: find.byType(MoneyAmount)),
+        );
+        final link = tester.getTopRight(
+          find.descendant(of: pair, matching: find.text('Log payment')),
+        );
+        expect(link.dx, moreOrLessEquals(amount.dx));
+        rights.add(amount.dx);
+        final row = find.ancestor(of: pair, matching: find.byType(AdaptiveRow));
+        // The row is as tall as its text or the 48 pair, whichever is
+        // taller, plus its padding: the link adds no height of its own (it
+        // was about 96 with the link under the amount).
+        final texts = find.descendant(of: row, matching: find.byType(Text));
+        final title = tester.getRect(texts.first);
+        final subtitle = tester.getRect(
+          texts.evaluate().length > 3 ? texts.at(1) : texts.first,
+        );
+        final words = subtitle.bottom - title.top;
+        expect(
+          tester.getSize(row).height,
+          lessThanOrEqualTo(
+            math.max(words, tester.getSize(pair).height) + Space.sm * 2 + 1,
+          ),
+        );
+        expect(tester.getSize(pair).height, Space.target);
+      }
+      expect(rights, hasLength(1));
+      // The pair is Log payment's target.
+      expect(find.text('Log payment ›'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the debts table keeps its amount column', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
@@ -850,6 +977,31 @@ void main() {
         for (final key in keys) tester.getTopLeft(find.byKey(ValueKey(key))).dy,
       ];
       expect(tops, orderedEquals([...tops]..sort()));
+    });
+
+    testWidgets('a phone: the open More menu keeps the gutter from the edge', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await detail(
+        tester,
+        session,
+        'Appliance plan',
+        platform: android,
+        // The test font is far wider than the app's, so at 412 the menu
+        // can't fit at all; at 600 it fits and would sit on the edge.
+        width: 600,
+      );
+      await tester.tap(find.byKey(const ValueKey('debt-more')));
+      await tester.pumpAndSettle();
+      final screen = tester.getSize(find.byType(MaterialApp).first).width;
+      // The widest item spans the menu's panel.
+      final menu = tester.getRect(
+        find.byKey(const ValueKey('debt-lender-charge')),
+      );
+      expect(screen - menu.right, greaterThanOrEqualTo(Space.lg));
+      expect(menu.left, greaterThanOrEqualTo(Space.lg));
     });
 
     testWidgets('a closed debt offers no new payment', (tester) async {

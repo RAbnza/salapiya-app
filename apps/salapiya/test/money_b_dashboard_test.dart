@@ -1219,6 +1219,62 @@ void main() {
       width: 1440,
     );
 
+    // 0.9, §8: forecasts leave debt payments out, and now say how much is
+    // due by the last day, overdue included, on the card and the page.
+    testWidgets('the card and the page say how much debt is left out', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final today = civilToday();
+      final s = demoSample(today);
+      final last = defaultForecast(s, today)!.daily.keys.last;
+      final line = debtNotIncluded(
+        debtDueThrough(s, last, today: today),
+        session.amount,
+      );
+      expect(line, isNotNull, reason: 'the demo has debt payments due');
+      expect(line, startsWith('Debt payments not included · ₱'));
+      await show(
+        tester,
+        session,
+        platform: windows,
+        width: 1440,
+        tab: 'Planning',
+      );
+      final card = find.byKey(const ValueKey('planning-forecast-card'));
+      expect(
+        find.descendant(of: card, matching: find.text(line!)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('forecast-debt-line')),
+          matching: find.byIcon(Icons.info_outline),
+        ),
+        findsOneWidget,
+      );
+      // The tile is short enough for a phone's pair: Forecast.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('planning-forecast')),
+          matching: find.text('Forecast'),
+        ),
+        findsOneWidget,
+      );
+
+      await page(tester, session);
+      final leftOut = find.byKey(const ValueKey('forecast-left-out-card'));
+      expect(
+        find.descendant(of: leftOut, matching: find.text(line)),
+        findsOneWidget,
+      );
+      // Hidden amounts hide it with the rest.
+      session.togglePrivacy();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('forecast-debt-line')), findsNothing);
+    });
+
     testWidgets('it is labelled an estimate', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
