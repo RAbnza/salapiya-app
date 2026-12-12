@@ -22,6 +22,8 @@ import '../shared/shared_pages.dart' show SharedFlows;
 import '../prototype/scenarios.dart';
 import 'card_pages.dart';
 import 'change_months.dart' show offersChangeMonths, openChangeMonths;
+import 'debt_reversal.dart'
+    show debtDependents, dependentKind, openDebtReversal;
 import 'file_access.dart';
 import 'file_pages.dart';
 import 'debt_cards.dart' show civilDay;
@@ -173,6 +175,7 @@ MoneySource localMoneySource(
       refund: (r) => edit(FinancialAction.refund, sourceId: r.id),
       adjustToMatch: (r) => edit(FinancialAction.reconcile, sourceId: r.id),
       changeMonths: (r) => openChangeMonths(context, c, r),
+      reverseDebt: (r) => openDebtReversal(context, c, r),
       logAgain: (r) {
         final action = logAgainAction(c.snapshot, r);
         if (action == null) return;
@@ -1155,6 +1158,47 @@ class RecordDetailView extends StatelessWidget {
           action: AppButton.secondary(
             'See the current version',
             onPressed: () => actions.openRecord(can.superseded!),
+          ),
+        );
+      } else if (can.reverseWithDependents) {
+        // A debt added by mistake (0.9, §8): what names it, by name, and
+        // one way to reverse them all, each before what it depends on.
+        final dependents = debtDependents(s, r);
+        final n = dependents.length;
+        notice = InlineNotice(
+          key: const ValueKey('record-dependents'),
+          'Reversing it also reverses ${n == 1 ? 'this record' : 'these $n records'}. '
+          'It changes your records only; no money moves.',
+          title: 'Other records depend on this one',
+          tone: NoticeTone.error,
+          action: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final d in dependents)
+                Padding(
+                  key: ValueKey('record-dependent-${d.id}'),
+                  padding: const EdgeInsets.only(bottom: Space.xxs),
+                  child: Text(
+                    [
+                      dependentKind(d),
+                      civilLabel(d.date),
+                      if (financeType(d) != 'debtSchedule' &&
+                          d.amount != BigInt.zero)
+                        hidden ? 'Amount hidden' : amount(d.amount),
+                    ].join(' · '),
+                  ),
+                ),
+              if (actions.reverseDebt != null) ...[
+                const SizedBox(height: Space.sm),
+                AppButton(
+                  'Reverse this debt and ${n == 1 ? '1 record' : '$n records'}',
+                  key: const ValueKey('record-reverse-all'),
+                  variant: AppButtonVariant.destructive,
+                  icon: Icons.undo,
+                  onPressed: () => actions.reverseDebt!(r),
+                ),
+              ],
+            ],
           ),
         );
       } else if (can.blocked != null) {

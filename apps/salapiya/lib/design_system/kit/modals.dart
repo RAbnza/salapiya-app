@@ -74,9 +74,15 @@ class ModalScaffold<T> extends StatelessWidget {
     this.secondary = const ModalAction.cancel(),
     this.extra,
     this.presentation = ModalPresentation.dialog,
+    this.bodySide = Space.dialogPadding,
   });
   final String title;
   final Widget body;
+
+  /// The body's side padding. A sheet of rows passes
+  /// `Space.dialogPadding - ListRow.horizontalPadding`, so the rows' own
+  /// padding brings their icons and text under the title (0.9, §7).
+  final double bodySide;
   final ModalAction<T>? primary;
   final ModalAction<T>? secondary;
 
@@ -184,7 +190,7 @@ class ModalScaffold<T> extends StatelessWidget {
           ],
           Flexible(
             child: SingleChildScrollView(
-              padding: side,
+              padding: EdgeInsets.symmetric(horizontal: bodySide),
               child: DefaultTextStyle.merge(
                 style: text.bodyMedium,
                 child: body,
@@ -251,6 +257,7 @@ Future<T?> showAppSheet<T>(
   required ModalAction<T>? primary,
   ModalAction<T>? secondary = const ModalAction.cancel(),
   ModalAction<T>? extra,
+  double bodySide = Space.dialogPadding,
 }) => restoringFocus(
   () => showModalBottomSheet<T>(
     context: context,
@@ -269,6 +276,7 @@ Future<T?> showAppSheet<T>(
         secondary: secondary,
         extra: extra,
         presentation: ModalPresentation.sheet,
+        bodySide: bodySide,
       ),
     ),
   ),

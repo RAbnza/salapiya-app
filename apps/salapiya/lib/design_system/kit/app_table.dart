@@ -280,39 +280,78 @@ class AppTable extends StatelessWidget {
             if (r.header != null)
               _GroupHeader(first: n == 0, inset: Space.sm, child: r.header!)
             else
-              Row(
-                children: [
-                  if (leadWidth != null)
-                    SizedBox(width: leadWidth, child: r.lead),
-                  Expanded(
-                    child: Semantics(
-                      container: true,
-                      onTap: r.onTap,
-                      button: r.onTap != null,
-                      label: r.spoken,
-                      excludeSemantics: true,
-                      child: Pressable(
-                        press: false,
-                        key: ValueKey('row-${r.id}'),
+              _HoverRow(
+                key: ValueKey('hover-${r.id}'),
+                enabled: r.onTap != null,
+                child: Row(
+                  children: [
+                    if (leadWidth != null)
+                      SizedBox(width: leadWidth, child: r.lead),
+                    Expanded(
+                      child: Semantics(
+                        container: true,
                         onTap: r.onTap,
-                        padding: padding,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: minHeight),
-                          child: cells(r.cells, [
-                            for (final m in r.money) MoneyAmount(m),
-                          ], rule: minHeight),
+                        button: r.onTap != null,
+                        label: r.spoken,
+                        excludeSemantics: true,
+                        child: Pressable(
+                          press: false,
+                          key: ValueKey('row-${r.id}'),
+                          onTap: r.onTap,
+                          // The row's own hover fill spans the action too.
+                          hoverColor: Colors.transparent,
+                          padding: padding,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: minHeight),
+                            child: cells(r.cells, [
+                              for (final m in r.money) MoneyAmount(m),
+                            ], rule: minHeight),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  action(r.action),
-                ],
+                    action(r.action),
+                  ],
+                ),
               ),
           ],
         ],
       );
     },
   );
+}
+
+/// A table row's hover fill on Windows, across the whole row, its action
+/// column included (0.9, §7: it stopped short of Log payment). The action
+/// keeps its own target; this only paints.
+class _HoverRow extends StatefulWidget {
+  const _HoverRow({super.key, required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+  @override
+  State<_HoverRow> createState() => _HoverRowState();
+}
+
+class _HoverRowState extends State<_HoverRow> {
+  bool hovered = false;
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled || !isDesktop(context)) return widget.child;
+    final c = CraftTheme.of(context);
+    return MouseRegion(
+      onEnter: (_) => setState(() => hovered = true),
+      onExit: (_) => setState(() => hovered = false),
+      child: AnimatedContainer(
+        duration: Motion.of(context, Motion.quick),
+        curve: Motion.enter,
+        decoration: BoxDecoration(
+          color: hovered ? c.subtle : null,
+          borderRadius: BorderRadius.circular(Radii.controlOf(context)),
+        ),
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 /// Where a group starts: `groupGap` above it, or `md` under the table's own

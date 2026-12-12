@@ -69,8 +69,13 @@ class _SharedScreenState extends State<SharedScreen> {
     super.dispose();
   }
 
+  final _tabs = GlobalKey();
+
   void select(String next) {
-    ShellNavigation.reportTab(context, next);
+    ShellNavigation.reportTab(context, next, of: AppDestination.shared);
+    // A phone's page scrolls under the pinned tabs: the new tab opens at its
+    // top, not at the last tab's scroll position (0.9, §7).
+    if (next != tab) PinnedTabs.settle(_tabs);
     setState(() => tab = next);
   }
 
@@ -390,7 +395,13 @@ class _SharedScreenState extends State<SharedScreen> {
       if (shown != tab) {
         tab = shown;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ShellNavigation.reportTab(context, shown);
+          if (mounted) {
+            ShellNavigation.reportTab(
+              context,
+              shown,
+              of: AppDestination.shared,
+            );
+          }
         });
       }
       final member = g == null || g.active(g.participant(source.actor ?? ''));
@@ -434,6 +445,7 @@ class _SharedScreenState extends State<SharedScreen> {
               // The tab row stays in view on a phone while the group's tab
               // scrolls under it.
               PinnedTabs(
+                key: _tabs,
                 // The tabs in their groups: expenses, the tools, the group's
                 // own, with a short divider between (picked 25 November).
                 tabs: AppTabs<String>(

@@ -165,14 +165,11 @@ class FinancialReminderSource {
   final BigInt amount;
 }
 
-List<FinancialReminderSource> financialReminderSources(
-  LocalSnapshot s,
-  String from,
-  String through, {
-  String? asOf,
-}) {
-  final today = asOf ?? civilToday();
-  planningDate(today);
+/// Every unpaid scheduled debt payment, on its date, whatever the range: a
+/// debt closed by a payoff, or reversed, has none. [financialReminderSources]
+/// keeps the ones in its range; the forecast's debt line keeps those up to
+/// its last day (0.9, §8).
+List<FinancialReminderSource> debtDueSources(LocalSnapshot s, String today) {
   final result = <FinancialReminderSource>[];
   for (final r in s.current) {
     if (financeType(r) == 'debtSchedule' &&
@@ -218,6 +215,20 @@ List<FinancialReminderSource> financialReminderSources(
         }
       }
     }
+  }
+  return result;
+}
+
+List<FinancialReminderSource> financialReminderSources(
+  LocalSnapshot s,
+  String from,
+  String through, {
+  String? asOf,
+}) {
+  final today = asOf ?? civilToday();
+  planningDate(today);
+  final result = <FinancialReminderSource>[...debtDueSources(s, today)];
+  for (final r in s.current) {
     if (financeType(r) == 'statement' && r.values['verified'] == 'true') {
       final allocated = sumMinor(
         s.current
@@ -298,6 +309,24 @@ List<FinancialReminderSource> financialReminderSources(
       .toList()
     ..sort((a, b) => a.date.compareTo(b.date));
 }
+
+/// Debt payments still unpaid and due on or before [through], overdue ones
+/// included (0.9, §8). Forecasts leave debt installments out (the rule
+/// stays); the forecast says how much that is. A debt closed by a payoff
+/// counts nothing, as in Coming up.
+BigInt debtDueThrough(LocalSnapshot s, String through, {String? today}) =>
+    sumMinor(
+      debtDueSources(
+        s,
+        planningDate(today ?? civilToday()),
+      ).where((r) => r.date.compareTo(through) <= 0).map((r) => r.amount),
+    );
+
+/// The forecast's line about them, or null when nothing's due.
+String? debtNotIncluded(BigInt due, String Function(BigInt) amount) =>
+    due <= BigInt.zero
+    ? null
+    : 'Debt payments not included · ${amount(due)} due';
 
 class ForecastContribution {
   const ForecastContribution(

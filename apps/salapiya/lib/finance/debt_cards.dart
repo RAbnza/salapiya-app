@@ -107,17 +107,11 @@ String nextLine(DebtProgress d, Amount amount, {bool hidden = false}) {
   ].join(' · ');
 }
 
-/// Log payment, kept small: a card link. Under a phone's row it sits at
-/// the top of its touch area ([underRow]).
-Widget logPaymentLink(
-  String id,
-  VoidCallback onPressed, {
-  bool underRow = false,
-}) => CardLink(
+/// Log payment, kept small: a card link.
+Widget logPaymentLink(String id, VoidCallback onPressed) => CardLink(
   'Log payment',
   key: ValueKey('debt-log-$id'),
   onPressed: onPressed,
-  alignment: underRow ? AlignmentDirectional.topEnd : null,
 );
 
 const _logLabel = 'Log payment';
@@ -159,14 +153,21 @@ class YourDebtsCard extends StatefulWidget {
 class _YourDebtsCardState extends State<YourDebtsCard> {
   DebtFilter filter = DebtFilter.all;
 
-  Widget bar(DebtProgress d) => d.fraction == null
-      ? const SizedBox.shrink()
-      : SegmentBar(
-          done: d.finished ? d.total : d.done,
-          total: d.total,
-          fraction: d.fraction,
-          before: d.before,
-        );
+  /// On Windows a hovered row fills with `subtle`, the bar's usual track,
+  /// so the track there is `divider` and the bar stays whole (0.9, §7).
+  /// High contrast outlines the steps instead.
+  Widget bar(DebtProgress d) {
+    final c = CraftTheme.of(context);
+    return d.fraction == null
+        ? const SizedBox.shrink()
+        : SegmentBar(
+            done: d.finished ? d.total : d.done,
+            total: d.total,
+            fraction: d.fraction,
+            before: d.before,
+            track: isDesktop(context) && !c.highContrast ? c.divider : null,
+          );
+  }
 
   List<Widget> progress(DebtProgress d) {
     final style = Theme.of(context).textTheme.bodySmall
@@ -220,27 +221,21 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
       money: [widget.amount(d.outstanding)],
       action: log,
       cells: [
-        // The table's cell: the pill beside the name and lender together,
-        // centred on both lines (26 November); when both don't fit, it goes
-        // under them, as before. Narrow rows keep `name`.
-        OverflowBar(
-          spacing: Space.sm,
-          overflowSpacing: Space.xs,
+        // The name and lender, then the pill in its own Status column, so
+        // every pill starts at one x (0.9, §7; it sat wherever the name
+        // ended). Narrow rows keep `name`.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(d.debt.title, style: text.titleSmall),
-                if (lender.isNotEmpty)
-                  Text(
-                    lender,
-                    style: text.bodySmall?.copyWith(color: c.secondary),
-                  ),
-              ],
-            ),
-            DebtProgressCard.pill(d),
+            Text(d.debt.title, style: text.titleSmall),
+            if (lender.isNotEmpty)
+              Text(lender, style: text.bodySmall?.copyWith(color: c.secondary)),
           ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: DebtProgressCard.pill(d),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -287,8 +282,8 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   }
 
   /// A phone's row (picked 24 November): the name and what you owe, then
-  /// the status in words, the lender, the next date and the count logged.
-  /// Log payment stays at its end.
+  /// the status in words, the lender, the next date and the count logged,
+  /// then the bar (0.9). Log payment stays at its end.
   Widget phoneRow(DebtProgress d, Widget? log) {
     final c = CraftTheme.of(context);
     final lender = debtUnderNameParts(d);
@@ -332,6 +327,25 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             onTap: () => widget.onOpen(d),
           ),
         ),
+        // The bar under the lines, in line with the row's text, as the
+        // caption says (0.9, §7; picked 12 December). The row already
+        // reads its progress aloud, so the bar is only drawn.
+        if (d.fraction != null)
+          Padding(
+            key: ValueKey('row-debt-bar-${d.debt.actionId}'),
+            padding: const EdgeInsets.only(
+              left: ListRow.horizontalPadding,
+              right: ListRow.horizontalPadding,
+              bottom: Space.sm,
+            ),
+            child: ExcludeSemantics(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => widget.onOpen(d),
+                child: bar(d),
+              ),
+            ),
+          ),
         if (log != null)
           Align(alignment: AlignmentDirectional.centerEnd, child: log),
       ],
@@ -383,20 +397,17 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
               onPressed: pay,
             ),
       cells: [
-        OverflowBar(
-          spacing: Space.sm,
-          overflowSpacing: Space.xs,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(a.name, style: text.titleSmall),
-                Text('From Credit · ${a.kind}', style: muted),
-              ],
-            ),
-            duePill(d.status),
+            Text(a.name, style: text.titleSmall),
+            Text('From Credit · ${a.kind}', style: muted),
           ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: duePill(d.status),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -498,7 +509,8 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                 key: const ValueKey('debts-table'),
                 columns: const [
                   (label: 'Debt', flex: 4, width: null),
-                  (label: 'Progress', flex: 5, width: null),
+                  (label: 'Status', flex: 2, width: null),
+                  (label: 'Progress', flex: 4, width: null),
                 ],
                 moneyColumns: const ['What you owe'],
                 actionLabel: _logLabel,
@@ -536,33 +548,44 @@ class DueNextCard extends StatelessWidget {
   final bool available;
   final int shown;
 
+  /// The amount, then its link beside it, as in Your debts' table (0.9,
+  /// §7: the link sat under the amount). Only when even a row's full width
+  /// can't hold both does the link wrap under the amount.
+  static Widget beside(Widget amount, Widget link) => Wrap(
+    spacing: Space.sm,
+    alignment: WrapAlignment.end,
+    runAlignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [amount, link],
+  );
+
+  /// The pair is wider than an amount alone, so the row moves it under the
+  /// title sooner than an amount would go (the title keeps its width).
+  static const pairBase = rowBase + Space.xxxl * 2;
+
   Widget row(OpenPayment p) => AdaptiveRow(
     key: ValueKey('due-next-${p.debt.debt.actionId}-${p.row.id}'),
+    narrowBelow: pairBase,
     title: p.debt.debt.title,
     subtitle: '${civilLabel(p.date)} · ${dueWhen(p.days)}',
-    trailing: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MoneyAmount(amount(p.left)),
-        logPaymentLink('${p.debt.debt.actionId}-${p.row.id}', () => onLog(p)),
-      ],
+    trailing: beside(
+      MoneyAmount(amount(p.left)),
+      logPaymentLink('${p.debt.debt.actionId}-${p.row.id}', () => onLog(p)),
     ),
   );
 
   Widget creditRow(CreditDue d) => AdaptiveRow(
     key: ValueKey('due-next-credit-${d.account.id}-${d.month.month.key}'),
+    narrowBelow: pairBase,
     title: '${d.name} · From Credit',
     subtitle: '${civilLabel(d.date)} · ${dueWhen(d.days)}',
     trailing: onPayCredit == null
         ? MoneyAmount(amount(d.left))
-        : AmountWithLink(
-            amount: MoneyAmount(amount(d.left)),
-            link: CardLink(
+        : beside(
+            MoneyAmount(amount(d.left)),
+            CardLink(
               'Pay',
               key: ValueKey('due-next-credit-pay-${d.account.id}'),
-              chevron: false,
-              alignment: AlignmentDirectional.topEnd,
               onPressed: () => onPayCredit!(d.account),
             ),
           ),
@@ -1408,15 +1431,16 @@ class InstallmentsCard extends StatelessWidget {
           key: ValueKey('row-installment-$id'),
           title: id,
           subtitle: [when, ?overdueBy, r.statusLabel].join(' · '),
+          // The amount over Log payment, on one right edge, the pair one
+          // target, so the row stays short (0.9, §7; picked 12 December).
           trailing: log == null
               ? MoneyAmount(amount(r.settled ? r.paid : r.left))
-              : AmountWithLink(
+              : AmountOverLink(
+                  key: ValueKey('debt-log-${debt.debt.actionId}-$id-row'),
                   amount: MoneyAmount(amount(r.settled ? r.paid : r.left)),
-                  link: logPaymentLink(
-                    '${debt.debt.actionId}-$id-row',
-                    () => onLog(OpenPayment(debt, r.row, r.left, today)),
-                    underRow: true,
-                  ),
+                  label: _logLabel,
+                  onPressed: () =>
+                      onLog(OpenPayment(debt, r.row, r.left, today)),
                 ),
         ),
       );

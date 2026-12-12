@@ -8,6 +8,8 @@ import 'package:salapiya/features/finance/presentation/money_screen.dart';
 import 'package:salapiya/finance/money_cards.dart';
 import 'package:salapiya/finance/money_data.dart';
 import 'package:salapiya/finance/money_demo.dart';
+import 'package:salapiya/finance/debt_reversal.dart'
+    show debtDependents, dependentKind, reversesWithDependents;
 import 'package:salapiya/finance/money_details.dart';
 import 'package:salapiya/finance/record_facts.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -715,6 +717,77 @@ void main() {
       expect(find.byKey(const ValueKey('record-correct')), findsOneWidget);
     });
 
+    // 0.9, §8: a debt added by mistake. Its page names what depends on it
+    // and offers to reverse them all, where it used to say only "Reverse
+    // those first".
+    testWidgets('a debt names what depends on it and offers to reverse them '
+        'together', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final s = sample();
+      final debt = s.current.firstWhere(
+        (r) => reversesWithDependents(r) && debtDependents(s, r).length > 1,
+      );
+      final dependents = debtDependents(s, debt);
+      LocalRevision? asked;
+      for (final offered in [false, true]) {
+        await app(
+          tester,
+          RecordDetailView(
+            listenable: session,
+            source: (context) {
+              final d = demoMoneySource(context, session);
+              return offered ? withReverseDebt(d, (r) => asked = r) : d;
+            },
+            id: debt.id,
+          ),
+          platform: windows,
+          width: 1200,
+        );
+        final notice = find.byKey(const ValueKey('record-dependents'));
+        expect(notice, findsOneWidget);
+        expect(
+          find.descendant(
+            of: notice,
+            matching: find.text('Other records depend on this one'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Reverse those first'), findsNothing);
+        for (final d in dependents) {
+          expect(
+            find.byKey(ValueKey('record-dependent-${d.id}')),
+            findsOneWidget,
+            reason: dependentKind(d),
+          );
+        }
+        // Correct and Reverse stay off: only all of it can go.
+        expect(find.byKey(const ValueKey('record-correct')), findsNothing);
+        final all = find.byKey(const ValueKey('record-reverse-all'));
+        if (!offered) {
+          // The demo doesn't save, so it only lists them.
+          expect(all, findsNothing);
+          continue;
+        }
+        expect(
+          find.descendant(
+            of: all,
+            matching: find.text(
+              'Reverse this debt and ${dependents.length} records',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<AppButton>(all).variant,
+          AppButtonVariant.destructive,
+        );
+        await tester.tap(all);
+        await tester.pump();
+        expect(asked?.id, debt.id);
+      }
+    });
+
     testWidgets('a record with a refund says what to do first', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
@@ -1099,4 +1172,63 @@ void main() {
       await close(tester);
     });
   });
+}
+
+/// The demo's Money, with Reverse this debt and its records offered: the
+/// demo itself doesn't save, so it leaves the action out.
+MoneySource withReverseDebt(
+  MoneySource d,
+  void Function(LocalRevision debt) reverseDebt,
+) {
+  final a = d.actions;
+  return MoneySource(
+    today: d.today,
+    snapshot: d.snapshot,
+    complete: d.complete,
+    hidden: d.hidden,
+    amount: d.amount,
+    categoryName: d.categoryName,
+    waiting: d.waiting,
+    cards: d.cards,
+    pending: d.pending,
+    pendingCount: d.pendingCount,
+    needsReview: d.needsReview,
+    syncLabel: d.syncLabel,
+    onReview: d.onReview,
+    draftCount: d.draftCount,
+    importDraft: d.importDraft,
+    files: d.files,
+    actions: MoneyActions(
+      logExpense: a.logExpense,
+      logIncome: a.logIncome,
+      logTransfer: a.logTransfer,
+      addAccount: a.addAccount,
+      addCategory: a.addCategory,
+      checkBalance: a.checkBalance,
+      adjustBalance: a.adjustBalance,
+      archive: a.archive,
+      openAccount: a.openAccount,
+      openRecord: a.openRecord,
+      openCategories: a.openCategories,
+      openDrafts: a.openDrafts,
+      correct: a.correct,
+      reverse: a.reverse,
+      refund: a.refund,
+      adjustToMatch: a.adjustToMatch,
+      form: a.form,
+      openItem: a.openItem,
+      openForecast: a.openForecast,
+      openCardDues: a.openCardDues,
+      openCreditReport: a.openCreditReport,
+      exportCsv: a.exportCsv,
+      importFile: a.importFile,
+      continueImport: a.continueImport,
+      openImport: a.openImport,
+      attachFile: a.attachFile,
+      openFile: a.openFile,
+      logAgain: a.logAgain,
+      changeMonths: a.changeMonths,
+      reverseDebt: reverseDebt,
+    ),
+  );
 }
