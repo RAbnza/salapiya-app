@@ -118,15 +118,33 @@ void main() {
       // Forward: in from the right.
       selected.value = 'Three';
       await tester.pump();
-      await tester.pump(Motion.medium ~/ 4);
+      await tester.pump(Motion.long ~/ 4);
       expect(tester.getTopLeft(body()).dx, greaterThan(home));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(body()).dx, home);
       // Back: in from the left.
       selected.value = 'One';
       await tester.pump();
-      await tester.pump(Motion.medium ~/ 4);
+      await tester.pump(Motion.long ~/ 4);
       expect(tester.getTopLeft(body()).dx, lessThan(home));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+    });
+
+    testWidgets('a slow frame building the tab doesn’t use up the slide', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      selected.value = 'Two';
+      await tester.pump();
+      // The next frame comes late, as after a heavy build: the slide is
+      // still to come, then plays.
+      await tester.pump(Motion.long * 2);
+      expect(tester.getTopLeft(body()).dx, greaterThan(home));
+      await tester.pump(Motion.long ~/ 4);
+      final mid = tester.getTopLeft(body()).dx;
+      expect(mid, greaterThan(home));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(body()).dx, home);
     });

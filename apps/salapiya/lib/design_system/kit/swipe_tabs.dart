@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
-import 'motion_transitions.dart' show shownNow;
+import 'motion_transitions.dart' show afterThisFrame, shownNow;
 
 /// Swiping between the views of an [AppTabs] page, on Android. It wraps what
 /// sits under the tab row; the row itself stays the way to choose by tap,
@@ -17,7 +17,8 @@ import 'motion_transitions.dart' show shownNow;
 /// last, where the content gives a little ([edgeTravel]) and springs back.
 /// The content follows the finger and the new view slides in; with reduced
 /// motion it doesn't move, and the tab just changes. A tap on the row slides
-/// the new view in the same way, from the side it lies on (12 December).
+/// the new view in the same way, from the side it lies on, over
+/// [Motion.long] (12 December).
 ///
 /// Under a [SwipeArea] the swipe starts anywhere in that area, such as the
 /// empty space below a short tab; without one, only on [child].
@@ -88,6 +89,21 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   /// The change in hand came from a swipe, which already slid it in.
   bool _swiped = false;
 
+  /// Counts slides and drags, so a slide waiting for its frame gives way
+  /// to anything that started after it.
+  int _moves = 0;
+
+  /// Slides the view at [offset] back to its place. The clock starts after
+  /// the frame that builds the new tab, so a slow build doesn't use up the
+  /// slide before anything is drawn.
+  void _slideIn(Duration duration) {
+    final run = ++_moves;
+    afterThisFrame(() {
+      if (!mounted || run != _moves) return;
+      offset.animateTo(0, duration: duration, curve: Motion.enter);
+    });
+  }
+
   int get index => widget.tabs.indexOf(widget.selected);
   bool get still => Motion.of(context, Motion.short) == Duration.zero;
 
@@ -119,19 +135,22 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
       return;
     }
     // A tap on the row: the new view comes in from the side it lies on, as a
-    // swipe would bring it. The next tab comes from the right.
+    // swipe would bring it. The next tab comes from the right. It crosses
+    // the whole width, so it takes a page's time.
     final from = widget.tabs.indexOf(old.selected);
-    final duration = Motion.of(context, Motion.medium);
+    final duration = Motion.of(context, Motion.long);
     if (!swipes ||
         from < 0 ||
         duration == Duration.zero ||
         !shownNow(context)) {
+      _moves++;
       offset.stop();
       offset.value = 0;
       return;
     }
+    offset.stop();
     offset.value = (index > from ? 1 : -1) * width;
-    offset.animateTo(0, duration: duration, curve: Motion.enter);
+    _slideIn(duration);
   }
 
   @override
@@ -143,6 +162,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
 
   @override
   void start(DragStartDetails _) {
+    _moves++;
     offset.stop();
     travelled = 0;
   }
@@ -184,7 +204,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
     } else {
       // The new view comes in from the side the old one left by.
       offset.value = offset.value + step * width;
-      offset.animateTo(0, duration: Motion.short, curve: Motion.enter);
+      _slideIn(Motion.short);
     }
     Cue.selection(context);
     _swiped = true;
@@ -197,6 +217,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   @override
   void settle() {
     if (!mounted || offset.value == 0) return;
+    _moves++;
     final duration = Motion.of(context, Motion.short);
     if (duration == Duration.zero) {
       offset.value = 0;

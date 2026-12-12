@@ -221,10 +221,17 @@ class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
     if (old.index == widget.index) return;
     if (Motion.reduced(context)) {
       controller.value = 1;
-    } else {
-      controller.forward(from: 0);
+      return;
     }
+    // Hidden for the frame that builds it; the fade's clock starts after.
+    controller.value = 0;
+    final run = ++_moves;
+    afterThisFrame(() {
+      if (mounted && run == _moves) controller.forward();
+    });
   }
+
+  int _moves = 0;
 
   @override
   void dispose() {
@@ -236,6 +243,16 @@ class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) =>
       FadeTransition(opacity: opacity, child: widget.child);
+}
+
+/// Runs [then] once the frame being built (or the next one) has been laid
+/// out and painted. A motion that starts there times itself from the frame
+/// after, so a slow build (a new tab, a debug build) doesn't use the motion
+/// up before its first frame shows.
+void afterThisFrame(VoidCallback then) {
+  WidgetsBinding.instance
+    ..addPostFrameCallback((_) => then())
+    ..scheduleFrame();
 }
 
 /// Whether [context] is on screen to move: its tab is the one showing (an
