@@ -246,6 +246,18 @@ void main() {
       expect(opacityOf(tester, find.text('Two')), 1);
     });
 
+    testWidgets('a slow frame building the tab doesn’t use up the fade', (
+      tester,
+    ) async {
+      await tester.pumpWidget(tabs(0, reduced: false));
+      await tester.pumpWidget(tabs(1, reduced: false));
+      // The next frame comes late, as after a heavy build.
+      await tester.pump(Motion.short * 2);
+      expect(opacityOf(tester, find.text('Two')), lessThan(1));
+      await tester.pumpAndSettle();
+      expect(opacityOf(tester, find.text('Two')), 1);
+    });
+
     testWidgets('with reduced motion it shows at once', (tester) async {
       await tester.pumpWidget(tabs(0, reduced: true));
       await tester.pumpWidget(tabs(1, reduced: true));
