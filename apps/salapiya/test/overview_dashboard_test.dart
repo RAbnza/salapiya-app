@@ -1133,6 +1133,55 @@ void main() {
       }
     }
 
+    testWidgets('a trend line beside the figures is centred on them', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      // Four tiles to a row at 1440 and two at 900 leave room beside the
+      // figures; at about 1200 the line goes under them.
+      for (final width in const [1440.0, 900.0]) {
+        await show(
+          tester,
+          session,
+          platform: TargetPlatform.windows,
+          width: width,
+        );
+        for (final key in const [
+          'overview-available',
+          'overview-spent',
+          'overview-owed',
+        ]) {
+          final tile = find.byKey(ValueKey(key));
+          Rect rect(Type type) => tester.getRect(
+            find.descendant(of: tile, matching: find.byType(type)).first,
+          );
+          final amount = rect(MoneyAmount), spark = rect(Sparkline);
+          // The figures run from the amount down to the last of its change
+          // line and the caption, whichever the tile shows.
+          var bottom = amount.bottom;
+          for (final below in [
+            find.descendant(of: tile, matching: find.byType(ChangeLine)),
+            find.descendant(
+              of: tile,
+              matching: find.byKey(const ValueKey('kpi-caption')),
+            ),
+          ]) {
+            if (below.evaluate().isNotEmpty) {
+              final edge = tester.getRect(below.first).bottom;
+              if (edge > bottom) bottom = edge;
+            }
+          }
+          expect(spark.left, greaterThan(amount.left), reason: '$width $key');
+          expect(
+            spark.center.dy,
+            closeTo((amount.top + bottom) / 2, 0.5),
+            reason: '$width $key',
+          );
+        }
+      }
+    });
+
     testWidgets('the demo sample fills every tab on both platforms', (
       tester,
     ) async {

@@ -6,119 +6,233 @@ import 'package:path/path.dart' as p;
 import '../local/local_profiles.dart';
 import '../profile/profile_data.dart' show pickerFellBack, pickerFellBackNote;
 
-/// First steps' presets (16.6 review, my picks): each sets the ticks;
-/// changing a tick afterwards makes the choices Custom.
-enum StartPreset {
-  moneyAndTasks('Money and tasks', 'Everyday spending, tasks and calendar'),
-  justGroups('Just groups', 'Shared bills, lists and plans'),
-  lifeOnly('Life only', 'Tasks, calendar, groceries and meals'),
-  everything('Everything', 'Every section and tab');
+/// Create profile's questions (0.9, 9.5; they replaced 16.6's presets).
+/// Each one sets its own switches on Your setup, the step after; an
+/// unanswered question leaves them where they start. Money's questions come
+/// first, then Life's.
+enum StartAsk {
+  debts(
+    'Do you have debts or loans you’re paying off?',
+    'Due dates, what’s left and the payments you log',
+  ),
+  cards(
+    'Do you use credit cards or pay later?',
+    'Statements and monthly installments',
+  ),
+  reports(
+    'Do you want reports on your spending?',
+    'Where your money went, by category and month',
+  ),
+  files(
+    'Do you import bank files or keep receipts?',
+    'Statement imports and the files you keep',
+  ),
+  tasks(
+    'Do you want to keep tasks and dates here?',
+    'A calendar, tasks and reminders',
+  ),
+  groceries(
+    'Do you shop from a list?',
+    'Grocery lists and the prices you paid',
+  ),
+  meals(
+    'Do you plan meals or track what you eat?',
+    'Recipes, meal prep and a daily target',
+  ),
+  learning(
+    'Are you learning something or reading books?',
+    'Courses and skills, and the books you read',
+  ),
+  career(
+    'Are you job hunting or growing your career?',
+    'Applications, interviews and follow-ups',
+  );
 
-  const StartPreset(this.label, this.line);
-  final String label, line;
+  const StartAsk(this.question, this.line);
+  final String question, line;
+
+  /// Whether the switches it sets are on, as [StartChoices] holds them.
+  bool of(StartChoices c) => switch (this) {
+    debts => c.debtsTicked,
+    cards => c.cardsTicked,
+    reports => c.reportsTicked,
+    files => c.importTicked && c.filesTicked,
+    tasks => c.tasks,
+    groceries => c.groceries,
+    meals => c.meals,
+    learning => c.learning && c.books,
+    career => c.career,
+  };
 }
 
-/// What a new profile wants to keep track of: the question after the name.
-/// Since 16.6's review Money is a tick too. Debts and loans and Credit cards
-/// pay from accounts, so they need it and are off without it; Bills shared
-/// with others and Life's ticks don't.
+/// What a new profile wants to keep track of: Your setup's switches, one
+/// for everything Settings › General › What to show can turn on. Money is a
+/// switch too. Money's tabs, Debts and loans and Credit & Installments pay
+/// from or sit in accounts, so they need it and are off without it; Bills
+/// shared with others and Life's switches don't.
 class StartChoices {
   const StartChoices({
     this.money = true,
+    this.planningTicked = true,
+    this.reportsTicked = false,
+    this.importTicked = false,
+    this.filesTicked = false,
     this.debtsTicked = false,
     this.cardsTicked = false,
     this.groups = false,
     this.tasks = true,
     this.groceries = false,
     this.meals = false,
+    this.learning = false,
+    this.books = false,
+    this.career = false,
   });
 
-  /// A preset's ticks.
-  factory StartChoices.of(StartPreset preset) => switch (preset) {
-    StartPreset.moneyAndTasks => const StartChoices(),
-    StartPreset.justGroups => const StartChoices(
-      money: false,
-      groups: true,
-      tasks: false,
-    ),
-    StartPreset.lifeOnly => const StartChoices(
-      money: false,
-      groceries: true,
-      meals: true,
-    ),
-    StartPreset.everything => const StartChoices(
-      debtsTicked: true,
-      cardsTicked: true,
-      groups: true,
-      groceries: true,
-      meals: true,
-    ),
+  /// Everything on: Your setup's Turn all on.
+  static const all = StartChoices(
+    reportsTicked: true,
+    importTicked: true,
+    filesTicked: true,
+    debtsTicked: true,
+    cardsTicked: true,
+    groups: true,
+    groceries: true,
+    meals: true,
+    learning: true,
+    books: true,
+    career: true,
+  );
+
+  /// Everything off: Your setup's Turn all off. Life still has its Calendar
+  /// and Groups always shows, so it's a groups-only start.
+  static const none = StartChoices(
+    money: false,
+    planningTicked: false,
+    tasks: false,
+  );
+
+  /// What [answers] set, from where the switches start: Your setup's Use
+  /// my answers, which undoes what was changed there.
+  static StartChoices fromAnswers(Map<StartAsk, bool> answers) {
+    var c = const StartChoices();
+    for (final MapEntry(key: ask, value: yes) in answers.entries) {
+      c = c.answer(ask, yes);
+    }
+    return c;
+  }
+
+  /// Whether every switch is on, which turns Turn all on into Turn all off.
+  bool get allOn => this == all;
+
+  /// An answer to [ask]: only its own switches change, so the rest of Your
+  /// setup keeps what was changed there.
+  StartChoices answer(StartAsk ask, bool yes) => switch (ask) {
+    StartAsk.debts => copyWith(debts: yes),
+    StartAsk.cards => copyWith(cards: yes),
+    StartAsk.reports => copyWith(reports: yes),
+    StartAsk.files => copyWith(import: yes, files: yes),
+    StartAsk.tasks => copyWith(tasks: yes),
+    StartAsk.groceries => copyWith(groceries: yes),
+    StartAsk.meals => copyWith(meals: yes),
+    StartAsk.learning => copyWith(learning: yes, books: yes),
+    StartAsk.career => copyWith(career: yes),
   };
 
-  /// Money's section: everyday spending, accounts and planning.
+  /// Money's section: everyday spending and accounts.
   final bool money;
 
-  /// What the Debts and Credit cards ticks hold; they count only with Money.
+  /// What the ticks under Money hold; they count only with Money.
+  final bool planningTicked, reportsTicked, importTicked, filesTicked;
   final bool debtsTicked, cardsTicked;
-  final bool groups, tasks, groceries, meals;
+  final bool groups, tasks, groceries, meals, learning, books, career;
 
-  /// Off whenever Money is: both pay from accounts.
+  /// Off whenever Money is: they're Money's tabs, or pay from accounts.
+  bool get planning => money && planningTicked;
+  bool get reports => money && reportsTicked;
+  bool get import => money && importTicked;
+  bool get files => money && filesTicked;
   bool get debts => money && debtsTicked;
   bool get cards => money && cardsTicked;
 
-  /// The preset these ticks match, or null for Custom.
-  StartPreset? get preset {
-    for (final p in StartPreset.values) {
-      if (StartChoices.of(p) == this) return p;
-    }
-    return null;
-  }
-
-  /// Nothing of Money, Debts or Life: what Just groups saves.
-  bool get lifeOff => !tasks && !groceries && !meals;
+  /// Nothing of Life is on.
+  bool get lifeOff =>
+      !tasks && !groceries && !meals && !learning && !books && !career;
 
   StartChoices copyWith({
     bool? money,
+    bool? planning,
+    bool? reports,
+    bool? import,
+    bool? files,
     bool? debts,
     bool? cards,
     bool? groups,
     bool? tasks,
     bool? groceries,
     bool? meals,
+    bool? learning,
+    bool? books,
+    bool? career,
   }) => StartChoices(
     money: money ?? this.money,
+    planningTicked: planning ?? planningTicked,
+    reportsTicked: reports ?? reportsTicked,
+    importTicked: import ?? importTicked,
+    filesTicked: files ?? filesTicked,
     debtsTicked: debts ?? debtsTicked,
     cardsTicked: cards ?? cardsTicked,
     groups: groups ?? this.groups,
     tasks: tasks ?? this.tasks,
     groceries: groceries ?? this.groceries,
     meals: meals ?? this.meals,
+    learning: learning ?? this.learning,
+    books: books ?? this.books,
+    career: career ?? this.career,
   );
 
-  @override
-  bool operator ==(Object other) =>
-      other is StartChoices &&
-      other.money == money &&
-      other.debts == debts &&
-      other.cards == cards &&
-      other.groups == groups &&
-      other.tasks == tasks &&
-      other.groceries == groceries &&
-      other.meals == meals;
+  List<bool> get _fields => [
+    money,
+    planning,
+    reports,
+    import,
+    files,
+    debts,
+    cards,
+    groups,
+    tasks,
+    groceries,
+    meals,
+    learning,
+    books,
+    career,
+  ];
 
   @override
-  int get hashCode =>
-      Object.hash(money, debts, cards, groups, tasks, groceries, meals);
+  bool operator ==(Object other) {
+    if (other is! StartChoices) return false;
+    final mine = _fields, theirs = other._fields;
+    for (var i = 0; i < mine.length; i++) {
+      if (mine[i] != theirs[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(_fields);
 
   /// What to show's saved set: Money's optional tabs, the two topics and
-  /// Life's Groceries (which `life:view` can't hold for 0.7). Everyday
-  /// spending brings Planning; Reports, Import and Files start off. Without
-  /// Money, the section keys (R19): Money and Debts off, and Life off too
-  /// when nothing of Life is ticked.
+  /// Life's Groceries and Meals (which `life:view` can't hold for 0.7).
+  /// Without Money, the section keys (R19): Money and Debts off, and Life
+  /// off too when nothing of Life is ticked.
   Set<String> get show => {
-    if (money) 'Planning' else ...{'hide:money', 'hide:debts'},
+    if (!money) ...{'hide:money', 'hide:debts'},
     if (!money && lifeOff) 'hide:life',
+    // Planning before Cards, as a profile from before 0.9 saved them.
+    if (planning) 'Planning',
     if (cards) 'Cards',
+    if (reports) 'Reports',
+    if (import) 'Import',
+    if (files) 'Files',
     if (debts) 'debts',
     if (groups) 'groups',
     if (groceries) 'groceries',
@@ -134,23 +248,33 @@ class StartChoices {
           if (tasks) 'Tasks',
           if (groceries) 'Groceries',
           if (meals) 'Meals',
+          if (learning) 'Learning',
+          if (books) 'Books',
+          if (career) 'Career',
         ];
 
-  /// Life's tabs. Calendar always shows; Learning, Books and Career start
-  /// off.
+  /// Life's tabs as `life:view` keeps them. Calendar always shows.
   Map<String, bool> get lifeTabs => {
     'Calendar': true,
     'Tasks': tasks,
-    'Learning': false,
-    'Books': false,
-    'Career': false,
+    'Learning': learning,
+    'Books': books,
+    'Career': career,
   };
 
   /// Money's tabs as they'll show, in Money's own order; none without
   /// Money.
   List<String> get moneyTabs => !money
       ? const []
-      : ['Accounts', 'Activity', if (cards) 'Cards', 'Planning'];
+      : [
+          'Accounts',
+          'Activity',
+          if (cards) 'Cards',
+          if (planning) 'Planning',
+          if (reports) 'Reports',
+          if (import) 'Import',
+          if (files) 'Files',
+        ];
 }
 
 /// What this installation holds before a profile is open. Read only: it

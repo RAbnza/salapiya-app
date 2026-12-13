@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/shell_navigation.dart' show ProfileInitial;
 import '../app/update_controller.dart';
 import '../app/update_views.dart';
 import '../design_system/kit/kit.dart';
@@ -103,34 +104,51 @@ class _ProfilePageState extends State<ProfilePage> {
     tab.addListener(showTabPage);
   }
 
-  /// A phone's Settings is a list of rows (0.9, F18); each opens its tab as
-  /// a page. Windows keeps the tabs.
-  bool get rows => widget.settingsPage && mounted && !isDesktop(context);
+  /// A phone's Settings is a list of rows (0.9, F18), and since 9.5 so is a
+  /// phone's Profile; each row opens its tab as a page. Windows keeps the
+  /// tabs.
+  bool get rows => mounted && !isDesktop(context);
+
+  /// The tabs a phone opens as pages over its rows. Profile's own tab is the
+  /// list itself, with This profile on top.
+  List<String> get pageTabs =>
+      widget.settingsPage ? settingsTabs : const ['Connection', 'Devices'];
+
+  /// The tab value that means the list, with no page open over it.
+  String get listTab => widget.settingsPage ? '' : 'Profile';
 
   /// The tab open as a page over the rows, and which opening it was.
   String? tabPage;
   int tabPages = 0;
 
   /// Opens the tab [tab] names as a page over the rows: a row's tap, a link
-  /// from the shell (Help, Go to) or from another Settings tab, which takes
-  /// the open page's place. Its ← comes back to the rows.
+  /// from the shell (Help, Go to, Connection) or from another tab, which
+  /// takes the open page's place. Its ← comes back to the rows.
   Future<void> showTabPage() async {
     if (!rows) return;
     final want = tab.value;
-    if (!settingsTabs.contains(want) || want == tabPage) return;
+    if (!pageTabs.contains(want) || want == tabPage) return;
     final first = tabPage == null;
     final mine = ++tabPages;
     tabPage = want;
     final page = _SettingsTabPage(state: this, tab: want);
+    final name = '${widget.settingsPage ? 'settings' : 'profile'}/$want';
     if (first) {
-      await openDemoPage<void>(context, page, 'settings/$want', title: want);
+      await openDemoPage<void>(context, page, name, title: want);
     } else {
-      await replaceDemoPage(context, page, 'settings/$want', title: want);
+      await replaceDemoPage(context, page, name, title: want);
     }
     if (mine != tabPages || !mounted) return;
     tabPage = null;
-    if (tab.value == want) tab.value = '';
+    if (tab.value == want) tab.value = listTab;
   }
+
+  /// Opens the other page: Profile from Settings, Settings from Profile
+  /// (9.5). The shell swaps them, so they never stack.
+  VoidCallback? get toOtherPage => switch (widget.onOtherPage) {
+    null => null,
+    final other => () => other(widget.settingsPage ? 'Profile' : 'Settings'),
+  };
 
   /// A demo action's note belongs to the tab it happened on.
   void forgetNote() => demo?.note = null;
@@ -165,8 +183,10 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  ProfileSource source() => profileSource(
-    context,
+  /// [at] is where its pages open from: a phone's tab page passes its own
+  /// context, because this page's route is under it and opens nothing.
+  ProfileSource source([BuildContext? at]) => profileSource(
+    at ?? context,
     session,
     widget.settings,
     actions: actions,
@@ -178,10 +198,10 @@ class _ProfilePageState extends State<ProfilePage> {
     goTo: widget.goTo,
   );
 
-  void openSave() => openDemoPage<void>(
-    context,
+  void openSave([BuildContext? at]) => openDemoPage<void>(
+    at ?? context,
     BackupSavePage(
-      source: source(),
+      source: source(at),
       onSaved: () {
         setState(() {
           backupSaved = true;
@@ -195,14 +215,16 @@ class _ProfilePageState extends State<ProfilePage> {
     title: 'Save a backup',
   );
 
-  void openCheck() => openDemoPage<void>(
-    context,
-    BackupCheckPage(source: source()),
+  void openCheck([BuildContext? at]) => openDemoPage<void>(
+    at ?? context,
+    BackupCheckPage(source: source(at)),
     'profile/backup-check',
     title: 'Check a backup',
   );
 
-  Widget body(ProfileSource source, String shown) {
+  /// [at] as for [source]: a phone's tab page passes its own context.
+  Widget body(ProfileSource source, String shown, [BuildContext? at]) {
+    final here = at ?? context;
     final settings = widget.settings;
     void toTab(String t) {
       if (tabs.contains(t)) {
@@ -218,9 +240,9 @@ class _ProfilePageState extends State<ProfilePage> {
         onTab: toTab,
         onStart: () => session.setStarted('open', skip: false),
       ),
-      'Notifications' => switch (UpdateScope.maybeOf(context)) {
+      'Notifications' => switch (UpdateScope.maybeOf(here)) {
         null => LifeRemindersTab(
-          source: lifeSource(context, session),
+          source: lifeSource(here, session),
           hub: lifeHubOf(session),
         ),
         // Updates last, the whole width (0.8).
@@ -228,10 +250,10 @@ class _ProfilePageState extends State<ProfilePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             LifeRemindersTab(
-              source: lifeSource(context, session),
+              source: lifeSource(here, session),
               hub: lifeHubOf(session),
             ),
-            SizedBox(height: Space.cardGapOf(context)),
+            SizedBox(height: Space.cardGapOf(here)),
             UpdatesCard(updates: updates),
           ],
         ),
@@ -239,8 +261,8 @@ class _ProfilePageState extends State<ProfilePage> {
       'Connection' => ConnectionTab(
         source: source,
         backupSaved: backupSaved,
-        onSaveBackup: openSave,
-        current: this.source,
+        onSaveBackup: () => openSave(here),
+        current: () => this.source(here),
       ),
       'Devices' => DevicesTab(
         // A state in the demo starts its list over.
@@ -253,8 +275,8 @@ class _ProfilePageState extends State<ProfilePage> {
         note: note,
         loaded: noteLoaded,
         failed: backupFailed,
-        onSave: openSave,
-        onCheck: openCheck,
+        onSave: () => openSave(here),
+        onCheck: () => openCheck(here),
         onTab: toTab,
       ),
       'General' => GeneralTab(
@@ -270,6 +292,7 @@ class _ProfilePageState extends State<ProfilePage> {
         note: note,
         noteLoaded: noteLoaded,
         onTab: toTab,
+        onSettings: toOtherPage,
         demoTools: source.demo
             ? DemoToolsCard(session: session, settings: settings)
             : null,
@@ -291,6 +314,28 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             if (problem != null) ...[
               InlineNotice(problem, tone: NoticeTone.error, live: true),
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+            // Profile, on top of Settings (9.5).
+            if (toOtherPage case final open?) ...[
+              SurfaceCard(
+                child: ListGroup(
+                  leading: true,
+                  children: [
+                    ListRow(
+                      key: const ValueKey('settings-profile'),
+                      avatar: ProfileInitial(
+                        name: session.profile.name,
+                        picture: session.profile.picture,
+                        size: Space.xxl,
+                      ),
+                      title: session.profile.name,
+                      subtitle: 'Profile, connection and devices',
+                      onTap: open,
+                    ),
+                  ],
+                ),
+              ),
               SizedBox(height: Space.cardGapOf(context)),
             ],
             SurfaceCard(
@@ -332,7 +377,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget tabBody(BuildContext context, String shown) => ListenableBuilder(
     listenable: changes,
     builder: (context, _) {
-      final current = source();
+      final current = source(context);
       final problem = current.preferenceError;
       final reminders = shown == 'Notifications'
           ? lifeSource(context, session).reminders
@@ -351,10 +396,40 @@ class _ProfilePageState extends State<ProfilePage> {
               SizedBox(height: Space.cardGapOf(context)),
             ],
             if (demo != null &&
-                const ['Backup & Recovery'].contains(shown)) ...[
+                const [
+                  'Connection',
+                  'Devices',
+                  'Backup & Recovery',
+                ].contains(shown)) ...[
               DemoStateBar(tab: shown, demo: demo!),
             ],
-            body(current, shown),
+            body(current, shown, context),
+          ],
+        ),
+      );
+    },
+  );
+
+  /// A phone's Profile (9.5): This profile, then Connection, Devices and
+  /// Backup & Recovery as rows, then the way to Settings. Connection and
+  /// Devices open as pages over it.
+  Widget profileList(BuildContext context) => ListenableBuilder(
+    listenable: changes,
+    builder: (context, _) {
+      final current = source();
+      final problem = current.preferenceError;
+      return SectionPage(
+        title: 'Profile',
+        caption: profileCaption('Profile'),
+        child: Column(
+          key: const ValueKey('profile-rows'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (problem != null) ...[
+              InlineNotice(problem, tone: NoticeTone.error, live: true),
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+            body(current, 'Profile'),
           ],
         ),
       );
@@ -362,8 +437,11 @@ class _ProfilePageState extends State<ProfilePage> {
   );
 
   @override
-  Widget build(BuildContext context) =>
-      rows ? settingsList(context) : tabbed(context);
+  Widget build(BuildContext context) => !rows
+      ? tabbed(context)
+      : widget.settingsPage
+      ? settingsList(context)
+      : profileList(context);
 
   /// Windows, and Profile everywhere: the tabs.
   Widget tabbed(BuildContext context) => ListenableBuilder(
@@ -387,6 +465,32 @@ class _ProfilePageState extends State<ProfilePage> {
         caption: set == null
             ? profileCaption(shown)
             : '$set ${set == 1 ? 'reminder' : 'reminders'} set on this device',
+        // The other page, at the end of the heading (9.5).
+        actions: [
+          if (toOtherPage case final open?)
+            widget.settingsPage
+                ? _OtherPageButton(
+                    key: const ValueKey('settings-profile'),
+                    label: '${session.profile.name} · Profile',
+                    spoken: 'Profile, ${session.profile.name}',
+                    leading: ProfileInitial(
+                      name: session.profile.name,
+                      picture: session.profile.picture,
+                      size: Space.xl,
+                    ),
+                    onPressed: open,
+                  )
+                : _OtherPageButton(
+                    key: const ValueKey('profile-settings'),
+                    label: 'Settings',
+                    leading: Icon(
+                      Icons.settings_outlined,
+                      size: Space.lg,
+                      color: CraftTheme.of(context).primary,
+                    ),
+                    onPressed: open,
+                  ),
+        ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -420,6 +524,63 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     },
   );
+}
+
+/// Windows' way to the other page at the end of Profile's and Settings'
+/// heading (9.5): a chip with the picture or the gear, and a chevron.
+class _OtherPageButton extends StatelessWidget {
+  const _OtherPageButton({
+    super.key,
+    required this.label,
+    required this.leading,
+    required this.onPressed,
+    this.spoken,
+  });
+  final String label;
+  final String? spoken;
+  final Widget leading;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return TouchArea(
+      onTap: onPressed,
+      child: Semantics(
+        container: true,
+        button: true,
+        onTap: onPressed,
+        label: spoken ?? label,
+        excludeSemantics: true,
+        child: Pressable(
+          onTap: onPressed,
+          color: c.surface,
+          border: Border.all(color: c.highContrast ? c.text : c.divider),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: Space.pointerTarget),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.md,
+              vertical: Space.xs,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                leading,
+                const SizedBox(width: Space.sm),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                ),
+                const SizedBox(width: Space.xs),
+                Icon(Icons.chevron_right, size: Space.lg, color: c.secondary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One Settings tab as a page over a phone's rows (0.9, F18).

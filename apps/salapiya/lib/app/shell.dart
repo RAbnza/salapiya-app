@@ -452,8 +452,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final names = [for (final p in navigation.pages) p.name];
     final top = names.lastOrNull;
     if (of(top, name)) {
-      // Settings on a phone: no section means its rows.
-      if (section.isEmpty && top != name) {
+      // On a phone no section means Settings' rows, and Profile means
+      // Profile's rows (9.5): a page open over them closes.
+      final list = settingsPage ? section.isEmpty : section == 'Profile';
+      if (list && top != name) {
         navigation.navigatorKey.currentState?.pop();
       }
       return;
@@ -478,9 +480,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         hub: sharedHub,
         goTo: (destination, tab) =>
             navigation.select(destination, tab: shownTab(destination, tab)),
-        // A link to the other page's tab swaps pages.
-        onOtherPage: (tab) =>
-            settingsTabs.contains(tab) ? openSettings(tab) : utilities(tab),
+        // A link to the other page's tab swaps pages; "Settings" is its
+        // start, and "Profile" Profile's (9.5).
+        onOtherPage: (tab) => tab == 'Settings'
+            ? openSettings()
+            : settingsTabs.contains(tab)
+            ? openSettings(tab)
+            : utilities(tab),
       ),
       name,
       title: settingsPage ? 'Settings' : 'Profile',

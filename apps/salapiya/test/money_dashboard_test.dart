@@ -483,6 +483,66 @@ void main() {
       }
     });
 
+    testWidgets('the trend line is centred on the amount, change and caption', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      for (final (platform, width) in const [
+        (android, 412.0),
+        (windows, 1200.0),
+        (windows, 1440.0),
+      ]) {
+        await show(tester, session, platform: platform, width: width);
+        final tile = find.byKey(const ValueKey('money-available'));
+        Rect rect(Type type) => tester.getRect(
+          find.descendant(of: tile, matching: find.byType(type)).first,
+        );
+        final amount = rect(MoneyAmount), spark = rect(Sparkline);
+        // The figures run from the amount down to the last of its change
+        // line and the caption, whichever the tile shows.
+        var bottom = amount.bottom;
+        for (final below in [
+          find.descendant(of: tile, matching: find.byType(ChangeLine)),
+          find.descendant(
+            of: tile,
+            matching: find.byKey(const ValueKey('kpi-caption')),
+          ),
+        ]) {
+          if (below.evaluate().isNotEmpty) {
+            final edge = tester.getRect(below.first).bottom;
+            if (edge > bottom) bottom = edge;
+          }
+        }
+        // Beside the figures, not under them.
+        expect(spark.left, greaterThan(amount.left), reason: '$width');
+        expect(
+          spark.center.dy,
+          closeTo((amount.top + bottom) / 2, 0.5),
+          reason: '$width',
+        );
+        // The caption sits right under the figures, as close as the
+        // change line sits under the amount.
+        final caption = find.descendant(
+          of: tile,
+          matching: find.byKey(const ValueKey('kpi-caption')),
+        );
+        expect(caption, findsOneWidget, reason: '$width');
+        final changes = find.descendant(
+          of: tile,
+          matching: find.byType(ChangeLine),
+        );
+        final above = changes.evaluate().isEmpty
+            ? amount.bottom
+            : tester.getRect(changes.first).bottom;
+        expect(
+          tester.getRect(caption).top - above,
+          closeTo(Space.xs, 0.5),
+          reason: '$width',
+        );
+      }
+    });
+
     testWidgets('table columns line up on every row', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);

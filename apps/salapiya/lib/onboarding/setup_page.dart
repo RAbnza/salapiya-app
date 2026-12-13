@@ -4,6 +4,7 @@ import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../design_system/welcome_frame.dart';
 import '../local/finance_domain.dart' show LocalRuleException;
+import 'connect_step.dart' show connectSteps;
 import 'onboarding_actions.dart';
 import 'onboarding_data.dart';
 import 'records_map.dart';
@@ -16,20 +17,21 @@ const setupNameErrors = ['Enter a display name'];
 /// so a missing name is caught on its own step.
 const setupNameNeeded = 'Enter a display name (1–200 characters).';
 
-/// "What do you need from me, and what can wait?" Two steps: a name and a
-/// theme, then what to keep track of ([StartQuestion]), where the profile is
-/// created.
+/// "What do you need from me, and what can wait?" Three steps (0.9, 9.5): a
+/// name and a theme, a few questions ([StartQuestions]), then the switches
+/// they set ([StartSetup]), where the profile is created.
 class ProfileSetupPage extends StatefulWidget {
   const ProfileSetupPage({
     super.key,
     required this.actions,
     this.onDone,
-    this.question = false,
+    this.firstStep = 1,
   });
   final OnboardingActions actions;
 
-  /// Opens on the second step. The demo's preview shows it this way.
-  final bool question;
+  /// The step it opens on: 2 for the questions, 3 for Your setup. The
+  /// demo's preview and the tests open later steps this way.
+  final int firstStep;
 
   /// Finished. By default every first-run page closes.
   final VoidCallback? onDone;
@@ -48,8 +50,14 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   late ThemeMode theme = started;
   bool busy = false, allowPop = false;
 
-  /// On the second step, the question.
-  late bool asking = widget.question;
+  /// 1 the name, 2 the questions, 3 Your setup.
+  late int step = widget.firstStep;
+
+  /// A build that can connect ends on Connect to Google, a fourth step that
+  /// opens with the profile (`ConnectStepPage`).
+  int get steps => a.facts().configured ? connectSteps : setupSteps;
+  bool get asking => step > 1;
+  final answers = <StartAsk, bool>{};
   StartChoices choices = const StartChoices();
 
   /// On the buttons, to bring them above the keyboard.
@@ -110,12 +118,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     setState(() {
       resuming = true;
       // What it chose was saved with the name, so there's nothing to ask.
-      asking = false;
+      step = 1;
       name.text = start.pendingName ?? name.text;
     });
   }
 
-  /// On to the question. A name the rule would refuse stays here.
+  /// On to the questions. A name the rule would refuse stays here.
   void next() {
     if (busy) return;
     final given = name.text.trim();
@@ -127,17 +135,24 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     setState(() {
       nameError = null;
       error = null;
-      asking = true;
+      step = 2;
     });
   }
 
+  /// A step back, with nothing lost: the answers and switches stay.
   void back() {
     if (busy) return;
     setState(() {
       error = null;
-      asking = false;
+      step = step > 1 ? step - 1 : 1;
     });
   }
+
+  /// An answer sets its own switch, and only that one.
+  void answer(StartAsk ask, bool yes) => setState(() {
+    answers[ask] = yes;
+    choices = choices.answer(ask, yes);
+  });
 
   Future<void> leave() async {
     if (busy) return;
@@ -203,7 +218,7 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
         if (setupNameErrors.any(why.contains)) {
           // The name is on the first step, so that's where it says so.
           nameError = why;
-          asking = false;
+          step = 1;
         } else {
           error = why;
         }
@@ -327,34 +342,47 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
       canPop: allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // Back from the question is the name, with nothing lost.
+        // Back from a later step is the one before, with nothing lost.
         asking ? back() : leave();
       },
-      child: asking
-          ? StartQuestion(
-              key: const ValueKey('setup-step-question'),
-              choices: choices,
-              onChanged: (next) => setState(() => choices = next),
-              onBack: back,
-              onCreate: create,
-              busy: busy,
-              error: error,
-            )
-          : WelcomeFrame(
-              key: const ValueKey('setup-step-name'),
-              title: 'Create your profile',
-              caption: resuming
-                  ? 'A name and a theme.'
-                  : 'A name and a theme. Next, what you want to keep track '
-                        'of.',
-              aside: recordsCard(RecordsView.local),
-              // In one column the form comes first and the map folds away.
-              stacked: [
-                form,
-                const RecordsFold(view: RecordsView.local),
-              ],
-              child: form,
-            ),
+      child: switch (step) {
+        2 => StartQuestions(
+          key: const ValueKey('setup-step-questions'),
+          answers: answers,
+          onAnswer: answer,
+          onBack: back,
+          onContinue: () => setState(() => step = 3),
+          steps: steps,
+        ),
+        3 => StartSetup(
+          key: const ValueKey('setup-step-setup'),
+          choices: choices,
+          answered: StartChoices.fromAnswers(answers),
+          onChanged: (next) => setState(() => choices = next),
+          onBack: back,
+          onCreate: create,
+          busy: busy,
+          error: error,
+          steps: steps,
+        ),
+        _ => WelcomeFrame(
+          key: const ValueKey('setup-step-name'),
+          // Part-way, the answers were saved with the name: one step left.
+          step: resuming ? null : setupStep(1, steps),
+          title: 'Create your profile',
+          caption: resuming
+              ? 'A name and a theme.'
+              : 'A name and a theme. Next, a few questions about what you '
+                    'want to keep track of.',
+          // One column on both platforms (9.5): the form, then the map
+          // folded under it.
+          stacked: [
+            form,
+            const RecordsFold(view: RecordsView.local),
+          ],
+          child: form,
+        ),
+      },
     );
   }
 }

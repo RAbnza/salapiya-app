@@ -30,8 +30,8 @@ Future<void> localAction(WidgetTester tester, String label) async {
 Future<void> localOpenOtherWays(WidgetTester tester) =>
     localTap(tester, find.text('I’ve used Salapiya before'));
 
-/// Create profile from a typed name on: Continue, then Create profile on the
-/// question with its starting ticks. These journeys were written before What
+/// Create profile from a typed name on: Continue, Continue past the
+/// questions, then Create profile on Your setup with its starting switches. These journeys were written before What
 /// to show, so every tab is turned on afterwards, as on a profile that never
 /// chose.
 Future<void> localCreateProfile(
@@ -39,6 +39,7 @@ Future<void> localCreateProfile(
   LocalRuntime runtime,
 ) async {
   await localTap(tester, find.byKey(const ValueKey('setup-continue')));
+  await localTap(tester, find.byKey(const ValueKey('start-continue')));
   await localTap(tester, find.byKey(const ValueKey('setup-create')));
   // The page goes once the profile and its Life tabs are saved.
   await localWait(
