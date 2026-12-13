@@ -20,9 +20,14 @@ class ProfileTab extends StatelessWidget {
     this.note,
     this.noteLoaded = false,
     this.demoTools,
+    this.onSettings,
   });
   final ProfileSource source;
   final ValueChanged<String> onTab;
+
+  /// Opens Settings: a row at the end on a phone (9.5). Windows has it at
+  /// the end of the page's heading.
+  final VoidCallback? onSettings;
 
   /// The last backup noted on this device.
   final BackupNote? note;
@@ -33,26 +38,45 @@ class ProfileTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = isDesktop(context);
     final profile = _ThisProfile(source: source);
+    // On a phone At a glance's rows are Profile's list, with no title (9.5).
     final glance = _AtAGlance(
       source: source,
       onTab: onTab,
+      titled: desktop,
       backup: !noteLoaded
           ? 'Not available yet'
           : note == null
           ? 'No backup on this device yet'
           : 'Last backup ${manilaWhen(note!.at)}',
     );
+    final settings = desktop || onSettings == null
+        ? null
+        : SurfaceCard(
+            child: ListGroup(
+              leading: true,
+              children: [
+                ListRow(
+                  key: const ValueKey('profile-settings'),
+                  leading: Icons.settings_outlined,
+                  title: 'Settings',
+                  subtitle: 'How the app behaves on this device',
+                  onTap: onSettings,
+                ),
+              ],
+            ),
+          );
     return DashboardGrid(
       key: const ValueKey('profile-grid'),
-      cards: isDesktop(context)
+      cards: desktop
           ? [
               (profile, 8, 12),
               (glance, 4, 12),
               ?(demoTools == null ? null : (demoTools!, 12, 12)),
             ]
           : null,
-      stacked: [profile, glance, ?demoTools],
+      stacked: [profile, glance, ?settings, ?demoTools],
     );
   }
 }
@@ -287,55 +311,63 @@ class _AtAGlance extends StatelessWidget {
     required this.source,
     required this.onTab,
     required this.backup,
+    this.titled = true,
   });
   final ProfileSource source;
   final ValueChanged<String> onTab;
   final String backup;
+
+  /// False on a phone: the rows stand alone, like Settings' (9.5).
+  final bool titled;
   @override
-  Widget build(BuildContext context) => OverviewCard(
-    key: const ValueKey('profile-glance'),
-    title: 'At a glance',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final rows = ListGroup(
+      leading: !titled,
       children: [
-        ListGroup(
-          children: [
-            AdaptiveRow(
-              key: const ValueKey('glance-connection'),
-              leading: Icons.cloud_outlined,
-              title: 'Connection',
-              subtitle: source.syncLine,
-              pill: source.needsReview
-                  ? const StatusPill(
-                      'Needs review',
-                      icon: Icons.error_outline,
-                      tone: PillTone.warning,
-                    )
-                  : null,
-              onTap: () => onTab('Connection'),
-            ),
-            AdaptiveRow(
-              key: const ValueKey('glance-devices'),
-              leading: Icons.devices_outlined,
-              title: 'Devices',
-              subtitle: source.connected
-                  ? 'See what’s signed in'
-                  : 'This device only',
-              onTap: () => onTab('Devices'),
-            ),
-            AdaptiveRow(
-              key: const ValueKey('glance-backup'),
-              leading: Icons.restore,
-              title: 'Backup & Recovery',
-              subtitle: backup,
-              onTap: () => onTab('Backup & Recovery'),
-            ),
-          ],
+        AdaptiveRow(
+          key: const ValueKey('glance-connection'),
+          leading: Icons.cloud_outlined,
+          title: 'Connection',
+          subtitle: source.syncLine,
+          pill: source.needsReview
+              ? const StatusPill(
+                  'Needs review',
+                  icon: Icons.error_outline,
+                  tone: PillTone.warning,
+                )
+              : null,
+          onTap: () => onTab('Connection'),
         ),
-        const ListEnd(),
+        AdaptiveRow(
+          key: const ValueKey('glance-devices'),
+          leading: Icons.devices_outlined,
+          title: 'Devices',
+          subtitle: source.connected
+              ? 'See what’s signed in'
+              : 'This device only',
+          onTap: () => onTab('Devices'),
+        ),
+        AdaptiveRow(
+          key: const ValueKey('glance-backup'),
+          leading: Icons.restore,
+          title: 'Backup & Recovery',
+          subtitle: backup,
+          onTap: () => onTab('Backup & Recovery'),
+        ),
       ],
-    ),
-  );
+    );
+    if (!titled) {
+      return SurfaceCard(key: const ValueKey('profile-glance'), child: rows);
+    }
+    return OverviewCard(
+      key: const ValueKey('profile-glance'),
+      title: 'At a glance',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [rows, const ListEnd()],
+      ),
+    );
+  }
 }
 
 /// A label with its control, which moves under it when the card is narrow.

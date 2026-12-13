@@ -11,11 +11,13 @@ import 'package:salapiya/connected/connection_view.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/life/life_settings.dart';
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
 import 'package:salapiya/local/local_store.dart';
 import 'package:salapiya/p0/portable_recovery.dart';
+import 'package:salapiya/profile/backup_pages.dart';
 import 'package:salapiya/profile/connection_pages.dart';
 import 'package:salapiya/profile/connection_tab.dart';
 import 'package:salapiya/profile/devices_tab.dart';
@@ -754,6 +756,8 @@ void main() {
           text: 2,
           brightness: brightness,
         );
+        // A phone's Connection opens as a page over Profile's rows (9.5).
+        await tester.pumpAndSettle();
         final row = key('list-check-${actions.listChecks.single.id}');
         await tester.ensureVisible(row);
         await tester.pumpAndSettle();
@@ -2022,6 +2026,187 @@ void main() {
       Navigator.of(tester.element(key('security-app-lock'))).pop();
       await tester.pumpAndSettle();
       expect(key('settings-rows'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone’s Settings page opens its own links: Life '
+        'preferences, Save a backup, Check a backup', (tester) async {
+      testLock();
+      final d = demo();
+      final actions = DemoProfile(d.session);
+      addTearDown(actions.dispose);
+      final tab = ValueNotifier('');
+      addTearDown(tab.dispose);
+      await app(
+        tester,
+        ProfilePage(
+          session: d.session,
+          settings: d.settings,
+          settingsPage: true,
+          tab: tab,
+          actions: actions,
+        ),
+        platform: android,
+        width: 412,
+        height: 1400,
+      );
+      await tester.pumpAndSettle();
+
+      // The tab's page is over the rows, so its links open from the page.
+      await tester.tap(key('settings-row-General'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(key('profile-life-settings'));
+      await tester.tap(key('profile-life-settings'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LifeSettings), findsOneWidget);
+      Navigator.of(tester.element(find.byType(LifeSettings))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(LifeSettings), findsNothing);
+      expect(key('profile-life-settings'), findsOneWidget);
+
+      tab.value = 'Backup & Recovery';
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(key('backup-save'));
+      await tester.tap(key('backup-save'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackupSavePage), findsOneWidget);
+      Navigator.of(tester.element(find.byType(BackupSavePage))).pop();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(key('backup-check'));
+      await tester.tap(key('backup-check'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackupCheckPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone lists Profile as rows; Connection and Devices open '
+        'as pages, and Settings is the last row (9.5)', (tester) async {
+      testLock();
+      final d = demo();
+      final actions = DemoProfile(d.session);
+      addTearDown(actions.dispose);
+      final tab = ValueNotifier('Profile');
+      addTearDown(tab.dispose);
+      final other = <String>[];
+      await app(
+        tester,
+        ProfilePage(
+          session: d.session,
+          settings: d.settings,
+          tab: tab,
+          actions: actions,
+          onOtherPage: other.add,
+        ),
+        platform: android,
+        width: 412,
+        height: 1400,
+      );
+      await tester.pumpAndSettle();
+      expect(key('profile-rows'), findsOneWidget);
+      expect(key('profile-tabs'), findsNothing);
+      expect(find.text('At a glance'), findsNothing);
+      double top(String k) => tester.getTopLeft(key(k)).dy;
+      expect(top('profile-glance'), greaterThan(top('profile-this')));
+      expect(top('profile-settings'), greaterThan(top('glance-backup')));
+
+      await tester.tap(key('glance-devices'));
+      await tester.pumpAndSettle();
+      expect(tab.value, 'Devices');
+      expect(key('profile-rows'), findsNothing);
+      Navigator.of(tester.element(find.byType(DevicesTab))).pop();
+      await tester.pumpAndSettle();
+      expect(key('profile-rows'), findsOneWidget);
+      expect(tab.value, 'Profile');
+
+      // A link opens its page over the rows; another link takes its place,
+      // so ← lands on the rows.
+      tab.value = 'Connection';
+      await tester.pumpAndSettle();
+      expect(key('connection-sync'), findsOneWidget);
+      tab.value = 'Devices';
+      await tester.pumpAndSettle();
+      expect(key('connection-sync'), findsNothing);
+      Navigator.of(tester.element(find.byType(DevicesTab))).pop();
+      await tester.pumpAndSettle();
+      expect(key('profile-rows'), findsOneWidget);
+
+      // Backup & Recovery is Settings' tab; Settings itself is the last row.
+      await tester.tap(key('glance-backup'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('profile-settings'));
+      await tester.pumpAndSettle();
+      expect(other, ['Backup & Recovery', 'Settings']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Settings leads to Profile and Profile to Settings, on both '
+        'platforms; with nowhere to go, neither shows', (tester) async {
+      testLock();
+      for (final (platform, width) in const [
+        (android, 412.0),
+        (windows, 1200.0),
+      ]) {
+        for (final settingsPage in const [true, false]) {
+          final d = demo();
+          final actions = DemoProfile(d.session);
+          addTearDown(actions.dispose);
+          final other = <String>[];
+          final button = settingsPage ? 'settings-profile' : 'profile-settings';
+          final where = '$platform ${settingsPage ? 'Settings' : 'Profile'}';
+          for (final linked in const [false, true]) {
+            await app(
+              tester,
+              ProfilePage(
+                key: UniqueKey(),
+                session: d.session,
+                settings: d.settings,
+                settingsPage: settingsPage,
+                tab: ValueNotifier(
+                  settingsPage
+                      ? (platform == windows ? 'General' : '')
+                      : 'Profile',
+                ),
+                actions: actions,
+                onOtherPage: linked ? other.add : null,
+              ),
+              platform: platform,
+              width: width,
+              height: 1400,
+            );
+            await tester.pumpAndSettle();
+            expect(
+              key(button),
+              linked ? findsOneWidget : findsNothing,
+              reason: '$where $linked',
+            );
+          }
+          if (settingsPage && platform == android) {
+            // The profile card sits above the rows, with the name.
+            expect(
+              tester.getTopLeft(key('settings-profile')).dy,
+              lessThan(tester.getTopLeft(key('settings-rows')).dy),
+            );
+            expect(
+              find.descendant(
+                of: key('settings-profile'),
+                matching: find.text(d.session.profile.name),
+              ),
+              findsOneWidget,
+            );
+          }
+          await tester.ensureVisible(key(button));
+          await tester.tap(key(button));
+          await tester.pumpAndSettle();
+          expect(other, [settingsPage ? 'Profile' : 'Settings'], reason: where);
+          if (platform == windows) {
+            // Windows keeps the tabs.
+            expect(
+              key(settingsPage ? 'settings-tabs' : 'profile-tabs'),
+              findsOneWidget,
+            );
+          }
+        }
+      }
       expect(tester.takeException(), isNull);
     });
 

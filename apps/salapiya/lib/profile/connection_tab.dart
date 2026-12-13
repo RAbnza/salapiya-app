@@ -19,8 +19,14 @@ class ConnectionTab extends StatefulWidget {
     required this.backupSaved,
     required this.onSaveBackup,
     required this.current,
+    this.fresh = false,
   });
   final ProfileSource source;
+
+  /// Create profile's Connect to Google step (0.9, 9.5): the profile was
+  /// made a moment ago and holds nothing, so switching to the account's own
+  /// profile needs no backup first, and the debug card stays off.
+  final bool fresh;
 
   /// A backup was saved since this page opened, so switching profile is safe.
   final bool backupSaved;
@@ -57,9 +63,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
     final yes = await showAdaptiveModal<bool>(
       context,
       title: 'Use ${a.facts().cloudName ?? 'that profile'} on this device?',
-      body: const ModalParagraphs([
-        'Keep the backup you saved and its recovery secret apart from each '
-            'other.',
+      body: ModalParagraphs([
+        if (widget.fresh)
+          'The profile you just created holds nothing yet, so nothing is '
+              'lost.'
+        else
+          'Keep the backup you saved and its recovery secret apart from each '
+              'other.',
         'This profile stays on this device, in its own protected files. '
             'Nothing is merged, and you can’t switch back and forth from here.',
       ]),
@@ -100,7 +110,8 @@ class _ConnectionTabState extends State<ConnectionTab> {
       ConnectionAction.review => review,
       ConnectionAction.dontConnect => a.signOut,
       ConnectionAction.saveBackup => widget.onSaveBackup,
-      ConnectionAction.useCloudProfile => widget.backupSaved ? useCloud : null,
+      ConnectionAction.useCloudProfile =>
+        widget.backupSaved || widget.fresh ? useCloud : null,
       ConnectionAction.keepProfile => a.keepProfile,
       ConnectionAction.resumeConnection => disclose,
       ConnectionAction.cancelConnection => a.cancelConnection,
@@ -140,7 +151,11 @@ class _ConnectionTabState extends State<ConnectionTab> {
     final f = source.connection;
     final phase = phaseOf(f);
     final (headline, why) = phaseWords(f);
-    final actions = offered(f);
+    final actions = [
+      for (final action in offered(f))
+        // A new profile has nothing to back up.
+        if (!widget.fresh || action != ConnectionAction.saveBackup) action,
+    ];
     final note = signInNote(f.signInOutcome);
     final text = Theme.of(context).textTheme;
     final c = CraftTheme.of(context);
@@ -180,7 +195,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
               live: true,
             ),
           ],
-          if (phase == ConnectionPhase.otherProfile && !widget.backupSaved) ...[
+          if (phase == ConnectionPhase.otherProfile &&
+              !widget.backupSaved &&
+              !widget.fresh) ...[
             const SizedBox(height: Space.sm),
             Text(
               'Save a backup first. Then you can switch to '
@@ -232,7 +249,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         : null;
     // Debug builds only: kDebugMode is a constant false in release, so the
     // card and its writes are compiled out.
-    final debug = kDebugMode && source.debugLists != null
+    final debug = kDebugMode && source.debugLists != null && !widget.fresh
         ? ListsDebugCard(store: source.debugLists!)
         : null;
     if (!f.connected) {

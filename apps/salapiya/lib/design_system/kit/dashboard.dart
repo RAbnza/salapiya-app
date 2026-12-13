@@ -347,6 +347,9 @@ class MiniSegmented<T> extends StatefulWidget {
     required this.label,
   });
   final List<(T, String)> options;
+
+  /// The option shown chosen. A value none of the options has shows none
+  /// chosen (Your setup's Start from, once a switch is changed by hand).
   final T selected;
   final ValueChanged<T> onSelected;
 
@@ -377,6 +380,10 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
   void _measure({bool reveal = false}) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (!widget.options.any((o) => o.$1 == widget.selected)) {
+          if (_thumb != null) setState(() => _thumb = null);
+          return;
+        }
         final option = _keyOf(widget.selected).currentContext
             ?.findRenderObject();
         final stack = _stack.currentContext?.findRenderObject();
@@ -736,7 +743,8 @@ class ChangeLine extends StatelessWidget {
 mixin PairCard on Widget {}
 
 /// A KPI tile: an icon and label, the value, the change from last month and
-/// a sparkline beside the value (under it when narrow).
+/// a sparkline beside the value, centred on the value, change and caption
+/// together (under the value and change when narrow).
 class KpiTile extends StatelessWidget with PairCard {
   const KpiTile({
     super.key,
@@ -885,8 +893,18 @@ class KpiTile extends StatelessWidget with PairCard {
               // The figures keep one place in the tree whether the line is
               // beside them, under them or gone (Hide amounts drops it), so
               // the amount cross-fades and rolls instead of being rebuilt.
+              // Beside them, the line's middle is level with the middle of
+              // the amount, its change line and the caption together, and
+              // the caption sits right under the figures (0.9, 9.5).
+              final note = caption == null
+                  ? null
+                  : Text(
+                      caption!,
+                      key: const ValueKey('kpi-caption'),
+                      style: text.bodySmall?.copyWith(color: c.secondary),
+                    );
               return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Column(
@@ -900,6 +918,10 @@ class KpiTile extends StatelessWidget with PairCard {
                             height: sparkHeight,
                             child: Sparkline(values: spark),
                           ),
+                        ],
+                        if (note != null) ...[
+                          const SizedBox(height: Space.xs),
+                          note,
                         ],
                       ],
                     ),
@@ -916,10 +938,6 @@ class KpiTile extends StatelessWidget with PairCard {
               );
             },
           ),
-          if (caption != null) ...[
-            const SizedBox(height: Space.sm),
-            Text(caption!, style: text.bodySmall?.copyWith(color: c.secondary)),
-          ],
           if (footer != null) ...[const SizedBox(height: Space.sm), footer!],
         ],
       ),

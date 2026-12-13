@@ -10,6 +10,7 @@ import '../app/lock_screen.dart';
 import '../app/shell.dart';
 import '../connected/connected_runtime.dart';
 import '../gallery/settings.dart';
+import '../onboarding/connect_step.dart';
 import '../onboarding/google_page.dart';
 import '../onboarding/greeting_page.dart';
 import '../onboarding/onboarding_actions.dart';
@@ -135,6 +136,21 @@ class _LocalBootstrapState extends State<LocalBootstrap>
     super.dispose();
   }
 
+  /// Create profile has made the profile: its pages close and, on a build
+  /// that can connect, its last step opens over the new profile (0.9, 9.5).
+  void connectNext() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    final r = runtime;
+    final session = r?.session;
+    if (r == null || session == null || !r.connected.configured) return;
+    openDemoPage<void>(
+      context,
+      ConnectStepPage(session: session, settings: widget.settings),
+      'profile/connect',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (loading) return const OpeningScreen();
@@ -173,7 +189,7 @@ class _LocalBootstrapState extends State<LocalBootstrap>
           actions: actions,
           onStart: () => openDemoPage<void>(
             context,
-            ProfileSetupPage(actions: actions),
+            ProfileSetupPage(actions: actions, onDone: connectNext),
             'profile/create',
           ),
           onGoogle: () => openDemoPage<void>(

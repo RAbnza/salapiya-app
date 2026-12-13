@@ -363,6 +363,47 @@ void main() {
     });
   });
 
+  group('Profile and Settings (9.5)', () {
+    List<String?> pages(WidgetTester tester) => [
+      for (final p in shellOf(tester).pages) p.title,
+    ];
+
+    androidTest('Settings leads to Profile and back, swapping, never '
+        'stacking; Profile is rows with Connection as a page', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'shell-profile');
+      await tapKey(tester, 'profile-menu-Settings');
+      expect(pages(tester), ['Settings']);
+
+      await tapKey(tester, 'settings-profile');
+      expect(pages(tester), ['Profile']);
+      expect(key('profile-rows'), findsOneWidget);
+
+      await tapKey(tester, 'glance-connection');
+      expect(pages(tester), ['Profile', 'Connection']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(pages(tester), ['Profile']);
+
+      await tester.ensureVisible(key('profile-settings'));
+      await tapKey(tester, 'profile-settings');
+      expect(pages(tester), ['Settings']);
+      expect(key('settings-rows'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('the profile sheet still opens Profile on its rows', (
+      tester,
+    ) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'shell-profile');
+      await tapKey(tester, 'profile-menu-Profile');
+      expect(pages(tester), ['Profile']);
+      expect(key('profile-rows'), findsOneWidget);
+      expect(key('profile-this'), findsOneWidget);
+    });
+  });
+
   group('the bell', () {
     androidTest('a sheet whose rows go where each is handled', (tester) async {
       await pumpDemo(tester);
