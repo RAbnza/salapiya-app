@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../app/app_lock.dart' show AppLock;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/bounded_file_read.dart';
@@ -109,7 +110,7 @@ class LocalLifeDocuments implements LifeDocuments {
 
   /// The file the user chooses, or null when they don't.
   Future<(String, Uint8List)?> pick() async {
-    final picked = await FilePicker.pickFile();
+    final picked = await AppLock.trip(() => FilePicker.pickFile());
     if (picked == null) return null;
     final bytes = await readBoundedFinancialFile(
       picked,
@@ -284,9 +285,9 @@ class LocalLifeDocuments implements LifeDocuments {
 
   @override
   Future<String?> saveCopy(CareerDocumentRecord r) async {
-    final uri = await FilePicker.saveFile(
-      fileName: r.title,
-      bytes: await _bytes(r),
+    final bytes = await _bytes(r);
+    final uri = await AppLock.trip(
+      () => FilePicker.saveFile(fileName: r.title, bytes: bytes),
     );
     return uri == null
         ? 'Copy cancelled.'

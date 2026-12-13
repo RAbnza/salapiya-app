@@ -22,6 +22,7 @@ import 'profile_data.dart';
 import 'profile_demo.dart';
 import 'profile_source.dart';
 import 'profile_tab.dart';
+import 'security_tab.dart';
 import 'what_to_show.dart';
 
 /// Profile (who this profile is and where its data is) or, with
@@ -93,9 +94,42 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     // After the first frame: nothing here should notify while it builds.
-    WidgetsBinding.instance.addPostFrameCallback((_) => loadNote());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      loadNote();
+      showTabPage();
+    });
     demo?.addListener(loadNote);
     tab.addListener(forgetNote);
+    tab.addListener(showTabPage);
+  }
+
+  /// A phone's Settings is a list of rows (0.9, F18); each opens its tab as
+  /// a page. Windows keeps the tabs.
+  bool get rows => widget.settingsPage && mounted && !isDesktop(context);
+
+  /// The tab open as a page over the rows, and which opening it was.
+  String? tabPage;
+  int tabPages = 0;
+
+  /// Opens the tab [tab] names as a page over the rows: a row's tap, a link
+  /// from the shell (Help, Go to) or from another Settings tab, which takes
+  /// the open page's place. Its ← comes back to the rows.
+  Future<void> showTabPage() async {
+    if (!rows) return;
+    final want = tab.value;
+    if (!settingsTabs.contains(want) || want == tabPage) return;
+    final first = tabPage == null;
+    final mine = ++tabPages;
+    tabPage = want;
+    final page = _SettingsTabPage(state: this, tab: want);
+    if (first) {
+      await openDemoPage<void>(context, page, 'settings/$want', title: want);
+    } else {
+      await replaceDemoPage(context, page, 'settings/$want', title: want);
+    }
+    if (mine != tabPages || !mounted) return;
+    tabPage = null;
+    if (tab.value == want) tab.value = '';
   }
 
   /// A demo action's note belongs to the tab it happened on.
@@ -105,6 +139,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void dispose() {
     demo?.removeListener(loadNote);
     tab.removeListener(forgetNote);
+    tab.removeListener(showTabPage);
     if (widget.actions == null) demo?.dispose();
     super.dispose();
   }
@@ -226,6 +261,10 @@ class _ProfilePageState extends State<ProfilePage> {
         source: source,
         whatToShow: WhatToShowCard(session: session),
       ),
+      'Security' => SecurityTab(
+        connected: source.connection.connected,
+        onSaveBackup: () => toTab('Backup & Recovery'),
+      ),
       _ => ProfileTab(
         source: source,
         note: note,
@@ -238,8 +277,96 @@ class _ProfilePageState extends State<ProfilePage> {
     };
   }
 
+  /// The rows a phone's Settings shows (F18): each tab, what it's for, and
+  /// a chevron.
+  Widget settingsList(BuildContext context) => ListenableBuilder(
+    listenable: changes,
+    builder: (context, _) {
+      final problem = source().preferenceError;
+      return SectionPage(
+        title: 'Settings',
+        caption: 'How the app behaves on this device',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (problem != null) ...[
+              InlineNotice(problem, tone: NoticeTone.error, live: true),
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+            SurfaceCard(
+              key: const ValueKey('settings-rows'),
+              child: ListGroup(
+                leading: true,
+                children: [
+                  for (final t in settingsRows)
+                    ListRow(
+                      key: ValueKey('settings-row-$t'),
+                      title: t,
+                      subtitle: profileCaption(t),
+                      leading: switch (t) {
+                        'General' => Icons.tune,
+                        'Notifications' => Icons.notifications_outlined,
+                        'Security' => Icons.lock_outline,
+                        'Backup & Recovery' => Icons.restore,
+                        _ => Icons.help_outline,
+                      },
+                      onTap: () {
+                        // The same tab again still opens it.
+                        if (tab.value == t && tabPage == null) {
+                          showTabPage();
+                        } else {
+                          tab.value = t;
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
+  /// One Settings tab as a page over a phone's rows.
+  Widget tabBody(BuildContext context, String shown) => ListenableBuilder(
+    listenable: changes,
+    builder: (context, _) {
+      final current = source();
+      final problem = current.preferenceError;
+      final reminders = shown == 'Notifications'
+          ? lifeSource(context, session).reminders
+          : null;
+      final set = reminders == null ? null : setReminders(reminders.rows);
+      return SectionPage(
+        title: shown,
+        caption: set == null
+            ? profileCaption(shown)
+            : '$set ${set == 1 ? 'reminder' : 'reminders'} set on this device',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (problem != null) ...[
+              InlineNotice(problem, tone: NoticeTone.error, live: true),
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
+            if (demo != null &&
+                const ['Backup & Recovery'].contains(shown)) ...[
+              DemoStateBar(tab: shown, demo: demo!),
+            ],
+            body(current, shown),
+          ],
+        ),
+      );
+    },
+  );
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) =>
+      rows ? settingsList(context) : tabbed(context);
+
+  /// Windows, and Profile everywhere: the tabs.
+  Widget tabbed(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([changes, tab]),
     builder: (context, _) {
       final current = source();
@@ -293,4 +420,13 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     },
   );
+}
+
+/// One Settings tab as a page over a phone's rows (0.9, F18).
+class _SettingsTabPage extends StatelessWidget {
+  const _SettingsTabPage({required this.state, required this.tab});
+  final _ProfilePageState state;
+  final String tab;
+  @override
+  Widget build(BuildContext context) => state.tabBody(context, tab);
 }

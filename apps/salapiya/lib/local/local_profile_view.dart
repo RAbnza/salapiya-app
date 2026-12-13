@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../app/demo_routes.dart';
+import '../app/lock_screen.dart';
 import '../app/shell.dart';
+import '../connected/connected_runtime.dart';
 import '../gallery/settings.dart';
 import '../onboarding/google_page.dart';
 import '../onboarding/greeting_page.dart';
@@ -16,6 +18,8 @@ import '../onboarding/restore_page.dart';
 import '../onboarding/setup_page.dart';
 import '../onboarding/startup_pages.dart';
 import '../onboarding/welcome_page.dart';
+import '../profile/profile_actions.dart' show LocalProfileActions;
+import '../profile/security_tab.dart' show chooseNewPin;
 import 'finance_domain.dart';
 import 'local_profiles.dart';
 import 'local_runtime.dart';
@@ -149,10 +153,14 @@ class _LocalBootstrapState extends State<LocalBootstrap>
         final session = runtime!.session;
         if (session != null) {
           greeted = true;
-          return SalapiyaShell(
+          // App lock (0.9): a profile with it on opens locked, and the shell
+          // is built once it's unlocked.
+          return ProfileLock(
             key: ValueKey(session),
-            settings: widget.settings,
-            session: session,
+            profile: session.localFinance.store.owner,
+            account: SessionLockAccount(session),
+            chooseNewPin: chooseNewPin,
+            child: SalapiyaShell(settings: widget.settings, session: session),
           );
         }
         if (!greeted) {
@@ -182,4 +190,78 @@ class _LocalBootstrapState extends State<LocalBootstrap>
       },
     );
   }
+}
+
+/// Forgot PIN for a real profile (0.9): a fresh Google sign-in with the
+/// profile's own account, the same one Devices' Delete asks for, or removing
+/// it from this device.
+class SessionLockAccount implements LockAccount {
+  SessionLockAccount(this.session);
+  final LocalSession session;
+  ConnectedRuntime get c => session.runtime.connected;
+
+  @override
+  bool get connected => c.connected;
+  @override
+  int get waiting => session.pendingCount + c.sharedPendingCount;
+
+  static const _starting = {
+    'choosing_google_account',
+    'waiting_for_google',
+    'picker_unavailable_browser_opened',
+  };
+
+  @override
+  Future<String?> signInAgain() async {
+    // Only an attempt seen starting here counts, so an earlier sign-in's
+    // outcome never opens the lock.
+    var started = false;
+    final done = Completer<String?>();
+    void seen() {
+      final flow = c.flow;
+      if (flow == null || done.isCompleted) return;
+      final outcome = flow.outcome;
+      if (_starting.contains(outcome)) {
+        started = true;
+        return;
+      }
+      if (!started) return;
+      if (outcome == 'google_code_exchange_verified') {
+        done.complete(null);
+      } else if (outcome == 'wrong_account_local_data_preserved') {
+        done.complete(
+          'That’s a different Google account. Sign in with the one this '
+          'profile uses.',
+        );
+      } else if (!flow.pending && !flow.choosing) {
+        done.complete(
+          outcome == 'provider_cancelled' ||
+                  outcome == 'cancelled_local_data_preserved'
+              ? 'Sign-in cancelled.'
+              : c.error ?? 'Sign-in didn’t finish. Try again.',
+        );
+      }
+    }
+
+    c.addListener(seen);
+    try {
+      await c.signIn();
+      seen();
+      if (!started && !done.isCompleted) {
+        return c.error ?? 'Salapiya is busy syncing. Try again in a moment.';
+      }
+      return await done.future;
+    } finally {
+      c.removeListener(seen);
+    }
+  }
+
+  @override
+  Future<void> cancelSignIn() async {
+    final flow = c.flow;
+    if (flow != null && (flow.pending || flow.choosing)) await flow.cancel();
+  }
+
+  @override
+  Future<void> removeProfile() => LocalProfileActions(session).removeProfile();
 }

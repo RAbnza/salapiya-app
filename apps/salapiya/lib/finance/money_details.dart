@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart';
@@ -385,9 +386,11 @@ Future<void> _exportCsv(
         ),
       ),
     );
-    final saved = await FilePicker.saveFile(
-      fileName: 'salapiya-report-$from-$to.csv',
-      bytes: bytes,
+    final saved = await AppLock.trip(
+      () => FilePicker.saveFile(
+        fileName: 'salapiya-report-$from-$to.csv',
+        bytes: bytes,
+      ),
     );
     tell(saved == null ? 'Export cancelled.' : 'CSV saved.');
   } catch (_) {

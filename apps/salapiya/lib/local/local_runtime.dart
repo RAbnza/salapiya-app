@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../app/app_lock.dart' show AppLock;
 import '../connected/connected_runtime.dart';
 
 import 'package:flutter/material.dart';
@@ -309,6 +310,8 @@ class LocalRuntime extends ChangeNotifier {
     await (session!.life as DurableLifeController).close();
     await session!.closeSources();
     await profiles.removeLocal(expectedOwner);
+    // App lock's record goes with the profile (0.9).
+    await AppLock.instance.forget(expectedOwner);
     final previous = session;
     session = null;
     previous?.dispose();
