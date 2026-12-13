@@ -1431,21 +1431,25 @@ class LifeSource {
   /// My group tasks with a due date between two dates (0.8).
   final List<LifeRow> Function(String from, String through) groupTasks;
 
-  /// The Calendar's rows between two dates, in order.
-  List<LifeRow> rows(String from, String through) => [
+  /// The Calendar's rows between two dates, in order. With [calendar]
+  /// false, Show on Calendar doesn't hide money dues or Life's own records
+  /// ([comingUp]); Groceries, Meals and Group tasks still follow theirs,
+  /// which are how they're turned on at all.
+  List<LifeRow> rows(String from, String through, {bool calendar = true}) => [
     for (final item in lifeAgendaItems(
       records,
       from,
       through,
       timezone: timezone,
     ))
-      if (visible(item.kind)) LifeRow.record(item, records, today, timezone),
+      if (!calendar || visible(item.kind))
+        LifeRow.record(item, records, today, timezone),
     if (complete)
       for (final s in namedDueSources(
         snapshot,
         financialReminderSources(snapshot, from, through, asOf: today),
       ))
-        if (visible(lifeModuleOf(s.kind))) LifeRow.money(s, today),
+        if (!calendar || visible(lifeModuleOf(s.kind))) LifeRow.money(s, today),
     if (visible('Groceries'))
       for (final l in groceries)
         if (!l.done &&
@@ -1460,4 +1464,22 @@ class LifeSource {
 
   /// Everything from the earliest late row through [through].
   List<LifeRow> rowsThrough(String through) => rows('1900-01-01', through);
+
+  /// How far ahead Coming up looks: today and the next three days.
+  static const comingDays = 3;
+
+  /// Coming up (0.9): what's overdue, then today and the next three days,
+  /// nearest first. The bell, Money's Needs you line and its overdue count
+  /// read this one list, and its money rows are Due and overdue's own
+  /// ([financialReminderSources] under each debt's name), so none of them
+  /// can disagree. Show on Calendar is for the Calendar, so it hides
+  /// nothing here.
+  List<LifeRow> comingUp() => [
+    for (final r in rows(
+      '1900-01-01',
+      addCivilDays(today, comingDays),
+      calendar: false,
+    ))
+      if (r.late || r.days >= 0) r,
+  ];
 }

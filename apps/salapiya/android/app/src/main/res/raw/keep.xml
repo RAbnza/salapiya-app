@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reminder channel's sound is named in code ("chime"), not in a
+     resource, so resource shrinking must keep it. A copy of
+     assets/sounds/chime.wav (see assets/sounds/SOURCES.md). -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/chime" />

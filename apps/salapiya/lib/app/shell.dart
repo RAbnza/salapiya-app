@@ -18,7 +18,6 @@ import 'getting_started.dart';
 import 'history_data.dart';
 import 'history_page.dart';
 import 'launch_actions.dart';
-import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
@@ -367,22 +366,22 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         _ => tab,
       };
 
-  /// The bell's Coming up: what's overdue, then the next three days, from the
-  /// Calendar's own rows (so it follows Life's Show on Calendar switches).
-  /// Read when the panel opens.
+  /// The bell's Coming up: [LifeSource.comingUp], the one list Money's
+  /// Needs you line counts too, with amounts as Hide amounts says. Read when
+  /// the panel opens.
   List<ComingNotice> coming() {
     final context = navigation.navigatorKey.currentContext ?? this.context;
     final source = lifeSource(context, session);
     return [
-      for (final r in source.rowsThrough(addCivilDays(source.today, 3)))
-        if (r.late || r.days >= 0)
-          ComingNotice(
-            r.title,
-            icon: lifeIcon(r),
-            detail: detailLine(lifeDetails(context, r)),
-            late: r.late,
-            onTap: () => source.actions.openRow(r),
-          ),
+      for (final r in source.comingUp())
+        ComingNotice(
+          r.title,
+          icon: lifeIcon(r),
+          detail: detailLine(lifeDetails(context, r)),
+          late: r.late,
+          amount: r.money && r.amount != null ? source.amount(r.amount!) : null,
+          onTap: () => source.actions.openRow(r),
+        ),
     ];
   }
 

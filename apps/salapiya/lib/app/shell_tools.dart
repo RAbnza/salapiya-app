@@ -9,7 +9,7 @@ import 'shell_navigation.dart';
 // compact pointer controls; Android's app bar and status row at touch size.
 
 /// Something due soon, for the bell's Coming up: an overdue or upcoming due,
-/// task or event, from the same rows as Life's Calendar.
+/// task or event, from `LifeSource.comingUp`.
 @immutable
 class ComingNotice {
   const ComingNotice(
@@ -17,11 +17,15 @@ class ComingNotice {
     required this.icon,
     required this.detail,
     this.late = false,
+    this.amount,
     this.onTap,
   });
   final String title, detail;
   final IconData icon;
   final bool late;
+
+  /// A due's amount, already masked when amounts are hidden.
+  final String? amount;
   final VoidCallback? onTap;
 }
 
@@ -254,6 +258,7 @@ class NotificationPanel extends StatelessWidget {
                 tone: n.late ? PillTone.overdue : PillTone.information,
                 title: n.title,
                 detail: n.detail,
+                amount: n.amount,
                 inset: pad,
                 onTap: () => close(n.onTap),
               ),
@@ -328,11 +333,12 @@ class _NoticeRow extends StatelessWidget {
     required this.detail,
     required this.inset,
     required this.onTap,
+    this.amount,
   });
   final IconData icon;
   final PillTone tone;
   final String title;
-  final String? detail;
+  final String? detail, amount;
   final double inset;
   final VoidCallback onTap;
   @override
@@ -342,7 +348,7 @@ class _NoticeRow extends StatelessWidget {
     return Semantics(
       button: true,
       container: true,
-      label: [title, ?detail].join(', '),
+      label: [title, ?amount, ?detail].join(', '),
       excludeSemantics: true,
       onTap: onTap,
       child: Pressable(
@@ -369,6 +375,10 @@ class _NoticeRow extends StatelessWidget {
                   ],
                 ),
               ),
+              if (amount != null) ...[
+                const SizedBox(width: Space.sm),
+                MoneyAmount(amount),
+              ],
               const SizedBox(width: Space.sm),
               Icon(Icons.chevron_right, size: Space.lg, color: c.secondary),
             ],

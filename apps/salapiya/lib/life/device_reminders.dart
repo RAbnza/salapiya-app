@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +10,7 @@ import '../features/life/application/life_controller.dart';
 import '../local/local_store.dart';
 import 'life_domain.dart';
 import 'native_notifications.dart';
+import 'notification_text.dart';
 
 const reminderModules = [
   'Personal',
@@ -87,12 +89,38 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     this.sources, {
     NotificationDevice? device,
     DateTime Function()? clock,
+    bool Function()? locked,
+    bool Function()? sounds,
+    this.name,
+    this.watch = const [],
+    SnoozeQueue? snoozes,
   }) : device = device ?? NativeNotificationDevice(),
-       clock = clock ?? DateTime.now;
+       clock = clock ?? DateTime.now,
+       locked = locked ?? _never,
+       sounds = sounds ?? _always,
+       snoozes = snoozes ?? SnoozeQueue.device();
   final LocalStore store;
   final List<AgendaItem> Function() sources;
   final NotificationDevice device;
   final DateTime Function() clock;
+
+  /// App lock is on: what may show is held at Private (R4).
+  final bool Function() locked;
+
+  /// Settings › Appearance › Sounds: on, a reminder chimes (Android) or
+  /// plays Windows' sound; off, it's silent.
+  final bool Function() sounds;
+
+  /// A better name than the item's own (a debt's name), for What it's about.
+  final String? Function(AgendaItem)? name;
+
+  /// What [locked] and [sounds] follow: their changes reword what's set.
+  final List<Listenable> watch;
+
+  /// Snoozes pressed while Salapiya wasn't there to record them.
+  final SnoozeQueue snoozes;
+  static bool _never() => false;
+  static bool _always() => true;
   Map<String, dynamic> preferences = {
     'enabled': false,
     'enabledAt': '',
@@ -101,6 +129,7 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     'end': '07:00',
     'timezone': 'Device',
     'showDate': false,
+    'show': NotificationLevel.private.name,
     'modules': {
       for (final m in reminderModules) m: true,
       'Meals': false,
@@ -122,12 +151,49 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
   /// The same as [sourceStates], for screens to read rather than parse.
   final Map<String, ReminderView> views = {};
   bool reconcileFailed = false;
+
+  /// The words each set reminder was given, by OS id, so a change of words
+  /// (What may show, Include the date, App lock, Sounds, a debt's name)
+  /// sets it again.
+  Map<String, dynamic> _texts = {};
+  String? _wording;
+
+  /// What may show, as chosen. [shownLevel] is what applies.
+  NotificationLevel get level => NotificationLevel.of(preferences['show']);
+  NotificationLevel get shownLevel =>
+      locked() ? NotificationLevel.private : level;
+
+  /// What [item]'s notification says when it shows on [fireDate].
+  NotificationText textFor(AgendaItem item, String fireDate) =>
+      notificationText(
+        item,
+        level: level,
+        locked: locked(),
+        showDate: preferences['showDate'] == true,
+        fireDate: fireDate,
+        name: name?.call(item),
+        use24h: PlatformDispatcher.instance.alwaysUse24HourFormat,
+      );
+
   Future<void> initialize() async {
     try {
       _binding = WidgetsBinding.instance;
       _binding!.addObserver(this);
     } catch (_) {
       /* Pure domain tests have no native binding. */
+    }
+    for (final w in watch) {
+      w.addListener(_wordingChanged);
+    }
+    _wording = _wordingNow();
+    final texts = await store.db.getAll(
+      'SELECT value FROM life_device WHERE key=?',
+      ['reminder:texts'],
+    );
+    if (texts.isNotEmpty) {
+      _texts = Map<String, dynamic>.from(
+        jsonDecode(texts.single['value'] as String) as Map,
+      );
     }
     for (final key in ['preferences', 'choices']) {
       final rows = await store.db.getAll(
@@ -148,6 +214,7 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     try {
       if (device case final NativeNotificationDevice native) {
         native.onClockChanged = () => unawaited(reconcile());
+        native.onSnoozeQueued = () => unawaited(reconcile());
       }
       await device.initialize(_tap);
       ready = true;
@@ -232,6 +299,69 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     await reconcile();
   }
 
+  String _wordingNow() => '${locked()}|${sounds()}';
+
+  /// App lock or Sounds changed: reword what's set, once per real change.
+  void _wordingChanged() {
+    final now = _wordingNow();
+    if (now == _wording) return;
+    _wording = now;
+    unawaited(reconcile());
+  }
+
+  /// Snooze 1 hour from a notification: the same as the reminder's own
+  /// Snooze 1 hour, so Settings shows it and it's dropped if the item
+  /// changes. [until] is when a snooze pressed while Salapiya wasn't running
+  /// was set for. False when the reminder isn't this profile's, or its item
+  /// has changed.
+  Future<bool> snoozeFromNotification(String key, {DateTime? until}) async {
+    final rows = await store.db.getAll(
+      'SELECT source_id,generation FROM device_reminder WHERE logical_key=?',
+      [key],
+    );
+    final row = rows.firstOrNull;
+    if (row == null || closed) return false;
+    final item = sources()
+        .where(
+          (s) => s.id == row['source_id'] && s.generation == row['generation'],
+        )
+        .firstOrNull;
+    if (item == null) return false;
+    final previous = Map<String, dynamic>.from(choices[item.id] as Map? ?? {});
+    final next = {
+      ...choices,
+      item.id: <String, dynamic>{
+        'generation': item.generation,
+        'mode': previous['generation'] == item.generation
+            ? previous['mode'] ?? 'Inherited'
+            : 'Inherited',
+        'action': 'Snoozed 1 hour',
+        'snooze': (until ?? clock().add(const Duration(hours: 1)))
+            .toUtc()
+            .toIso8601String(),
+      },
+    };
+    await _persist('choices', next);
+    choices = next;
+    return true;
+  }
+
+  /// Records snoozes pressed while Salapiya wasn't running (Android's
+  /// background handler, Windows before the window opened). Another
+  /// profile's stay queued for it.
+  Future<void> _takeSnoozes() async {
+    final queued = await snoozes.read();
+    if (queued.isEmpty) return;
+    final kept = <QueuedSnooze>[];
+    for (final s in queued) {
+      final done = await snoozeFromNotification(s.key, until: s.until);
+      if (!done && s.until.isAfter(clock().subtract(const Duration(days: 2)))) {
+        kept.add(s);
+      }
+    }
+    await snoozes.write(kept);
+  }
+
   String state(AgendaItem item) =>
       sourceStates[item.id] ??
       (preferences['enabled'] == true ? 'Checking' : 'In the app only');
@@ -243,6 +373,11 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _reconcile() async {
     if (closed || !ready) return;
+    try {
+      await _takeSnoozes();
+    } catch (_) {
+      /* A snooze that can't be read stays queued for the next look. */
+    }
     try {
       final deviceZone = await device.timezone();
       LifeTime.zone(deviceZone);
@@ -391,6 +526,7 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
           returned: returned,
         );
       }
+      final texts = <String, dynamic>{};
       final selected = desired.entries.toList()
         ..sort(
           (a, b) =>
@@ -463,8 +599,14 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
             item.sourceId,
           ],
         );
+        final text = textFor(item, fireDateOf(at, timezone));
+        final sound = sounds();
+        final words = sha256
+            .convert(utf8.encode('${text.title}\n${text.body}\n$sound'))
+            .toString();
         if (!os.contains(id) ||
-            existing[entry.key]?['due_utc'] != at.toIso8601String()) {
+            existing[entry.key]?['due_utc'] != at.toIso8601String() ||
+            _texts['$id'] != words) {
           if (os.contains(id)) await device.cancel(id);
           if (!sources().any(
             (s) => s.id == item.id && s.generation == item.generation,
@@ -479,15 +621,22 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
           await device.schedule(
             id,
             at,
-            'p5:${entry.key}',
-            showDate: preferences['showDate'] == true,
-            date: item.date,
+            ReminderPayload(
+              entry.key,
+              id: id,
+              text: text,
+              sound: sound,
+            ).encode(),
+            text: text,
+            sound: sound,
           );
+          texts['$id'] = words;
           if (at.isAfter(clock().toUtc()) &&
               !(await device.pending()).contains(id)) {
             throw StateError('The OS did not retain the requested schedule.');
           }
         }
+        texts['$id'] = words;
         await store.db.execute(
           "UPDATE device_reminder SET state='scheduled' WHERE logical_key=?",
           [entry.key],
@@ -500,6 +649,10 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
           at: at,
           returned: views[item.id]?.returned ?? false,
         );
+      }
+      if (jsonEncode(texts) != jsonEncode(_texts)) {
+        await _persist('texts', texts);
+        _texts = texts;
       }
       status =
           '${device.capability}\n${!permissionKnown
@@ -514,20 +667,41 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     if (!closed) notifyListeners();
   }
 
-  void _tap(String payload) {
+  /// A tap or a button. Snooze is recorded where it is and opens nothing,
+  /// so it never goes past App lock; Open and a tap wait for [navigate],
+  /// which the shell holds until it's unlocked.
+  void _tap(String payload, [String? actionId]) {
     if (closed) return;
+    final press = readReminderPress(actionId, payload);
+    if (press?.$1 == ReminderAction.snooze) {
+      unawaited(_snoozePressed(press!.$2));
+      return;
+    }
     pendingTap = payload;
     if (navigate != null) unawaited(openPendingTap());
+  }
+
+  Future<void> _snoozePressed(ReminderPayload payload) async {
+    if (await snoozeFromNotification(payload.key)) {
+      await reconcile();
+    } else if (device is NativeNotificationDevice) {
+      // Another profile's reminder: it records the snooze when it opens.
+      await NativeNotificationDevice.snoozeWithoutApp(
+        ReminderAction.snooze.name,
+        payload.encode(),
+      );
+    }
   }
 
   Future<void> openPendingTap() async {
     final payload = pendingTap;
     if (payload == null || navigate == null) return;
     pendingTap = null;
-    if (!RegExp(r'^p5:[a-f0-9]{64}$').hasMatch(payload)) return;
+    final press = readReminderPress(null, payload);
+    if (press == null) return;
     final rows = await store.db.getAll(
       'SELECT source_id,generation FROM device_reminder WHERE logical_key=?',
-      [payload.substring(3)],
+      [press.$2.key],
     );
     if (closed) return;
     final row = rows.firstOrNull;
@@ -550,6 +724,9 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
     closed = true;
     _timer?.cancel();
     _binding?.removeObserver(this);
+    for (final w in watch) {
+      w.removeListener(_wordingChanged);
+    }
     await _work;
     if (device is NativeNotificationDevice) {
       await (device as NativeNotificationDevice).detach();

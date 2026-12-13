@@ -872,6 +872,7 @@ class DemoReminders implements LifeReminders {
     'end': '07:00',
     'timezone': 'Device',
     'showDate': false,
+    'show': 'private',
     'modules': {for (final m in reminderModules) m: true, 'Meals': false},
   };
 
@@ -885,6 +886,8 @@ class DemoReminders implements LifeReminders {
   bool get unknown => false;
   @override
   bool get failed => false;
+  @override
+  bool get held => false;
   @override
   String get capability => 'In the demo, reminders never show.';
   @override
