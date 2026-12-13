@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/bounded_file_read.dart';
@@ -17,9 +18,11 @@ typedef PhotoPicker = Future<Uint8List?> Function();
 /// The system's file picker, PNG, JPEG and WebP only. A file over 10 MB is
 /// refused from its reported size, before it's read.
 Future<Uint8List?> pickPhotoFile() async {
-  final picked = await FilePicker.pickFile(
-    type: FileType.custom,
-    allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+  final picked = await AppLock.trip(
+    () => FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+    ),
   );
   if (picked == null) return null;
   final size = await picked.length();

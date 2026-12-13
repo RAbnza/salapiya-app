@@ -14,6 +14,7 @@ import '../local/local_store.dart';
 import '../p0/auth_runtime.dart';
 import '../p0/google_auth_proof.dart';
 import '../p0/google_picker.dart';
+import '../app/app_lock.dart' show AppLock;
 import 'command_connector.dart';
 import 'environment.dart';
 import '../shared/shared_domain.dart';
@@ -163,6 +164,9 @@ class ConnectedRuntime extends ChangeNotifier {
       scope,
       vault,
       picker: usesAccountList ? androidGooglePicker(googleWebClientId) : null,
+      // A sign-in link that arrives while App lock is locked waits for it,
+      // unless it's Forgot PIN's own sign-in.
+      hold: (then) => AppLock.instance.holdSignIn(then),
     );
     flow!.addListener(_authChanged);
     await flow!.listen();
@@ -432,7 +436,11 @@ class ConnectedRuntime extends ChangeNotifier {
   Future<void> signIn() => run(() async {
     await attach();
     await initializeAuth();
-    await flow!.start(expectedOwner: binding?['remote_owner'] as String?);
+    // Google's account list or the browser: a trip App lock allows for.
+    AppLock.instance.leaving();
+    await AppLock.trip(
+      () => flow!.start(expectedOwner: binding?['remote_owner'] as String?),
+    );
   });
   Future<void> lookup() => run(() async {
     await attach();

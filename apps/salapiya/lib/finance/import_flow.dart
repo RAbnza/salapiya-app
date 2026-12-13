@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../local/finance_domain.dart';
 import '../local/local_finance_controller.dart';
 import '../p0/exact_money.dart';
@@ -209,7 +210,7 @@ class ImportFlow extends ChangeNotifier {
         'An import step is still waiting for its result. Continue the import first.',
       );
     }
-    final file = await FilePicker.pickFile();
+    final file = await AppLock.trip(() => FilePicker.pickFile());
     if (file == null) return false;
     final length = await file.length();
     if (length == null || length > 1024 * 1024) {

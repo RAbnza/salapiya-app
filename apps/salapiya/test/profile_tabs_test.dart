@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
+import 'package:salapiya/app/app_lock.dart';
 import 'package:salapiya/app/shell_navigation.dart';
 import 'package:salapiya/connected/connection_view.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
@@ -29,6 +30,7 @@ import 'package:salapiya/profile/profile_tab.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/shared_hub.dart';
 
+import 'app_lock_test.dart' show FakeBiometrics, FakeHasher, FakePrivacy;
 import 'local_money_journey.dart' show localWait;
 import 'local_test_support.dart';
 import 'p1_widgets_test.dart' show closeWithWidgetClock;
@@ -1931,6 +1933,250 @@ void main() {
         expect(find.byType(ConnectionTab), findsNothing);
         expect(find.text('Changes to check'), findsWidgets);
       });
+    });
+  });
+
+  group('Security and a phone’s Settings', () {
+    /// A lock kept in memory, with a quick hash and a fingerprint.
+    AppLock testLock() {
+      final before = AppLock.instance;
+      final lock = AppLock(
+        vault: MemoryLockVault(),
+        hasher: FakeHasher(),
+        biometrics: FakeBiometrics(),
+        privacy: FakePrivacy(),
+        iterations: AppLock.minIterations,
+      )..openDemo('security');
+      AppLock.instance = lock;
+      addTearDown(() {
+        AppLock.instance = before;
+        lock.dispose();
+      });
+      return lock;
+    }
+
+    Future<void> pin(WidgetTester tester, String digits) async {
+      for (final d in digits.split('')) {
+        await tester.tap(key('pin-key-$d'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a phone lists Settings as rows; each opens as a page', (
+      tester,
+    ) async {
+      testLock();
+      final d = demo();
+      final actions = DemoProfile(d.session);
+      addTearDown(actions.dispose);
+      final tab = ValueNotifier('');
+      addTearDown(tab.dispose);
+      await app(
+        tester,
+        ProfilePage(
+          session: d.session,
+          settings: d.settings,
+          settingsPage: true,
+          tab: tab,
+          actions: actions,
+        ),
+        platform: android,
+        width: 412,
+        height: 900,
+      );
+      await tester.pumpAndSettle();
+      final rows = [
+        for (final t in settingsRows) tester.getTopLeft(key('settings-row-$t')),
+      ];
+      expect(settingsRows, [
+        'General',
+        'Notifications',
+        'Security',
+        'Backup & Recovery',
+        'Help',
+      ]);
+      for (var i = 1; i < rows.length; i++) {
+        expect(rows[i].dy, greaterThan(rows[i - 1].dy));
+      }
+      expect(find.text('App lock on this device'), findsOneWidget);
+
+      await tester.tap(key('settings-row-Security'));
+      await tester.pumpAndSettle();
+      expect(key('security-app-lock'), findsOneWidget);
+      expect(tab.value, 'Security');
+      Navigator.of(tester.element(key('security-app-lock'))).pop();
+      await tester.pumpAndSettle();
+      expect(key('security-app-lock'), findsNothing);
+      expect(key('settings-rows'), findsOneWidget);
+      expect(tab.value, '');
+
+      // A link opens its section over the rows; a link from one section to
+      // another takes its place, so ← lands on the rows.
+      tab.value = 'Help';
+      await tester.pumpAndSettle();
+      expect(key('settings-rows'), findsNothing);
+      tab.value = 'Security';
+      await tester.pumpAndSettle();
+      expect(key('security-app-lock'), findsOneWidget);
+      Navigator.of(tester.element(key('security-app-lock'))).pop();
+      await tester.pumpAndSettle();
+      expect(key('settings-rows'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Windows keeps five tabs, Security the fifth', (tester) async {
+      testLock();
+      final d = demo();
+      final actions = DemoProfile(d.session);
+      addTearDown(actions.dispose);
+      expect(settingsTabs, [
+        'General',
+        'Notifications',
+        'Backup & Recovery',
+        'Help',
+        'Security',
+      ]);
+      await app(tester, page(d.session, d.settings, actions, 'Security'));
+      await tester.pumpAndSettle();
+      expect(key('settings-rows'), findsNothing);
+      expect(key('security-app-lock'), findsOneWidget);
+      expect(key('security-how'), findsOneWidget);
+      // App lock is the wider card, beside How it works.
+      final lockBox = tester.getRect(key('security-app-lock'));
+      final howBox = tester.getRect(key('security-how'));
+      expect(lockBox.width, greaterThan(howBox.width));
+      expect(howBox.left, greaterThan(lockBox.left));
+    });
+
+    testWidgets('Set up, Lock after, Lock now, Change PIN and turning off', (
+      tester,
+    ) async {
+      for (final (platform, width) in const [
+        (windows, 1200.0),
+        (android, 412.0),
+      ]) {
+        final lock = testLock();
+        final d = demo();
+        final actions = DemoProfile(d.session);
+        addTearDown(actions.dispose);
+        await app(
+          tester,
+          ProfilePage(
+            key: UniqueKey(),
+            session: d.session,
+            settings: d.settings,
+            settingsPage: true,
+            tab: ValueNotifier('Security'),
+            actions: actions,
+          ),
+          platform: platform,
+          width: width,
+          height: 1000,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Off'), findsOneWidget);
+        expect(key('security-after'), findsNothing);
+
+        await tester.tap(key('security-switch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Set up App lock'), findsWidgets);
+        expect(find.text('Step 1 of 3'), findsOneWidget);
+        await pin(tester, '135790');
+        expect(find.text('Step 2 of 3'), findsOneWidget);
+        await pin(tester, '135799');
+        expect(
+          find.text('The PINs don’t match. Enter it again, or choose another.'),
+          findsOneWidget,
+        );
+        expect(lock.enabled, isFalse);
+        await pin(tester, '135790');
+        expect(find.text('Step 3 of 3'), findsOneWidget);
+        await tester.tap(key('pin-setup-biometric'));
+        await tester.pumpAndSettle();
+        expect(key('pin-setup-saved'), findsOneWidget);
+        expect(find.text('App lock is on'), findsOneWidget);
+        expect(lock.enabled, isTrue);
+        expect(lock.biometricsOn, isTrue);
+        await tester.tap(find.widgetWithText(AppButton, 'Close'));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('5 minutes'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('5 minutes'));
+        await tester.pumpAndSettle();
+        expect(lock.after, const Duration(minutes: 5));
+
+        await tester.ensureVisible(key('security-lock-now'));
+        await tester.tap(key('security-lock-now'));
+        await tester.pump();
+        expect(lock.locked, isTrue);
+        expect((await lock.tryPin('135790')).right, isTrue);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(key('security-change'));
+        await tester.tap(key('security-change'));
+        await tester.pumpAndSettle();
+        expect(find.text('Enter your current PIN'), findsOneWidget);
+        await pin(tester, '000000');
+        expect(
+          find.text('Wrong PIN. 4 tries left before a wait.'),
+          findsOneWidget,
+        );
+        await pin(tester, '135790');
+        await pin(tester, '246802');
+        await pin(tester, '246802');
+        expect(find.text('PIN changed'), findsOneWidget);
+        await tester.tap(find.widgetWithText(AppButton, 'Close'));
+        await tester.pumpAndSettle();
+        expect(lock.after, const Duration(minutes: 5), reason: 'kept');
+
+        await tester.ensureVisible(key('security-switch'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('security-switch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Turn off App lock'), findsWidgets);
+        await pin(tester, '246802');
+        expect(find.text('App lock is off'), findsOneWidget);
+        expect(lock.enabled, isFalse);
+        await tester.tap(find.widgetWithText(AppButton, 'Close'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$platform');
+      }
+    });
+
+    testWidgets('Security in every size, theme and text size', (tester) async {
+      final lock = testLock();
+      final d = demo();
+      final actions = DemoProfile(d.session);
+      addTearDown(actions.dispose);
+      for (final on in [false, true]) {
+        if (on) await lock.setPin('135790');
+        for (final (platform, width) in sizes) {
+          for (final brightness in Brightness.values) {
+            for (final text in [1.0, 2.0]) {
+              await app(
+                tester,
+                ProfilePage(
+                  key: UniqueKey(),
+                  session: d.session,
+                  settings: d.settings,
+                  settingsPage: true,
+                  tab: ValueNotifier('Security'),
+                  actions: actions,
+                ),
+                platform: platform,
+                width: width,
+                brightness: brightness,
+                text: text,
+              );
+              await tester.pumpAndSettle();
+              expect(key('security-app-lock'), findsOneWidget);
+              clean(tester, '$on $platform $width $brightness $text');
+            }
+          }
+        }
+      }
     });
   });
 }

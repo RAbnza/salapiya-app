@@ -394,7 +394,11 @@ void main() {
       await tapKey(tester, 'shell-notifications');
       await tester.ensureVisible(key('notices-settings'));
       await tapKey(tester, 'notices-settings');
-      expect(shellOf(tester).pages.single.title, 'Settings');
+      // A phone's Settings is rows; Notifications opens over them (F18).
+      expect([for (final p in shellOf(tester).pages) p.title], [
+        'Settings',
+        'Notifications',
+      ]);
       expect(key('life-reminders'), findsOneWidget);
     });
 

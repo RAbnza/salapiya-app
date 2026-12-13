@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import 'app_lock.dart' show AppLock;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import 'shell_navigation.dart';
@@ -288,9 +289,12 @@ class _TitleBarState extends State<TitleBar> {
       widget.controller,
       widget.popups.open,
       WindowFrame.state,
+      AppLock.instance,
     ]),
     builder: (context, _) {
-      final items = widget.controller.items;
+      // Locked (0.9): only drag space and the window controls, as outside
+      // the shell, so nothing about the profile shows.
+      final items = AppLock.instance.locked ? null : widget.controller.items;
       return items == null
           ? bar(context, null)
           : ListenableBuilder(

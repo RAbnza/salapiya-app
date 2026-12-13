@@ -7,6 +7,8 @@ import 'design_system/kit/motion_patterns.dart' show MyChange;
 import 'design_system/theme.dart';
 import 'gallery/gallery.dart';
 import 'gallery/settings.dart';
+import 'app/app_lock.dart';
+import 'app/lock_screen.dart';
 import 'app/shell.dart';
 import 'app/title_bar.dart';
 import 'app/window_chrome.dart';
@@ -14,6 +16,7 @@ import 'prototype/scenarios.dart';
 import 'local/local_profile_view.dart';
 import 'local/local_runtime.dart';
 import 'local/local_store.dart' show LocalStore;
+import 'profile/security_tab.dart' show chooseNewPin;
 import 'features/finance/presentation/financial_widgets.dart';
 
 class SalapiyaApp extends StatefulWidget {
@@ -46,6 +49,10 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
     // before the first one plays.
     LocalStore.onCommitted = MyChange.mark;
     Cue.warmUp();
+    // The demo's App lock lives in memory until the demo closes (0.9).
+    if (!widget.production && !widget.gallery) {
+      AppLock.instance = AppLock(vault: MemoryLockVault())..openDemo('demo');
+    }
     if (licensesRegistered) return;
     licensesRegistered = true;
     for (final family in ['nunitosans', 'geist', 'sourcesans3']) {
@@ -148,7 +155,12 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
           ? GalleryHome(settings: settings)
           : widget.production
           ? LocalBootstrap(settings: settings, runtime: widget.localRuntime)
-          : SalapiyaShell(settings: settings, session: widget.session),
+          : ProfileLock(
+              profile: 'demo',
+              account: const DemoLockAccount(),
+              chooseNewPin: chooseNewPin,
+              child: SalapiyaShell(settings: settings, session: widget.session),
+            ),
     ),
   );
 }

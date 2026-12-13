@@ -12,6 +12,7 @@ import '../design_system/theme.dart';
 import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
+import 'app_lock.dart';
 import 'demo_routes.dart';
 import 'getting_started.dart';
 import 'history_data.dart';
@@ -123,6 +124,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         if (mounted) u.start();
       });
     }
+    AppLock.instance.addListener(lockChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       LaunchActions.instance.addListener(launchArrived);
@@ -131,6 +133,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       if (life is DurableLifeController && life.device != null) {
         life.device!.navigate = (item) {
           if (!mounted) return;
+          // A reminder tapped while locked opens once unlocked (0.9, §1).
+          if (AppLock.instance.locked) {
+            AppLock.instance.whenUnlocked(
+              () => life.device?.navigate?.call(item),
+            );
+            return;
+          }
           if (item == null) {
             lifeHubOf(session)
                 .setProblem('This changed, so its reminder no longer applies.');
@@ -232,11 +241,24 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   void launchArrived() =>
       WidgetsBinding.instance.addPostFrameCallback((_) => runLaunch());
 
+  /// Lock now shows in the profile menu only while the lock is on.
+  late bool lockOn = AppLock.instance.enabled;
+  void lockChanged() {
+    if (mounted && AppLock.instance.enabled != lockOn) {
+      setState(() => lockOn = AppLock.instance.enabled);
+    }
+  }
+
   /// Launcher shortcuts (0.8, S9): the waiting one, once the shell is up.
   /// Each opens what the + would; before the first download Log expense
   /// isn't offered, so Money opens instead.
   void runLaunch() {
     if (!mounted) return;
+    // A shortcut or an invite link that came while locked waits (0.9, §1).
+    if (AppLock.instance.locked) {
+      AppLock.instance.whenUnlocked(runLaunch);
+      return;
+    }
     NewItem? item(AppDestination d, String label) =>
         newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
     // An invite link (16.6): Groups, then Join with a code filled in.
@@ -266,6 +288,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     _returns?.dispose();
     updates?.dispose();
     LaunchActions.instance.removeListener(launchArrived);
+    AppLock.instance.removeListener(lockChanged);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -413,18 +436,34 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Opens Profile on [section]: who this profile is and where its data is.
   void utilities([String section = 'Profile']) => _openPage(false, section);
 
-  /// Opens Settings on [section]: how the app behaves on this device.
-  void openSettings([String section = 'General']) => _openPage(true, section);
+  /// Opens Settings on [section]: how the app behaves on this device. With
+  /// none, Windows opens on General and a phone on its list of rows (F18),
+  /// where a section opens as a page over the rows.
+  void openSettings([String? section]) =>
+      _openPage(true, section ?? (isDesktop(context) ? 'General' : ''));
 
   /// If the page is already on top, it moves to [section] and doesn't open a
-  /// second copy. The two pages don't stack: the other one closes first.
+  /// second copy. The two pages don't stack: the other one closes first,
+  /// with a phone's Settings section open over its rows.
   Future<void> _openPage(bool settingsPage, String section) async {
     final name = settingsPage ? 'settings' : 'profile';
+    final other = settingsPage ? 'profile' : 'settings';
+    bool of(String? page, String n) => page == n || '$page'.startsWith('$n/');
     (settingsPage ? settingsTab : profileTab).value = section;
-    final top = navigation.pages.lastOrNull?.name;
-    if (top == name) return;
-    if (top == (settingsPage ? 'profile' : 'settings')) {
-      navigation.navigatorKey.currentState?.pop();
+    final names = [for (final p in navigation.pages) p.name];
+    final top = names.lastOrNull;
+    if (of(top, name)) {
+      // Settings on a phone: no section means its rows.
+      if (section.isEmpty && top != name) {
+        navigation.navigatorKey.currentState?.pop();
+      }
+      return;
+    }
+    if (of(top, other)) {
+      final first = names.indexWhere((n) => of(n, other));
+      for (var i = first; i < names.length; i++) {
+        navigation.navigatorKey.currentState?.pop();
+      }
       // [open] holds until its page has finished closing, which takes the
       // page's exit transition; the other page is gone, so this one can open.
       await Future<void>.delayed(Duration.zero);
@@ -564,6 +603,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   /// The profile menu: shortcuts into Profile. The demo's has only Profile.
+  /// Lock now joins them while the app lock is on (0.9, §1).
   List<SidebarLink> get profileLinks => [
     (label: 'Profile', icon: Icons.person_outline, onSelected: utilities),
     if (local != null)
@@ -572,6 +612,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ('Devices', Icons.devices_outlined),
       ])
         (label: label, icon: icon, onSelected: () => utilities(label)),
+    if (lockOn)
+      (
+        label: 'Lock now',
+        icon: Icons.lock_outline,
+        onSelected: AppLock.instance.lockNow,
+      ),
   ];
 
   /// Each section's tabs, mirroring the tab lists in the section screens.
@@ -773,23 +819,26 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final link in profileLinks)
         GoToEntry(
           link.label,
-          where: link.label == 'Profile' ? null : 'Profile',
+          where: link.label == 'Profile' || link.label == 'Lock now'
+              ? null
+              : 'Profile',
           icon: link.icon,
           group: 'Profile',
           onSelected: link.onSelected,
         ),
-      for (final (label, icon, tab) in [
-        ('Settings', Icons.settings_outlined, 'General'),
+      for (final (label, icon, tab) in <(String, IconData, String?)>[
+        ('Settings', Icons.settings_outlined, null),
         ('Notifications', Icons.notifications_none, 'Notifications'),
         // Reminders used to be a Life tab; this is where they went.
         ('Reminders', Icons.notifications_none, 'Notifications'),
         if (local != null)
           ('Backup & Recovery', Icons.restore, 'Backup & Recovery'),
         ('Help', Icons.help_outline, 'Help'),
+        ('Security', Icons.lock_outline, 'Security'),
       ])
         GoToEntry(
           label,
-          where: label == 'Settings'
+          where: tab == null
               ? null
               : label == tab
               ? 'Settings'

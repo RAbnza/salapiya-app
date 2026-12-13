@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
@@ -131,6 +132,8 @@ Future<String?> openPlainCopy(
   final copy = File(p.join(folder.path, openedName(title, mime)));
   await copy.writeAsBytes(bytes, flush: true);
   Timer(_openedFor, () => unawaited(_remove(folder)));
+  // A trip to another app: App lock gives it time (0.9).
+  AppLock.instance.leaving();
   final opened = Platform.isWindows
       ? await _openOnWindows(copy)
       : await _channel.invokeMethod<bool>('open', {
@@ -242,7 +245,7 @@ class LocalFileAccess implements FileAccess {
         if (await selection() != null) {
           reject('Finish or let go of the file you already picked first.');
         }
-        final picked = await FilePicker.pickFile();
+        final picked = await AppLock.trip(() => FilePicker.pickFile());
         if (picked == null) return null;
         final length = await picked.length();
         if (length == null ||
@@ -343,7 +346,7 @@ class LocalFileAccess implements FileAccess {
   @override
   Future<void> reselect(BuildContext context, FileSelection selection) =>
       _run(context, () async {
-        final picked = await FilePicker.pickFile();
+        final picked = await AppLock.trip(() => FilePicker.pickFile());
         if (picked == null) return null;
         final length = await picked.length();
         if (length == null || length > FinancialFileStore.maxBytes) {
@@ -393,7 +396,9 @@ class LocalFileAccess implements FileAccess {
     LocalRevision file,
   ) => _run(context, () async {
     final bytes = await files.read(file.id);
-    final uri = await FilePicker.saveFile(fileName: file.title, bytes: bytes);
+    final uri = await AppLock.trip(
+      () => FilePicker.saveFile(fileName: file.title, bytes: bytes),
+    );
     return uri == null
         ? 'Copy cancelled.'
         : 'Copy saved. It isn’t virus-scanned, so open it in an app you trust.';
@@ -409,7 +414,7 @@ class LocalFileAccess implements FileAccess {
         'This file’s link is archived. Attach your original again to link it.',
       );
     }
-    final picked = await FilePicker.pickFile();
+    final picked = await AppLock.trip(() => FilePicker.pickFile());
     if (picked == null) return null;
     final bytes = await readBoundedFinancialFile(
       picked,

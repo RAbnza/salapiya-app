@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/bounded_file_read.dart';
@@ -271,7 +272,7 @@ Future<GroupFile?> pickAndUpload(
   bool pictureOnly = false,
 }) async {
   if (!store.canAdd) reject('Adding a file needs a connection.');
-  final picked = await FilePicker.pickFile();
+  final picked = await AppLock.trip(() => FilePicker.pickFile());
   if (picked == null) return null;
   final raw = await readBoundedFinancialFile(picked, maxPickedPicture);
   if (pictureOnly && isPdf(raw)) reject('Choose a picture (PNG or JPEG).');
@@ -475,7 +476,9 @@ class _PdfCard extends StatelessWidget {
       );
       return;
     }
-    final uri = await FilePicker.saveFile(fileName: file.name, bytes: bytes);
+    final uri = await AppLock.trip(
+      () => FilePicker.saveFile(fileName: file.name, bytes: bytes),
+    );
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
@@ -624,7 +627,7 @@ Future<List<GroupFile>> pickAndUploadMany(
 }) async {
   if (most <= 0) return const [];
   if (!store.canAdd) reject('Adding a file needs a connection.');
-  final picked = await FilePicker.pickFiles();
+  final picked = await AppLock.trip(() => FilePicker.pickFiles());
   final out = <GroupFile>[];
   for (final one in picked.take(most)) {
     final raw = await readBoundedFinancialFile(one, maxPickedPicture);
