@@ -165,6 +165,11 @@ class LocalRuntime extends ChangeNotifier {
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
+      // What may show is held at Private while App lock is on (R4), and a
+      // reminder chimes only with Sounds on.
+      locked: () => AppLock.instance.enabled,
+      sounds: () => settings.sounds,
+      watch: [AppLock.instance, settings],
     );
     settings.addListener(_persist);
     settings.change(() {});

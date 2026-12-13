@@ -334,9 +334,7 @@ void main() {
       final gap =
           list.dy -
           tester
-              .getBottomLeft(
-                find.textContaining('company names, contacts and notes'),
-              )
+              .getBottomLeft(find.textContaining('contacts and company names'))
               .dy;
       expect(gap, lessThan(Space.xxxl * 3));
     });
@@ -348,7 +346,7 @@ void main() {
       expect(find.text(reminderTitle), findsOneWidget);
       expect(find.text(reminderBody()), findsOneWidget);
       expect(
-        find.textContaining('company names, contacts and notes never show'),
+        find.textContaining('Notes, contacts and company names never show'),
         findsOneWidget,
       );
     });

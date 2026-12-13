@@ -13,6 +13,9 @@ import 'package:salapiya/app/title_bar.dart';
 import 'package:salapiya/design_system/craft.dart' show BrandMark;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/app/overview_data.dart'
+    show addCivilDays, overviewDueSources;
+import 'package:salapiya/life/life_hub.dart' show lifeHubOf, lifeSource;
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
@@ -400,6 +403,79 @@ void main() {
         'Notifications',
       ]);
       expect(key('life-reminders'), findsOneWidget);
+    });
+
+    androidTest('Coming up is one list: the Calendar\'s switches hide '
+        'nothing, and Needs you counts its overdue', (tester) async {
+      final session = await pumpDemo(tester);
+      final context = tester.element(find.byType(SalapiyaShell));
+      final hub = lifeHubOf(session);
+      final source = lifeSource(context, session);
+      final money = source.comingUp().where((r) => r.money).toList();
+      expect(money, isNotEmpty);
+      // Its money rows are Due and overdue's own, from today on and late.
+      final dues = {
+        for (final r in overviewDueSources(source.snapshot, source.today))
+          if (r.date.compareTo(addCivilDays(source.today, 3)) <= 0) r.id,
+      };
+      expect({for (final r in money) r.id}, dues);
+      // Show on Calendar off for Debts, Cards and Recurring: the Calendar
+      // drops them, Coming up doesn't.
+      await hub.saveView({
+        ...hub.view,
+        'calendar': {
+          ...hub.view['calendar'] as Map,
+          'Debts': false,
+          'Cards': false,
+          'Recurring': false,
+        },
+      });
+      await tester.pumpAndSettle();
+      final after = lifeSource(context, session);
+      expect(
+        after.rowsThrough(addCivilDays(after.today, 3)).where((r) => r.money),
+        isEmpty,
+      );
+      expect({
+        for (final r in after.comingUp().where((r) => r.money)) r.id,
+      }, dues);
+    });
+
+    androidTest('Coming up shows a due\'s amount, hidden with Hide amounts', (
+      tester,
+    ) async {
+      final session = await pumpDemo(tester);
+      final context = tester.element(find.byType(SalapiyaShell));
+      final rows = lifeSource(context, session).comingUp();
+      final at = rows.indexWhere((r) => r.money);
+      expect(at, inInclusiveRange(0, 5));
+      final shown = session.amount(rows[at].amount!);
+      Finder amountIn(int i) => find.descendant(
+        of: key('coming-$i'),
+        matching: find.byType(MoneyAmount),
+      );
+      await tapKey(tester, 'shell-notifications');
+      expect(
+        find.descendant(of: amountIn(at), matching: find.text(shown)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      session.hideAmounts = true;
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'shell-notifications');
+      expect(
+        find.descendant(of: amountIn(at), matching: find.text(shown)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: amountIn(at),
+          matching: find.text(session.amount(rows[at].amount!)),
+        ),
+        findsOneWidget,
+      );
     });
 
     androidTest('many rows, then Close', (tester) async {

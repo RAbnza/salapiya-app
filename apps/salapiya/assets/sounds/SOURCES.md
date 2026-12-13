@@ -12,4 +12,4 @@ All five are soft glass tones in E major: a sine, a quiet octave above it and a 
 | `paid_off.wav` | E5, G♯5, B5, E6 rising, then a shimmer that fades | 1.2 s | 104 KB |
 | `chime.wav` | A two-note bell, B5 then E6 | 300 ms | 26 KB |
 
-`Cue` in `lib/design_system/cue.dart` is the only code that plays them. pubspec lists each file, so this note isn't bundled with the app.
+`Cue` in `lib/design_system/cue.dart` is the only code in the app that plays them. Since 0.9 a copy of `chime.wav` is also `android/app/src/main/res/raw/chime.wav`, the reminder channel's sound, because Android plays a channel's sound from there; keep the two the same. pubspec lists each file, so this note isn't bundled with the app.
