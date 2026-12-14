@@ -1,0 +1,36 @@
+The 0.9 update. Most of it is about debts and the forms I fill in every week, and App lock and clearer reminders came with it.
+
+- Debts: add one you’re already paying, with the payments made before you started tracking it, and payment amounts that match your lender’s, the last ones included.
+- Debts › Schedule shows paid payments on their dates, so you can look back at past months.
+- Forms: amount fields you can type over, Needs your input that clears once you’ve checked, and one date format everywhere.
+- App lock: a 6-digit PIN for a profile on this device, with fingerprint or Windows Hello, in Settings › Security.
+- Reminders can say what they’re about, and Snooze 1 hour.
+- Motion and sound: pages slide, saves have a short sound and a light buzz, and a debt paid off gets its moment.
+- Profile opens from Settings, and a new profile starts with a few plain questions.
+- After an update, Salapiya shows what changed, once.
+
+## Debts
+- Add a debt asks first: a new loan, or one you’re already paying? For one you’re already paying, it takes each payment, how many in all and how many you’ve paid, and works out what you owe now. Your lender’s figure wins, and the last payment takes the difference.
+- Payments made before tracking are your statement, not payment records. Progress counts them ("5 of 12 · 7 left"), and an opening balance never counts as Added.
+- The same amount each time lists every payment, so you can change any of them, and checks the total against what you owe. Divide evenly rounds up, and Fill the rest finishes the last payment.
+- Schedule keeps a paid payment on its due date as Paid ("Paid 9 Dec · due 7 Dec" when late). ‹ goes back up to twelve months, with Paid and Missed for a past month. The shorter period is now the next 7 days.
+- A debt added by mistake lists every record that depends on it and reverses them together in one review. History keeps all of them; nothing is deleted.
+- The Cash forecast says what it leaves out: "Debt payments not included · ₱X due".
+
+## Forms
+- An amount that’s filled in is selected when you tap it, so typing replaces it, and it shows as 29,166.65 once you leave the field.
+- Update payment amounts has These are right, so Check amounts goes away once you’ve looked.
+- Dates read 11 Dec 2026 everywhere, and an error shows only after Review, on a field you can see.
+
+## Security and reminders
+- App lock locks every time Salapiya opens, after the time away you choose, and with Lock now. While it’s locked nothing of the profile shows, and links and reminders you tap open after you unlock.
+- Settings › Notifications › What may show: Private (the default), What it’s about, or What it’s about, with amounts. While App lock is on, reminders stay Private.
+- On Android a reminder plays Salapiya’s chime unless Sounds is off. The bell’s Coming up shows each due’s amount.
+
+## Look and feel
+- Pages slide in, tabs and dialogs fade, rows grow in and out, and totals move to their new values. Reduce motion makes it all instant.
+- Sounds and Vibration are on to start and turn off in Settings › General › Appearance.
+
+## Profile and setup
+- Settings starts with your profile, and Profile has a way back to Settings. On a phone both are lists of rows.
+- A new profile asks a few Yes or No questions, then shows the parts of the app they turned on, which you can still change. A build that can connect offers Google as the last step.

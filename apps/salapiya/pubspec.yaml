@@ -60,6 +60,8 @@ flutter:
     - assets/sounds/soft_down.wav
     - assets/sounds/paid_off.wav
     - assets/sounds/chime.wav
+    # Each version's What's new, one file per version (0.9, §15).
+    - assets/release_notes/
   fonts:
     - family: Nunito Sans
       fonts:

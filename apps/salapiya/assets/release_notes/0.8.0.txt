@@ -1,0 +1,12 @@
+The 0.8 update. The biggest change is Groups: what used to be Shared Expenses is now a shared space for a household or any group doing something together.
+
+- Groups: admins, invite codes and links that join at once, and the group’s own tools: lists, tasks, plans (paid over time too), notes, and polls and questions.
+- Money: Credit & Installments, with pay-later accounts (SPayLater, GGives and the like), purchases over months with their interest and fees as their own charge, each month’s payment, a monthly report, and Change months for a purchase already logged. Budgets can repeat, and accounts, categories, debts and cards can be renamed with Edit details.
+- Debts: one-payment debts, and your credit’s months beside your debts.
+- Life: Groceries with price memory, and Meals with recipes, nutrition and meal prep.
+- History: everything you did, by day, with search, on both platforms.
+- Android: opens on Money (no Overview), with a dock, swiping between tabs, landscape, launcher shortcuts and Google’s own sign-in dialog.
+- Everywhere: First steps and What to show (Just groups too), profile and group pictures, Log again, suggestions while logging, Quick split, and an ⓘ on every worked-out figure that shows how it was worked out.
+
+## Updating from 0.7.0
+- 0.7.0 has no updater, so that one update was by hand. From 0.8.0 on, Salapiya checks for new releases itself, and Install downloads, checks and installs them.

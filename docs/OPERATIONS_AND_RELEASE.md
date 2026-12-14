@@ -136,7 +136,9 @@ Install and restart starts setup silently and Salapiya opens again on the same
 profile. On Android, the system installer asks me to confirm; the first time,
 Android asks me to allow installs from Salapiya under Install unknown apps. The
 steps below still work for installing by hand. 0.7.0 has no updater, so the
-step from 0.7.0 to 0.8.0 is the last one done by hand.
+step from 0.7.0 to 0.8.0 is the last one done by hand. Since 0.9 the first open
+after an update shows what the update was about, once per profile on each device
+([What's new in the app](#update-signing-key-and-release-manifest-08)).
 
 #### Windows
 
@@ -588,10 +590,12 @@ The key I made on 26 November 2026 has the fingerprint (SHA-256 of the raw publi
 
 `salapiya-release.json.sig` is the 64-byte signature, base64, on one line. The app shows nothing for a release whose signature doesn't verify with its key, whose `tag` isn't the release's own, whose build isn't above the running one, or that has no file for the device, or whose file is missing from the release or listed there at another size. It installs nothing whose size and SHA-256 don't match the manifest.
 
-**Signing a release.** After the Windows setup and both APKs are built and named in one folder, with the notes in a text file:
+**What's new in the app (since 0.9).** Every release writes its notes before it's built, as `apps/salapiya/assets/release_notes/X.Y.Z.txt`, in my voice: a line on what the version is about, its highlights as "- " bullets, then the details grouped by area under "## " headings. Plain text only (no emphasis, links, code or HTML), because the app shows it as it is. The app bundles every version's file (the folder is listed once in `pubspec.yaml`, so a release only adds its file), shows the new versions' highlights once after an update and keeps them all under Help › About ([DESIGN_SYSTEM](DESIGN_SYSTEM.md#profile-and-settings)). The same file is the manifest's `notes` (`--notes` below) and the What's new part of the GitHub release, which adds its own downloads table and links around it. A build-only release (0.9.0+22 after +21) keeps its version's file and shows nothing new. `scripts/salapiya/verify-release-source.py`, which CI runs on every push, fails when the pubspec version has no file, when the file has no highlights before its first heading, or when it isn't plain text; `release_notes_test.dart` checks the same.
+
+**Signing a release.** After the Windows setup and both APKs are built and named in one folder, with the version's notes file written (above):
 
 ```powershell
-node scripts/salapiya/sign-release.mjs --version 0.8.1 --build 21 --notes <notes.txt> --assets <folder>
+node scripts/salapiya/sign-release.mjs --version 0.8.1 --build 21 --notes apps/salapiya/assets/release_notes/0.8.1.txt --assets <folder>
 ```
 
 It hashes and sizes the files it finds, writes the manifest, asks for the passphrase the same hidden way, signs, verifies, and writes `salapiya-release.json`, `.sig` and `SHA256SUMS.txt` into the folder. It refuses a key that isn't the one in `update_key.dart`. Then upload every file in the folder and mark the release latest last.
