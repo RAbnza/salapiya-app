@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/release_identity.dart';
+import 'package:salapiya/app/release_notes.dart' show releaseNameOf;
+import 'package:salapiya/app/release_notes_views.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
@@ -201,6 +204,10 @@ void main() {
         for (final (platform, width) in sizes) {
           for (final text in [1.0, 2.0]) {
             for (final brightness in Brightness.values) {
+              final label = '$tab $platform $width $text $brightness';
+              // A phone's tab opens as a page over the rows, so each case
+              // starts from a fresh navigator.
+              await tester.pumpWidget(const SizedBox());
               await app(
                 tester,
                 page(session, settings, tab: tab, hub: hub),
@@ -209,8 +216,32 @@ void main() {
                 text: text,
                 brightness: brightness,
               );
-              expect(find.byType(AppTabs<String>), findsOneWidget);
-              clean(tester, '$tab $platform $width $text $brightness');
+              if (platform == windows) {
+                expect(find.byType(AppTabs<String>), findsOneWidget);
+              } else {
+                // Rows on a phone (0.9): Settings since milestone 8, Profile
+                // since 9.5. A Settings tab opens as a page over them.
+                await tester.pumpAndSettle();
+                expect(find.byType(AppTabs<String>), findsNothing);
+                expect(
+                  find.byKey(
+                    ValueKey(tab == 'Profile' ? 'profile-rows' : 'settings-rows'),
+                    skipOffstage: false,
+                  ),
+                  findsOneWidget,
+                  reason: label,
+                );
+                if (tab != 'Profile') {
+                  expect(
+                    ModalRoute.of(
+                      tester.element(find.byType(Scaffold).last),
+                    )?.settings.name,
+                    'settings/$tab',
+                    reason: label,
+                  );
+                }
+              }
+              clean(tester, label);
             }
           }
         }
@@ -657,6 +688,32 @@ void main() {
       expect(find.text('Nothing matches that'), findsOneWidget);
       // About stays, so the version is always one screen away.
       expect(find.byKey(const ValueKey('help-about')), findsOneWidget);
+    });
+
+    testWidgets('About opens every version’s notes (0.9, §15)', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      final settings = GallerySettings();
+      addTearDown(() {
+        session.dispose();
+        settings.dispose();
+      });
+      await app(
+        tester,
+        page(session, settings, tab: 'Help'),
+        platform: windows,
+        width: 1200,
+      );
+      final link = find.byKey(const ValueKey('help-release-notes'));
+      await tester.ensureVisible(link);
+      expect(
+        find.text('What’s new in ${releaseNameOf(salapiyaReleaseVersion)}'),
+        findsOneWidget,
+      );
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReleaseNotesPage), findsOneWidget);
     });
   });
 }

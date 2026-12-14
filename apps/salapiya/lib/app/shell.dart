@@ -22,6 +22,8 @@ import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
 import 'release_identity.dart' show salapiyaReleaseVersion;
+import 'release_notes.dart' show ReleaseNotes;
+import 'release_notes_views.dart';
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
@@ -132,6 +134,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       if (life is DurableLifeController && life.device != null) {
         life.device!.navigate = (item) {
           if (!mounted) return;
+          openedAtLaunch = true;
           // A reminder tapped while locked opens once unlocked (0.9, §1).
           if (AppLock.instance.locked) {
             AppLock.instance.whenUnlocked(
@@ -153,7 +156,35 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         };
         life.device!.openPendingTap();
       }
+      unawaited(whatsNewAtLaunch());
     });
+  }
+
+  /// A shortcut, an invite link or a tapped reminder opened something at
+  /// launch, so What's new waits for the next open (0.9, §15).
+  bool openedAtLaunch = false;
+
+  /// What's new after an update (0.9, §15): once per profile on this device,
+  /// on a real profile, after App lock is unlocked. A new profile starts
+  /// marked, so it sees nothing.
+  Future<void> whatsNewAtLaunch() async {
+    final local = this.local;
+    if (local == null) return;
+    final ({List<ReleaseNotes> notes, String? since}) due;
+    try {
+      due = await whatsNewDue(
+        DeviceUpdateStore(local.localFinance.store),
+        skip: () => openedAtLaunch,
+      );
+    } catch (_) {
+      return;
+    }
+    showWhatsNewUnlocked(
+      () => mounted ? navigation.navigatorKey.currentContext ?? context : null,
+      due.notes,
+      store: DeviceUpdateStore(local.localFinance.store),
+      since: due.since,
+    );
   }
 
   late final PrototypeSession session = widget.session ?? PrototypeSession();
@@ -262,13 +293,16 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
     // An invite link (16.6): Groups, then Join with a code filled in.
     if (LaunchActions.instance.takeJoin() case final code?) {
+      openedAtLaunch = true;
       navigation.select(AppDestination.shared);
       SharedFlows(sharedHub).joinGroup(
         navigation.navigatorKey.currentContext ?? context,
         code: code,
       );
     }
-    switch (LaunchActions.instance.take()) {
+    final action = LaunchActions.instance.take();
+    if (action != null) openedAtLaunch = true;
+    switch (action) {
       case null:
         return;
       case LaunchAction.logExpense:

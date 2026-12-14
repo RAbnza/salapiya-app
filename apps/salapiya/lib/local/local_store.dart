@@ -7,6 +7,8 @@ import 'package:powersync/powersync.dart';
 import 'package:powersync/native.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
+import '../app/release_identity.dart';
+import '../app/release_notes.dart' show seenNote, updateSeenKey;
 import '../p0/exact_money.dart';
 import 'finance_domain.dart';
 import '../connected/financial_contract.dart';
@@ -170,6 +172,12 @@ class LocalStore {
         c.$3,
       ]);
     }
+    // New on this device (Create profile, Restore or the Google download):
+    // no What's new for the version it starts on (0.9, §15).
+    await tx.execute(
+      'INSERT INTO life_device VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      [updateSeenKey, seenNote(salapiyaReleaseVersion)],
+    );
   });
   Future<void> integrity() async {
     await migrateConnected();
