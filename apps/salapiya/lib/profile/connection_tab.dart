@@ -314,6 +314,7 @@ class _Waiting extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListGroup(
+            leading: true,
             children: [
               AdaptiveRow(
                 key: const ValueKey('waiting-money'),

@@ -547,6 +547,7 @@ class GoalDetailView extends StatelessWidget {
                 message: 'Set money aside from an account you already have.',
               )
             : ListGroup(
+                leading: true,
                 children: [
                   for (final a in accounts)
                     AdaptiveRow(

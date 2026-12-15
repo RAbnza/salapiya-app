@@ -107,6 +107,7 @@ class _WelcomePageState extends State<WelcomePage> {
                 open: held.keptFiles,
                 children: [
                   ListGroup(
+                    leading: true,
                     children: [
                       choice(
                         RecordsView.google,

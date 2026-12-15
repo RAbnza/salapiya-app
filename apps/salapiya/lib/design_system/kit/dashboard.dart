@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import 'menus.dart';
@@ -70,54 +71,11 @@ class TouchArea extends StatelessWidget {
   }
 }
 
-/// An amount with a small link under it, at a row's end (16.7 review): on a
-/// phone the link's 48 touch area leaves spare height below its words, so
-/// the same height goes above the amount and the pair sits centred on the
-/// row, not high. [between] goes under the amount (a pill, say).
-class AmountWithLink extends StatelessWidget {
-  const AmountWithLink({
-    super.key,
-    required this.amount,
-    required this.link,
-    this.between,
-  });
-  final Widget amount, link;
-  final Widget? between;
-  @override
-  Widget build(BuildContext context) {
-    var spare = 0.0;
-    if (!isDesktop(context)) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: 'Log',
-          style: Theme.of(context).textTheme.labelMedium,
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      spare = (Space.target - painter.height - Space.xs * 2) / 2;
-      painter.dispose();
-      if (spare < 0) spare = 0;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(height: spare),
-        amount,
-        ?between,
-        link,
-      ],
-    );
-  }
-}
-
 /// An amount with its link's words right under it, both ending on one
 /// right edge, and the pair one target (0.9, §7; picked 12 December): on a
 /// phone the 48 touch area takes in the amount, so the row needn't grow for
-/// a separate link. For a row whose only action is the link (a debt's
-/// payments); [AmountWithLink] keeps the link apart where the row opens too.
+/// a separate link. A debt's payments and Credit's Due next use it; on Due
+/// next the rest of the row still opens it.
 class AmountOverLink extends StatelessWidget {
   const AmountOverLink({
     super.key,
@@ -745,6 +703,19 @@ class ChangeLine extends StatelessWidget {
 /// column (phones), like the KPI tiles and account cards.
 mixin PairCard on Widget {}
 
+/// What a set's KPI tiles show beside their labels, by label: an ⓘ and a
+/// chevron. [DashboardGrid] gives it from its tiles, so each tile measures
+/// the set's labels as they're drawn (0.9, Releasing 0.9's spacing pass).
+class KpiMarks extends InheritedWidget {
+  const KpiMarks({super.key, required this.marks, required super.child});
+  final Map<String, ({bool info, bool chevron})> marks;
+  static Map<String, ({bool info, bool chevron})>? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KpiMarks>()?.marks;
+  @override
+  bool updateShouldNotify(KpiMarks oldWidget) =>
+      !mapEquals(marks, oldWidget.marks);
+}
+
 /// A KPI tile: an icon and label, the value, the change from last month and
 /// a sparkline beside the value, centred on the value, change and caption
 /// together (under the value and change when narrow).
@@ -794,11 +765,16 @@ class KpiTile extends StatelessWidget with PairCard {
   final String? caption;
   final VoidCallback? onTap;
   final bool accent;
+
+  /// What this tile shows beside its label.
+  ({bool info, bool chevron}) get marks =>
+      (info: formulas != null || info != null, chevron: onTap != null);
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final scale = MediaQuery.textScalerOf(context).scale(1);
+    final shown = KpiMarks.of(context);
     return SurfaceCard(
       onTap: onTap,
       accent: accent,
@@ -808,21 +784,23 @@ class KpiTile extends StatelessWidget with PairCard {
           LayoutBuilder(
             builder: (context, box) {
               final style = text.labelLarge?.copyWith(color: c.secondary);
-              // Measured as if every tile had the chevron and the ⓘ, so all
-              // tiles in the set reserve the same height.
+              // Each label is measured with the marks its own tile shows,
+              // so all tiles in the set reserve the same height and none
+              // more than its tallest label needs. A label whose tile isn't
+              // known is measured with both.
               final mark =
                   Theme.of(context).iconButtonTheme.style?.iconSize
                       ?.resolve(const {}) ??
                   Space.lg + Space.sm;
-              final width =
-                  box.maxWidth -
-                  (Space.xxl - Space.xs) -
-                  Space.sm -
-                  Space.lg -
-                  Space.sm -
-                  mark;
               var reserve = 0.0;
               for (final l in labels) {
+                final m = shown?[l] ?? (info: true, chevron: true);
+                final width =
+                    box.maxWidth -
+                    (Space.xxl - Space.xs) -
+                    Space.sm -
+                    (m.chevron ? Space.lg : 0) -
+                    (m.info ? Space.sm + mark : 0);
                 final painter = TextPainter(
                   text: TextSpan(text: l, style: style),
                   textDirection: Directionality.of(context),
@@ -1444,6 +1422,8 @@ class PlacesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SurfaceCard(
     child: ListGroup(
+      // Every place has an icon, so the dividers start at the text.
+      leading: true,
       children: [
         for (final p in places)
           AdaptiveRow(

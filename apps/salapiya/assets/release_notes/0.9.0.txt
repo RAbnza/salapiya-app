@@ -41,6 +41,8 @@ The 0.9 update. Most of it is about debts and the forms I fill in every week, an
 - A card’s or pay-later account’s Activity shows only its own records, and an account added after a card no longer stops that card being reversed.
 - After Correct or Change months, a record’s page moves to the new version, and an account’s Activity marks Corrected and Reversed.
 - Change months shows the monthly payment as 1,100.00 and has the calculator, like every other amount.
-- On a phone, Credit’s total stays on one line with its amount.
+- On a phone, Credit’s total stays on one line with its amount, lined up with the rows above it.
+- On a phone, Credit’s Due next rows are shorter, with the amount right over Log payment; tiles no longer leave a blank line around their labels; and Activity’s day totals and the lines between rows sit where the rows’ amounts and text do.
+- Scrolling while a tab slides in no longer leaves empty space under a short tab.
 - New › Log expense on an account’s page starts on that account, and on a card’s or pay-later account’s page on Credit & Installments with it.
 - On Windows, Esc closes an open menu first, menus stay on screen at the window’s edge, and a reminder’s buttons work from the notification.
