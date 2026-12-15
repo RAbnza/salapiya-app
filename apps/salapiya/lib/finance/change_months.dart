@@ -397,12 +397,12 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
           SizedBox(height: gap),
           KeyedSubtree(
             key: _anchors['monthly'],
-            child: HelpTextField(
+            // The kit's amount field, as every money form has: it reads
+            // "1,100.00" until focused, and has the calculator (0.9).
+            child: AmountField(
               key: const ValueKey('change-months-monthly'),
               label: 'Monthly payment',
               required: true,
-              amount: true,
-              input: FieldInput.amount,
               controller: monthly,
               helper: 'As the provider’s app shows it.',
               errorText: monthlyError,

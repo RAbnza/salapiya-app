@@ -1120,8 +1120,12 @@ void main() {
       );
       await close(tester);
       await open(tester, 'Overdue');
+      // Overdue counts credit's overdue months too (0.8), as What you owe
+      // counts its balances; the demo's dates decide whether there are any.
+      final overdue =
+          summary.overdueTotal + sumMinor(credit.overdue.map((d) => d.left));
       expect(
-        find.textContaining('= ${session.amount(summary.overdueTotal)}'),
+        find.textContaining('= ${session.amount(overdue)}'),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('formula-see-all')), findsOneWidget);

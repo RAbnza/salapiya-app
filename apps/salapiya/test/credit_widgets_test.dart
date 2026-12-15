@@ -257,6 +257,27 @@ void main() {
     }
   });
 
+  testWidgets('New’s Log expense starts on the account or card whose page is '
+      'open, and as before anywhere else', (tester) async {
+    await open(tester);
+    try {
+      await later(tester);
+      // The second account, so the form's first-card default can't pass.
+      final bill = await later(tester, 'BillEase');
+      expect(c.expenseFromPage('money/item/$bill'), {
+        'funding': 'card',
+        'card': bill,
+      });
+      expect(c.expenseFromPage('money/account/$bank'), {'account': bank});
+      expect(c.expenseFromPage('money/account/gone'), isNull);
+      expect(c.expenseFromPage('money/item/gone'), isNull);
+      expect(c.expenseFromPage('debt/$bill'), isNull);
+      expect(c.expenseFromPage(null), isNull);
+    } finally {
+      await close(tester);
+    }
+  });
+
   testWidgets('a purchase picks only the months its account offers; Custom '
       'is in the account\'s setup (my review, 1 December)', (tester) async {
     await open(tester, width: 900);
@@ -513,6 +534,26 @@ void main() {
           // Pay is in the row's ⋯ (my review, 30 November).
           expect(find.byKey(ValueKey('card-menu-narrow-$sp')), findsOneWidget);
         }
+        // The total keeps "Credit debt" and its amount on one line, a
+        // phone's too; it stacks only when large text leaves no room (0.9).
+        final total = find.byKey(const ValueKey('cards-total'));
+        Finder label() =>
+            find.descendant(of: total, matching: find.text('Credit debt'));
+        Finder figure() =>
+            find.descendant(of: total, matching: find.byType(MoneyAmount));
+        expect(
+          (tester.getCenter(label()).dy - tester.getCenter(figure()).dy).abs(),
+          lessThan(Space.xs),
+        );
+        if (platform == TargetPlatform.android) {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(figure()).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(label()).dy),
+          );
+        }
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         session.dispose();
@@ -748,6 +789,42 @@ void main() {
         await tester.pump();
         expect(find.textContaining('Corrected'), findsOneWidget);
         expect(find.textContaining('Reversed'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+
+    testWidgets('Change months on ${platform.name} shows the saved monthly '
+        'payment formatted, as every amount field does', (tester) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true);
+      try {
+        final sp = await later(tester);
+        // Saved as typed, with no centavos or comma.
+        final phone = await buy(tester, sp, 'Phone', '6000.00', 6, '1100');
+        await tester.pumpWidget(
+          app(
+            CurrentRecordView(
+              listenable: c,
+              source: (context) => localMoneySource(context, c, session),
+              id: phone,
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        await localTap(
+          tester,
+          find.byKey(const ValueKey('record-change-months')),
+        );
+        await tester.pumpAndSettle();
+        final box = find.descendant(
+          of: find.byKey(const ValueKey('change-months-monthly')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(box).controller.text, '1,100.00');
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         session.dispose();
