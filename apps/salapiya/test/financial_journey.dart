@@ -89,7 +89,8 @@ Future<void> financialJourney(WidgetTester tester) async {
   await financialTap(tester, find.byKey(const ValueKey('nav-debts')));
   expect(find.text('Your debts'), findsOneWidget);
   await financialTap(tester, find.byKey(const ValueKey('shell-new')));
-  await financialTap(tester, find.text('Add a debt'));
+  // New's item, not Debts' own Add a debt under the open menu (0.9).
+  await financialTap(tester, find.text('Add a debt').last);
   await financialTap(tester, find.byKey(const ValueKey('review-action')));
   await financialTap(tester, find.byKey(const ValueKey('simulate-action')));
   await financialTap(tester, find.text('Done'));

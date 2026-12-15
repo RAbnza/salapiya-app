@@ -49,14 +49,21 @@ Future<void> releaseRemovalJourney(
               .copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
+        // As in the app: the profile's pages live in the shell's own
+        // Navigator, which goes with the profile. Since 9.5 a phone opens
+        // Devices as a page over Profile's rows.
         home: ListenableBuilder(
           listenable: runtime,
           builder: (context, _) => runtime.session == null
               ? const Text('Local profile removed')
-              : ProfilePage(
-                  session: runtime.session!,
-                  settings: settings,
-                  tab: ValueNotifier('Devices'),
+              : Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => ProfilePage(
+                      session: runtime.session!,
+                      settings: settings,
+                      tab: ValueNotifier('Devices'),
+                    ),
+                  ),
                 ),
         ),
       ),
