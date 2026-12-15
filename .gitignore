@@ -49,8 +49,8 @@ next-env.d.ts
 **/.android/
 **/*.avd/
 
-# Plan for the version after 0.8, not committed yet
-docs/UPDATE_NEXT_PLAN.md
+# The 1.0 plan, not committed yet
+docs/UPDATE_1.0_PLAN.md
 
 # Local working notes at the repo root, never committed
 docs-handoff.md
