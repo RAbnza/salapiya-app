@@ -1327,6 +1327,9 @@ List<FinanceInput> financeInputs(
         'date',
         op == 'creditCard' ? 'Balance as of' : 'Date',
         value: civilToday(),
+        help: op == 'creditCard'
+            ? 'The day What you owe on it now is from. Usually today.'
+            : null,
       ),
     FinanceInput(
       'reference',
@@ -1380,6 +1383,8 @@ Future<void> openNativeFinance(
     draft: draft,
   ),
   'finance/$op',
+  // The form's own title in the breadcrumb, not "Details" (0.9, 9.7).
+  title: title,
 );
 
 class NativeFinanceEditor extends StatefulWidget {
@@ -1516,6 +1521,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         ? 'None'
         : key == 'debtType'
         ? debtTypeLabels[value] ?? value
+        : key == 'terms'
+        ? termsShown(value)
         : value.trim();
     return {
       for (final input in inputs)
@@ -1579,8 +1586,13 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         return value;
       }
     }
+    if (input.key == 'terms') return termsShown(value);
     return optionsFor(input)?[value] ?? value;
   }
+
+  /// "1 month, 3 months, 6 months", not the stored "1,3,6" (0.9, 9.7).
+  String termsShown(String value) =>
+      parseTermsOrNull(value)?.map(termLabel).join(', ') ?? value.trim();
 
   /// The period a repeating budget is in today, while it's being edited.
   late final BudgetPeriod? seriesNow =
@@ -4562,6 +4574,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
               ? 'Paid off'
               : widget.replacing != null
               ? 'Changes saved'
+              : widget.operation == 'creditCard' && values['cardKind'] == 'later'
+              ? 'Pay-later account added'
               : savedTitles[widget.operation] ?? 'Saved',
           message: [
             if (paidOffDebt != null) '$paidOffDebt · nothing left to pay',

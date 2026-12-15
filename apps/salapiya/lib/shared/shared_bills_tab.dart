@@ -150,7 +150,7 @@ class _SharedExpensesCardState extends State<SharedExpensesCard> {
           onSelected: pick,
         ),
         if (payers.length > 1)
-          MenuAnchor(
+          AppMenuAnchor(
             builder: (context, menu, _) => ChipButton(
               payer == null ? 'Paid by' : 'Paid by ${name(payer!)}',
               key: const ValueKey('expenses-paid-by'),

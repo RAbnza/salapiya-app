@@ -308,8 +308,8 @@ Future<void> localMoneyJourney(
   await localEnter(tester, 'amount', '180.50');
   await localEnter(tester, 'reason', 'Correct receipt');
   await localConfirm(tester);
-  // The earlier version stays, linked to the current one.
-  await localTap(tester, find.text('See the current version'));
+  // The page moves to the current version; the earlier one stays in its
+  // Edit history (0.9, 9.7).
   await localMore(tester, 'Log a refund');
   await localEnter(tester, 'amount', '5.00');
   await localTap(tester, find.text('Allocate refund across original portions'));
@@ -333,8 +333,7 @@ Future<void> localMoneyJourney(
   await localMore(tester, 'Reverse transaction');
   await localEnter(tester, 'reason', 'Refund was recorded in error');
   await localConfirm(tester);
-  await localBack(tester); // current expense detail
-  await localBack(tester); // earlier version
+  await localBack(tester); // the expense, now its current version
   await localBack(tester);
   expect(runtime.session!.finance.account(cash).balance, BigInt.from(105951));
   await localTap(tester, find.text('Accounts').first);

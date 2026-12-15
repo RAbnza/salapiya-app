@@ -76,7 +76,7 @@ class _ClockButtonState extends State<ClockButton> {
     );
     final date = TitleBarClock.date(now);
     final text = Theme.of(context).textTheme;
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         _CalendarPanel(today: now),

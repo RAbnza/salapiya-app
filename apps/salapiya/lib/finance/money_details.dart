@@ -473,14 +473,68 @@ Future<void> openMoneyRecord(
   PrototypeSession? session,
 }) => openDemoPage<void>(
   context,
-  RecordDetailView(
+  CurrentRecordView(
     listenable: _listening(c, session),
     source: (context) => localMoneySource(context, c, session),
     id: id,
   ),
   'money/transaction/$id',
-  title: recordTitle(c.snapshot.revision(id)),
+  title: _pageTitle(c.snapshot, id),
 );
+
+/// The breadcrumb's name for a record: the page's own title, so a reversed
+/// one reads as itself, not "Reversal · …" (0.9, 9.7).
+String _pageTitle(LocalSnapshot s, String id) {
+  final r = s.revision(id);
+  if (r.change != 'reverse') return recordTitle(r);
+  final before = s.revisions.where((x) => x.id == r.previous).firstOrNull;
+  return recordTitle(before ?? r);
+}
+
+/// A record's page that moves to the record's new version when it changes
+/// while open (Change months, Correct), so it never stays on one that no
+/// longer counts. A page opened on an earlier version stays there (0.9,
+/// 9.7).
+class CurrentRecordView extends StatefulWidget {
+  const CurrentRecordView({
+    super.key,
+    required this.listenable,
+    required this.source,
+    required this.id,
+  });
+  final Listenable listenable;
+  final MoneySource Function(BuildContext context) source;
+  final String id;
+
+  @override
+  State<CurrentRecordView> createState() => _CurrentRecordViewState();
+}
+
+class _CurrentRecordViewState extends State<CurrentRecordView> {
+  late String id = widget.id;
+
+  /// Whether the page opened on the current version.
+  bool? follows;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.listenable,
+    builder: (context, _) {
+      final s = widget.source(context).snapshot;
+      final r = s.revisions.where((x) => x.id == id).firstOrNull;
+      if (r != null) {
+        follows ??= s.current.any((x) => x.id == id);
+        if (follows!) id = recordActions(s, r).superseded ?? id;
+      }
+      return RecordDetailView(
+        key: ValueKey(id),
+        listenable: widget.listenable,
+        source: widget.source,
+        id: id,
+      );
+    },
+  );
+}
 
 /// One account: what it holds, how that changed and everything on it.
 class AccountDetailView extends StatefulWidget {
@@ -901,6 +955,9 @@ class RecordDetailView extends StatelessWidget {
       final effect = reversed
           ? versions.where((x) => x.id == r.previous).firstOrNull ?? r
           : r;
+      // A pay-later account's records aren't a card's (9.7).
+      final laterIds = payLaterIds(s);
+      final onLater = laterIds.contains(effect.values['card']);
       final row = moneyActivity(
         s,
         source.categoryName,
@@ -1000,7 +1057,7 @@ class RecordDetailView extends StatelessWidget {
           : effect.values[key]!.trim();
       final own = recordFacts(s, effect, amount, source.categoryName);
       final facts = <(String, String?)>[
-        ('Type', moneyLabel(r)),
+        ('Type', moneyLabel(r, payLater: onLater)),
         ('Date', civilDay(r.date)),
         if (accounts.isNotEmpty) ('Account', accounts),
         if (row != null && row.categoryLabel.isNotEmpty)
@@ -1113,7 +1170,8 @@ class RecordDetailView extends StatelessWidget {
                   AdaptiveRow(
                     key: ValueKey('evidence-${x.id}'),
                     title: recordTitle(x),
-                    subtitle: '${moneyLabel(x)} · ${civilDay(x.date)}',
+                    subtitle:
+                        '${moneyLabel(x, payLater: laterIds.contains(x.values['card']))} · ${civilDay(x.date)}',
                     trailing: MoneyAmount(amount(x.amount)),
                     onTap: () => actions.openRecord(x.id),
                   ),
@@ -1223,7 +1281,7 @@ class RecordDetailView extends StatelessWidget {
       return SectionPage(
         title: recordTitle(effect),
         caption: [
-          moneyLabel(r),
+          moneyLabel(r, payLater: onLater),
           civilDay(r.date),
           if (accounts.isNotEmpty) accounts,
         ].join(' · '),

@@ -227,7 +227,13 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
                 ListGroup(
                   children: [
                     for (final row in rows.take(shown))
-                      reminderTile(context, session, row, r.timezone),
+                      reminderTile(
+                        context,
+                        session,
+                        row,
+                        r.timezone,
+                        shownIn: source.timezone,
+                      ),
                   ],
                 ),
                 if (rows.length > shown)
@@ -338,7 +344,7 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
       showDate: showDate,
       fireDate: next?.view.at == null
           ? source.today
-          : fireDateOf(next!.view.at!, r.timezone),
+          : reminderFireDate(item, next!.view.at!, r.timezone),
       name: next?.name,
       money: source.amount,
       use24h: MediaQuery.alwaysUse24HourFormatOf(context),
@@ -472,7 +478,7 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
                   AdaptiveRow(
                     title: row.title,
                     subtitle:
-                        '${reminderStamp(context, row.due, r.timezone)} · ${reminderLogLine(row.state)}',
+                        '${reminderStamp(context, row.due, r.timezone, shownIn: source.timezone)} · ${reminderLogLine(row.state)}',
                     onTap: row.row == null
                         ? null
                         : () => openLifeReminder(context, session, row.row!.id),
@@ -534,11 +540,12 @@ Widget reminderTile(
   BuildContext context,
   PrototypeSession session,
   ReminderRow row,
-  String timezone,
-) => AdaptiveRow(
+  String timezone, {
+  String? shownIn,
+}) => AdaptiveRow(
   key: ValueKey('life-reminder-${row.id}'),
   title: row.title,
-  subtitle: reminderLine(context, row, timezone),
+  subtitle: reminderLine(context, row, timezone, shownIn: shownIn),
   onTap: () => openLifeReminder(context, session, row.id),
 );
 
@@ -585,6 +592,7 @@ class _LifeRemindersPageState extends State<LifeRemindersPage> {
                               session,
                               row,
                               reminders!.timezone,
+                              shownIn: source.timezone,
                             ),
                         ],
                       ),

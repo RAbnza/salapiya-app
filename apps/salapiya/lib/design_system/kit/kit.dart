@@ -15,6 +15,7 @@ export 'fields.dart';
 export 'image_cropper.dart';
 export 'focus_ring.dart';
 export 'formula.dart';
+export 'menus.dart';
 export 'modals.dart';
 export 'money.dart';
 export 'motion_patterns.dart';

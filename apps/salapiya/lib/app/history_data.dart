@@ -1,6 +1,6 @@
 import '../finance/card_data.dart' show cardRecordTypes;
 import '../life/groceries_data.dart' show GroceryList;
-import '../finance/money_data.dart' show moneyLabel, recordTitle;
+import '../finance/money_data.dart' show moneyLabel, payLaterIds, recordTitle;
 import '../life/life_domain.dart';
 import '../local/finance_domain.dart';
 import '../shared/shared_data.dart' show civilDayOf;
@@ -248,19 +248,26 @@ String _noun(String label) {
 
 /// What I did with a money record, or null for an import's working steps
 /// (choosing columns, a preview, a decision), which aren't something to list.
-String? moneyWhat(LocalRevision r) {
+String? moneyWhat(LocalRevision r, {bool payLater = false}) {
   final type = financeType(r);
-  if (r.change == 'reverse') return 'Reversed ${_noun(moneyLabel(r))}';
+  final label = moneyLabel(r, payLater: payLater);
+  if (r.change == 'reverse') return 'Reversed ${_noun(label)}';
   if (r.change == 'replace') {
     return type == 'debtSchedule' &&
             r.values['reason'] == amountsConfirmedReason
         ? 'Confirmed payment amounts'
         : type == 'debtSchedule'
         ? 'Edited a payment schedule'
-        : 'Corrected ${_noun(moneyLabel(r))}';
+        : 'Corrected ${_noun(label)}';
   }
   if (r.values.containsKey('sharedGroup')) {
-    return 'Logged ${_noun(moneyLabel(r))}';
+    return 'Logged ${_noun(label)}';
+  }
+  // A pay-later account's records aren't a card's (9.7).
+  if (label.startsWith('Pay-later ') && r.change == 'create') {
+    return type == 'creditCard'
+        ? 'Added a pay-later account'
+        : 'Logged ${_noun(label)}';
   }
   // A debt paid back in one payment (0.8, R6).
   if (type == 'debtSchedule' && r.values['frequency'] == 'once') {
@@ -301,42 +308,46 @@ List<HistoryEntry> moneyHistory(
   required String Function(BigInt) amount,
   required bool hidden,
   String Function(String? id)? categoryName,
-}) => [
-  for (final (i, r) in s.revisions.indexed)
-    if (moneyWhat(r) case final what?)
-      HistoryEntry(
-        id: 'money-${r.id}',
-        part: _moneyPart(r),
-        scope: _moneyScope(r),
-        day: r.date,
-        order: i,
-        target: MoneyTarget(r.id),
-        make: () {
-          final type = financeType(r);
-          final shown = r.amount == BigInt.zero || _noAmount.contains(type)
-              ? null
-              : amount(r.amount);
-          final sign = hidden || shown == null || r.change != 'create'
-              ? ''
-              : _out.contains(type)
-              ? '−'
-              : _in.contains(type)
-              ? '+'
-              : '';
-          final category = r.values['category'];
-          return HistoryWords(
-            what,
-            recordTitle(r),
-            amount: shown == null ? null : '$sign$shown',
-            where: [
-              moneyLabel(r),
-              if (category != null && categoryName != null)
-                categoryName(category),
-            ].join(' '),
-          );
-        },
-      ),
-];
+}) {
+  final later = payLaterIds(s);
+  return [
+    for (final (i, r) in s.revisions.indexed)
+      if (moneyWhat(r, payLater: later.contains(r.values['card']))
+          case final what?)
+        HistoryEntry(
+          id: 'money-${r.id}',
+          part: _moneyPart(r),
+          scope: _moneyScope(r),
+          day: r.date,
+          order: i,
+          target: MoneyTarget(r.id),
+          make: () {
+            final type = financeType(r);
+            final shown = r.amount == BigInt.zero || _noAmount.contains(type)
+                ? null
+                : amount(r.amount);
+            final sign = hidden || shown == null || r.change != 'create'
+                ? ''
+                : _out.contains(type)
+                ? '−'
+                : _in.contains(type)
+                ? '+'
+                : '';
+            final category = r.values['category'];
+            return HistoryWords(
+              what,
+              recordTitle(r),
+              amount: shown == null ? null : '$sign$shown',
+              where: [
+                moneyLabel(r, payLater: later.contains(r.values['card'])),
+                if (category != null && categoryName != null)
+                  categoryName(category),
+              ].join(' '),
+            );
+          },
+        ),
+  ];
+}
 
 // Life
 

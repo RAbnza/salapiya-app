@@ -13,20 +13,35 @@ import 'life_data.dart';
 import 'life_hub.dart';
 import 'reminder_data.dart';
 
-/// "Mon, 2 Nov, 9:00 AM", in the timezone reminders use.
-String reminderStamp(BuildContext context, DateTime at, String timezone) {
+/// "Mon, 2 Nov, 9:00 AM", in the timezone reminders use. When that isn't
+/// the timezone the rest of the app shows ([shownIn]), it's named: "9:00 AM
+/// Bogota time", so the time isn't read as the clock's (0.9, 9.7).
+String reminderStamp(
+  BuildContext context,
+  DateTime at,
+  String timezone, {
+  String? shownIn,
+}) {
   final (date, time) = tzTime(at.toUtc(), timezone);
-  return '${civilLabel(date)}, ${lifeClock(context, time)}';
+  final stamp = '${civilLabel(date)}, ${lifeClock(context, time)}';
+  return shownIn == null || shownIn == timezone
+      ? stamp
+      : '$stamp ${zoneName(timezone)} time';
 }
 
 /// What will happen, in words.
-String reminderLine(BuildContext context, ReminderRow r, String timezone) {
+String reminderLine(
+  BuildContext context,
+  ReminderRow r,
+  String timezone, {
+  String? shownIn,
+}) {
   final view = r.view;
   return switch (view.state) {
     ReminderState.scheduled =>
-      'Reminds you ${reminderStamp(context, view.at!, timezone)}',
+      'Reminds you ${reminderStamp(context, view.at!, timezone, shownIn: shownIn)}',
     ReminderState.snoozed =>
-      'Snoozed until ${reminderStamp(context, view.at!, timezone)}',
+      'Snoozed until ${reminderStamp(context, view.at!, timezone, shownIn: shownIn)}',
     ReminderState.queued => 'Waiting: only the nearest 128 are set at a time',
     ReminderState.passed =>
       'Its time passed. Salapiya can’t tell whether it showed.',
@@ -86,7 +101,12 @@ class ReminderSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            reminderLine(context, row, source.reminders!.timezone),
+            reminderLine(
+              context,
+              row,
+              source.reminders!.timezone,
+              shownIn: source.timezone,
+            ),
             style: text,
           ),
           const SizedBox(height: Space.xs),
@@ -183,7 +203,12 @@ class _LifeReminderPageState extends State<LifeReminderPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              reminderLine(context, row, reminders.timezone),
+              reminderLine(
+                context,
+                row,
+                reminders.timezone,
+                shownIn: source.timezone,
+              ),
               style: text.titleSmall,
             ),
             if (row.view.returned) ...[

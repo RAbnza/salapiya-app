@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+
+import 'menus.dart';
 import 'package:flutter/services.dart';
 
 import '../theme.dart';
@@ -867,7 +869,7 @@ class _AmountFieldState extends State<AmountField> {
     helper: rounded ? AmountField.roundedNote : widget.helper,
     onChanged: typed,
     suffix: isDesktop(context)
-        ? MenuAnchor(
+        ? AppMenuAnchor(
             controller: menu,
             alignmentOffset: const Offset(0, Space.xs),
             menuChildren: [
@@ -960,11 +962,28 @@ class _DateFieldState extends State<DateField> {
         confirmText: 'Choose date',
         cancelText: 'Cancel',
         // The header reads "11 Dec 2026", as the field does (0.9, §7).
-        builder: (context, child) => Localizations.override(
-          context: context,
-          delegates: const [_FormDates()],
-          child: ModalEntrance(child: child!),
-        ),
+        builder: (context, child) {
+          final dates = Localizations.override(
+            context: context,
+            delegates: const [_FormDates()],
+            child: ModalEntrance(child: child!),
+          );
+          // A wide window got the side-by-side picker, whose header leaves
+          // the label one short line: "Payment 1 · due 15 Jan 2027" was cut
+          // off. A window with room for the stacked one gets that instead,
+          // the label and date each on a full line (0.9, 9.7).
+          final media = MediaQuery.of(context);
+          if (media.orientation == Orientation.portrait ||
+              media.size.height < _stackedPickerHeight) {
+            return dates;
+          }
+          return MediaQuery(
+            data: media.copyWith(
+              size: Size(media.size.height - 1, media.size.height),
+            ),
+            child: dates,
+          );
+        },
       ),
     );
     if (!mounted) return;
@@ -1002,7 +1021,14 @@ class _FormDateWords extends DefaultMaterialLocalizations {
   const _FormDateWords();
   @override
   String formatMediumDate(DateTime date) => DateField.format(date);
+
+  /// Weeks start on Monday, as the Calendar's do (0.9, 9.7).
+  @override
+  int get firstDayOfWeekIndex => 1;
 }
+
+/// The height the stacked date picker (360 by 568) needs, with its margins.
+const _stackedPickerHeight = 640.0;
 
 class _FormDates extends LocalizationsDelegate<MaterialLocalizations> {
   const _FormDates();
@@ -1349,6 +1375,7 @@ class _SearchListState extends State<_SearchList> {
                     return ListRow(
                       key: ValueKey('search-picker-$value'),
                       title: name,
+                      chevron: false,
                       trailing: value == widget.selected
                           ? Icon(Icons.check, color: c.primary)
                           : null,

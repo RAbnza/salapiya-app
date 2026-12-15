@@ -140,6 +140,9 @@ abstract final class CaptionButtons {
     fontFamilyFallback: ['Segoe MDL2 Assets'],
     fontSize: 10,
     height: 1,
+    // The title bar has no Material above it: without this the glyphs
+    // inherit Flutter's fallback yellow double underline (0.9, 9.7).
+    decoration: TextDecoration.none,
   );
 }
 

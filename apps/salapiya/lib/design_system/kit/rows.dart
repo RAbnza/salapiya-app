@@ -24,6 +24,7 @@ class ListRow extends StatelessWidget {
     this.titleEnd,
     this.status,
     this.statusColor,
+    this.chevron = true,
   });
   final String title;
   final String? subtitle;
@@ -56,6 +57,10 @@ class ListRow extends StatelessWidget {
 
   /// Adds a chevron and makes the row one target.
   final VoidCallback? onTap;
+
+  /// False for a choice in a picker: it chooses, it doesn't open anything,
+  /// so it has no chevron (0.9, 9.7).
+  final bool chevron;
 
   static const horizontalPadding = Space.md, leadingGap = Space.md;
 
@@ -179,7 +184,7 @@ class ListRow extends StatelessWidget {
                       child: end,
                     ),
                   ),
-                ] else if (onTap != null) ...[
+                ] else if (onTap != null && chevron) ...[
                   const SizedBox(width: Space.sm),
                   Icon(Icons.chevron_right, size: iconSize, color: c.secondary),
                 ],

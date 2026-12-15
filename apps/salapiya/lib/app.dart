@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'design_system/cue.dart';
+import 'design_system/kit/menus.dart' show AppMenuAnchor;
 import 'design_system/kit/motion_patterns.dart' show MyChange;
 import 'design_system/theme.dart';
 import 'gallery/gallery.dart';
@@ -132,8 +133,13 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
               ),
               child: CallbackShortcuts(
                 bindings: {
-                  const SingleActivator(LogicalKeyboardKey.escape): () =>
-                      navigator.currentState?.maybePop(),
+                  // An open menu closes first, however it was opened
+                  // (0.9, 9.7); then Esc goes back.
+                  const SingleActivator(LogicalKeyboardKey.escape): () {
+                    if (!AppMenuAnchor.closeNewest()) {
+                      navigator.currentState?.maybePop();
+                    }
+                  },
                   const SingleActivator(
                     LogicalKeyboardKey.arrowLeft,
                     alt: true,

@@ -1659,7 +1659,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   /// Windows: the New menu (Ctrl+N).
-  Widget newButton(bool compact) => MenuAnchor(
+  Widget newButton(bool compact) => AppMenuAnchor(
     controller: newMenu,
     onClose: () {
       final previous = beforeNewMenu;

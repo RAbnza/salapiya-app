@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/overview_data.dart' show overviewDebtProgress;
+import 'package:salapiya/app/shell_navigation.dart' show ShellNavigation;
 import 'package:salapiya/design_system/kit/kit.dart'
     show AmountField, DateField, HelpTextField, OptionPicker;
 import 'package:salapiya/design_system/theme.dart';
@@ -105,7 +106,8 @@ void main() {
         expect(inTable('Due soon'), findsOneWidget);
         expect(inTable('Upcoming'), findsOneWidget);
         expect(inTable('Schedule not set'), findsOneWidget);
-        expect(find.textContaining('5 days overdue'), findsWidgets);
+        // A count keeps its unit on the same line (0.9, 9.7).
+        expect(find.textContaining('5\u00A0days overdue'), findsWidgets);
         expect(inTable('No payment schedule yet'), findsOneWidget);
         expect(find.text('Set schedule'), findsOneWidget);
 
@@ -127,6 +129,43 @@ void main() {
       }
     },
   );
+
+  testWidgets('a form opened from the debts names itself in the breadcrumb', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final (f, controller, _) = await _open(tester);
+    try {
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: NativeDebtsScreen(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await localSettle(tester);
+      await localTap(tester, find.text('Set schedule'));
+      final editor = find.byType(NativeFinanceEditor);
+      expect(editor, findsOneWidget);
+      // Found on Windows (0.9, 9.7): it read "Details".
+      final title = tester.widget<NativeFinanceEditor>(editor).title;
+      expect(
+        ShellNavigation.pageTitle(
+          ModalRoute.of(tester.element(editor))!.settings,
+        ),
+        title,
+      );
+      expect(title, isNot('Details'));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      await closeWithWidgetClock(tester, f.close);
+    }
+  });
 
   testWidgets(
     'detail separates next installment from final scheduled installment',

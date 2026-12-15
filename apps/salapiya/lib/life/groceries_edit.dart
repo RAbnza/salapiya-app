@@ -88,7 +88,7 @@ class GrocerySelectionBar extends StatelessWidget {
     Key key,
     List<(String, String)> options,
     void Function(String value, String label) onPick,
-  ) => MenuAnchor(
+  ) => AppMenuAnchor(
     useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [
@@ -471,7 +471,7 @@ class _GroceryEditTableState extends State<GroceryEditTable> {
     );
   }
 
-  Widget unitMenu(_EditRow r) => MenuAnchor(
+  Widget unitMenu(_EditRow r) => AppMenuAnchor(
     useRootOverlay: true,
     menuChildren: [
       for (final (value, label) in groceryUnits)
@@ -796,7 +796,7 @@ class _GroceryAddRowState extends State<GroceryAddRow> {
     );
   }
 
-  Widget unitMenu() => MenuAnchor(
+  Widget unitMenu() => AppMenuAnchor(
     useRootOverlay: true,
     menuChildren: [
       for (final (value, label) in groceryUnits)

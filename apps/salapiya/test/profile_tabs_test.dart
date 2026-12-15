@@ -2277,6 +2277,21 @@ void main() {
         expect(lock.enabled, isFalse);
         await pin(tester, '135790');
         expect(find.text('Step 3 of 3'), findsOneWidget);
+        // The pair (9.7): two equal halves side by side on Windows; on a
+        // phone stacked, each as wide as Close under them.
+        final use = tester.getRect(key('pin-setup-biometric'));
+        final skip = tester.getRect(key('pin-setup-skip'));
+        expect(use.width, moreOrLessEquals(skip.width), reason: '$platform');
+        if (platform == windows) {
+          expect(use.top, skip.top);
+          expect(use.right, lessThan(skip.left));
+        } else {
+          final close = tester.getRect(
+            find.widgetWithText(AppButton, 'Close'),
+          );
+          expect(use.bottom, lessThan(skip.top));
+          expect(use.width, moreOrLessEquals(close.width));
+        }
         await tester.tap(key('pin-setup-biometric'));
         await tester.pumpAndSettle();
         expect(key('pin-setup-saved'), findsOneWidget);

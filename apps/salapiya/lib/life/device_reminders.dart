@@ -599,7 +599,7 @@ class DeviceReminders extends ChangeNotifier with WidgetsBindingObserver {
             item.sourceId,
           ],
         );
-        final text = textFor(item, fireDateOf(at, timezone));
+        final text = textFor(item, reminderFireDate(item, at, timezone));
         final sound = sounds();
         final words = sha256
             .convert(utf8.encode('${text.title}\n${text.body}\n$sound'))

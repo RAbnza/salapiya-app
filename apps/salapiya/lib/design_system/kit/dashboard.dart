@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'menus.dart';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/rendering.dart';
 
@@ -1865,7 +1867,7 @@ class CardMenu extends StatelessWidget {
   final IconData icon;
   final List<Widget> items;
   @override
-  Widget build(BuildContext context) => MenuAnchor(
+  Widget build(BuildContext context) => AppMenuAnchor(
     alignmentOffset: const Offset(0, Space.xs),
     // The app's own overlay, not the shell's content navigator's: Android's
     // dock is painted above that one, so a menu opened low on a page fell

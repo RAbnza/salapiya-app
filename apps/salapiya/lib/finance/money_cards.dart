@@ -916,6 +916,9 @@ class _RecordListCardState extends State<RecordListCard> {
                         final kind = r.categoryLabel.isEmpty
                             ? r.label
                             : r.categoryLabel;
+                        // Corrected and Reversed, as Activity marks them
+                        // (0.9, 9.7).
+                        final states = _states(r);
                         return AppTableRow(
                           id: 'record-${r.id}',
                           spoken: [
@@ -923,11 +926,22 @@ class _RecordListCardState extends State<RecordListCard> {
                             r.title,
                             kind,
                             money,
+                            if (states.isNotEmpty) states,
                           ].join(', '),
                           onTap: () => widget.onOpen(r.id),
                           cells: [
                             Text(civilDay(r.date), style: text.bodyMedium),
-                            Text(r.title, style: text.bodyMedium),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(r.title, style: text.bodyMedium),
+                                if (states.isNotEmpty) ...[
+                                  const SizedBox(height: Space.xxs),
+                                  _pill(r),
+                                ],
+                              ],
+                            ),
                             Text(kind, style: muted),
                           ],
                           money: [money],
@@ -935,7 +949,11 @@ class _RecordListCardState extends State<RecordListCard> {
                             key: ValueKey('row-record-${r.id}'),
                             child: AdaptiveRow(
                               title: r.title,
-                              subtitle: [civilDay(r.date), kind].join(' · '),
+                              subtitle: [
+                                civilDay(r.date),
+                                kind,
+                                if (states.isNotEmpty) states,
+                              ].join(' · '),
                               trailing: MoneyAmount(money),
                               onTap: () => widget.onOpen(r.id),
                             ),

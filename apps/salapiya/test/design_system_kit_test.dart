@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
@@ -2001,6 +2002,107 @@ void main() {
         'PickField',
       );
     });
+  });
+
+  testWidgets('Esc closes a menu the mouse opened, then goes back', (
+    tester,
+  ) async {
+    // Found on Windows (0.9, 9.7): Esc went back a page behind the menu.
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: SalapiyaTheme.build(Brightness.light),
+        home: const Scaffold(body: Text('Home')),
+      ),
+    );
+    unawaited(
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => RouteEscape(
+            child: Scaffold(
+              body: Center(
+                child: AppMenuAnchor(
+                  menuChildren: [
+                    MenuItemButton(onPressed: () {}, child: const Text('Item')),
+                  ],
+                  builder: (context, controller, _) => TextButton(
+                    onPressed: controller.open,
+                    child: const Text('More'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Item'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Item'), findsNothing);
+    expect(find.text('More'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('More'), findsNothing);
+  });
+
+  testWidgets('a menu by the right edge keeps the page gutter on Windows', (
+    tester,
+  ) async {
+    // Found on Windows (0.9, 9.7): New's menu sat flush at the window edge.
+    final gutter = Space.pageGutter(WidthClass.expanded);
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SalapiyaTheme.build(Brightness.light)
+            .copyWith(platform: TargetPlatform.windows),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: EdgeInsets.only(right: gutter),
+              child: AppMenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    onPressed: () {},
+                    child: const Text('A longer menu item'),
+                  ),
+                ],
+                builder: (context, controller, _) => TextButton(
+                  onPressed: controller.open,
+                  child: const Text('New'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(
+      find.ancestor(
+        of: find.text('A longer menu item'),
+        matching: find.byType(MenuItemButton),
+      ),
+    );
+    // Under its button, right edges lined up, inside the gutter.
+    final button = tester.getRect(find.text('New'));
+    expect(menu.right, lessThanOrEqualTo(1200 - gutter));
+    expect(menu.right, greaterThan(button.right));
+    expect(menu.left, lessThan(button.left));
+    expect(
+      tester.getRect(find.text('A longer menu item')).left,
+      greaterThan(menu.left),
+    );
   });
 }
 

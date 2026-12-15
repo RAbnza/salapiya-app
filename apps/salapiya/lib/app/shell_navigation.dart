@@ -180,7 +180,8 @@ class ShellNavigation extends ChangeNotifier {
                 ? null
                 : () => select(destination, tab: first),
           ),
-          if (tab != null) ShellCrumb(tab!, open.isEmpty ? null : closePages),
+          if (tab != null)
+            ShellCrumb(tabLabel(tab!), open.isEmpty ? null : closePages),
         ],
         for (final (i, page) in open.indexed)
           ShellCrumb(
@@ -201,7 +202,7 @@ class ShellNavigation extends ChangeNotifier {
             : () => select(destination, tab: first),
       ),
       if (crumbTab != null)
-        ShellCrumb(crumbTab, open.isEmpty ? null : closePages),
+        ShellCrumb(tabLabel(crumbTab), open.isEmpty ? null : closePages),
       for (final (i, page) in open.indexed)
         ShellCrumb(
           page.title,
@@ -221,6 +222,9 @@ class ShellNavigation extends ChangeNotifier {
       ('debt/', 'Debt'),
       ('profile', 'Profile'),
       ('settings', 'Settings'),
+      ('life/event', 'Event'),
+      ('life/career-step/', 'Step'),
+      ('life/career/', 'Application'),
       ('life/', 'Life'),
     ]) {
       if (name.startsWith(prefix)) return label;
@@ -1170,7 +1174,7 @@ class _RailItemState extends State<_RailItem> {
       onTap: onTap,
     );
     if (widget.tabs.isEmpty) return item(widget.onPressed);
-    return MenuAnchor(
+    return AppMenuAnchor(
       controller: menu,
       // The flyout's header lines up with the rail item it came from.
       alignmentOffset: const Offset(
@@ -1499,7 +1503,7 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: compact
           ? const Offset(Space.railWidth - Space.sm, -Space.navRailButton)
           : const Offset(0, Space.xs),

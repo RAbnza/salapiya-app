@@ -179,12 +179,25 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
         const SizedBox(height: Space.xs + Space.xxs),
       ],
       Text(
-        DebtProgressCard.progressLine(d, widget.amount, hidden: widget.hidden),
+        _whole(
+          DebtProgressCard.progressLine(
+            d,
+            widget.amount,
+            hidden: widget.hidden,
+          ),
+        ),
         style: style,
       ),
-      if (next.isNotEmpty) Text(next, style: style),
+      if (next.isNotEmpty) Text(_whole(next), style: style),
     ];
   }
+
+  /// A count kept with its unit, so a narrow column never leaves "days"
+  /// alone under "1" (0.9, 9.7).
+  static String _whole(String line) => line.replaceAllMapped(
+    RegExp(r'(\d) (?=(days?|weeks?|months?|years?|payments?)\b)'),
+    (m) => '${m[1]}\u00A0',
+  );
 
   String spoken(DebtProgress d) => [
     d.debt.title,

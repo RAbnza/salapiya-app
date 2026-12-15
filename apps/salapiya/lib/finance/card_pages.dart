@@ -202,7 +202,7 @@ class CardDetailView extends StatelessWidget {
       );
       final about = OverviewCard(
         key: const ValueKey('card-about'),
-        title: 'About this card',
+        title: later ? 'About this account' : 'About this card',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

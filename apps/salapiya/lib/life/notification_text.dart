@@ -177,6 +177,13 @@ String fireDateOf(DateTime at, String timezone) => tz.TZDateTime.from(
   LifeTime.zone(timezone),
 ).toIso8601String().substring(0, 10);
 
+/// The day [item]'s reminder at [at] shows on, for "today" and "tomorrow".
+/// An item with a time keeps its own timezone's date and time, so it's
+/// compared in that zone; an all-day one reminds at 9:00 AM in the reminder
+/// [timezone]. Mixing them read "tomorrow at 9:25 AM" at 9:25 AM (0.9, 9.7).
+String reminderFireDate(AgendaItem item, DateTime at, String timezone) =>
+    fireDateOf(at, item.time.contains(':') ? item.timezone : timezone);
+
 /// What a scheduled reminder carries back when it's tapped or a button is
 /// pressed: its logical key, and, so Snooze can show it again an hour later
 /// without opening Salapiya, its OS id, its words and whether it chimes.

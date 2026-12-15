@@ -875,7 +875,7 @@ class _DuesCardState extends State<DuesCard> {
         onSelected: pickPeriod,
       ),
       // How the card lays out its items, from a menu in the corner.
-      corner: MenuAnchor(
+      corner: AppMenuAnchor(
         useRootOverlay: true,
         alignmentOffset: const Offset(0, Space.xs),
         menuChildren: [

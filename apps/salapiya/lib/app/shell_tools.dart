@@ -105,7 +105,7 @@ class NotificationsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isDesktop(context)) return bell(context, () => sheet(context));
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         // Built when it opens, so Coming up is current.

@@ -595,6 +595,7 @@ void openLifeTask(BuildContext context, PrototypeSession session, String id) =>
         id: id,
       ),
       'life/entry/$id',
+      title: 'Task',
     );
 
 /// A task: what it is, when it's due, and what's been done to it.
@@ -652,7 +653,7 @@ class _LifeTaskPageState extends State<LifeTaskPage> {
     if (mounted && problem == null) Cue.softDown(context);
   }
 
-  Widget more(LifeSource source, TaskRow r) => MenuAnchor(
+  Widget more(LifeSource source, TaskRow r) => AppMenuAnchor(
     useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [
