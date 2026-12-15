@@ -439,7 +439,13 @@ class OverviewLife {
           ListGroup(
             children: [
               for (final r in shown)
-                reminderTile(context, session, r, timezone),
+                reminderTile(
+                  context,
+                  session,
+                  r,
+                  timezone,
+                  shownIn: source.timezone,
+                ),
             ],
           ),
           rows.length > shown.length

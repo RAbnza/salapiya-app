@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/release_identity.dart';
+import '../app/release_notes_views.dart';
 import '../app/update_controller.dart';
 import '../app/update_views.dart';
 import '../design_system/kit/kit.dart';
@@ -79,18 +80,26 @@ class _HelpTabState extends State<HelpTab> {
           applicationVersion: salapiyaReleaseVersion,
         ),
       ),
-      child: switch (UpdateScope.maybeOf(context)) {
-        // The demo and tests without a profile: the version only.
-        null => const FactRow('Version', salapiyaReleaseVersion),
-        final updates => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const FactRow('Version', salapiyaReleaseVersion),
+      // The version and its notes (0.9, §15); the demo and tests without a
+      // profile have no updater, so no status under them.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FactRow('Version', salapiyaReleaseVersion),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: CardLink(
+              'What’s new in ${releaseNameOf(salapiyaReleaseVersion)}',
+              key: const ValueKey('help-release-notes'),
+              onPressed: () => openReleaseNotes(context),
+            ),
+          ),
+          if (UpdateScope.maybeOf(context) case final updates?) ...[
             const SizedBox(height: Space.md),
             UpdateAboutStatus(updates: updates),
           ],
-        ),
-      },
+        ],
+      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

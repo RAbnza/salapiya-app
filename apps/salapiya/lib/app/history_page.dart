@@ -308,7 +308,11 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   void choose(HistoryPart? next) {
-    ShellNavigation.reportTab(context, next?.label ?? 'All');
+    ShellNavigation.reportTab(
+      context,
+      next?.label ?? 'All',
+      of: AppDestination.history,
+    );
     setState(() => part = next);
   }
 
@@ -365,7 +369,7 @@ class _HistoryPageState extends State<HistoryPage> {
       selected: part,
       onSelected: choose,
     );
-    final menu = MenuAnchor(
+    final menu = AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       useRootOverlay: true,
       menuChildren: [
@@ -666,6 +670,7 @@ class _HistoryTableState extends State<HistoryTable> {
       children: [
         AppTable(
           key: const ValueKey('history-rows'),
+          animate: true,
           dense: true,
           columns: const [
             (label: 'Part', flex: 0, width: Space.xxxl + Space.lg),

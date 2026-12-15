@@ -165,14 +165,11 @@ class FinancialReminderSource {
   final BigInt amount;
 }
 
-List<FinancialReminderSource> financialReminderSources(
-  LocalSnapshot s,
-  String from,
-  String through, {
-  String? asOf,
-}) {
-  final today = asOf ?? civilToday();
-  planningDate(today);
+/// Every unpaid scheduled debt payment, on its date, whatever the range: a
+/// debt closed by a payoff, or reversed, has none. [financialReminderSources]
+/// keeps the ones in its range; the forecast's debt line keeps those up to
+/// its last day (0.9, §8).
+List<FinancialReminderSource> debtDueSources(LocalSnapshot s, String today) {
   final result = <FinancialReminderSource>[];
   for (final r in s.current) {
     if (financeType(r) == 'debtSchedule' &&
@@ -218,6 +215,20 @@ List<FinancialReminderSource> financialReminderSources(
         }
       }
     }
+  }
+  return result;
+}
+
+List<FinancialReminderSource> financialReminderSources(
+  LocalSnapshot s,
+  String from,
+  String through, {
+  String? asOf,
+}) {
+  final today = asOf ?? civilToday();
+  planningDate(today);
+  final result = <FinancialReminderSource>[...debtDueSources(s, today)];
+  for (final r in s.current) {
     if (financeType(r) == 'statement' && r.values['verified'] == 'true') {
       final allocated = sumMinor(
         s.current
@@ -298,6 +309,24 @@ List<FinancialReminderSource> financialReminderSources(
       .toList()
     ..sort((a, b) => a.date.compareTo(b.date));
 }
+
+/// Debt payments still unpaid and due on or before [through], overdue ones
+/// included (0.9, §8). Forecasts leave debt installments out (the rule
+/// stays); the forecast says how much that is. A debt closed by a payoff
+/// counts nothing, as in Coming up.
+BigInt debtDueThrough(LocalSnapshot s, String through, {String? today}) =>
+    sumMinor(
+      debtDueSources(
+        s,
+        planningDate(today ?? civilToday()),
+      ).where((r) => r.date.compareTo(through) <= 0).map((r) => r.amount),
+    );
+
+/// The forecast's line about them, or null when nothing's due.
+String? debtNotIncluded(BigInt due, String Function(BigInt) amount) =>
+    due <= BigInt.zero
+    ? null
+    : 'Debt payments not included · ${amount(due)} due';
 
 class ForecastContribution {
   const ForecastContribution(
@@ -716,29 +745,8 @@ List<FinancialReminderSource> purchaseMonthSources(
   LocalSnapshot s,
   String today,
 ) {
-  final due = <(String, String), BigInt>{};
-  for (final r in s.current) {
-    final schedule = purchaseSchedule(r);
-    final card = r.values['card'];
-    if (schedule == null || card == null) continue;
-    for (final (m, v) in schedule) {
-      due[(card, m)] = (due[(card, m)] ?? BigInt.zero) + v;
-    }
-  }
   final out = <FinancialReminderSource>[];
-  for (final MapEntry(key: (card, month), value: amount) in due.entries) {
-    final account = s.current
-        .where((r) => financeType(r) == 'creditCard' && r.actionId == card)
-        .firstOrNull;
-    if (account == null) continue;
-    if (s.current.any(
-      (r) =>
-          financeType(r) == 'statement' &&
-          r.values['card'] == card &&
-          (r.values['due'] ?? '').startsWith(month),
-    )) {
-      continue;
-    }
+  for (final (card, month, amount, account) in _purchaseMonths(s)) {
     final paid = sumMinor(
       s.current
           .where(
@@ -766,4 +774,259 @@ List<FinancialReminderSource> purchaseMonthSources(
     }
   }
   return out;
+}
+
+/// Each card's months from purchases over months: the card, the month
+/// ("2026-12"), what's due in it and the card's account. A month with a
+/// statement due is the statement's own, so it's left out.
+List<(String, String, BigInt, LocalRevision)> _purchaseMonths(
+  LocalSnapshot s, [
+  List<LocalRevision>? current,
+]) {
+  final records = current ?? s.current;
+  final due = <(String, String), BigInt>{};
+  for (final r in records) {
+    final schedule = purchaseSchedule(r);
+    final card = r.values['card'];
+    if (schedule == null || card == null) continue;
+    for (final (m, v) in schedule) {
+      due[(card, m)] = (due[(card, m)] ?? BigInt.zero) + v;
+    }
+  }
+  return [
+    for (final MapEntry(key: (card, month), value: amount) in due.entries)
+      if (records
+              .where(
+                (r) => financeType(r) == 'creditCard' && r.actionId == card,
+              )
+              .firstOrNull
+          case final account?)
+        if (!records.any(
+          (r) =>
+              financeType(r) == 'statement' &&
+              r.values['card'] == card &&
+              (r.values['due'] ?? '').startsWith(month),
+        ))
+          (card, month, amount, account),
+  ];
+}
+
+/// A scheduled payment the payments I logged finished, or a debt payment I
+/// logged without one (0.9, §9). Salapiya tracks payments made elsewhere:
+/// this is what I logged, never something the app paid.
+class PaidReminder {
+  const PaidReminder(
+    this.id,
+    this.source,
+    this.record,
+    this.title,
+    this.due,
+    this.paidOn,
+    this.amount,
+    this.kind,
+  );
+
+  /// The same id the open row has (`debt:…`, `statement:…`), so a row keeps
+  /// its id from due to paid; a payment without a row is `paid:‹record›`.
+  final String id;
+
+  /// The schedule, statement, plan or card the row belongs to.
+  final String source;
+
+  /// The payment that finished it, opened when the row is tapped.
+  final String record;
+  final String title, paidOn, kind;
+
+  /// Null for a debt payment logged without a scheduled payment.
+  final String? due;
+
+  /// What I logged toward this payment.
+  final BigInt amount;
+
+  /// Where it sits: its due date, or the day it was logged.
+  String get date => due ?? paidOn;
+  bool get late => due != null && paidOn.compareTo(due!) > 0;
+}
+
+/// Every scheduled payment finished by payments logged through today:
+/// debts, card statements, installment plan rows and pay-later months, each
+/// on its due date with the date of the payment that finished it. Debt
+/// payments logged without a scheduled payment sit on their own date. A row
+/// with no dated payment behind it (a historical paid amount, payments before
+/// tracking) isn't listed. Recurring bills aren't here (0.9, §9).
+List<PaidReminder> paidReminderSources(LocalSnapshot s, {String? asOf}) {
+  final today = asOf ?? civilToday();
+  final records = s.current;
+  LocalRevision? find(String? id) =>
+      id == null ? null : s.revisions.where((r) => r.id == id).firstOrNull;
+  final out = <PaidReminder>[];
+  for (final r in records) {
+    if (financeType(r) == 'debtSchedule') {
+      for (final p in debtRowsPaid(s, r, today, current: records)) {
+        out.add(
+          PaidReminder(
+            'debt:${r.actionId}:${p.row!.id}',
+            r.id,
+            p.record,
+            r.title,
+            p.row!.date,
+            p.paidOn,
+            p.amount,
+            'Debt due',
+          ),
+        );
+      }
+    }
+    if (financeType(r) == 'statement' && r.values['verified'] == 'true') {
+      final allocations =
+          records
+              .where(
+                (a) =>
+                    financeType(a) == 'cardAllocation' &&
+                    a.date.compareTo(today) <= 0 &&
+                    a.values['statement'] == r.id,
+              )
+              .toList()
+            ..sort(_byDayThenNumber);
+      var applied = BigInt.zero;
+      for (final a in allocations) {
+        applied += a.amount;
+        if (applied < r.amount) continue;
+        final payment = find(a.values['payment']);
+        out.add(
+          PaidReminder(
+            'statement:${r.actionId}',
+            r.id,
+            payment?.id ?? a.id,
+            r.title,
+            r.values['due']!,
+            payment?.date ?? a.date,
+            applied,
+            'Card statement due',
+          ),
+        );
+        break;
+      }
+    }
+    if (financeType(r) == 'installment' && r.values['verified'] == 'true') {
+      final applications =
+          records
+              .where(
+                (a) =>
+                    financeType(a) == 'installmentApplication' &&
+                    a.values['plan'] == r.id &&
+                    a.date.compareTo(today) <= 0,
+              )
+              .toList()
+            ..sort(_byDayThenNumber);
+      for (final row in financeSchedule(r.values['schedule']!)) {
+        final need = row.amount - row.paid;
+        if (need <= BigInt.zero) continue;
+        var applied = BigInt.zero;
+        for (final a in applications.where((a) => a.values['row'] == row.id)) {
+          applied += a.amount;
+          if (applied < need) continue;
+          // The application names a matched payment; that names the
+          // card payment I logged.
+          final payment = find(find(a.values['payment'])?.values['payment']);
+          out.add(
+            PaidReminder(
+              'installment:${r.actionId}:${row.id}',
+              r.id,
+              payment?.id ?? a.id,
+              r.title,
+              row.date,
+              payment?.date ?? a.date,
+              applied,
+              'Card installment due',
+            ),
+          );
+          break;
+        }
+      }
+    }
+  }
+  for (final (p, left) in debtPaymentsWithoutRow(s, today, current: records)) {
+    out.add(
+      PaidReminder(
+        'paid:${p.id}',
+        p.values['debt'] ?? '',
+        p.id,
+        find(p.values['debt'])?.title ?? p.title,
+        null,
+        p.date,
+        left,
+        'Debt due',
+      ),
+    );
+  }
+  for (final (card, month, amount, account) in _purchaseMonths(s, records)) {
+    final payments =
+        records
+            .where(
+              (p) =>
+                  financeType(p) == 'cardPayment' &&
+                  p.values['card'] == card &&
+                  p.values['month'] == month &&
+                  p.date.compareTo(today) <= 0,
+            )
+            .toList()
+          ..sort(_byDayThenNumber);
+    var applied = BigInt.zero;
+    for (final p in payments) {
+      applied += p.amount;
+      if (applied < amount) continue;
+      out.add(
+        PaidReminder(
+          'months:$card:$month',
+          account.id,
+          p.id,
+          account.title,
+          cardMonthDue(account, month),
+          p.date,
+          applied,
+          'Card installment due',
+        ),
+      );
+      break;
+    }
+  }
+  return out;
+}
+
+int _byDayThenNumber(LocalRevision a, LocalRevision b) =>
+    a.date != b.date ? a.date.compareTo(b.date) : a.number.compareTo(b.number);
+
+/// The oldest scheduled payment on record, paid or not (0.9, §9): debt
+/// schedule rows and debt payments logged without one, and unless
+/// [debtsOnly], card statements, installment plan rows and pay-later months.
+/// Due and overdue goes back to its month, and no further than twelve.
+String? oldestReminderDate(LocalSnapshot s, {bool debtsOnly = false}) {
+  final records = s.current;
+  String? oldest;
+  void see(String? date) {
+    if (date == null || date.isEmpty) return;
+    if (oldest == null || date.compareTo(oldest!) < 0) oldest = date;
+  }
+
+  for (final r in records) {
+    switch (financeType(r)) {
+      case 'debtSchedule':
+        see(financeSchedule(r.values['schedule']!).first.date);
+      case 'debtPayment'
+          when debtAllocations(r.values['allocations'] ?? '').isEmpty &&
+              _unapplied(r) > BigInt.zero:
+        see(r.date);
+      case 'statement' when !debtsOnly && r.values['verified'] == 'true':
+        see(r.values['due']);
+      case 'installment' when !debtsOnly && r.values['verified'] == 'true':
+        see(financeSchedule(r.values['schedule']!).first.date);
+    }
+  }
+  if (!debtsOnly) {
+    for (final (_, month, _, account) in _purchaseMonths(s, records)) {
+      see(cardMonthDue(account, month));
+    }
+  }
+  return oldest;
 }

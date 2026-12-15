@@ -43,6 +43,13 @@ class StatusPill extends StatelessWidget {
       icon = Icons.done_all,
       tone = PillTone.success;
 
+  /// A scheduled payment I logged as paid (0.9, §9). Salapiya tracks
+  /// payments made elsewhere: this is what I logged.
+  const StatusPill.paid({super.key})
+    : label = 'Paid',
+      icon = Icons.check,
+      tone = PillTone.success;
+
   final String label;
   final IconData icon;
   final PillTone tone;

@@ -406,59 +406,68 @@ mixin LifeTimeInputs<T extends StatefulWidget>
     final t = answer('time').split(':');
     final problem = problemFor('time') ?? gap;
     final zone = zoneLine(context);
-    return Padding(
-      key: anchor('time'),
-      padding: gapAbove(),
-      child: TimeField(
-        key: const ValueKey('life-field-time'),
-        label: 'Time',
-        required: true,
-        value: TimeOfDay(hour: int.parse(t[0]), minute: int.parse(t[1])),
-        helper: zone.isEmpty ? null : 'That’s $zone.',
-        errorText: problem,
-        onChanged: (v) {
-          final text =
-              '${'${v.hour}'.padLeft(2, '0')}:${'${v.minute}'.padLeft(2, '0')}';
-          lastTime = text;
-          values['time'] = text;
-          if (errorField == 'time') errorField = errorMessage = null;
-          clockChanged();
-        },
+    return shaken(
+      'time',
+      Padding(
+        key: anchor('time'),
+        padding: gapAbove(),
+        child: TimeField(
+          key: const ValueKey('life-field-time'),
+          label: 'Time',
+          required: true,
+          value: TimeOfDay(hour: int.parse(t[0]), minute: int.parse(t[1])),
+          helper: zone.isEmpty ? null : 'That’s $zone.',
+          errorText: problem,
+          onChanged: (v) {
+            final text =
+                '${'${v.hour}'.padLeft(2, '0')}:${'${v.minute}'.padLeft(2, '0')}';
+            lastTime = text;
+            values['time'] = text;
+            if (errorField == 'time') errorField = errorMessage = null;
+            clockChanged();
+          },
+        ),
       ),
     );
   }
 
-  Widget allDayInput() => Padding(
-    key: anchor('allDay'),
-    padding: gapAbove(),
-    child: SwitchRow(
-      label: 'All day',
-      note: 'No start or end time.',
-      switchKey: const ValueKey('life-field-allDay'),
-      value: allDay,
-      onChanged: (on) {
-        values['time'] = on ? '' : lastTime;
-        clockChanged();
-      },
+  Widget allDayInput() => shaken(
+    'allDay',
+    Padding(
+      key: anchor('allDay'),
+      padding: gapAbove(),
+      child: SwitchRow(
+        label: 'All day',
+        note: 'No start or end time.',
+        switchKey: const ValueKey('life-field-allDay'),
+        value: allDay,
+        onChanged: (on) {
+          values['time'] = on ? '' : lastTime;
+          clockChanged();
+        },
+      ),
     ),
   );
 
-  Widget timezoneInput() => Padding(
-    key: anchor('timezone'),
-    padding: gapAbove(),
-    child: SearchPickerField(
-      key: const ValueKey('life-field-timezone'),
-      label: 'Timezone',
-      value: values['timezone'],
-      helper: 'The time stays as you set it here, wherever you are.',
-      searchLabel: 'Search timezones',
-      errorText: problemFor('timezone'),
-      options: timezoneOptions(),
-      onChanged: (v) {
-        values['timezone'] = v;
-        if (errorField == 'timezone') errorField = errorMessage = null;
-        clockChanged();
-      },
+  Widget timezoneInput() => shaken(
+    'timezone',
+    Padding(
+      key: anchor('timezone'),
+      padding: gapAbove(),
+      child: SearchPickerField(
+        key: const ValueKey('life-field-timezone'),
+        label: 'Timezone',
+        value: values['timezone'],
+        helper: 'The time stays as you set it here, wherever you are.',
+        searchLabel: 'Search timezones',
+        errorText: problemFor('timezone'),
+        options: timezoneOptions(),
+        onChanged: (v) {
+          values['timezone'] = v;
+          if (errorField == 'timezone') errorField = errorMessage = null;
+          clockChanged();
+        },
+      ),
     ),
   );
 
@@ -571,7 +580,7 @@ class _LifeEventFormState extends State<LifeEventForm>
       children: [
         notices(),
         textInput('title', 'Title', required: true),
-        dateInput('date', 'Date', required: true),
+        dateInput('date', 'Date', helper: 'The day it’s on.', required: true),
         allDayInput(),
         if (!allDay) timeInput(),
         if (twice) foldInput(),

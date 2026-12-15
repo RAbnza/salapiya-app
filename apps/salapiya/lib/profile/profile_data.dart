@@ -9,8 +9,24 @@ import '../shared/shared_data.dart';
 const profileTabs = ['Profile', 'Connection', 'Devices'];
 
 /// The tabs of Settings, in order: how the app behaves on this device, and
-/// keeping a copy of its data.
-const settingsTabs = ['General', 'Notifications', 'Backup & Recovery', 'Help'];
+/// keeping a copy of its data. Security joined with App lock (0.9).
+const settingsTabs = [
+  'General',
+  'Notifications',
+  'Backup & Recovery',
+  'Help',
+  'Security',
+];
+
+/// A phone's Settings is a list of rows (0.9, F18), in this order, each
+/// opening its tab as a page.
+const settingsRows = [
+  'General',
+  'Notifications',
+  'Security',
+  'Backup & Recovery',
+  'Help',
+];
 
 /// What each tab is for, under the page's title.
 String profileCaption(String tab) => switch (tab) {
@@ -20,6 +36,7 @@ String profileCaption(String tab) => switch (tab) {
   'Devices' => 'Which devices have your profile',
   'Backup & Recovery' => 'Keeping a copy, and getting it back',
   'Help' => 'Answers to common questions',
+  'Security' => 'App lock on this device',
   _ => 'Who this profile is and where it’s kept',
 };
 

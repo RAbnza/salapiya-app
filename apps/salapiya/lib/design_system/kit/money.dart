@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'motion_patterns.dart';
+import 'motion_transitions.dart' show HideFade;
 
 /// What an amount means to the user. Only owed-to-you has its own color;
 /// "you owe" stays neutral, with the words beside it (§3).
@@ -28,8 +30,13 @@ class MoneyAmount extends StatelessWidget {
     this.size = MoneySize.row,
     this.caption,
     this.textAlign = TextAlign.end,
+    this.roll = false,
   });
   final String? text;
+
+  /// A total that rolls to its new figure after my own change
+  /// ([RollingAmount], 0.9). The totals where I log set it.
+  final bool roll;
   final MoneyKind kind;
   final MoneySize size;
 
@@ -60,6 +67,11 @@ class MoneyAmount extends StatelessWidget {
     if (size == MoneySize.tile) ?t.titleMedium,
   ];
 
+  /// The figure on one line; it rolls when [roll] is set.
+  Widget figure(String text, TextStyle style) => roll
+      ? RollingAmount(text, style: style, textAlign: textAlign)
+      : Text(text, softWrap: false, textAlign: textAlign, style: style);
+
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -89,12 +101,7 @@ class MoneyAmount extends StatelessWidget {
                     ?.copyWith(color: color),
           )
         : ladder.length == 1
-        ? Text(
-            text!,
-            softWrap: false,
-            textAlign: textAlign,
-            style: ladder.first,
-          )
+        ? figure(text!, ladder.first)
         : LayoutBuilder(
             builder: (context, box) {
               var style = ladder.first;
@@ -113,17 +120,16 @@ class MoneyAmount extends StatelessWidget {
                   if (fits) break;
                 }
               }
-              final line = Text(
-                text!,
-                softWrap: false,
-                textAlign: textAlign,
-                style: style,
-              );
               return fits
-                  ? line
+                  ? figure(text!, style)
                   : SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: line,
+                      child: Text(
+                        text!,
+                        softWrap: false,
+                        textAlign: textAlign,
+                        style: style,
+                      ),
                     );
             },
           );
@@ -134,7 +140,14 @@ class MoneyAmount extends StatelessWidget {
         crossAxisAlignment: align,
         mainAxisSize: MainAxisSize.min,
         children: [
-          value,
+          // Hide amounts cross-fades (0.9, §10).
+          HideFade(
+            text: text,
+            alignment: textAlign == TextAlign.end
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            child: value,
+          ),
           if (caption != null)
             Text(
               caption!,

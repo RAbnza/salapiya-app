@@ -815,6 +815,34 @@ void main() {
       final effects = recordEffects(book.s, book.s.revision(id), name);
       expect(effects.map((e) => e.amount), [php('100.00'), php('100.00')]);
     });
+
+    test('Add a debt reads as owed before tracking, with no minus sign '
+        '(0.9, §3)', () {
+      final book = Book();
+      final wallet = book.account('Wallet', '1000.00');
+      final id = book.post('debtImport', {
+        'date': '2026-10-01',
+        'name': 'GLoan',
+        'lender': 'GCash',
+        'debtType': 'personal_loan',
+        'amount': '29166.65',
+        'principal': '',
+      });
+      final effects = recordEffects(book.s, book.s.revision(id), name);
+      expect(
+        [for (final e in effects) (e.label, e.amount, e.signed)],
+        [
+          ('What you owe', php('29166.65'), true),
+          ('Owed before tracking', php('29166.65'), false),
+        ],
+      );
+      // An account's opening balance keeps its words.
+      final opening = recordEffects(book.s, book.s.revision(wallet), name);
+      expect(
+        opening.map((e) => e.label),
+        isNot(contains('Owed before tracking')),
+      );
+    });
   });
 
   group('demo sample', () {

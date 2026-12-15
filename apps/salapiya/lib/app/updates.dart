@@ -297,7 +297,7 @@ abstract interface class UpdateStore {
   Future<void> writeUpdateNote(String key, String value);
 }
 
-/// `life_device` keys.
+/// `life_device` keys. What's new keeps `update:seen` (`release_notes.dart`).
 const updateCheckKey = 'update:check';
 const updateAutoKey = 'update:auto';
 const updateLaterKey = 'update:later';

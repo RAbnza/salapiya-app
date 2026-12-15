@@ -30,6 +30,24 @@ class LocalFinancialController extends FinancialController {
 
   /// Runs the existing sync, for a change that needs the latest records.
   Future<void> Function()? syncLatest;
+
+  /// Debts whose paid-off moment has shown on this device (0.9, §10), by
+  /// action id, so it plays once per debt. Saved with the profile's
+  /// preferences here, not synced; the newest 500.
+  Set<String> paidOffShown = {};
+
+  /// Saves [paidOffShown]; the runtime connects it.
+  void Function()? onPaidOffShown;
+
+  /// Notes that [debt]'s moment has shown.
+  void markPaidOffShown(String debt) {
+    paidOffShown.add(debt);
+    while (paidOffShown.length > 500) {
+      paidOffShown.remove(paidOffShown.first);
+    }
+    onPaidOffShown?.call();
+  }
+
   String decimal(BigInt value) => amountsHidden ? '••••' : phpDecimal(value);
   final Map<String, String> synchronizationStates = {};
   @override
@@ -185,8 +203,45 @@ class LocalFinancialController extends FinancialController {
             ['adjustment', 'manual'].contains(values['mode'])
         ? 'adjustment'
         : action.name,
-    values: Map.unmodifiable(values),
+    values: Map.unmodifiable(withoutStrayCard(values)),
   );
+
+  /// Only a record on a card keeps a card's id (0.9). Every form starts with
+  /// the first card in its values ([defaults]), so before 0.9 a cash
+  /// expense, income, transfer or account opening saved after a card kept
+  /// that card's id. `isOnCard` already ignores it when reading; this stops
+  /// new records carrying it. A card purchase (`funding: card`) and a
+  /// correction or reversal of a card record keep theirs.
+  static Map<String, String> withoutStrayCard(Map<String, String> values) {
+    final onCard =
+        values['funding'] == 'card' ||
+        cardRecordTypes.contains(values['financeType']);
+    if (onCard || !values.containsKey('card')) return values;
+    return {...values}..remove('card');
+  }
+
+  /// Where New's Log expense starts when [route] is the page open under it
+  /// (0.9, picked 15 Dec): an account's page starts on that account, and a
+  /// card's or pay-later account's page on Credit & Installments with it.
+  /// Any other page, an archived account or a record that's gone: null, so
+  /// the form starts as before.
+  Map<String, String>? expenseFromPage(String? route) {
+    const account = 'money/account/', item = 'money/item/';
+    if (route == null) return null;
+    if (route.startsWith(account)) {
+      final id = route.substring(account.length);
+      final open = snapshot.accounts.any((a) => a.id == id && !a.archived);
+      return open ? {'account': id} : null;
+    }
+    if (route.startsWith(item)) {
+      final id = route.substring(item.length);
+      final card = snapshot.current.any(
+        (r) => r.actionId == id && financeType(r) == 'creditCard',
+      );
+      return card ? {'funding': 'card', 'card': id} : null;
+    }
+    return null;
+  }
 
   @override
   FinancialPreview preview(

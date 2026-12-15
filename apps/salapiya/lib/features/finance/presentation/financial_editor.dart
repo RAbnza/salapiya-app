@@ -5,7 +5,8 @@ import 'package:flutter/services.dart' show TextInputFormatter;
 
 import '../../../app/demo_routes.dart';
 import '../../../design_system/editorial.dart';
-import '../../../design_system/kit/kit.dart' show FieldInput, InputGuard;
+import '../../../design_system/kit/kit.dart'
+    show FieldInput, InputGuard, ModalEntrance, modalAnimationStyle;
 import '../../../design_system/kit/review.dart';
 import '../../../design_system/theme.dart';
 import '../application/financial_controller.dart';
@@ -674,21 +675,24 @@ class _FinancialEditorState extends State<FinancialEditor> {
     }
     final discard = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Leave this demo draft?'),
-        content: const Text(
-          'Editing and review preserve your entries. Leaving this workflow discards the unsubmitted draft.',
+      animationStyle: modalAnimationStyle(context),
+      builder: (context) => ModalEntrance(
+        child: AlertDialog(
+          title: const Text('Leave this demo draft?'),
+          content: const Text(
+            'Editing and review preserve your entries. Leaving this workflow discards the unsubmitted draft.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard draft'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard draft'),
-          ),
-        ],
       ),
     );
     if (discard == true && mounted) {

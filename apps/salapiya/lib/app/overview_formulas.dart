@@ -17,24 +17,44 @@ List<FormulaLine> duesFormulas(
   required List<BigInt> upcoming,
   List<BigInt> overdue = const [],
   List<BigInt> expected = const [],
+  List<BigInt> paid = const [],
   bool total = false,
+  bool past = false,
 }) {
   final due = sumMinor(upcoming), late = sumMinor(overdue);
   return [
-    FormulaLine(
-      name: label,
-      formula: 'The sum of what’s left to pay on each due date in the period',
-      worked: sumWords(a, upcoming),
-      result: a(due),
-      why: 'Every due date you track that isn’t logged as paid yet. Overdue ones are counted on their own, so nothing counts twice.',
-    ),
-    if (overdue.isNotEmpty)
+    if (!past)
       FormulaLine(
-        name: 'Overdue',
-        formula: 'The sum of what’s left on each date already past',
-        worked: sumWords(a, overdue),
-        result: a(late),
-        why: 'However old, a due date stays overdue until you log it as paid.',
+        name: label,
+        formula: 'The sum of what’s left to pay on each due date in the period',
+        worked: sumWords(a, upcoming),
+        result: a(due),
+        why: 'Every due date you track that isn’t logged as paid yet. Overdue ones are counted on their own, so nothing counts twice.',
+      ),
+    if (overdue.isNotEmpty)
+      past
+          ? FormulaLine(
+              name: 'Missed',
+              formula: 'The sum of what’s left on each date in the month',
+              worked: sumWords(a, overdue),
+              result: a(late),
+              why: 'Payments due that month that aren’t logged as paid yet. They stay overdue until you log them.',
+            )
+          : FormulaLine(
+              name: 'Overdue',
+              formula: 'The sum of what’s left on each date already past',
+              worked: sumWords(a, overdue),
+              result: a(late),
+              why: 'However old, a due date stays overdue until you log it as paid.',
+            ),
+    if (paid.isNotEmpty || past)
+      FormulaLine(
+        name: 'Paid',
+        formula:
+            'The sum of what you logged on each payment paid in the period',
+        worked: sumWords(a, paid),
+        result: a(sumMinor(paid)),
+        why: 'Payments you logged as paid, on their due dates. One logged without a due date counts on the day you logged it.',
       ),
     if (total && overdue.isNotEmpty)
       FormulaLine(
@@ -82,8 +102,10 @@ List<FormulaLine> owedChartFormulas(
   required String beforeLabel,
   required BigInt peak,
   required String peakLabel,
+  BigInt? openings,
 }) {
-  final change = now - before;
+  final opened = openings ?? BigInt.zero;
+  final change = now - before - opened;
   return [
     FormulaLine(
       name: 'Today',
@@ -92,10 +114,23 @@ List<FormulaLine> owedChartFormulas(
       result: a(now),
       why: 'Each point on the line is the same sum at a month’s end. Under the chart, By debt shows each debt’s part of it.',
     ),
+    if (opened > BigInt.zero)
+      FormulaLine(
+        name: 'Not counted as added',
+        formula:
+            'What you already owed on each debt you added since the end of $beforeLabel',
+        worked: a(opened),
+        result: a(opened),
+        why: 'A debt you add is one you already had when you started tracking it, not new borrowing. The line shows it where it was recorded; the change leaves it out.',
+      ),
     FormulaLine(
       name: 'Since end of $beforeLabel',
-      formula: 'Today − at the end of last month',
-      worked: '${a(now)} − ${a(before)}',
+      formula: opened > BigInt.zero
+          ? 'Today − at the end of last month − not counted as added'
+          : 'Today − at the end of last month',
+      worked: opened > BigInt.zero
+          ? '${a(now)} − ${a(before)} − ${a(opened)}'
+          : '${a(now)} − ${a(before)}',
       result: change < BigInt.zero
           ? '${a(-change)} paid down'
           : change > BigInt.zero

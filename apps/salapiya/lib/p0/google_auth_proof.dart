@@ -31,7 +31,14 @@ class GoogleAuthProof extends ChangeNotifier {
     this.picker,
     this.exchange,
     this.browser,
-  }) : now = now ?? DateTime.now;
+    void Function(void Function() then)? hold,
+  }) : now = now ?? DateTime.now,
+       hold = hold ?? _now;
+  static void _now(void Function() then) => then();
+
+  /// Holds a callback link until it may be handled: App lock keeps one that
+  /// arrives while locked until unlock (0.9).
+  final void Function(void Function() then) hold;
   final DateTime Function() now;
 
   /// Null on Windows, and in a build without the web client ID.
@@ -64,10 +71,10 @@ class GoogleAuthProof extends ChangeNotifier {
     await restoreAttempt();
     final links = AppLinks();
     _links = links.uriLinkStream.listen((uri) {
-      unawaited(handle(uri));
+      hold(() => unawaited(handle(uri)));
     });
     final initial = await links.getInitialLink();
-    if (initial != null) await handle(initial);
+    if (initial != null) hold(() => unawaited(handle(initial)));
     notifyListeners();
   }
 

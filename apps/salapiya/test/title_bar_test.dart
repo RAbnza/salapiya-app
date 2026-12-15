@@ -247,6 +247,23 @@ void main() {
         CaptionButtons.width,
       );
     }
+    // No Material above the bar: the glyphs mustn't pick up the fallback
+    // underline.
+    for (final glyph in [
+      CaptionButtons.minimize,
+      CaptionButtons.maximize,
+      CaptionButtons.close,
+    ]) {
+      final text = tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.text(glyph),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text;
+      expect(text.style?.decoration, TextDecoration.none, reason: glyph);
+    }
     for (final (label, method) in [
       ('Minimize', 'minimize'),
       ('Maximize', 'toggleMaximize'),
@@ -339,7 +356,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MenuItemButton), findsNothing);
 
-    // Quick create keeps the first three.
+    // Quick create keeps the first three. With Money's seven tabs open it
+    // shows only when all of it fits (0.9, §7), so give it the height.
+    tester.view.physicalSize = const Size(1440, 1200);
+    await tester.pumpAndSettle();
     for (final label in ['Log expense', 'Log income', 'Log a transfer']) {
       expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
     }
@@ -587,6 +607,62 @@ void main() {
     expect(find.byKey(const ValueKey('quick-Log a transfer')), findsOneWidget);
     await tapVisible(tester, find.byKey(const ValueKey('quick-Log expense')));
     expect(shellOf(tester).pages.single.name, 'action/Add expense');
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
+  // 0.9, §7: at 1382 × 891 (125%) with Debts' tabs open the heading showed
+  // with its rows scrolled out of sight. Quick create now shows whole or
+  // not at all; the title bar's New has the same items.
+  testWidgets('Quick create is hidden, heading too, when its rows can’t show', (
+    tester,
+  ) async {
+    await pumpApp(tester, const Size(1382, 713));
+    final sidebar = find.byType(ShellSidebar);
+    await tapKey(tester, 'nav-debts');
+    expect(
+      find.descendant(of: sidebar, matching: find.text('QUICK CREATE')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('quick-Log expense')), findsNothing);
+    expect(
+      tester
+          .widget<Offstage>(find.byKey(const ValueKey('quick-create')))
+          .offstage,
+      isTrue,
+    );
+    // Room again: all of it comes back.
+    tester.view.physicalSize = const Size(1382, 1100);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sidebar, matching: find.text('QUICK CREATE')),
+      findsOneWidget,
+    );
+    for (final label in ['Log expense', 'Log income', 'Log a debt payment']) {
+      expect(find.byKey(ValueKey('quick-$label')), findsOneWidget);
+    }
+    // Its last row sits inside the sidebar's scroll area: nothing cut.
+    final scroll = find.descendant(
+      of: sidebar,
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(
+      tester
+          .getBottomLeft(find.byKey(const ValueKey('quick-Log a debt payment')))
+          .dy,
+      lessThanOrEqualTo(tester.getBottomLeft(scroll).dy),
+    );
+    // The logo row: the mark with the name and tagline as text.
+    expect(
+      find.descendant(of: sidebar, matching: find.text('Salapiya')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: sidebar,
+        matching: find.text('Your money, on your terms.'),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   }, variant: windows);
 

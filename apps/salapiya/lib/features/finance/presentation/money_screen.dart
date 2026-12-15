@@ -191,8 +191,13 @@ class _MoneyScreenState extends State<MoneyScreen> {
   ReportFilter report = const ReportFilter();
   FinancialController get c => widget.session.finance;
 
+  final _tabs = GlobalKey();
+
   void select(String next, {ActivityFilter filter = const ActivityFilter()}) {
-    ShellNavigation.reportTab(context, next);
+    ShellNavigation.reportTab(context, next, of: AppDestination.money);
+    // A phone's page scrolls under the pinned tabs: the new tab opens at its
+    // top, not at the last tab's scroll position (0.9, §7).
+    if (next != tab) PinnedTabs.settle(_tabs);
     setState(() {
       tab = next;
       activity = filter;
@@ -320,6 +325,7 @@ class _MoneyScreenState extends State<MoneyScreen> {
           // Android's header row is already a 48 target; keep the tabs close.
           SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
           PinnedTabs(
+            key: _tabs,
             tabs: AppTabs<String>(
               key: const ValueKey('money-tabs'),
               tabs: [

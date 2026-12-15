@@ -2,11 +2,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter/services.dart';
 
 import '../../prototype/fixtures.dart';
+import '../cue.dart';
 import '../theme.dart';
 import 'kit.dart';
+import 'review.dart' show FormStatus;
 
 // Debug-only component gallery. main.dart starts it only when kDebugMode is
 // true and SALAPIYA_COMPONENTS is defined, so release builds tree-shake it.
@@ -25,6 +28,16 @@ class _ComponentGalleryAppState extends State<ComponentGalleryApp> {
   _ThemeView view = _ThemeView.both;
   double textScale = 1;
   bool reduceMotion = false;
+
+  /// Slow motion (0.9): every animation at a fifth of its speed, to check
+  /// a new one against the system.
+  bool slow = false;
+
+  @override
+  void dispose() {
+    timeDilation = 1;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -60,6 +73,11 @@ class _ComponentGalleryAppState extends State<ComponentGalleryApp> {
               view: shown,
               textScale: textScale,
               reduceMotion: reduceMotion,
+              slow: slow,
+              onSlow: (v) => setState(() {
+                slow = v;
+                timeDilation = v ? 5 : 1;
+              }),
               onPlatform: (v) => setState(() => platform = v),
               onView: (v) => setState(() => view = v),
               onTextScale: (v) => setState(() => textScale = v),
@@ -95,12 +113,15 @@ class _Toolbar extends StatelessWidget {
     required this.view,
     required this.textScale,
     required this.reduceMotion,
+    required this.slow,
+    required this.onSlow,
     required this.onPlatform,
     required this.onView,
     required this.onTextScale,
     required this.onReduceMotion,
   });
-  final bool wide, reduceMotion;
+  final bool wide, reduceMotion, slow;
+  final ValueChanged<bool> onSlow;
   final TargetPlatform platform;
   final _ThemeView view;
   final double textScale;
@@ -167,6 +188,16 @@ class _Toolbar extends StatelessWidget {
                   PickerOption(value: true, label: 'Reduced'),
                 ],
               ),
+              OptionPicker<bool>(
+                key: const ValueKey('gallery-slow-motion'),
+                label: 'Speed',
+                value: slow,
+                onChanged: onSlow,
+                options: const [
+                  PickerOption(value: false, label: 'Normal'),
+                  PickerOption(value: true, label: 'Slow ×5'),
+                ],
+              ),
             ].indexed) ...[
               if (i > 0) const SizedBox(width: Space.xl),
               IntrinsicWidth(child: picker),
@@ -193,6 +224,12 @@ class _Pane extends StatelessWidget {
             'Sample form',
             'Log a debt payment at the compact form scale.',
             const _SampleForm(),
+          ),
+          (
+            'Motion and sound',
+            'Every pattern from the Motion section. Slow ×5 in the '
+                'toolbar slows them down to check.',
+            const _Motion(),
           ),
           (
             'Buttons',
@@ -278,6 +315,278 @@ class _Pane extends StatelessWidget {
 }
 
 String _php(int centavos) => DemoMoney.format(BigInt.from(centavos));
+
+/// The motion system on one card (0.9): the tokens, then each pattern with
+/// a way to play it, and the five sounds.
+class _Motion extends StatefulWidget {
+  const _Motion();
+  @override
+  State<_Motion> createState() => _MotionState();
+}
+
+class _MotionState extends State<_Motion> with SingleTickerProviderStateMixin {
+  late final curves = AnimationController(vsync: this, duration: Motion.long);
+  int saved = 0, shakes = 0, paidOff = 0;
+  int total = 12500000;
+  String? error;
+
+  @override
+  void dispose() {
+    curves.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    Widget label(String s) =>
+        Text(s, style: text.labelMedium?.copyWith(color: c.secondary));
+    final durations = [
+      ('quick', Motion.quick, 'press, hover, focus, toggles'),
+      ('short', Motion.short, 'menus, chips, the segmented pill'),
+      ('medium', Motion.medium, 'sheets, dialogs, lists, press release'),
+      ('long', Motion.long, 'pages, rolling amounts, progress'),
+      ('tick', Motion.tick, 'the success tick'),
+      ('moment', Motion.moment, 'Debt paid off'),
+    ];
+    final curveRows = [
+      ('enter', Motion.enter),
+      ('exit', Motion.exit),
+      ('move', Motion.move),
+      ('spring', Motion.spring),
+    ];
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          label('Durations'),
+          const SizedBox(height: Space.sm),
+          for (final (name, d, use) in durations)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.xs),
+              child: LayoutBuilder(
+                builder: (context, box) => Row(
+                  children: [
+                    SizedBox(
+                      width: Space.xxxl * 2,
+                      child: Text(
+                        '$name ${d.inMilliseconds}',
+                        style: text.bodySmall,
+                      ),
+                    ),
+                    Container(
+                      height: Space.sm,
+                      width:
+                          (box.maxWidth - Space.xxxl * 2) *
+                          d.inMilliseconds /
+                          Motion.moment.inMilliseconds /
+                          2,
+                      decoration: BoxDecoration(
+                        color: c.primary,
+                        borderRadius: BorderRadius.circular(Radii.pill),
+                      ),
+                    ),
+                    const SizedBox(width: Space.sm),
+                    Expanded(
+                      child: Text(
+                        use,
+                        style: text.bodySmall?.copyWith(color: c.secondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: Space.md),
+          Row(
+            children: [
+              Expanded(child: label('Curves, over long')),
+              AppButton.secondary(
+                'Play curves',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () => curves.forward(from: 0),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          for (final (name, curve) in curveRows)
+            SizedBox(
+              height: Space.xl,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: Space.xxxl * 2,
+                    child: Text(name, style: text.bodySmall),
+                  ),
+                  Expanded(
+                    child: AnimatedBuilder(
+                      animation: curves,
+                      builder: (context, _) => Align(
+                        alignment: Alignment(
+                          -1 + 2 * curve.transform(curves.value),
+                          0,
+                        ),
+                        child: Container(
+                          width: Space.md,
+                          height: Space.md,
+                          decoration: BoxDecoration(
+                            color: c.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: Space.lg),
+          label('Press: 94% an icon button, 96% a button, 98% a card'),
+          const SizedBox(height: Space.sm),
+          Wrap(
+            spacing: Space.md,
+            runSpacing: Space.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AppIconButton(
+                icon: Icons.add,
+                tooltip: 'Add',
+                variant: AppIconButtonVariant.filled,
+                onPressed: () {},
+              ),
+              AppButton('Log payment', onPressed: () {}),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          SurfaceCard(
+            onTap: () {},
+            title: 'A tappable card',
+            child: const Text('Press and hold; it sinks 2% and springs back.'),
+          ),
+          const SizedBox(height: Space.lg),
+          Row(
+            children: [
+              Expanded(child: label('Saved: the tick, with the success sound')),
+              AppButton.secondary(
+                'Play',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () => setState(() => saved++),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          FormStatus(
+            key: ValueKey('gallery-saved-$saved'),
+            title: 'Payment logged',
+            message: '${_php(250000)} to GLoan · today',
+            tone: NoticeTone.success,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: label('Paid off: the tick, a burst, the paid-off sound'),
+              ),
+              AppButton.secondary(
+                'Play',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () => setState(() => paidOff++),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          FormStatus(
+            key: ValueKey('gallery-paid-off-$paidOff'),
+            title: 'Paid off',
+            message: 'GLoan · nothing left to pay',
+            tone: NoticeTone.success,
+            paidOff: true,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: label('Refused: the field shakes, the error sounds'),
+              ),
+              AppButton.secondary(
+                'Play',
+                icon: Icons.play_arrow_rounded,
+                onPressed: () {
+                  setState(() {
+                    shakes++;
+                    error = 'More than what you owe. Check the amount.';
+                  });
+                  Cue.error(context);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          ErrorShake(
+            trigger: shakes,
+            child: HelpTextField(
+              label: 'Amount',
+              helper: 'What you paid this time.',
+              errorText: error,
+            ),
+          ),
+          const SizedBox(height: Space.lg),
+          label('An amount after my change'),
+          const SizedBox(height: Space.sm),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              AppButton.secondary(
+                'Pay ${_php(125050)}',
+                onPressed: () {
+                  MyChange.mark();
+                  setState(() => total -= 125050);
+                },
+              ),
+              AppButton.secondary(
+                'Add ${_php(980000)}',
+                onPressed: () {
+                  MyChange.mark();
+                  setState(() => total += 980000);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          MoneyAmount(
+            _php(total),
+            kind: MoneyKind.owed,
+            size: MoneySize.card,
+            textAlign: TextAlign.start,
+            roll: true,
+          ),
+          const SizedBox(height: Space.lg),
+          label('Sounds'),
+          const SizedBox(height: Space.sm),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              for (final (name, play)
+                  in <(String, void Function(BuildContext))>[
+                    ('Success', Cue.saved),
+                    ('Error', Cue.error),
+                    ('Soft down', Cue.softDown),
+                    ('Paid off', Cue.paidOff),
+                    ('Chime', Cue.chime),
+                  ])
+                AppButton.tertiary(
+                  name,
+                  icon: Icons.volume_up_outlined,
+                  onPressed: () => play(context),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// `ImageCropper` on a sample drawn here, so the gallery needs no asset.
 class _Cropper extends StatefulWidget {

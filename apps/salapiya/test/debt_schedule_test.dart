@@ -130,18 +130,36 @@ void main() {
   });
 
   test(
-    'totals divide evenly with leftover centavos last; amounts may differ',
+    'divide evenly rounds each payment up, the last smaller; amounts differ',
     () {
       expect(
         debtSplitAmounts(BigInt.from(1000000), 10),
         List.filled(10, BigInt.from(100000)),
       );
       expect(debtSplitAmounts(BigInt.from(1000000), 3), [
-        BigInt.from(333333),
-        BigInt.from(333333),
         BigInt.from(333334),
+        BigInt.from(333334),
+        BigInt.from(333332),
       ]);
+      // The three examples in the 0.9 plan, §4, as the lender bills them.
+      expect(debtSplitAmounts(BigInt.from(2916665), 7), [
+        ...List.filled(6, BigInt.from(416667)),
+        BigInt.from(416663),
+      ]);
+      expect(debtSplitAmounts(BigInt.from(500000), 3), [
+        BigInt.from(166667),
+        BigInt.from(166667),
+        BigInt.from(166666),
+      ]);
+      final gloan = debtSplitAmounts(BigInt.from(2381601), 12);
+      expect(gloan, [
+        ...List.filled(11, BigInt.from(198467)),
+        BigInt.from(198464),
+      ]);
+      expect(sumMinor(gloan), BigInt.from(2381601));
       expect(() => debtSplitAmounts(BigInt.from(2), 3), rejected);
+      // Rounding up would leave the last payment nothing.
+      expect(() => debtSplitAmounts(BigInt.from(5), 4), rejected);
       expect(() => debtSplitAmounts(BigInt.from(100), 0), rejected);
       expect(() => debtSplitAmounts(BigInt.from(100), 121), rejected);
 
@@ -173,6 +191,156 @@ void main() {
       }
     },
   );
+
+  group('the same amount each time (0.9, §4)', () {
+    final owed = BigInt.from(2381601); // ₱23,816.01
+    final each = BigInt.from(198467); // ₱1,984.67
+
+    test('the last payment takes what is left', () {
+      final amounts = debtSameAmounts(owed, 12, each);
+      expect(amounts.take(11), List.filled(11, each));
+      expect(amounts.last, BigInt.from(198464));
+      expect(debtTotalDifference(amounts, owed), BigInt.zero);
+      // Short of the debt: the last one is bigger, and says so; not blocked.
+      final short = debtSameAmounts(
+        BigInt.from(1000000),
+        5,
+        BigInt.from(100000),
+      );
+      expect(short.last, BigInt.from(600000));
+    });
+
+    test('payments 11 and 12 changed, and the total check', () {
+      // Payment 11 changed, the last fills in what's left.
+      final eleven = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470)},
+      );
+      expect(eleven[10], BigInt.from(198470));
+      expect(eleven.last, BigInt.from(198461));
+      expect(debtTotalDifference(eleven, owed), BigInt.zero);
+
+      // Both typed from the statement: it matches.
+      final matches = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198461)},
+      );
+      expect(matches.take(10), List.filled(10, each));
+      expect(debtTotalDifference(matches, owed), BigInt.zero);
+
+      // A typo: ₱0.12 more than I owe.
+      final tooMuch = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198473)},
+      );
+      expect(debtTotalDifference(tooMuch, owed), BigInt.from(12));
+
+      // And ₱0.12 less.
+      final tooLittle = debtSameAmounts(
+        owed,
+        12,
+        each,
+        changed: {10: BigInt.from(198470), 11: BigInt.from(198449)},
+      );
+      expect(debtTotalDifference(tooLittle, owed), BigInt.from(-12));
+    });
+
+    test('more than owed by a full payment is the count or the amount', () {
+      // 12 × ₱1,984.67 is under a payment over: still fine.
+      expect(debtSameAmounts(owed, 12, each).last, BigInt.from(198464));
+      // 13 payments: the 13th would be nothing.
+      expect(() => debtSameAmounts(owed, 13, each), rejected);
+      // ₱2,165.10 × 12 overshoots by a full payment.
+      expect(() => debtSameAmounts(owed, 12, BigInt.from(216510)), rejected);
+      // Changed payments that leave the last nothing.
+      expect(
+        () => debtSameAmounts(owed, 12, each, changed: {0: owed}),
+        rejected,
+      );
+      expect(() => debtSameAmounts(owed, 12, BigInt.zero), rejected);
+      expect(() => debtSameAmounts(owed, 0, each), rejected);
+    });
+  });
+
+  group('debts I was already paying (0.9, §3)', () {
+    final each = BigInt.from(198467);
+
+    test('payments left are payments in all minus those made', () {
+      expect(debtPaymentsLeft(12, 5), 7);
+      expect(debtPaymentsLeft(12, 0), 12);
+      expect(debtPaymentsLeft(240, 120), 120);
+      // Every payment made, or more, leaves nothing to schedule.
+      expect(() => debtPaymentsLeft(12, 12), rejected);
+      expect(() => debtPaymentsLeft(12, 13), rejected);
+      expect(() => debtPaymentsLeft(12, -1), rejected);
+      expect(() => debtPaymentsLeft(0, 0), rejected);
+      expect(() => debtPaymentsLeft(241, 200), rejected);
+      // More than 120 left is more than a schedule holds.
+      expect(() => debtPaymentsLeft(121, 0), rejected);
+    });
+
+    test('worked out: the lender amount for every payment left', () {
+      final paying = debtAlreadyPaying(each, 7);
+      expect(paying.workedOut, BigInt.from(1389269));
+      expect(paying.owed, paying.workedOut);
+      expect(paying.difference, BigInt.zero);
+      expect(paying.amounts, List.filled(7, each));
+    });
+
+    test('the lender figure wins: the last payment takes what is left', () {
+      // ₱13,892.66 owed: 6 × ₱1,984.67 and a last one of ₱1,984.64.
+      final lower = debtAlreadyPaying(each, 7, owed: BigInt.from(1389266));
+      expect(lower.amounts.take(6), List.filled(6, each));
+      expect(lower.amounts.last, BigInt.from(198464));
+      expect(lower.difference, BigInt.from(-3));
+      expect(sumMinor(lower.amounts), BigInt.from(1389266));
+      // More than worked out: the last one is bigger, shown, not blocked.
+      final higher = debtAlreadyPaying(each, 7, owed: BigInt.from(1439269));
+      expect(higher.amounts.last, BigInt.from(248467));
+      expect(higher.difference, BigInt.from(50000));
+    });
+
+    test('owed short by a full payment or more is refused', () {
+      expect(
+        () => debtAlreadyPaying(each, 7, owed: BigInt.from(1190802)),
+        rejected,
+      );
+      expect(() => debtAlreadyPaying(BigInt.zero, 7), rejected);
+      expect(() => debtAlreadyPaying(each, 0), rejected);
+    });
+
+    test('changed payments count in the worked-out figure', () {
+      final paying = debtAlreadyPaying(
+        each,
+        7,
+        changed: {5: BigInt.from(198460)},
+      );
+      expect(paying.workedOut, BigInt.from(1389262));
+      expect(paying.amounts[5], BigInt.from(198460));
+      expect(paying.amounts.last, each);
+    });
+
+    test('rows count from the lender\'s number', () {
+      final rows = financeSchedule(
+        debtScheduleRows(
+          firstDue: '2026-12-25',
+          frequency: 'monthly',
+          amounts: debtAlreadyPaying(each, 7).amounts,
+          firstNumber: 6,
+        ),
+      );
+      expect(rows.first.id, 'Installment 6');
+      expect(rows.first.date, '2026-12-25');
+      expect(rows.last.id, 'Installment 12');
+      expect(rows.last.date, '2027-06-25');
+    });
+  });
 
   group('schedule persistence and installment settlement', () {
     late LocalFixture f;
@@ -261,6 +429,75 @@ void main() {
           schedule({'frequency': 'custom', 'intervalDays': '14'}),
         ),
       );
+    });
+
+    test('a saved 0.8 even schedule keeps its amounts', () async {
+      // Divide evenly as 0.8 saved it: rounded down, the leftover last.
+      final old = [...List.filled(6, BigInt.from(137142)), BigInt.from(137148)];
+      final rows = debtScheduleRows(
+        firstDue: '2026-10-31',
+        frequency: 'monthly',
+        amounts: old,
+      );
+      final id = await f.post(
+        'debtSchedule',
+        schedule({
+          'schedule': rows,
+          'splitMode': 'divide',
+          'installmentAmount': '1371.42',
+        }),
+      );
+      final s = await f.store.snapshot();
+      final saved = s.revision(id);
+      expect(saved.values['schedule'], rows);
+      expect(
+        financeSchedule(saved.values['schedule']!).map((r) => r.amount),
+        old,
+      );
+      // The new rounding would give other amounts; the saved ones stand.
+      expect(debtSplitAmounts(BigInt.from(960000), 7), isNot(old));
+      final due = await summary('2026-10-01');
+      expect(due.open.map((o) => o.$2), old);
+      expect(due.amountsVary, isFalse);
+      expect(due.amountsUnconfirmed, isFalse);
+    });
+
+    test('payments before tracking are a statement, never a payment', () async {
+      final before = await f.store.snapshot();
+      final id = await f.post('debtImport', {
+        'name': 'GLoan',
+        'lender': 'GCash',
+        'debtType': 'installment_loan',
+        'amount': '13892.66',
+        'principal': '',
+        debtPaymentsBeforeKey: '5',
+      });
+      final s = await f.store.snapshot();
+      final saved = s.revision(id);
+      expect(saved.values[debtPaymentsBeforeKey], '5');
+      expect(debtPaymentsBefore(saved), 5);
+      // Only the opening balance is posted: no account, no payment.
+      expect(saved.postings.map((p) => p.ledger), ['debt_liability', 'equity']);
+      expect(saved.postings.every((p) => p.account == null), isTrue);
+      expect(s.current.where((r) => financeType(r) == 'debtPayment'), isEmpty);
+      expect(s.balance(account), before.balance(account));
+      // A debt from before 0.9 has none.
+      expect(debtPaymentsBefore(s.revision(debt)), 0);
+      for (final bad in ['0', '240', 'five', '-1']) {
+        await expectLater(
+          f
+              .command('debtImport', {
+                'name': 'Bad',
+                'lender': 'GCash',
+                'debtType': 'installment_loan',
+                'amount': '100.00',
+                'principal': '',
+                debtPaymentsBeforeKey: bad,
+              })
+              .then((c) => planLocal(s, c)),
+          rejected,
+        );
+      }
     });
 
     test('one payment: exactly one row and nothing else (R6)', () async {

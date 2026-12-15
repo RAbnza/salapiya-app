@@ -1,6 +1,9 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <string>
+#include <thread>
+#include <vector>
 #include <winrt/Windows.UI.Notifications.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
@@ -9,6 +12,7 @@
 #include <propkey.h>
 #include <propvarutil.h>
 #include <wrl/client.h>
+#include <bcrypt.h>
 
 namespace {
 constexpr wchar_t kReminderAppId[] = L"Salapiya.Private.Development";
@@ -23,8 +27,23 @@ void RegisterDevelopmentNotifications() {
   if (count == 0 || count == MAX_PATH) winrt::throw_last_error();
   PWSTR programs = nullptr;
   winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Programs, KF_FLAG_CREATE, nullptr, &programs));
-  const std::wstring shortcut = std::wstring(programs) + L"\\Salapiya.Private.Development.lnk";
+  const std::wstring folder(programs);
   CoTaskMemFree(programs);
+  const std::wstring shortcut = folder + L"\\Salapiya.Private.Development.lnk";
+  // An installed copy (0.9, 9.7): its setup made Salapiya.lnk with this same
+  // AppUserModelID and toast activator. A second shortcut for the ID stopped
+  // Windows from activating any toast (Open, Snooze 1 hour and a click did
+  // nothing), so this one is made only when there's no installed shortcut,
+  // and one left from before is removed.
+  bool installed = GetFileAttributesW((folder + L"\\Salapiya.lnk").c_str()) != INVALID_FILE_ATTRIBUTES;
+  PWSTR common = nullptr;
+  if (!installed && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_CommonPrograms, 0, nullptr, &common))) {
+    installed = GetFileAttributesW((std::wstring(common) + L"\\Salapiya.lnk").c_str()) != INVALID_FILE_ATTRIBUTES;
+  }
+  CoTaskMemFree(common);
+  if (installed) {
+    DeleteFileW(shortcut.c_str());
+  } else {
   Microsoft::WRL::ComPtr<IShellLinkW> link;
   winrt::check_hresult(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)));
   winrt::check_hresult(link->SetPath(executable));
@@ -45,6 +64,7 @@ void RegisterDevelopmentNotifications() {
   Microsoft::WRL::ComPtr<IPersistFile> persist;
   winrt::check_hresult(link.As(&persist));
   winrt::check_hresult(persist->Save(shortcut.c_str(), TRUE));
+  }
   // Narrow per-user development identity/COM registration. The maintained
   // plugin remains responsible for delivery, schedules and activation callbacks.
   const std::wstring key_path = std::wstring(L"Software\\Classes\\CLSID\\") + kReminderGuid + L"\\LocalServer32";
@@ -54,6 +74,34 @@ void RegisterDevelopmentNotifications() {
   const auto registry_result = RegSetValueExW(server, nullptr, 0, REG_SZ,
       reinterpret_cast<const BYTE*>(command.c_str()), static_cast<DWORD>((command.size()+1)*sizeof(wchar_t)));
   RegCloseKey(server); winrt::check_win32(registry_result);
+}
+
+// App lock (0.9): PBKDF2-HMAC-SHA256 from Windows' own CNG, on a worker
+// thread. The answer comes back to the window as kPinHashed, because a
+// method result has to be sent from the platform thread.
+constexpr UINT kPinHashed = WM_APP + 0x41;
+
+struct PinJob {
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
+  std::vector<uint8_t> hash;
+  bool ok = false;
+};
+
+bool Pbkdf2Sha256(const std::string& pin, const std::vector<uint8_t>& salt,
+                  ULONGLONG iterations, std::vector<uint8_t>& out) {
+  BCRYPT_ALG_HANDLE alg = nullptr;
+  if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(
+          &alg, BCRYPT_SHA256_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG))) {
+    return false;
+  }
+  out.assign(32, 0);
+  const NTSTATUS status = BCryptDeriveKeyPBKDF2(
+      alg, reinterpret_cast<PUCHAR>(const_cast<char*>(pin.data())),
+      static_cast<ULONG>(pin.size()), const_cast<PUCHAR>(salt.data()),
+      static_cast<ULONG>(salt.size()), iterations, out.data(),
+      static_cast<ULONG>(out.size()), 0);
+  BCryptCloseAlgorithmProvider(alg, 0);
+  return BCRYPT_SUCCESS(status);
 }
 }  // namespace
 
@@ -231,6 +279,40 @@ bool FlutterWindow::OnCreate() {
       result->Error("status_unavailable", winrt::to_string(error.message()), flutter::EncodableValue(static_cast<int32_t>(error.code().value)));
     }
   });
+  app_lock_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "salapiya/lock",
+      &flutter::StandardMethodCodec::GetInstance());
+  app_lock_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() != "pbkdf2") { result->NotImplemented(); return; }
+    const auto args = call.arguments() ? std::get_if<flutter::EncodableMap>(call.arguments()) : nullptr;
+    const flutter::EncodableValue* pin = nullptr;
+    const flutter::EncodableValue* salt = nullptr;
+    const flutter::EncodableValue* iterations = nullptr;
+    if (args) {
+      for (const auto& [key, value] : *args) {
+        const auto name = std::get_if<std::string>(&key);
+        if (!name) continue;
+        if (*name == "pin") pin = &value;
+        if (*name == "salt") salt = &value;
+        if (*name == "iterations") iterations = &value;
+      }
+    }
+    const auto pin_text = pin ? std::get_if<std::string>(pin) : nullptr;
+    const auto salt_bytes = salt ? std::get_if<std::vector<uint8_t>>(salt) : nullptr;
+    int64_t count = 0;
+    if (iterations) {
+      if (const auto v = std::get_if<int32_t>(iterations)) count = *v;
+      else if (const auto v64 = std::get_if<int64_t>(iterations)) count = *v64;
+    }
+    if (!pin_text || !salt_bytes || count < 1) { result->Error("invalid", "Expected a PIN, a salt and a count."); return; }
+    auto job = new PinJob{std::move(result)};
+    HWND window = GetHandle();
+    std::thread([job, text = *pin_text, bytes = *salt_bytes, count, window]() mutable {
+      job->ok = Pbkdf2Sha256(text, bytes, static_cast<ULONGLONG>(count), job->hash);
+      SecureZeroMemory(text.data(), text.size());
+      if (!PostMessage(window, kPinHashed, 0, reinterpret_cast<LPARAM>(job))) delete job;
+    }).detach();
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -248,6 +330,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   window_chrome_ = nullptr;
   notification_status_ = nullptr;
+  app_lock_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -270,6 +353,14 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == kPinHashed) {
+    std::unique_ptr<PinJob> job(reinterpret_cast<PinJob*>(lparam));
+    if (app_lock_) {
+      if (job->ok) job->result->Success(flutter::EncodableValue(job->hash));
+      else job->result->Error("unavailable", "Windows couldn't work out the hash.");
+    }
+    return 0;
+  }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

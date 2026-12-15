@@ -909,7 +909,7 @@ void main() {
       writer.savedLine('one'),
       'Saved on this device. It’s waiting to sync.',
     );
-    expect(writer.savedLine('other'), 'Saved.');
+    expect(writer.savedLine('other'), 'Saved on this device.');
     await close(tester, f, c);
   });
 

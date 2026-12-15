@@ -1,9 +1,14 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
+
+import 'menus.dart';
+
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/rendering.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'buttons.dart';
 import 'charts.dart';
@@ -11,6 +16,9 @@ import 'fields.dart' show InfoControl;
 import 'focus_ring.dart';
 import 'formula.dart';
 import 'money.dart';
+import 'motion_patterns.dart';
+import 'motion_transitions.dart'
+    show HideFade, ProgressFill, ProgressTween, Reveal;
 import 'rows.dart';
 import 'states.dart';
 import 'status.dart';
@@ -63,45 +71,54 @@ class TouchArea extends StatelessWidget {
   }
 }
 
-/// An amount with a small link under it, at a row's end (16.7 review): on a
-/// phone the link's 48 touch area leaves spare height below its words, so
-/// the same height goes above the amount and the pair sits centred on the
-/// row, not high. [between] goes under the amount (a pill, say).
-class AmountWithLink extends StatelessWidget {
-  const AmountWithLink({
+/// An amount with its link's words right under it, both ending on one
+/// right edge, and the pair one target (0.9, §7; picked 12 December): on a
+/// phone the 48 touch area takes in the amount, so the row needn't grow for
+/// a separate link. A debt's payments and Credit's Due next use it; on Due
+/// next the rest of the row still opens it.
+class AmountOverLink extends StatelessWidget {
+  const AmountOverLink({
     super.key,
     required this.amount,
-    required this.link,
-    this.between,
+    required this.label,
+    required this.onPressed,
   });
-  final Widget amount, link;
-  final Widget? between;
+  final Widget amount;
+  final String label;
+  final VoidCallback onPressed;
   @override
   Widget build(BuildContext context) {
-    var spare = 0.0;
-    if (!isDesktop(context)) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: 'Log',
-          style: Theme.of(context).textTheme.labelMedium,
+    final c = CraftTheme.of(context);
+    return TouchArea(
+      onTap: onPressed,
+      readAsArea: true,
+      alignment: AlignmentDirectional.centerEnd,
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          onTap: onPressed,
+          child: Pressable(
+            onTap: onPressed,
+            padding: const EdgeInsetsDirectional.only(
+              start: Space.xs,
+              top: Space.xxs,
+              bottom: Space.xxs,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                amount,
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: c.primary),
+                ),
+              ],
+            ),
+          ),
         ),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      spare = (Space.target - painter.height - Space.xs * 2) / 2;
-      painter.dispose();
-      if (spare < 0) spare = 0;
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(height: spare),
-        amount,
-        ?between,
-        link,
-      ],
+      ),
     );
   }
 }
@@ -123,7 +140,14 @@ class AppSwitch extends StatelessWidget {
   final String? label;
   @override
   Widget build(BuildContext context) {
-    final change = onChanged;
+    final onChanged = this.onChanged;
+    // A toggle ticks (0.9, §10).
+    final change = onChanged == null
+        ? null
+        : (bool v) {
+            Cue.selection(context);
+            onChanged(v);
+          };
     return Semantics(
       label: label,
       child: TouchArea(
@@ -284,6 +308,9 @@ class MiniSegmented<T> extends StatefulWidget {
     required this.label,
   });
   final List<(T, String)> options;
+
+  /// The option shown chosen. A value none of the options has shows none
+  /// chosen (Your setup's Start from, once a switch is changed by hand).
   final T selected;
   final ValueChanged<T> onSelected;
 
@@ -304,10 +331,20 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
 
   GlobalKey _keyOf(T value) => _keys.putIfAbsent(value, GlobalKey.new);
 
+  /// A new choice ticks (0.9, §10); the chosen one again doesn't.
+  void select(T value) {
+    if (value != widget.selected) Cue.selection(context);
+    widget.onSelected(value);
+  }
+
   /// Where the chosen option sits, once laid out.
   void _measure({bool reveal = false}) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (!widget.options.any((o) => o.$1 == widget.selected)) {
+          if (_thumb != null) setState(() => _thumb = null);
+          return;
+        }
         final option = _keyOf(widget.selected).currentContext
             ?.findRenderObject();
         final stack = _stack.currentContext?.findRenderObject();
@@ -389,13 +426,13 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
               children: [
                 for (final (value, name) in widget.options)
                   TouchArea(
-                    onTap: () => widget.onSelected(value),
+                    onTap: () => select(value),
                     readAsArea: true,
                     child: Padding(
                       padding: const EdgeInsets.all(Space.xxs),
                       child: Semantics(
                         container: true,
-                        onTap: () => widget.onSelected(value),
+                        onTap: () => select(value),
                         button: true,
                         selected: value == selected,
                         inMutuallyExclusiveGroup: true,
@@ -404,8 +441,9 @@ class _MiniSegmentedState<T> extends State<MiniSegmented<T>> {
                         child: KeyedSubtree(
                           key: _keyOf(value),
                           child: Pressable(
+                            press: false,
                             key: ValueKey(value),
-                            onTap: () => widget.onSelected(value),
+                            onTap: () => select(value),
                             radius: radius - Space.xxs,
                             // Until the sliding pill is measured, the chosen
                             // option draws its own.
@@ -665,8 +703,22 @@ class ChangeLine extends StatelessWidget {
 /// column (phones), like the KPI tiles and account cards.
 mixin PairCard on Widget {}
 
+/// What a set's KPI tiles show beside their labels, by label: an ⓘ and a
+/// chevron. [DashboardGrid] gives it from its tiles, so each tile measures
+/// the set's labels as they're drawn (0.9, Releasing 0.9's spacing pass).
+class KpiMarks extends InheritedWidget {
+  const KpiMarks({super.key, required this.marks, required super.child});
+  final Map<String, ({bool info, bool chevron})> marks;
+  static Map<String, ({bool info, bool chevron})>? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KpiMarks>()?.marks;
+  @override
+  bool updateShouldNotify(KpiMarks oldWidget) =>
+      !mapEquals(marks, oldWidget.marks);
+}
+
 /// A KPI tile: an icon and label, the value, the change from last month and
-/// a sparkline beside the value (under it when narrow).
+/// a sparkline beside the value, centred on the value, change and caption
+/// together (under the value and change when narrow).
 class KpiTile extends StatelessWidget with PairCard {
   const KpiTile({
     super.key,
@@ -713,11 +765,16 @@ class KpiTile extends StatelessWidget with PairCard {
   final String? caption;
   final VoidCallback? onTap;
   final bool accent;
+
+  /// What this tile shows beside its label.
+  ({bool info, bool chevron}) get marks =>
+      (info: formulas != null || info != null, chevron: onTap != null);
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final scale = MediaQuery.textScalerOf(context).scale(1);
+    final shown = KpiMarks.of(context);
     return SurfaceCard(
       onTap: onTap,
       accent: accent,
@@ -727,21 +784,23 @@ class KpiTile extends StatelessWidget with PairCard {
           LayoutBuilder(
             builder: (context, box) {
               final style = text.labelLarge?.copyWith(color: c.secondary);
-              // Measured as if every tile had the chevron and the ⓘ, so all
-              // tiles in the set reserve the same height.
+              // Each label is measured with the marks its own tile shows,
+              // so all tiles in the set reserve the same height and none
+              // more than its tallest label needs. A label whose tile isn't
+              // known is measured with both.
               final mark =
                   Theme.of(context).iconButtonTheme.style?.iconSize
                       ?.resolve(const {}) ??
                   Space.lg + Space.sm;
-              final width =
-                  box.maxWidth -
-                  (Space.xxl - Space.xs) -
-                  Space.sm -
-                  Space.lg -
-                  Space.sm -
-                  mark;
               var reserve = 0.0;
               for (final l in labels) {
+                final m = shown?[l] ?? (info: true, chevron: true);
+                final width =
+                    box.maxWidth -
+                    (Space.xxl - Space.xs) -
+                    Space.sm -
+                    (m.chevron ? Space.lg : 0) -
+                    (m.info ? Space.sm + mark : 0);
                 final painter = TextPainter(
                   text: TextSpan(text: l, style: style),
                   textDirection: Directionality.of(context),
@@ -812,38 +871,54 @@ class KpiTile extends StatelessWidget with PairCard {
                   ],
                 ],
               );
-              return beside
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(child: figures),
-                        const SizedBox(width: Space.md),
-                        SizedBox(
-                          width: sparkWidth,
-                          height: sparkHeight,
-                          child: Sparkline(values: spark),
-                        ),
-                      ],
-                    )
-                  : Column(
+              // The figures keep one place in the tree whether the line is
+              // beside them, under them or gone (Hide amounts drops it), so
+              // the amount cross-fades and rolls instead of being rebuilt.
+              // Beside them, the line's middle is level with the middle of
+              // the amount, its change line and the caption together, and
+              // the caption sits right under the figures (0.9, 9.5).
+              final note = caption == null
+                  ? null
+                  : Text(
+                      caption!,
+                      key: const ValueKey('kpi-caption'),
+                      style: text.bodySmall?.copyWith(color: c.secondary),
+                    );
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         figures,
-                        if (drawn) ...[
+                        if (drawn && !beside) ...[
                           const SizedBox(height: Space.sm),
                           SizedBox(
                             height: sparkHeight,
                             child: Sparkline(values: spark),
                           ),
                         ],
+                        if (note != null) ...[
+                          const SizedBox(height: Space.xs),
+                          note,
+                        ],
                       ],
-                    );
+                    ),
+                  ),
+                  if (beside) ...[
+                    const SizedBox(width: Space.md),
+                    SizedBox(
+                      width: sparkWidth,
+                      height: sparkHeight,
+                      child: Sparkline(values: spark),
+                    ),
+                  ],
+                ],
+              );
             },
           ),
-          if (caption != null) ...[
-            const SizedBox(height: Space.sm),
-            Text(caption!, style: text.bodySmall?.copyWith(color: c.secondary)),
-          ],
           if (footer != null) ...[const SizedBox(height: Space.sm), footer!],
         ],
       ),
@@ -864,20 +939,30 @@ class SlimBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(Radii.pill),
-        child: SizedBox(
-          height: Space.xs + Space.xxs,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: track ?? c.subtle),
-              FractionallySizedBox(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: fraction.clamp(0, 1).toDouble(),
-                child: ColoredBox(color: color ?? c.primary),
-              ),
-            ],
+      child: DecoratedBox(
+        // High contrast outlines the track, so it reads on any fill (0.9).
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: c.highContrast ? Border.all(color: c.border) : null,
+          borderRadius: BorderRadius.circular(Radii.pill),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Radii.pill),
+          child: SizedBox(
+            height: Space.xs + Space.xxs,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: track ?? c.subtle),
+                // Progress change (0.9, §10): the fill slides to its new
+                // value over `long` on `move`; the first build starts there.
+                ProgressTween(
+                  value: fraction.clamp(0, 1).toDouble(),
+                  builder: (context, value) =>
+                      ProgressFill(fraction: value, color: color ?? c.primary),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -979,8 +1064,11 @@ typedef Stat = ({String label, String value, String? detail});
 /// A row of small figures on a `subtle` panel, under a card's chart. Four
 /// across when they fit, otherwise two.
 class StatStrip extends StatelessWidget {
-  const StatStrip({super.key, required this.stats});
+  const StatStrip({super.key, required this.stats, this.roll = false});
   final List<Stat> stats;
+
+  /// The figures roll after my own change ([RollingAmount], 0.9).
+  final bool roll;
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -994,11 +1082,24 @@ class StatStrip extends StatelessWidget {
         children: [
           Text(s.label, style: text.bodySmall?.copyWith(color: c.secondary)),
           const SizedBox(height: Space.xxs),
-          Text(
-            s.value,
-            style: text.titleSmall?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          // Hide amounts cross-fades (0.9, §10).
+          HideFade(
+            text: s.value,
+            alignment: AlignmentDirectional.centerStart,
+            child: roll
+                ? RollingAmount(
+                    s.value,
+                    softWrap: true,
+                    style: text.titleSmall!.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                : Text(
+                    s.value,
+                    style: text.titleSmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
           ),
           if (s.detail != null)
             Text(
@@ -1055,8 +1156,13 @@ class SegmentBar extends StatelessWidget {
     required this.total,
     this.fraction,
     this.track,
+    this.before = 0,
   });
   final int done, total;
+
+  /// The first [before] of [done] steps: payments made before tracking
+  /// (0.9, §3), in `priorStep`, outlined in `primary` in high contrast.
+  final int before;
 
   /// Used for the continuous bar; defaults to [done] of [total].
   final double? fraction;
@@ -1074,27 +1180,57 @@ class SegmentBar extends StatelessWidget {
         track: track,
       );
     }
+    // Progress change (0.9, §10): "5 of 12" to "6 of 12" fills the new
+    // step from its start over `long` on `move`. At rest each step is one
+    // box, as before.
     return ExcludeSemantics(
       child: SizedBox(
         height: Space.sm,
-        // Stretch: a childless box would otherwise lay out 0 tall.
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < total; i++) ...[
-              if (i > 0) const SizedBox(width: Space.xxs),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: i < done ? c.primary : track ?? c.subtle,
-                    borderRadius: BorderRadius.circular(Space.xxs),
-                  ),
-                ),
-              ),
+        child: ProgressTween(
+          value: done.toDouble(),
+          builder: (context, value) => Row(
+            // Stretch: a childless box would otherwise lay out 0 tall.
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < total; i++) ...[
+                if (i > 0) const SizedBox(width: Space.xxs),
+                Expanded(child: step(c, i, (value - i).clamp(0, 1))),
+              ],
             ],
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// One step, [fill] of it done: whole steps are one box; a step filling
+  /// draws its done colour over the track, scaled from its start.
+  Widget step(CraftTheme c, int i, double fill) {
+    final empty = track ?? c.subtle;
+    final ink = i < before ? c.priorStep : c.primary;
+    final radius = BorderRadius.circular(Space.xxs);
+    // High contrast outlines the steps that aren't solid primary, so they
+    // read on any fill, a hovered row's included (0.9, §7).
+    final border = !c.highContrast || (i >= before && i < done)
+        ? null
+        : Border.all(color: i < before ? c.primary : c.border);
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill >= 1 ? ink : empty,
+        border: border,
+        borderRadius: radius,
+      ),
+    );
+    if (fill <= 0 || fill >= 1) return box;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        box,
+        ClipRRect(
+          borderRadius: radius,
+          child: ProgressFill(fraction: fill, color: ink),
+        ),
+      ],
     );
   }
 }
@@ -1286,6 +1422,8 @@ class PlacesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SurfaceCard(
     child: ListGroup(
+      // Every place has an icon, so the dividers start at the text.
+      leading: true,
       children: [
         for (final p in places)
           AdaptiveRow(
@@ -1358,11 +1496,19 @@ class _FoldCardState extends State<FoldCard> {
             ),
           ),
         ),
-        if (open)
-          for (final child in widget.children) ...[
-            SizedBox(height: Space.cardGapOf(context)),
-            child,
-          ],
+        // Card expand (0.9, §10): the cards grow open under the row.
+        Reveal(
+          open: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final child in widget.children) ...[
+                SizedBox(height: Space.cardGapOf(context)),
+                child,
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1702,7 +1848,7 @@ class CardMenu extends StatelessWidget {
   final IconData icon;
   final List<Widget> items;
   @override
-  Widget build(BuildContext context) => MenuAnchor(
+  Widget build(BuildContext context) => AppMenuAnchor(
     alignmentOffset: const Offset(0, Space.xs),
     // The app's own overlay, not the shell's content navigator's: Android's
     // dock is painted above that one, so a menu opened low on a page fell

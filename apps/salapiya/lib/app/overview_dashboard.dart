@@ -260,8 +260,17 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final sources = complete
         ? overviewDueSources(current, today)
         : const <FinancialReminderSource>[];
-    final week = OverviewDues.from(sources, today, DuePeriod.week);
-    final month = OverviewDues.from(sources, today, DuePeriod.month);
+    // What I logged as paid, on its due date (0.9, §9).
+    final paid = complete
+        ? paidDueSources(current, today)
+        : const <PaidReminder>[];
+    final week = OverviewDues.from(sources, today, DuePeriod.week, paid: paid);
+    final month = OverviewDues.from(
+      sources,
+      today,
+      DuePeriod.month,
+      paid: paid,
+    );
     final debts = complete
         ? overviewDebtProgress(current, today)
         : const <DebtProgress>[];
@@ -271,6 +280,18 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final daily = dailySpending(accepted, start, today);
     final comparison = complete ? SpendingComparison(accepted, today) : null;
     final owed = debtBalanceByMonth(accepted, today);
+    // Opening balances since last month's end aren't Added (0.9, §3): the
+    // badge and the chart's "Since end of …" compare like for like.
+    final openings = debtOpeningsBetween(
+      accepted,
+      owed[owed.length - 2].$1,
+      today,
+    );
+    final openingsCount = debtOpeningsCount(
+      accepted,
+      owed[owed.length - 2].$1,
+      today,
+    );
     final budgets = complete
         ? activeBudgets(accepted, today)
         : const <BudgetProgress>[];
@@ -407,6 +428,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           source.available == null ? null : amount(source.available!),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && source.available != null
             ? ChangeLine.between(
@@ -446,6 +468,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(spent),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && comparison != null
             ? ChangeLine.between(
@@ -485,6 +508,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(income),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend && comparison != null
             ? ChangeLine.between(
@@ -526,11 +550,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           known(owed.last.$2),
           size: MoneySize.tile,
           textAlign: TextAlign.start,
+          roll: true,
         ),
         change: showTrend
             ? ChangeLine.between(
                 owed.last.$2,
-                owed[owed.length - 2].$2,
+                owed[owed.length - 2].$2 + openings,
                 versus: 'since ${_dayMonth(owed[owed.length - 2].$1)}',
                 meaning: ChangeMeaning.riseIsBad,
               )
@@ -548,7 +573,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             words: 'each debt’s balance',
             why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
             total: owed.last.$2,
-            before: owed[owed.length - 2].$2,
+            before: owed[owed.length - 2].$2 + openings,
             since: _dayMonth(owed[owed.length - 2].$1),
           ),
           seeAll: () => open(PreviewSource.debt),
@@ -577,6 +602,8 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       debts: debts,
       amount: amount,
       monthLabel: monthLabel,
+      openings: openings,
+      openingsCount: openingsCount,
       available: complete,
       hidden: hidden,
     );
@@ -746,8 +773,13 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       available: complete,
       hidden: hidden,
       shown: tab == OverviewTab.summary ? 4 : 6,
-      // This month steps up to twelve months ahead (review of 13).
+      // This month steps up to twelve months ahead (review of 13), and back
+      // to the oldest scheduled payment, at most twelve (0.9, §9).
       monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
+      behind: complete
+          ? duesMonthsBehind(oldestReminderDate(current), today)
+          : 0,
+      onPaid: (id) => source.openRecord(id, 'Payment'),
     );
     final progress = DebtProgressCard(
       key: const ValueKey('overview-debts'),

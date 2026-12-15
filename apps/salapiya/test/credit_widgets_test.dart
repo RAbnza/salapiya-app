@@ -10,7 +10,9 @@ import 'package:salapiya/finance/credit_report.dart';
 import 'package:salapiya/finance/debt_screen.dart' show NativeDebtsScreen;
 import 'package:salapiya/finance/finance_screen.dart';
 import 'package:salapiya/finance/money_details.dart'
-    show RecordDetailView, localMoneySource;
+    show CurrentRecordView, localMoneySource;
+import 'package:salapiya/finance/money_cards.dart' show RecordListCard;
+import 'package:salapiya/finance/money_data.dart' show moneyActivity;
 import 'package:salapiya/finance/money_editor.dart';
 import 'package:salapiya/finance/months_offered.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -181,7 +183,15 @@ void main() {
       expect(find.byKey(const ValueKey('native-term-24')), findsOneWidget);
       await localTap(tester, find.byKey(const ValueKey('native-term-24')));
       await enter(tester, 'billDay', '5');
-      await save(tester);
+      // Review names the months as the form does, not as they're stored.
+      await localTap(tester, submit());
+      expect(
+        find.text('1 month, 3 months, 6 months, 12 months'),
+        findsOneWidget,
+      );
+      await localTap(tester, submit());
+      expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
+      expect(find.text('Pay-later account added'), findsOneWidget);
       final r = saved('creditCard');
       expect(r.title, 'SPayLater');
       expect(r.values['issuer'], 'SPayLater');
@@ -221,9 +231,15 @@ void main() {
       await enter(tester, 'monthly', '1100.00');
       expect(find.byKey(const ValueKey('money-months-total')), findsOneWidget);
       expect(find.textContaining('Interest and fees ₱300.00'), findsWidgets);
+      expect(find.text('When it appeared on your account.'), findsOneWidget);
       await enter(tester, 'date', today);
       await enter(tester, 'postingDate', today);
-      await save(tester);
+      // Review calls it what the form does: an account, not a card.
+      await localTap(tester, submit());
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Card'), findsNothing);
+      await localTap(tester, submit());
+      expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
       final p = saved('cardPurchase');
       expect(p.values['months'], '3');
       expect(p.values['monthly'], '1100.00');
@@ -236,6 +252,27 @@ void main() {
         -financeBalance(c.snapshot, 'card_liability', 'card', sp),
         BigInt.from(330000),
       );
+    } finally {
+      await close(tester);
+    }
+  });
+
+  testWidgets('New’s Log expense starts on the account or card whose page is '
+      'open, and as before anywhere else', (tester) async {
+    await open(tester);
+    try {
+      await later(tester);
+      // The second account, so the form's first-card default can't pass.
+      final bill = await later(tester, 'BillEase');
+      expect(c.expenseFromPage('money/item/$bill'), {
+        'funding': 'card',
+        'card': bill,
+      });
+      expect(c.expenseFromPage('money/account/$bank'), {'account': bank});
+      expect(c.expenseFromPage('money/account/gone'), isNull);
+      expect(c.expenseFromPage('money/item/gone'), isNull);
+      expect(c.expenseFromPage('debt/$bill'), isNull);
+      expect(c.expenseFromPage(null), isNull);
     } finally {
       await close(tester);
     }
@@ -432,6 +469,22 @@ void main() {
       expect(find.byKey(ValueKey('debts-credit-pay-$sp')), findsOneWidget);
       expect(find.text('Your debts and Credit & Installments'), findsOneWidget);
       expect(find.textContaining('Credit ₱3,000.00'), findsOneWidget);
+      // A phone with only Credit's rows: Add a debt alone, since a Credit
+      // row pays through its own Pay (0.9, 9.7; picked 15 December).
+      tester.view.physicalSize = const Size(412, 3200);
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: NativeDebtsScreen(controller: c, session: session),
+            ),
+          ),
+          TargetPlatform.android,
+        ),
+      );
+      await localSettle(tester);
+      expect(find.byKey(const ValueKey('debts-add-debt')), findsOneWidget);
+      expect(find.byKey(const ValueKey('debts-log-payment')), findsNothing);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       session.dispose();
@@ -480,6 +533,45 @@ void main() {
           expect(find.byKey(const ValueKey('cards-report')), findsOneWidget);
           // Pay is in the row's ⋯ (my review, 30 November).
           expect(find.byKey(ValueKey('card-menu-narrow-$sp')), findsOneWidget);
+        }
+        // The total keeps "Credit debt" and its amount on one line, a
+        // phone's too; it stacks only when large text leaves no room (0.9).
+        final total = find.byKey(const ValueKey('cards-total'));
+        Finder label() =>
+            find.descendant(of: total, matching: find.text('Credit debt'));
+        Finder figure() =>
+            find.descendant(of: total, matching: find.byType(MoneyAmount));
+        expect(
+          (tester.getCenter(label()).dy - tester.getCenter(figure()).dy).abs(),
+          lessThan(Space.xs),
+        );
+        if (platform == TargetPlatform.android) {
+          // A phone's total lines up with the rows above it: the label with
+          // their names, the amount with theirs, clear of the ⋯ (Releasing
+          // 0.9's spacing pass).
+          final row = find.byKey(ValueKey('row-card-$sp'));
+          final amount = find.descendant(
+            of: row,
+            matching: find.byType(MoneyAmount),
+          );
+          expect(
+            tester.getTopLeft(label()).dx,
+            moreOrLessEquals(
+              tester.getTopLeft(row).dx +
+                  ListRow.textInset(tester.element(row)),
+            ),
+          );
+          expect(
+            tester.getTopRight(figure()).dx,
+            moreOrLessEquals(tester.getTopRight(amount).dx),
+          );
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(figure()).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(label()).dy),
+          );
         }
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -580,7 +672,7 @@ void main() {
         });
         await tester.pumpWidget(
           app(
-            RecordDetailView(
+            CurrentRecordView(
               listenable: c,
               source: (context) => localMoneySource(context, c, session),
               id: fryer,
@@ -628,6 +720,9 @@ void main() {
           await tester.pump();
         }
 
+        // A phone-tall view, so Why? starts below the fold.
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pumpAndSettle();
         await type('change-months-monthly', '300.00');
         expect(find.textContaining('Interest and fees ₱600.00'), findsWidgets);
         Future<void> saveIt() async {
@@ -641,12 +736,46 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        // Back at the top of the form, as it opens.
+        tester
+            .state<ScrollableState>(
+              find
+                  .ancestor(
+                    of: find.byKey(const ValueKey('change-months-form')),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position
+            .jumpTo(0);
+        await tester.pump();
         await saveIt();
         expect(find.text('Say why you’re changing this.'), findsOneWidget);
+        // The refused save brings the problem into view: a phone's sheet
+        // can hide it below the fold.
+        final why = find.byKey(const ValueKey('change-months-reason'));
+        final view = find
+            .ancestor(of: why, matching: find.byType(Scrollable))
+            .first;
+        expect(
+          tester.getRect(view).contains(tester.getRect(why).center),
+          isTrue,
+        );
+        tester.view.physicalSize = Size(width, 3200);
+        await tester.pumpAndSettle();
         await type('change-months-reason', 'Picked 12 at checkout');
         await saveIt();
         expect(find.byKey(const ValueKey('change-months-form')), findsNothing);
         await tester.runAsync(c.reload);
+        // The page moves to the new version, as Correct leaves it.
+        await tester.pumpAndSettle();
+        expect(
+          find.text('This is an earlier version. It no longer counts.'),
+          findsNothing,
+        );
+        // A pay-later account's purchase isn't a card's.
+        expect(find.textContaining('Pay-later purchase'), findsWidgets);
+        expect(find.textContaining('Card purchase'), findsNothing);
         final p = saved('cardPurchase');
         expect(p.actionId, fryer);
         expect(p.values['months'], '12');
@@ -656,6 +785,65 @@ void main() {
           -financeBalance(c.snapshot, 'card_liability', 'card', sp),
           BigInt.from(360000),
         );
+        // The account's Activity marks the purchase Corrected and the old
+        // charge Reversed, as Activity does.
+        await tester.pumpWidget(
+          app(
+            SingleChildScrollView(
+              child: RecordListCard(
+                title: 'Activity',
+                rows: moneyActivity(
+                  c.snapshot,
+                  (_) => '',
+                ).where((r) => r.record.values['card'] == sp).toList(),
+                amount: c.amount,
+                hidden: false,
+                onOpen: (_) {},
+                empty: const SizedBox.shrink(),
+              ),
+            ),
+            platform,
+          ),
+        );
+        await tester.pump();
+        expect(find.textContaining('Corrected'), findsOneWidget);
+        expect(find.textContaining('Reversed'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+
+    testWidgets('Change months on ${platform.name} shows the saved monthly '
+        'payment formatted, as every amount field does', (tester) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true);
+      try {
+        final sp = await later(tester);
+        // Saved as typed, with no centavos or comma.
+        final phone = await buy(tester, sp, 'Phone', '6000.00', 6, '1100');
+        await tester.pumpWidget(
+          app(
+            CurrentRecordView(
+              listenable: c,
+              source: (context) => localMoneySource(context, c, session),
+              id: phone,
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        await localTap(
+          tester,
+          find.byKey(const ValueKey('record-change-months')),
+        );
+        await tester.pumpAndSettle();
+        final box = find.descendant(
+          of: find.byKey(const ValueKey('change-months-monthly')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(box).controller.text, '1,100.00');
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         session.dispose();

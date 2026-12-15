@@ -458,7 +458,7 @@ void main() {
         writer.savedLine('waiting'),
         'Saved on this device. It’s waiting to sync.',
       );
-      expect(writer.savedLine('another'), 'Saved.');
+      expect(writer.savedLine('another'), 'Saved on this device.');
       c.intents = const [];
       await close(tester, f, c);
     });

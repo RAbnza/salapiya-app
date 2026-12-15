@@ -277,6 +277,28 @@ LocalPlan planRecordDetails(LocalSnapshot s, LocalCommand command) {
 
 String financeType(LocalRevision r) => r.values['financeType'] ?? r.kind;
 
+/// Every kind of record about a card.
+const cardRecordTypes = {
+  'creditCard',
+  'cardAuthorization',
+  'cardPurchase',
+  'cardPayment',
+  'cardRefund',
+  'cardFee',
+  'cardInterest',
+  'statement',
+  'statementLink',
+  'cardAllocation',
+  'installment',
+  'installmentApplication',
+};
+
+/// Whether [r] is a record on the card with action id [card]. Forms used to
+/// keep the first card in every record's values, so an opening balance or a
+/// cash expense can hold one too: only card records count.
+bool isOnCard(LocalRevision r, String card) =>
+    r.values['card'] == card && cardRecordTypes.contains(financeType(r));
+
 LocalRevision financeSource(LocalSnapshot s, String id, Set<String> types) {
   final r = s.current
       .where(
@@ -331,8 +353,7 @@ bool financeDependsOn(LocalRevision r, LocalRevision source) =>
         ].contains(financeType(r)) &&
         debtAllocations(r.values['reductionSources'] ?? '')
             .containsKey(source.id)) ||
-    (r.values['card'] == source.actionId &&
-        financeType(source) == 'creditCard') ||
+    (financeType(source) == 'creditCard' && isOnCard(r, source.actionId)) ||
     (r.values['debt'] == source.actionId &&
         ['debtImport', 'borrowing'].contains(financeType(source))) ||
     r.values['scheduleSource'] == source.id;

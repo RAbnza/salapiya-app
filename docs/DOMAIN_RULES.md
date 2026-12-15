@@ -84,22 +84,185 @@ early-repayment or settlement logic; nothing posts money)
 - Frequency, next due date and number of payments are required; the "how are
   payments split" choice is disabled until a valid payment count (1 to 120) is
   entered.
-- "Divide the debt evenly" takes the total from the debt itself: what is still
-  owed on an existing debt, or the amount entered in the same form (borrowing
-  includes a financed fee). Leftover centavos go on the last payment.
-- "Different amount each time" needs one amount per payment, and the payments
-  must add up to the debt exactly. A fixed "same amount each time" option was
-  removed; older schedules using it still load.
+- Every split adds up to the debt exactly. The debt is what is still owed on
+  an existing debt, or the amount entered in the same form (borrowing
+  includes a financed fee).
+- **The same amount each time** (since 0.9, the first choice and the default):
+  I type the lender's amount; every payment is that amount and the last one
+  is what's left (`debtSameAmounts`). If what's left would be nothing or
+  less, the amount times the count is more than I owe by a full payment or
+  more, and Review says the count or the amount is wrong. A last payment
+  bigger than the others is allowed: it's shown, not blocked.
+- **Changed payments** (since 0.9): any payment can have its own amount, as
+  the statement shows it. The ones I don't change keep the regular amount;
+  the last one fills in what's left unless I typed it too. Once the last one
+  is typed, the total can be off: the form says "Adds up to ₱23,816.01 ✓",
+  "₱0.12 more than you owe" or "₱0.12 less than you owe"
+  (`debtTotalDifference`), and Review refuses anything but an exact total.
+- **Divide evenly** (since 0.9): each payment rounded up to the centavo, the
+  last one smaller, the way lenders do (`debtSplitAmounts`): ₱29,166.65 over 7
+  is ₱4,166.67 × 6 and ₱4,166.63. Before 0.9 it rounded down and put the
+  leftover on the last payment.
+- **Different amount each time** needs one amount per payment. "Fill the
+  rest" spreads what's still to assign over the empty payments by the same
+  rounding as Divide evenly.
+- **Saved schedules keep their amounts.** A schedule stores its rows, and
+  nothing recomputes them from `splitMode`, so a schedule saved before 0.9
+  keeps its rounded-down amounts. The rounding applies only to new ones.
+- The record keeps how they were split (`splitMode`: `equal`, `divide` or
+  `varied`) and, for `equal` and `divide`, the regular amount
+  (`installmentAmount`). The server's cadence check already accepted all
+  three; 0.9 needed no migration.
 - The Update amounts page requires the unpaid payments to add up to what is
-  still owed.
+  still owed, when I change one. Saving without a change is no longer an
+  error (since 0.9): it confirms the amounts as they are.
+
+**Confirmed payment amounts (since 0.9)**
+- A schedule with a different amount for each payment asks me once to check
+  its amounts (Check amounts in Needs your input, and the Payoff card's
+  notice). So does the same amount each time with a changed payment besides
+  the last; Divide evenly's smaller last payment doesn't count. It stops
+  asking once the schedule carries `amountsConfirmed`, a date stored in the
+  schedule's own values, so it syncs with the schedule.
+- The date is written when I type the amounts: Set schedule, Add a debt and
+  Log a new loan with Different amount each time or the same amount each
+  time (the lender's amount is typed from the statement, so a new schedule
+  never asks), Edit schedule when its amounts change, and Update amounts
+  when I save a change. Pressing **These
+  are right** on Update amounts writes it with the amounts unchanged, as a
+  schedule correction with the reason "Confirmed payment amounts" (History
+  reads "Payment amounts confirmed").
+- It's a statement from me that the amounts match my lender, not a payment:
+  nothing is posted, no balance changes, and saved amounts stay as saved.
+- Schedules saved before 0.9 have no date, so a varied one asks once more
+  near its due date. The server stores the value as it stores any other
+  schedule value, so it needed no migration.
 - A debt and its first schedule are created in one form but saved as two
   records (debt first, then schedule).
+
+**Debts I was already paying (since 0.9)**
+- Add a debt starts with "Is this a new loan, or one you’re already paying?".
+  A new loan opens Log a new loan instead, carrying the name, lender, type and
+  notes. Already paying asks how much each payment is, how many payments in
+  all (1 to 240) and how many I've already paid (0 up to one fewer than in
+  all). Payments left is in all minus already paid, at most 120, the most a
+  schedule holds (`debtPaymentsLeft`).
+- What I owe now is worked out as each payment times payments left, with any
+  changed payment counted (`debtAlreadyPaying`), and it's filled in for me.
+  If I type my lender's figure instead, it wins: the payments are the same
+  amount each time and the last one is what's left, by the same rule as
+  `debtSameAmounts` (₱13,892.66 over 7 at ₱1,984.67 is 6 × ₱1,984.67 and a
+  last ₱1,984.64). Short by a full payment or more is refused.
+- **Payments before tracking are a statement from me, never a payment
+  record.** The debt keeps the count as `paymentsBefore`, only when it's 1 or
+  more. Nothing is posted, no account moves, and they never show in Activity,
+  Paid over time, Payments you logged, History's payments or any allocation.
+  They have no dates on record. The term (payments in all) is worked out as
+  `paymentsBefore` plus the schedule's rows, never stored, so Edit schedule
+  can't make the two disagree.
+- The remaining payments keep the lender's numbers: a loan 5 payments into 12
+  stores "Installment 6" to "Installment 12". Progress counts the ones before
+  tracking as made: "5 of 12 · 7 left".
+- The schedule is the same amount each time with `amountsConfirmed`, since
+  the amount is typed from the lender's statement, so Check amounts never
+  asks for it.
+- **An opening balance isn't new borrowing.** An Add a debt record puts what
+  I already owed on What you owe on its Balance as of date. The chart draws it
+  there, as recorded, but "Since end of …" and the change badge compare like
+  for like: they add every Add a debt opening balance dated after last
+  month's end to the month-end figure (`debtOpeningsBetween`), so it never
+  counts as Added. This applies to every Add a debt record, those saved
+  before 0.9 too, without changing any of them. Log a new loan and lender
+  charges still count as added; cards' opening balances are unchanged.
+- An Add a debt record's What this did reads "What you owe +₱29,166.65" and
+  "Owed before tracking ₱29,166.65", with no minus sign. Accounts' and cards'
+  Opening balance lines are unchanged.
+- The server's `p4_command` has no allowlist on a debt's values, and
+  corrections merge old values, so `paymentsBefore` needed no migration. The
+  Dart planner checks it: a whole number from 1 to 239, on Add a debt only.
+  Readers treat a missing or bad value as 0, so every debt saved before 0.9
+  reads exactly as it did.
+
+**Paid payments in Schedule (since 0.9)**
+- "Paid" means I logged it. Salapiya tracks payments made elsewhere and never
+  pays anything itself.
+- A scheduled payment counts as paid once my logged payments finish it, by the
+  same rule as above: allocations plus any historical paid amount cover its
+  full amount (`debtRowsPaid`). Its paid date is the date of the payment that
+  finished it. If it was paid in two parts, that's the date of the second, and
+  tapping it opens that payment. The amount shown is what I logged toward it,
+  without the historical part.
+- A payment covered only by a historical paid amount has no date on record, so
+  it isn't shown as paid. Payments before tracking aren't either. Both stay as
+  the line on the debt. An early payoff cancels the payments after it, and they
+  never show as paid. The ones paid before it still do.
+- A debt payment with nothing applied ("Which payment?" left open) shows on the
+  day I logged it, as paid with no due date, for what went toward the debt (its
+  `unapplied` amount; `debtPaymentsWithoutRow`). If a payment covered a
+  scheduled payment and left something unapplied, that leftover isn't its own
+  row. It stays on the payment record.
+- Credit & Installments work the same way under All dues
+  (`paidReminderSources`):
+  - a verified statement is paid once its allocations cover it, on the date of
+    the card payment behind the last one;
+  - an installment plan's row is paid once its applications cover it;
+  - a pay-later month is paid once Pay ‹month› payments cover it.
+  - Recurring bills aren't shown as paid in 0.9.
+- Reversed payments count for nothing, as everywhere else (`current` leaves
+  them out).
+- **Months behind.** Due and overdue goes back to the month of the oldest
+  scheduled payment on record, paid or not, and never more than twelve months
+  (`oldestReminderDate`, `duesMonthsBehind`). This counts debt schedule rows
+  and debt payments with nothing applied, plus card statements, installment
+  rows and pay-later months unless Debts only is chosen.
+  - A past month lists only its own payments. The ones still open stay Overdue
+    and are counted as Missed.
+  - This month and months ahead still pin every overdue payment on top.
+- **The next 7 days.** Since 0.9 the dues' shorter period is today and the six
+  days after (`duesRange`), not Monday to Sunday. On a Friday, Monday's
+  payment is already Due soon, so it belongs in it. This applies to Due and
+  overdue, Money's Due in 7 days tile, the phone's Debts pill and At a glance.
+  Life's week stays Monday to Sunday (`duePeriodRange`).
+- **Paid payments by period.** Paid payments sit in a period by their due date
+  (or the day logged, for one without a due date). The next 7 days and this
+  month also keep anything paid today, so paying something never makes it
+  vanish. Other months go by due date only.
+- Nothing is stored for any of this. It's read from the records that already
+  exist, so it needed no migration.
+
+**Reversing a debt with what depends on it (since 0.9)**
+- A record that others depend on still can't be reversed alone: every step
+  keeps the existing rule (`financeDependsOn`). For a debt added by mistake
+  (an Add a debt or Log a new loan record) the record page now lists what
+  depends on it and can reverse them all together (`debt_reversal.dart`).
+- The list is every current record that depends on the debt, directly or
+  through another one (a breakdown on a payment, a payment on a schedule),
+  files left out. Each shows what it is, its date and its amount.
+- They're reversed in an order where nothing is reversed before what depends
+  on it: an early payoff first, then lender charges and waivers, then
+  breakdowns, then payments, newest first, then the schedule, and the debt
+  last (`debtDependents`).
+- One Why? covers them all. Each reversal is its own append-only
+  `financeReversal` with that reason; nothing is deleted or changed in place.
+  Review plans the whole chain against the records first, so a step the rules
+  would refuse stops it before anything is saved.
+- It saves one step at a time. On a connected profile it syncs between steps,
+  since the next step needs the last one on the server. Each step's id is made
+  once per form and a saved step is skipped, so a retry never reverses
+  anything twice. If steps are saved but haven't synced, it says so and the
+  record page finishes the rest later.
+- It changes my records only; no money moves. Review shows what changes: what
+  I owe on the debt and each account's balance (a payment comes back to the
+  account it was logged from).
+- Other records that are depended on keep today's message ("Other records
+  depend on this one. Reverse those first.").
 
 **Incomplete or not done**
 - Notifications and sync were out of scope and are not touched.
 - There is no loan maturity or final-payoff date field in the app. The last row
-  of the schedule is shown as "Last scheduled payment", labeled separately from
-  the next payment and as not a lender payoff date.
+  of the schedule is shown as "Last payment", with "If every payment is made as
+  scheduled" under it (since 0.9; it read "Last scheduled payment · Not a
+  payoff date" before), labeled separately from the next payment.
 - No "amount to be decided later" state: every payment needs an amount when
   saved. An estimate can be corrected later with Update amounts.
 - The exact-total rule does not allow schedules whose total exceeds the debt
@@ -311,6 +474,8 @@ I approved this on 29 November 2026 with milestone 16.7, Credit & Installments.
 ### 22. Integration with ordinary expense history
 
 Card purchases show up in the ordinary expense, history and reporting views next to every other purchase, with filters where they help: payment source, card, category, transaction date, and posting date where appropriate. Nobody should have to open the Cards page to find out what they bought.
+
+**Which records are on a card (since 0.9).** Only a card record counts as on a card: the card itself, its pending authorizations, purchases (an expense paid with the card), fees and interest, payments and their allocations, refunds, statements and their links, and installments and their applications (`cardRecordTypes` and `isOnCard` in `finance_rules.dart`). Money's forms used to start with the first card's id in their values, so a cash expense, income, a transfer or an account's opening balance saved after a card kept that id. A card's Activity then listed my Wallet's opening balance, and the card couldn't be reversed because the opening balance seemed to depend on it. Since 0.9 the reads ignore a card id on any other record, and new records off a card are saved without one (`LocalFinancialController.withoutStrayCard`). Records already saved keep their values; nothing needed changing, on the device or the service, which reads a card id only on card records.
 
 ### 23. Integration with shared expenses
 
@@ -1387,6 +1552,7 @@ This pulls together System Architecture §15.2 and Database Architecture §12. E
 - Recurring bills have no established card/statement relationship. When card projections are selected, recurring outflows require the user's explicit confirmation that they are independent; otherwise they remain excluded for overlap review. Likewise, unlinked recorded future cash pauses compatible recurring expectations until supported links or explicit independence resolve possible duplication. Effective links to currently eligible actions deduct the recognized amount once; names, dates and amounts never establish a guessed match. Individual expected sources can be excluded explicitly. Recorded future cash cannot be excluded to simulate cancelling a real posting. Multiple unpaid statements and provider reconciliation gaps remain coverage warnings.
 - Optional dated what-if adjustments are signed by explicit inflow/outflow choice, exact positive amounts and user labels. They are visibly separate from recorded evidence and expected sources, held only in the current client/request. No scenario is saved or changes source records. Unknown/foreign/stale selection IDs fail safely.
 - Savings show current reservations and supported funding separately. Projected closing minus current reservations is a labelled aggregate comparison, not an account-level availability guarantee or another cash balance. Budgets remain category allowances and never expected spending. Loan schedules, benefits/receivables, unrecorded living costs, unknown future card charges and provider rules are outside the supported automatic source set and are disclosed; users may add explicit assumptions.
+- Since 0.9 the app's forecast says how much debt it leaves out: "Debt payments not included · ₱X due", where X is the unpaid scheduled debt payments due on or before the forecast's last day, overdue ones included, from the same rows as Debt due reminders (`debtDueThrough`). A debt closed by an early payoff counts nothing. Exact cents; nothing is added to the forecast itself, and the line is hidden at ₱0.00.
 - Bounded source inventories fail closed rather than silently truncate: 500 recurring definitions, 1,000 rule revisions, 10,000 relevant stored occurrences/active cash-account suggestions, 100 cards, and 5,000 forecast candidates; at most 20 adjustments, 100 exclusions and 100 card selections. A conservative 100,000-step calendar-history work guard also bounds old rule anchors. Superseded/ended rules are skipped for new generation while retained commitments remain visible. UI contribution and daily views page locally from the complete bounded snapshot. Totals always use every included source. Cross-currency expectations are excluded without inventing conversion rates.
 
 ### Acceptance

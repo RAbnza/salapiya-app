@@ -28,6 +28,22 @@ void planDebt(FinanceRuleContext c) {
       reject('Choose a debt type.');
     }
     if (c.value('principal').isNotEmpty) c.money('principal');
+    // Payments before tracking (0.9, §3): a statement on the debt, never a
+    // payment record. Nothing is posted for it.
+    final before = c.value(debtPaymentsBeforeKey);
+    if (before.isNotEmpty) {
+      final n = int.tryParse(before);
+      if (op != 'debtImport') {
+        reject('Payments before tracking only go on a debt you already had.');
+      }
+      if (n == null || n < 1 || n >= debtMaxPaymentsInAll) {
+        reject(
+          'Enter how many payments you’d already made, as a whole number from 1 to ${debtMaxPaymentsInAll - 1}.',
+          field: debtPaymentsBeforeKey,
+        );
+      }
+      v[debtPaymentsBeforeKey] = '$n';
+    }
     v['debt'] = c.old?.actionId ?? c.command.id;
     c.total = c.money('amount');
     if (op == 'debtImport' &&
@@ -661,6 +677,10 @@ const debtScheduleFrequencies = {
 /// How installment amounts were chosen: the same each time, a total divided
 /// evenly, or a different amount for each payment.
 const debtSplitModes = {'equal', 'divide', 'varied'};
+
+/// The reason a schedule correction gives when it only says its amounts are
+/// right (These are right, 0.9). History names it by this.
+const amountsConfirmedReason = 'Confirmed payment amounts';
 const debtDueSoonDays = 7;
 
 /// Optional descriptive cadence on a debt schedule. The explicit rows remain the
@@ -748,26 +768,164 @@ String debtOccurrence(
   return civilDate(day.toIso8601String().substring(0, 10));
 }
 
-/// Splits [total] evenly; any leftover centavos go on the final payment.
+/// Splits [total] the way lenders do (0.9, §4): each payment rounded up to
+/// the centavo, the last one smaller so the total is exact. ₱29,166.65 over 7
+/// is ₱4,166.67 × 6 and ₱4,166.63. Schedules saved before keep their rows.
 List<BigInt> debtSplitAmounts(BigInt total, int count) {
   if (count < 1 || count > 120) reject('Use 1 to 120 payments.');
-  final each = total ~/ BigInt.from(count);
-  if (each <= BigInt.zero || total > maxComponent) {
+  final n = BigInt.from(count);
+  final each = (total + n - BigInt.one) ~/ n;
+  final last = total - each * (n - BigInt.one);
+  if (total <= BigInt.zero || last <= BigInt.zero || total > maxComponent) {
     reject('That amount is too small to split into that many payments.');
   }
-  return [
-    for (var i = 0; i < count; i++)
-      i == count - 1 ? total - each * BigInt.from(count - 1) : each,
-  ];
+  return [for (var i = 0; i < count; i++) i == count - 1 ? last : each];
+}
+
+/// The same amount each time (0.9, §4): every payment is [each] unless
+/// [changed] gives its own amount (by index), and the last one is what's
+/// left unless it was changed too. When what's left is nothing or less, the
+/// amount times the count is more than the debt by a full payment or more:
+/// the count or the amount is wrong. A changed last payment can leave the
+/// total off; [debtTotalDifference] says by how much.
+List<BigInt> debtSameAmounts(
+  BigInt target,
+  int count,
+  BigInt each, {
+  Map<int, BigInt> changed = const {},
+}) {
+  if (count < 1 || count > 120) reject('Use 1 to 120 payments.');
+  if (each <= BigInt.zero || each > maxComponent) {
+    reject('Enter an amount above zero for each payment.');
+  }
+  final amounts = [for (var i = 0; i < count; i++) changed[i] ?? each];
+  if (!changed.containsKey(count - 1)) {
+    final last = target - sumMinor(amounts.take(count - 1));
+    if (last <= BigInt.zero) {
+      reject(
+        changed.isEmpty
+            ? 'That many payments of that amount come to more than you owe by a full payment or more. Check the number of payments or the amount.'
+            : 'These payments come to more than you owe before the last one. Check the number of payments or the amounts.',
+        field: 'installmentAmount',
+      );
+    }
+    amounts[count - 1] = last;
+  }
+  return amounts;
+}
+
+/// How far [amounts] are from [target]: zero when they add up, more than
+/// zero when they're too much, less when they're short.
+BigInt debtTotalDifference(Iterable<BigInt> amounts, BigInt target) =>
+    sumMinor(amounts) - target;
+
+/// Payments before tracking (0.9, §3): how many payments of a debt I was
+/// already paying I'd made before I added it. It's a statement from me on
+/// the debt record, never a payment record: nothing is posted, no account
+/// moves, nothing shows in Activity, and no scheduled payment counts it as
+/// paid. The term is these plus the schedule's rows, never stored.
+const debtPaymentsBeforeKey = 'paymentsBefore';
+
+/// The most payments in all a debt I'm already paying can have; what's left
+/// still has the schedule's limit of 120.
+const debtMaxPaymentsInAll = 240;
+
+/// How many payments [debt] had before tracking; 0 when it has none, or the
+/// value isn't a usable number (debts added before 0.9 have none).
+int debtPaymentsBefore(LocalRevision debt) {
+  final n = int.tryParse(debt.values[debtPaymentsBeforeKey] ?? '');
+  return n != null && n >= 1 && n < debtMaxPaymentsInAll ? n : 0;
+}
+
+/// Payments left on a debt I'm already paying (0.9, §3): payments in all
+/// minus the ones I'd already made.
+int debtPaymentsLeft(int inAll, int made) {
+  if (inAll < 1 || inAll > debtMaxPaymentsInAll) {
+    reject(
+      'Use 1 to $debtMaxPaymentsInAll payments in all.',
+      field: 'paymentsInAll',
+    );
+  }
+  if (made < 0) {
+    reject(
+      'Enter how many payments you’ve already made, or 0.',
+      field: debtPaymentsBeforeKey,
+    );
+  }
+  if (made >= inAll) {
+    reject(
+      'That’s every payment. Payments already made must be fewer than payments in all.',
+      field: debtPaymentsBeforeKey,
+    );
+  }
+  final left = inAll - made;
+  if (left > 120) {
+    reject(
+      'That leaves more than 120 payments, the most a schedule can hold.',
+      field: 'paymentsInAll',
+    );
+  }
+  return left;
+}
+
+/// What the form works out for a debt I'm already paying (0.9, §3).
+typedef DebtAlreadyPaying = ({
+  /// Each payment left, the last one what's left of [owed].
+  List<BigInt> amounts,
+
+  /// The payments left at the lender's amount: [each] × left, with any
+  /// changed payment counted as typed.
+  BigInt workedOut,
+
+  /// What I owe now: [workedOut] until I type the lender's own figure.
+  BigInt owed,
+
+  /// [owed] − [workedOut]: below zero when the lender's figure is less.
+  BigInt difference,
+});
+
+/// The payments left of a debt I'm already paying: [left] payments of
+/// [each], the last one what's left of [owed], which is the worked-out
+/// figure unless the lender's statement says otherwise (the statement
+/// wins). Built on the same amount each time (`debtSameAmounts`), so a
+/// lower figure makes the last payment smaller, a higher one makes it
+/// bigger (shown, not blocked), and one short by a full payment or more is
+/// refused.
+DebtAlreadyPaying debtAlreadyPaying(
+  BigInt each,
+  int left, {
+  BigInt? owed,
+  Map<int, BigInt> changed = const {},
+}) {
+  if (left < 1 || left > 120) reject('Use 1 to 120 payments.');
+  if (each <= BigInt.zero || each > maxComponent) {
+    reject(
+      'Enter an amount above zero for each payment.',
+      field: 'installmentAmount',
+    );
+  }
+  final workedOut = sumMinor([
+    for (var i = 0; i < left; i++) changed[i] ?? each,
+  ]);
+  final target = owed ?? workedOut;
+  return (
+    amounts: debtSameAmounts(target, left, each, changed: changed),
+    workedOut: workedOut,
+    owed: target,
+    difference: target - workedOut,
+  );
 }
 
 /// Explicit rows for review before saving, one amount per payment; never saved
-/// implicitly. Labels and dates come from the cadence.
+/// implicitly. Labels and dates come from the cadence. [firstNumber] is the
+/// first payment's number: a debt I'm already paying counts from the
+/// lender's ("Installment 6" after 5 made before tracking).
 String debtScheduleRows({
   required String firstDue,
   required String frequency,
   required List<BigInt> amounts,
   String intervalDays = '',
+  int firstNumber = 1,
 }) {
   if (amounts.isEmpty || amounts.length > 120) {
     reject('Use 1 to 120 payments.');
@@ -779,7 +937,7 @@ String debtScheduleRows({
   }
   return [
     for (var i = 0; i < amounts.length; i++)
-      'Installment ${i + 1},${debtOccurrence(firstDue, frequency, i, intervalDays: intervalDays)},${phpDecimal(amounts[i])}',
+      'Installment ${firstNumber + i},${debtOccurrence(firstDue, frequency, i, intervalDays: intervalDays)},${phpDecimal(amounts[i])}',
   ].join('\n');
 }
 
@@ -855,6 +1013,90 @@ BigInt debtInstallmentPaid(
           ),
     );
 
+/// A scheduled payment that payments I logged finished (0.9, §9), or a
+/// payment I logged without one ([row] null): when it was paid, the payment
+/// that finished it, and what was applied to it.
+typedef DebtPaidRow = ({
+  FinanceScheduleRow? row,
+  String paidOn,
+  String record,
+  BigInt amount,
+});
+
+/// The scheduled payments of [schedule] that payments logged through
+/// [through] finished. The paid date is the date of the payment that
+/// finished it; a payment in two parts shows when the second came. A row
+/// the historical paid amount covers on its own has no date on record, like
+/// payments before tracking, so it isn't listed. Rows an early payoff
+/// cancelled were never finished, so they aren't either.
+List<DebtPaidRow> debtRowsPaid(
+  LocalSnapshot s,
+  LocalRevision schedule,
+  String through, {
+  List<LocalRevision>? current,
+}) {
+  final records = current ?? s.current;
+  final payments =
+      records
+          .where(
+            (r) =>
+                financeType(r) == 'debtPayment' &&
+                r.date.compareTo(through) <= 0 &&
+                (r.values['scheduleSource'] ?? '').isNotEmpty &&
+                s.revision(r.values['scheduleSource']!).actionId ==
+                    schedule.actionId,
+          )
+          .toList()
+        ..sort(
+          (a, b) => a.date != b.date
+              ? a.date.compareTo(b.date)
+              : a.number.compareTo(b.number),
+        );
+  final allocations = [
+    for (final p in payments)
+      (p, debtAllocations(p.values['allocations'] ?? '')),
+  ];
+  final result = <DebtPaidRow>[];
+  for (final row in financeSchedule(schedule.values['schedule']!)) {
+    final need = row.amount - row.paid;
+    if (need <= BigInt.zero) continue;
+    var applied = BigInt.zero;
+    for (final (p, split) in allocations) {
+      final part = split[row.id];
+      if (part == null || part == BigInt.zero) continue;
+      applied += part;
+      if (applied >= need) {
+        result.add((row: row, paidOn: p.date, record: p.id, amount: applied));
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+/// Payments logged through [through] with nothing applied to a scheduled
+/// payment ("Which payment?" left open, 0.9 §9): each on its own date, with
+/// what went toward the debt.
+List<(LocalRevision, BigInt)> debtPaymentsWithoutRow(
+  LocalSnapshot s,
+  String through, {
+  List<LocalRevision>? current,
+}) => [
+  for (final p in current ?? s.current)
+    if (financeType(p) == 'debtPayment' &&
+        p.date.compareTo(through) <= 0 &&
+        debtAllocations(p.values['allocations'] ?? '').isEmpty)
+      if (_unapplied(p) case final left when left > BigInt.zero) (p, left),
+];
+
+BigInt _unapplied(LocalRevision payment) {
+  try {
+    return parsePhp(payment.values['unapplied'] ?? '');
+  } on FormatException {
+    return BigInt.zero;
+  }
+}
+
 class DebtDueSummary {
   const DebtDueSummary(
     this.schedule,
@@ -882,8 +1124,31 @@ class DebtDueSummary {
       open.where((o) => o.$1.date.compareTo(today) < 0);
   BigInt get overdueAmount => sumMinor(overdue.map((o) => o.$2));
 
-  /// Each payment has its own amount, so the next one should be confirmed.
-  bool get amountsVary => schedule?.values['splitMode'] == 'varied';
+  /// Each payment has its own amount, so the next one should be confirmed:
+  /// Different amount each time, or the same amount each time with some
+  /// payments besides the last changed (0.9, §4). Divide evenly's smaller
+  /// last payment isn't a change.
+  bool get amountsVary {
+    final v = schedule?.values;
+    if (v == null) return false;
+    if (v['splitMode'] == 'varied') return true;
+    if (v['splitMode'] != 'equal') return false;
+    final BigInt each;
+    try {
+      each = parsePhp(v['installmentAmount'] ?? '');
+    } on FormatException {
+      return false;
+    }
+    final rows = financeSchedule(v['schedule']!);
+    return rows.take(rows.length - 1).any((r) => r.amount != each);
+  }
+
+  /// Amounts that vary and that I haven't said are right since they last
+  /// changed (0.9, §5). Typing them, or These are right on Update payment
+  /// amounts, writes `amountsConfirmed` on the schedule; a schedule saved
+  /// before 0.9 has none and asks once.
+  bool get amountsUnconfirmed =>
+      amountsVary && (schedule?.values['amountsConfirmed'] ?? '').isEmpty;
 
   /// Calendar days from today to the next installment; negative when overdue.
   int? get daysUntilNext => next == null

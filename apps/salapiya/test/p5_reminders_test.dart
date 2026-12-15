@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/features/life/application/life_controller.dart';
 import 'package:salapiya/life/device_reminders.dart';
 import 'package:salapiya/life/life_controller.dart' show DurableLifeController;
 import 'package:salapiya/life/life_domain.dart' show validateLifeView;
 import 'package:salapiya/life/native_notifications.dart';
+import 'package:salapiya/life/notification_text.dart';
 import 'package:salapiya/local/local_store.dart';
 
 import 'local_test_support.dart';
@@ -11,12 +13,13 @@ import 'local_test_support.dart';
 class FakeNotificationDevice implements NotificationDevice {
   bool granted = true;
   final Map<int, (DateTime, String)> scheduled = {};
+  final Map<int, (NotificationText, bool)> words = {};
   int calls = 0, cancellations = 0;
-  void Function(String)? onTap;
+  void Function(String, String?)? onTap;
   @override
   String get capability => 'Test double; no native delivery evidence';
   @override
-  Future<void> initialize(void Function(String) callback) async {
+  Future<void> initialize(void Function(String, String?) callback) async {
     onTap = callback;
   }
 
@@ -31,11 +34,12 @@ class FakeNotificationDevice implements NotificationDevice {
     int id,
     DateTime at,
     String payload, {
-    bool showDate = false,
-    String? date,
+    required NotificationText text,
+    bool sound = true,
   }) async {
     calls++;
     scheduled[id] = (at, payload);
+    words[id] = (text, sound);
   }
 
   @override
@@ -344,13 +348,13 @@ void main() {
       navigated = item;
       tapped = true;
     };
-    native.onTap!(native.scheduled.values.single.$2);
+    native.onTap!(native.scheduled.values.single.$2, null);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(navigated?.sourceId, 'owned-record');
     final payload = native.scheduled.values.single.$2;
     items = [];
     tapped = false;
-    native.onTap!(payload);
+    native.onTap!(payload, null);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(tapped, isTrue);
     expect(navigated, isNull);
@@ -455,5 +459,169 @@ void main() {
     await d.stop();
     d.dispose();
     await f.close();
+  });
+
+  group('What may show and the buttons (0.9, R4)', () {
+    final now = DateTime.utc(2026, 12, 14, 0);
+    final debt = AgendaItem(
+      'debt-due:1',
+      'schedule-1',
+      'Debts',
+      'Car loan payment schedule',
+      '2026-12-15',
+      'All day',
+      1,
+      amount: BigInt.from(350000),
+      sourceGeneration: 'g1',
+    );
+
+    test('the words follow the level, App lock and Sounds, and change what '
+        'is set', () async {
+      final f = await LocalFixture.open(), native = FakeNotificationDevice();
+      final lock = ValueNotifier(false), sounds = ValueNotifier(true);
+      final d = DeviceReminders(
+        f.store,
+        () => [debt],
+        device: native,
+        clock: () => now,
+        locked: () => lock.value,
+        sounds: () => sounds.value,
+        watch: [lock, sounds],
+        name: (item) => item.kind == 'Debts' ? 'Car loan' : null,
+      );
+      await d.initialize();
+      await d.configure({'enabled': true, 'quiet': false});
+      NotificationText text() => native.words.values.single.$1;
+      expect(d.level, NotificationLevel.private);
+      expect(text().title, reminderTitle);
+      expect(native.scheduled.values.single.$2, isNot(contains('Car loan')));
+
+      final calls = native.calls;
+      await d.reconcile();
+      expect(native.calls, calls, reason: 'Same words: nothing set again.');
+
+      await d.configure({'show': NotificationLevel.amounts.name});
+      expect(text().title, 'Debt payment');
+      expect(text().body, 'Car loan · ₱3,500.00 due today');
+      expect(native.words.values.single.$2, isTrue);
+
+      await d.configure({'show': NotificationLevel.about.name});
+      expect(text().body, 'Car loan · due today');
+
+      // App lock on: held at Private, the choice kept for later.
+      lock.value = true;
+      await d.reconcile();
+      expect(d.shownLevel, NotificationLevel.private);
+      expect(d.level, NotificationLevel.about);
+      expect(text().title, reminderTitle);
+      lock.value = false;
+      await d.reconcile();
+      expect(text().title, 'Debt payment');
+
+      // Sounds off: set again, silent.
+      sounds.value = false;
+      await d.reconcile();
+      expect(native.words.values.single.$2, isFalse);
+
+      // The words travel in the payload, for Snooze without the app.
+      final payload = ReminderPayload.decode(
+        native.scheduled.values.single.$2,
+      )!;
+      expect(payload.text, text());
+      expect(payload.id, native.scheduled.keys.single);
+      expect(payload.sound, isFalse);
+      await d.stop();
+      d.dispose();
+      await f.close();
+    });
+
+    test('Snooze on a notification is the reminder\'s own Snooze 1 hour, '
+        'and opens nothing', () async {
+      final f = await LocalFixture.open(), native = FakeNotificationDevice();
+      var clock = DateTime.utc(2026, 12, 15, 1, 0); // 9:00 in Manila
+      final d = DeviceReminders(
+        f.store,
+        () => [debt],
+        device: native,
+        clock: () => clock,
+        snoozes: MemorySnoozeQueue(),
+      );
+      await d.initialize();
+      await d.configure({'enabled': true, 'quiet': false});
+      AgendaItem? opened;
+      var navigated = false;
+      d.navigate = (item) {
+        navigated = true;
+        opened = item;
+      };
+      // It shows at 9:00; the fake keeps it as set.
+      final payload = native.scheduled.values.single.$2;
+      clock = clock.add(const Duration(minutes: 1));
+      native.onTap!(payload, 'snooze');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await d.reconcile();
+      expect(navigated, isFalse);
+      expect(opened, isNull);
+      expect(d.views[debt.id]?.state, ReminderState.snoozed);
+      expect(
+        native.scheduled.values.single.$1,
+        clock.add(const Duration(hours: 1)),
+      );
+      // Windows says snooze: before the payload.
+      native.onTap!('snooze:${native.scheduled.values.single.$2}', null);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(navigated, isFalse);
+
+      // Open goes to the item, as a tap does.
+      native.onTap!(native.scheduled.values.single.$2, 'open');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(opened?.id, debt.id);
+      await d.stop();
+      d.dispose();
+      await f.close();
+    });
+
+    test('a snooze pressed while Salapiya was closed is recorded, and '
+        'survives a restart', () async {
+      final f = await LocalFixture.open(), native = FakeNotificationDevice();
+      final queue = MemorySnoozeQueue();
+      var clock = DateTime.utc(2026, 12, 15, 1, 0);
+      DeviceReminders open() => DeviceReminders(
+        f.store,
+        () => [debt],
+        device: native,
+        clock: () => clock,
+        snoozes: queue,
+      );
+      final d = open();
+      await d.initialize();
+      await d.configure({'enabled': true, 'quiet': false});
+      final key = ReminderPayload.decode(native.scheduled.values.single.$2)!
+          .key;
+      await d.stop();
+      d.dispose();
+
+      // Pressed with Salapiya closed; another profile's waits its turn.
+      final until = clock.add(const Duration(minutes: 61));
+      await queue.add(QueuedSnooze(key, until));
+      await queue.add(QueuedSnooze('f' * 64, until));
+      clock = clock.add(const Duration(minutes: 5));
+      final again = open();
+      await again.initialize();
+      expect(again.views[debt.id]?.state, ReminderState.snoozed);
+      expect(again.views[debt.id]?.at, until);
+      expect((await queue.read()).map((s) => s.key), ['f' * 64]);
+
+      // Across a restart the snooze is still there.
+      await again.stop();
+      again.dispose();
+      final third = open();
+      await third.initialize();
+      expect(third.views[debt.id]?.state, ReminderState.snoozed);
+      expect(third.views[debt.id]?.at, until);
+      await third.stop();
+      third.dispose();
+      await f.close();
+    });
   });
 }

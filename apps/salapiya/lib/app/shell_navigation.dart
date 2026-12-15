@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../design_system/craft.dart';
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
+import '../design_system/measured_layout.dart';
 import '../design_system/theme.dart';
 import '../profile/picture_data.dart';
 import '../profile/picture_view.dart';
@@ -72,7 +74,7 @@ class ShellNavigation extends ChangeNotifier {
   static const defaultTabs = {
     AppDestination.money: 'Accounts',
     AppDestination.debts: 'Summary',
-    AppDestination.shared: 'Bills',
+    AppDestination.shared: 'Home',
     AppDestination.life: 'Calendar',
     AppDestination.history: 'All',
   };
@@ -122,11 +124,17 @@ class ShellNavigation extends ChangeNotifier {
       context.getInheritedWidgetOfExactType<ShellNavigationScope>()?.notifier;
 
   /// Sections call this from their tab control. Does nothing outside the
-  /// shell, so screens still work on their own in tests.
-  static void reportTab(BuildContext context, String tab) => context
+  /// shell, so screens still work on their own in tests. [of] names the
+  /// section reporting, so a section built off screen (the destinations sit
+  /// in an IndexedStack) never changes the tab of the one on screen.
+  static void reportTab(
+    BuildContext context,
+    String tab, {
+    AppDestination? of,
+  }) => context
       .getInheritedWidgetOfExactType<ShellNavigationScope>()
       ?.notifier
-      ?._tabChanged(tab);
+      ?._tabChanged(tab, of);
 
   /// The current tab of the current destination; null where it has none.
   String? get tab => _tabs[destination];
@@ -172,7 +180,8 @@ class ShellNavigation extends ChangeNotifier {
                 ? null
                 : () => select(destination, tab: first),
           ),
-          if (tab != null) ShellCrumb(tab!, open.isEmpty ? null : closePages),
+          if (tab != null)
+            ShellCrumb(tabLabel(tab!), open.isEmpty ? null : closePages),
         ],
         for (final (i, page) in open.indexed)
           ShellCrumb(
@@ -193,7 +202,7 @@ class ShellNavigation extends ChangeNotifier {
             : () => select(destination, tab: first),
       ),
       if (crumbTab != null)
-        ShellCrumb(crumbTab, open.isEmpty ? null : closePages),
+        ShellCrumb(tabLabel(crumbTab), open.isEmpty ? null : closePages),
       for (final (i, page) in open.indexed)
         ShellCrumb(
           page.title,
@@ -213,6 +222,9 @@ class ShellNavigation extends ChangeNotifier {
       ('debt/', 'Debt'),
       ('profile', 'Profile'),
       ('settings', 'Settings'),
+      ('life/event', 'Event'),
+      ('life/career-step/', 'Step'),
+      ('life/career/', 'Application'),
       ('life/', 'Life'),
     ]) {
       if (name.startsWith(prefix)) return label;
@@ -243,11 +255,12 @@ class ShellNavigation extends ChangeNotifier {
     _go((destination: next, tab: tab ?? _tabs[next]));
   }
 
-  void _tabChanged(String tab) {
-    _chosen.add(destination);
-    if (_tabs[destination] == tab) return;
-    _remember();
-    _tabs[destination] = tab;
+  void _tabChanged(String tab, [AppDestination? of]) {
+    final section = of ?? destination;
+    _chosen.add(section);
+    if (_tabs[section] == tab) return;
+    if (section == destination) _remember();
+    _tabs[section] = tab;
     _changed();
   }
 
@@ -457,6 +470,11 @@ class _ShellSidebarState extends State<ShellSidebar> {
   bool folded = false;
   AppDestination? shown;
 
+  /// The scroll area's main part and Quick create, as last laid out. Quick
+  /// create shows only when all of it fits under the rest without
+  /// scrolling, so its heading never shows with nothing under it (0.9, §7).
+  double mainHeight = 0, quickHeight = 0;
+
   ShellNavigation get navigation => widget.navigation;
   bool get wide => widget.expanded;
 
@@ -504,28 +522,63 @@ class _ShellSidebarState extends State<ShellSidebar> {
           brand(context),
           const SizedBox(height: Space.sm),
           Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _ProfileCard(
-                    name: widget.profileName,
-                    picture: widget.profilePicture,
-                    status: widget.status,
-                    links: widget.profileLinks,
-                    compact: !wide,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final quick = wide && widget.titleBar
+                    ? quickCreate(context)
+                    : const <Widget>[];
+                final fits = mainHeight + quickHeight <= box.maxHeight;
+                return SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      MeasureSize(
+                        onChanged: (size) {
+                          if (mounted && size.height != mainHeight) {
+                            setState(() => mainHeight = size.height);
+                          }
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _ProfileCard(
+                              name: widget.profileName,
+                              picture: widget.profilePicture,
+                              status: widget.status,
+                              links: widget.profileLinks,
+                              compact: !wide,
+                            ),
+                            const SizedBox(height: Space.lg),
+                            // The sections on show (R19): Overview, Groups
+                            // and History in a groups-only setup.
+                            for (final destination in navigation.shown)
+                              ...entries(context, destination),
+                            if (wide && !widget.titleBar) ...notices(context),
+                          ],
+                        ),
+                      ),
+                      if (quick.isNotEmpty)
+                        // Laid out but not shown when it doesn't fit, so its
+                        // height is known; New in the title bar has the same.
+                        Offstage(
+                          key: const ValueKey('quick-create'),
+                          offstage: !fits,
+                          child: MeasureSize(
+                            onChanged: (size) {
+                              if (mounted && size.height != quickHeight) {
+                                setState(() => quickHeight = size.height);
+                              }
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: quick,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: Space.lg),
-                  // The sections on show (R19): Overview, Groups and History
-                  // in a groups-only setup.
-                  for (final destination in navigation.shown)
-                    ...entries(context, destination),
-                  if (wide)
-                    ...(widget.titleBar
-                        ? quickCreate(context)
-                        : notices(context)),
-                ],
-              ),
+                );
+              },
             ),
           ),
           Divider(height: Space.lg, indent: Space.xs, endIndent: Space.xs),
@@ -562,18 +615,42 @@ class _ShellSidebarState extends State<ShellSidebar> {
         ],
       );
     }
-    return SizedBox(
-      height: Space.appBarHeight,
+    // At least the app bar's height; large text grows it rather than cut
+    // the tagline.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Space.appBarHeight),
       child: Row(
         children: [
           const SizedBox(width: Space.xs),
+          // The mark, then the name and the tagline as real text (0.9, §7;
+          // picked 12 December): the lockup's tagline was a few pixels tall
+          // at this size. Text reads at any size, in high contrast too.
+          const BrandMark(size: Space.xxl),
+          const SizedBox(width: Space.sm),
           Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Image.asset(
-                'assets/branding/display/salapiya_horizontal_on_${c.dark ? 'dark' : 'light'}.png',
-                height: Space.xxl,
-                semanticLabel: 'Salapiya',
+            child: Semantics(
+              key: const ValueKey('sidebar-brand'),
+              container: true,
+              label: 'Salapiya. Your money, on your terms.',
+              excludeSemantics: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Salapiya',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: c.text),
+                  ),
+                  Text(
+                    'Your money, on your terms.',
+                    maxLines: 2,
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: c.secondary),
+                  ),
+                ],
               ),
             ),
           ),
@@ -820,6 +897,7 @@ class _NavRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.navItem),
           child: Pressable(
+            press: false,
             radius: Radii.nav,
             onTap: onPressed,
             color: selected ? c.subtle : null,
@@ -921,6 +999,7 @@ class _TabRow extends StatelessWidget {
                     selected: selected,
                     button: true,
                     child: Pressable(
+                      press: false,
                       radius: Radii.nav,
                       onTap: onPressed,
                       color: selected ? c.subtle : null,
@@ -1095,7 +1174,7 @@ class _RailItemState extends State<_RailItem> {
       onTap: onTap,
     );
     if (widget.tabs.isEmpty) return item(widget.onPressed);
-    return MenuAnchor(
+    return AppMenuAnchor(
       controller: menu,
       // The flyout's header lines up with the rail item it came from.
       alignmentOffset: const Offset(
@@ -1283,6 +1362,7 @@ class _UtilityRow extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.navItem),
           child: Pressable(
+            press: false,
             radius: Radii.nav,
             onTap: onTap,
             padding: const EdgeInsets.symmetric(
@@ -1353,7 +1433,11 @@ class _ThemeSwitch extends StatelessWidget {
                           ),
                           child: Pressable(
                             key: ValueKey('theme-${mode.name}'),
-                            onTap: () => onChanged(mode),
+                            onTap: () {
+                              // A choice changed ticks (0.9, §10).
+                              if (!on) Cue.selection(context);
+                              onChanged(mode);
+                            },
                             radius: Radii.nav - Space.xxs,
                             color: on ? c.surface : null,
                             hoverColor: on ? c.surface : null,
@@ -1419,7 +1503,7 @@ class _ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: compact
           ? const Offset(Space.railWidth - Space.sm, -Space.navRailButton)
           : const Offset(0, Space.xs),
@@ -1569,6 +1653,7 @@ class GoToField extends StatelessWidget {
       child: SizedBox(
         height: Space.navSearch,
         child: Pressable(
+          press: false,
           radius: Radii.nav,
           key: const ValueKey('shell-goto'),
           onTap: onTap,
@@ -1786,10 +1871,9 @@ Future<void> showGoTo(
     () => isDesktop(context)
         ? showDialog<GoToEntry>(
             context: context,
-            animationStyle: Motion.of(context, Motion.medium) == Duration.zero
-                ? AnimationStyle.noAnimation
-                : null,
-            builder: (context) => _GoToDialog(entries, records),
+            animationStyle: modalAnimationStyle(context),
+            builder: (context) =>
+                ModalEntrance(child: _GoToDialog(entries, records)),
           )
         : Navigator.of(context, rootNavigator: true).push<GoToEntry>(
             MaterialPageRoute(
@@ -2133,53 +2217,68 @@ class ShellBottomBar extends StatelessWidget {
       final labels =
           (dockWidth - Space.xs * 2) / slots >= slotMinWidth &&
           MediaQuery.textScalerOf(context).scale(Space.lg) / Space.lg < 1.5;
-      return Padding(
-        padding: padding,
-        child: Center(
-          child: SizedBox(
-            width: dockWidth,
-            child: DecoratedBox(
-              key: const ValueKey('floating-dock-surface'),
-              decoration: BoxDecoration(
-                color: c.raised,
-                borderRadius: BorderRadius.circular(Radii.overlay),
-                border: Border.all(color: c.divider),
-                boxShadow: c.overlayShadow,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(Space.xs),
-                child: Row(
-                  children: [
-                    for (final destination in destinations)
-                      Expanded(
-                        child: _DockItem(
-                          key: ValueKey('nav-${destination.name}'),
-                          icon: destinationIcon(destination),
-                          name: destination.label,
-                          shown: dockLabel(destination),
-                          selected: selected == destination,
-                          label: labels,
-                          onPressed: () => select(destination),
+      // The page scrolls behind the dock, so the strip under and beside it
+      // is backed in the canvas colour down to the screen's edge: nothing
+      // shows through below the bar (0.9, §7). The gap above stays open, so
+      // the dock still reads as floating.
+      return Stack(
+        children: [
+          Positioned.fill(
+            top: padding.top,
+            child: ColoredBox(
+              key: const ValueKey('floating-dock-backing'),
+              color: c.canvas,
+            ),
+          ),
+          Padding(
+            padding: padding,
+            child: Center(
+              child: SizedBox(
+                width: dockWidth,
+                child: DecoratedBox(
+                  key: const ValueKey('floating-dock-surface'),
+                  decoration: BoxDecoration(
+                    color: c.raised,
+                    borderRadius: BorderRadius.circular(Radii.overlay),
+                    border: Border.all(color: c.divider),
+                    boxShadow: c.overlayShadow,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.xs),
+                    child: Row(
+                      children: [
+                        for (final destination in destinations)
+                          Expanded(
+                            child: _DockItem(
+                              key: ValueKey('nav-${destination.name}'),
+                              icon: destinationIcon(destination),
+                              name: destination.label,
+                              shown: dockLabel(destination),
+                              selected: selected == destination,
+                              label: labels,
+                              onPressed: () => select(destination),
+                            ),
+                          ),
+                        Expanded(
+                          child: _DockItem(
+                            key: const ValueKey('shell-new'),
+                            icon: Icons.add_circle_outline,
+                            name: 'New',
+                            shown: 'New',
+                            selected: false,
+                            selectable: false,
+                            label: labels,
+                            onPressed: onNew,
+                          ),
                         ),
-                      ),
-                    Expanded(
-                      child: _DockItem(
-                        key: const ValueKey('shell-new'),
-                        icon: Icons.add_circle_outline,
-                        name: 'New',
-                        shown: 'New',
-                        selected: false,
-                        selectable: false,
-                        label: labels,
-                        onPressed: onNew,
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
       );
     },
   );

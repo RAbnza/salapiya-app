@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'dart:ui' show SemanticsAction;
 
@@ -109,6 +110,151 @@ void main() {
       }
       expect(tester.getTopLeft(body()), home);
     });
+
+    testWidgets('a tap on the row slides the new view in from its side', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      double x(String tab) => tester.getTopLeft(find.text(tab)).dx;
+      // Forward: in from the right, and the view I left goes out left,
+      // the two moving together.
+      selected.value = 'Three';
+      // It starts after the frame that builds it.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(x('Three'), greaterThan(home));
+      expect(x('One'), lessThan(home));
+      final gap = x('Three') - x('One');
+      await tester.pump(Motion.long ~/ 4);
+      expect(x('Three') - x('One'), moreOrLessEquals(gap));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+      expect(find.text('One'), findsNothing);
+      // Back: in from the left, the view I left going out right.
+      selected.value = 'One';
+      // It starts after the frame that builds it.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(x('One'), lessThan(home));
+      expect(x('Three'), greaterThan(home));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+      expect(find.text('Three'), findsNothing);
+    });
+
+    testWidgets('the view sliding out keeps its state and takes no taps', (
+      tester,
+    ) async {
+      var made = 0, taps = 0;
+      final selected = await pumpSwipe(
+        tester,
+        content: (tab) => GestureDetector(
+          onTap: () => taps++,
+          child: _Counted(tab, onMade: () => made++),
+        ),
+      );
+      expect(made, 1);
+      selected.value = 'Two';
+      await tester.pump();
+      // Before the slide starts, the view leaving is still where it was.
+      await tester.tapAt(tester.getCenter(find.text('One')));
+      expect(taps, 0);
+      await tester.pump(Motion.long ~/ 4);
+      // One was moved out, not built again; Two was built once.
+      expect(made, 2);
+      await tester.pumpAndSettle();
+      expect(made, 2);
+    });
+
+    testWidgets('a scroll during the slide still lets the view leaving go', (
+      tester,
+    ) async {
+      // As a section: the page scrolls, the tabs inside it; One is taller.
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        harness(
+          SizedBox(
+            height: Space.xxxl * 6,
+            child: SingleChildScrollView(
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => SwipeTabs<String>(
+                  tabs: tabs,
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                  child: SizedBox(
+                    key: ValueKey('tab-$tab'),
+                    height: Space.xxxl * (tab == 'One' ? 12 : 2),
+                    child: Text(tab),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          platform: TargetPlatform.android,
+        ),
+      );
+      selected.value = 'Two';
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(find.text('One'), findsOneWidget);
+      // A scroll that starts mid-slide wins over the swipe, which springs
+      // the view back; the one leaving goes with it, or it kept the page at
+      // its height (Releasing 0.9: empty space under a shorter tab).
+      await tester.dragFrom(
+        tester.getTopLeft(find.byType(SwipeTabs<String>)) +
+            const Offset(Space.md, Space.md),
+        const Offset(0, -Space.xxxl),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('One'), findsNothing);
+      expect(
+        tester.getSize(find.byType(SwipeTabs<String>)).height,
+        Space.xxxl * 2,
+      );
+    });
+
+    testWidgets('a slow frame building the tab doesn’t use up the slide', (
+      tester,
+    ) async {
+      final selected = await pumpSwipe(tester);
+      final home = tester.getTopLeft(body()).dx;
+      selected.value = 'Two';
+      await tester.pump();
+      // The next frame comes late, as after a heavy build: the slide is
+      // still to come, then plays.
+      await tester.pump(Motion.long * 2);
+      expect(tester.getTopLeft(find.text('Two')).dx, greaterThan(home));
+      expect(tester.getTopLeft(find.text('One')).dx, home);
+      await tester.pump(Motion.long ~/ 4);
+      final mid = tester.getTopLeft(find.text('Two')).dx;
+      expect(mid, greaterThan(home));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body()).dx, home);
+    });
+
+    for (final (name, platform, reduced) in [
+      ('with reduced motion', TargetPlatform.android, true),
+      ('on Windows', TargetPlatform.windows, false),
+    ]) {
+      testWidgets('a tap on the row just changes $name', (tester) async {
+        final selected = await pumpSwipe(
+          tester,
+          platform: platform,
+          reduced: reduced,
+        );
+        final home = tester.getTopLeft(body()).dx;
+        selected.value = 'Two';
+        await tester.pump();
+        expect(tester.getTopLeft(body()).dx, home);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+    }
 
     testWidgets('a slow drag counts only past a third of the width', (
       tester,
@@ -1690,6 +1836,78 @@ void main() {
     }
   });
 
+  testWidgets('a places card’s dividers start at the text, not the icon', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      harness(
+        PlacesCard(
+          places: [
+            for (final t in ['Categories', 'Drafts'])
+              (
+                key: null,
+                icon: Icons.folder_outlined,
+                title: t,
+                line: 'Where it is',
+                onTap: () {},
+              ),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final divider = tester.widget<Divider>(find.byType(Divider));
+    expect(
+      divider.indent,
+      ListRow.textInset(tester.element(find.byType(PlacesCard))),
+    );
+  });
+
+  testWidgets('a set of KPI tiles reserves the label height its labels need '
+      'with the marks their tiles show, no more', (tester) async {
+    // "Still due later" fits one line beside its ⓘ at this width, and
+    // wouldn't with a chevron too; no tile in the set has one (Releasing
+    // 0.9's spacing pass: Credit's tiles had a blank line's worth around
+    // their labels).
+    const labels = ['Due next', 'Still due later'];
+    KpiTile tile(String label, {Key? key, List<String> set = labels}) =>
+        KpiTile(
+          key: key,
+          icon: Icons.event_outlined,
+          label: label,
+          labels: set,
+          value: Text('₱1.00', key: ValueKey('value-$label-${set.length}')),
+          formulas: label == 'Due next' ? null : () {},
+        );
+    await tester.pumpWidget(
+      harness(
+        Column(
+          children: [
+            DashboardGrid(
+              cards: null,
+              stacked: [
+                tile('Due next', key: const ValueKey('in-set')),
+                tile('Still due later'),
+              ],
+            ),
+            tile('Due next', key: const ValueKey('alone'), set: ['Due next']),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final long = find.text('Still due later');
+    final short = find.descendant(
+      of: find.byKey(const ValueKey('alone')),
+      matching: find.text('Due next'),
+    );
+    expect(tester.getSize(long).height, tester.getSize(short).height);
+    double offset(String key, int set) =>
+        tester.getTopLeft(find.byKey(ValueKey('value-Due next-$set'))).dy -
+        tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    expect(offset('in-set', 2), offset('alone', 1));
+  });
+
   testWidgets('a two-line row centres its amount on the row, beside the '
       'chevron, and its text wraps in its own column', (tester) async {
     await tester.pumpWidget(
@@ -1730,4 +1948,297 @@ void main() {
     expect(icon.left - title.right, greaterThanOrEqualTo(Space.sm));
     expect((icon.center.dy - title.center.dy).abs(), lessThan(1));
   });
+
+  group('Form alignment (0.9, §7)', () {
+    Widget form(
+      List<Widget> fields, {
+      required TargetPlatform platform,
+      double width = 400,
+    }) => MaterialApp(
+      theme: SalapiyaTheme.build(Brightness.light, platform: platform),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: fields,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+      testWidgets('a segmented control is as wide as its field on '
+          '${platform.name}', (tester) async {
+        await tester.pumpWidget(
+          form([
+            OptionPicker<String>(
+              key: const ValueKey('two'),
+              label: 'One payment or several?',
+              style: PickerStyle.segmented,
+              value: 'once',
+              options: const [
+                PickerOption(value: 'once', label: 'One payment'),
+                PickerOption(value: 'several', label: 'Several'),
+              ],
+              onChanged: (_) {},
+            ),
+            const HelpTextField(key: ValueKey('text'), label: 'Debt name'),
+          ], platform: platform),
+        );
+        final segmented = tester.getRect(find.byType(SegmentedButton<String>));
+        final field = tester.getRect(
+          find.descendant(
+            of: find.byKey(const ValueKey('text')),
+            matching: find.byType(TextField),
+          ),
+        );
+        expect(segmented.left, field.left);
+        expect(segmented.width, field.width);
+        // Equal segments.
+        final one = tester.getRect(find.text('One payment'));
+        final several = tester.getRect(find.text('Several'));
+        expect(
+          (one.center.dx - segmented.left - segmented.width / 4).abs(),
+          lessThan(1),
+        );
+        expect(
+          (several.center.dx - segmented.left - segmented.width * 3 / 4).abs(),
+          lessThan(1),
+        );
+      });
+
+      testWidgets('trailing icons line up on ${platform.name}', (tester) async {
+        await tester.pumpWidget(
+          form([
+            DateField(
+              label: 'When is your next payment due?',
+              value: DateTime(2026, 12, 14),
+              required: true,
+              onChanged: (_) {},
+            ),
+            AmountField(label: 'Amount', controller: TextEditingController()),
+            OptionPicker<String>(
+              label: 'How often do you pay?',
+              style: PickerStyle.dropdown,
+              value: 'monthly',
+              options: const [
+                PickerOption(value: 'weekly', label: 'Weekly'),
+                PickerOption(value: 'monthly', label: 'Monthly'),
+              ],
+              onChanged: (_) {},
+            ),
+            DateField(
+              label: 'Optional date',
+              value: DateTime(2026, 12, 14),
+              onChanged: (_) {},
+            ),
+          ], platform: platform),
+        );
+        final calendar = find.byIcon(Icons.calendar_today_outlined);
+        final x = [
+          tester.getCenter(calendar.first).dx,
+          tester.getCenter(find.byIcon(Icons.calculate_outlined)).dx,
+          tester.getCenter(find.byIcon(Icons.expand_more)).dx,
+          // With a Clear button before it, the calendar keeps its place.
+          tester.getCenter(calendar.last).dx,
+        ];
+        for (final dx in x) {
+          expect((dx - x.first).abs(), lessThan(0.5), reason: '$x');
+        }
+      });
+
+      testWidgets('a dropdown menu is as wide as its field on '
+          '${platform.name}', (tester) async {
+        await tester.pumpWidget(
+          form([
+            OptionPicker<String>(
+              key: const ValueKey('often'),
+              label: 'How often do you pay?',
+              style: PickerStyle.dropdown,
+              value: 'monthly',
+              options: const [
+                PickerOption(value: 'weekly', label: 'Weekly'),
+                PickerOption(value: 'monthly', label: 'Monthly'),
+              ],
+              onChanged: (_) {},
+            ),
+          ], platform: platform),
+        );
+        final field = tester.getRect(find.byType(InputDecorator));
+        await tester.tap(find.byType(InputDecorator));
+        await tester.pumpAndSettle();
+        final item = tester.getRect(
+          find.widgetWithText(MenuItemButton, 'Weekly'),
+        );
+        expect(item.width, closeTo(field.width, 0.5));
+        // The text starts where the field's does: no empty slot before it.
+        final label = tester.getRect(find.text('Weekly'));
+        final shown = tester.getRect(
+          find.descendant(
+            of: find.byType(InputDecorator),
+            matching: find.text('Monthly'),
+          ),
+        );
+        expect((label.left - shown.left).abs(), lessThan(1));
+        // Only the chosen one has a check, at its end.
+        final check = tester.getRect(find.byIcon(Icons.check));
+        expect(check.center.dx, greaterThan(item.center.dx));
+      });
+    }
+
+    testWidgets('the date picker writes dates as the field does and hands '
+        'focus back to the field', (tester) async {
+      final notes = FocusNode();
+      addTearDown(notes.dispose);
+      await tester.pumpWidget(
+        form([
+          HelpTextField(label: 'Notes', focusNode: notes),
+          DateField(
+            key: const ValueKey('due'),
+            label: 'When is your next payment due?',
+            value: DateTime(2026, 12, 11),
+            required: true,
+            onChanged: (_) {},
+          ),
+        ], platform: TargetPlatform.android),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(notes.hasFocus, isTrue);
+      await tester.tap(find.byKey(const ValueKey('due')));
+      await tester.pumpAndSettle();
+      expect(find.text('11 Dec 2026'), findsWidgets);
+      expect(find.text('Fri, Dec 11'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      // Back on the date field, so a phone's keyboard stays closed.
+      expect(notes.hasFocus, isFalse);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'PickField');
+    });
+  });
+
+  testWidgets('Esc closes a menu the mouse opened, then goes back', (
+    tester,
+  ) async {
+    // Found on Windows (0.9, 9.7): Esc went back a page behind the menu.
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        theme: SalapiyaTheme.build(Brightness.light),
+        home: const Scaffold(body: Text('Home')),
+      ),
+    );
+    unawaited(
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => RouteEscape(
+            child: Scaffold(
+              body: Center(
+                child: AppMenuAnchor(
+                  menuChildren: [
+                    MenuItemButton(onPressed: () {}, child: const Text('Item')),
+                  ],
+                  builder: (context, controller, _) => TextButton(
+                    onPressed: controller.open,
+                    child: const Text('More'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Item'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Item'), findsNothing);
+    expect(find.text('More'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('More'), findsNothing);
+  });
+
+  testWidgets('a menu by the right edge keeps the page gutter on Windows', (
+    tester,
+  ) async {
+    // Found on Windows (0.9, 9.7): New's menu sat flush at the window edge.
+    final gutter = Space.pageGutter(WidthClass.expanded);
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SalapiyaTheme.build(Brightness.light)
+            .copyWith(platform: TargetPlatform.windows),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: EdgeInsets.only(right: gutter),
+              child: AppMenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    onPressed: () {},
+                    child: const Text('A longer menu item'),
+                  ),
+                ],
+                builder: (context, controller, _) => TextButton(
+                  onPressed: controller.open,
+                  child: const Text('New'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(
+      find.ancestor(
+        of: find.text('A longer menu item'),
+        matching: find.byType(MenuItemButton),
+      ),
+    );
+    // Under its button, right edges lined up, inside the gutter.
+    final button = tester.getRect(find.text('New'));
+    expect(menu.right, lessThanOrEqualTo(1200 - gutter));
+    expect(menu.right, greaterThan(button.right));
+    expect(menu.left, lessThan(button.left));
+    expect(
+      tester.getRect(find.text('A longer menu item')).left,
+      greaterThan(menu.left),
+    );
+  });
+}
+
+/// Counts how often its state is made: a view moved out keeps its state.
+class _Counted extends StatefulWidget {
+  const _Counted(this.label, {required this.onMade});
+  final String label;
+  final VoidCallback onMade;
+  @override
+  State<_Counted> createState() => _CountedState();
+}
+
+class _CountedState extends State<_Counted> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMade();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
 }

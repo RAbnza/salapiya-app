@@ -81,42 +81,47 @@ extension SharedLocalStore on LocalStore {
     String group,
     String payload, {
     required bool queued,
-  }) => db.writeTransaction((tx) async {
-    final binding = await connectionIn(tx);
-    if (binding == null ||
-        binding['remote_owner'] != actor ||
-        binding['phase'] != 'connected') {
-      reject('Connect this profile with Google to use shared groups.');
-    }
-    final old = await tx.getAll(
-      'SELECT payload FROM shared_intent WHERE id=?',
-      [id],
-    );
-    if (old.isNotEmpty) {
-      if (old.single['payload'] != payload) {
-        reject('This command already has different frozen values.');
+  }) async {
+    await db.writeTransaction((tx) async {
+      final binding = await connectionIn(tx);
+      if (binding == null ||
+          binding['remote_owner'] != actor ||
+          binding['phase'] != 'connected') {
+        reject('Connect this profile with Google to use shared groups.');
       }
-      return;
-    }
-    await tx.execute(
-      'INSERT INTO shared_intent VALUES(?,?,?,?,\'pending\',NULL,NULL,?,?)',
-      [
-        id,
-        actor,
-        group,
-        payload,
-        DateTime.now().toUtc().toIso8601String(),
-        queued ? 1 : 0,
-      ],
-    );
-    if (queued) {
-      await tx.execute('INSERT INTO p3_transport(id,payload) VALUES(?,?)', [
-        id,
-        payload,
-      ]);
-    }
-    await tx.execute('DELETE FROM shared_draft WHERE id=?', [id]);
-  });
+      final old = await tx.getAll(
+        'SELECT payload FROM shared_intent WHERE id=?',
+        [id],
+      );
+      if (old.isNotEmpty) {
+        if (old.single['payload'] != payload) {
+          reject('This command already has different frozen values.');
+        }
+        return;
+      }
+      await tx.execute(
+        'INSERT INTO shared_intent VALUES(?,?,?,?,\'pending\',NULL,NULL,?,?)',
+        [
+          id,
+          actor,
+          group,
+          payload,
+          DateTime.now().toUtc().toIso8601String(),
+          queued ? 1 : 0,
+        ],
+      );
+      if (queued) {
+        await tx.execute('INSERT INTO p3_transport(id,payload) VALUES(?,?)', [
+          id,
+          payload,
+        ]);
+      }
+      await tx.execute('DELETE FROM shared_draft WHERE id=?', [id]);
+    });
+    // My own change (0.9, §10): its rows and balances move.
+    LocalStore.onCommitted?.call();
+  }
+
   Future<void> recordSharedReceipt(
     String id,
     String actor,

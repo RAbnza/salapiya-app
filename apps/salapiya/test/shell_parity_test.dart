@@ -13,6 +13,9 @@ import 'package:salapiya/app/title_bar.dart';
 import 'package:salapiya/design_system/craft.dart' show BrandMark;
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/gallery/settings.dart';
+import 'package:salapiya/app/overview_data.dart'
+    show addCivilDays, overviewDueSources;
+import 'package:salapiya/life/life_hub.dart' show lifeHubOf, lifeSource;
 import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/local/local_profiles.dart';
 import 'package:salapiya/local/local_runtime.dart';
@@ -239,33 +242,36 @@ void main() {
 
   group('Back on Android', () {
     // Picked 24 November: Back goes to the section's start, then Money's,
-    // then leaves; the ← shows only away from a start, the logo on one.
+    // then leaves. Picked 12 December (0.9, §7): every tab of a dock section
+    // has the logo and no ←; a tab is a peer, not a page.
     Finder logo() => find.descendant(
       of: find.byType(SalapiyaShell),
       matching: find.byType(BrandMark),
     );
 
-    androidTest('a section start has the logo and no ←; a tab away from it '
-        'has the ←, which goes to the start', (tester) async {
+    androidTest('every tab of every section has the logo and no ←', (
+      tester,
+    ) async {
       await pumpDemo(tester, size: const Size(412, 900));
       final shell = shellOf(tester);
       expect(shell.destination, AppDestination.money);
-      expect(key('shell-back'), findsNothing);
-      expect(logo(), findsWidgets);
-
-      await tapKey(tester, 'nav-life');
-      // Life's start: no ←, even though Money is behind it.
-      expect(shell.destination, AppDestination.life);
-      expect(key('shell-back'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('Tasks')).first);
-      await tester.pumpAndSettle();
-      expect(shell.tab, 'Tasks');
-      expect(key('shell-back'), findsOneWidget);
-
-      await tapKey(tester, 'shell-back');
-      expect(shell.destination, AppDestination.life);
-      expect(shell.tab, 'Calendar');
-      expect(key('shell-back'), findsNothing);
+      for (final (destination, tab) in [
+        (AppDestination.money, 'Accounts'),
+        (AppDestination.money, 'Cards'),
+        (AppDestination.debts, 'Summary'),
+        (AppDestination.debts, 'Schedule'),
+        (AppDestination.shared, null),
+        (AppDestination.life, 'Calendar'),
+        (AppDestination.life, 'Tasks'),
+        (AppDestination.history, 'Money'),
+      ]) {
+        await shell.select(destination, tab: tab);
+        await tester.pumpAndSettle();
+        final where = '${destination.name} › $tab';
+        expect(shell.destination, destination, reason: where);
+        expect(key('shell-back'), findsNothing, reason: where);
+        expect(logo(), findsWidgets, reason: where);
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -301,8 +307,8 @@ void main() {
       await shellOf(tester).select(AppDestination.history, tab: 'Money');
       await tester.pumpAndSettle();
       expect(find.text('History · Money'), findsNothing);
-      // The chip is away from History's start, so the ← is there.
-      expect(key('shell-back'), findsOneWidget);
+      // A chip is a tab like any other: the logo, no ← (0.9).
+      expect(key('shell-back'), findsNothing);
     });
   });
 
@@ -357,6 +363,47 @@ void main() {
     });
   });
 
+  group('Profile and Settings (9.5)', () {
+    List<String?> pages(WidgetTester tester) => [
+      for (final p in shellOf(tester).pages) p.title,
+    ];
+
+    androidTest('Settings leads to Profile and back, swapping, never '
+        'stacking; Profile is rows with Connection as a page', (tester) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'shell-profile');
+      await tapKey(tester, 'profile-menu-Settings');
+      expect(pages(tester), ['Settings']);
+
+      await tapKey(tester, 'settings-profile');
+      expect(pages(tester), ['Profile']);
+      expect(key('profile-rows'), findsOneWidget);
+
+      await tapKey(tester, 'glance-connection');
+      expect(pages(tester), ['Profile', 'Connection']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(pages(tester), ['Profile']);
+
+      await tester.ensureVisible(key('profile-settings'));
+      await tapKey(tester, 'profile-settings');
+      expect(pages(tester), ['Settings']);
+      expect(key('settings-rows'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    androidTest('the profile sheet still opens Profile on its rows', (
+      tester,
+    ) async {
+      await pumpDemo(tester, size: const Size(412, 900));
+      await tapKey(tester, 'shell-profile');
+      await tapKey(tester, 'profile-menu-Profile');
+      expect(pages(tester), ['Profile']);
+      expect(key('profile-rows'), findsOneWidget);
+      expect(key('profile-this'), findsOneWidget);
+    });
+  });
+
   group('the bell', () {
     androidTest('a sheet whose rows go where each is handled', (tester) async {
       await pumpDemo(tester);
@@ -391,8 +438,85 @@ void main() {
       await tapKey(tester, 'shell-notifications');
       await tester.ensureVisible(key('notices-settings'));
       await tapKey(tester, 'notices-settings');
-      expect(shellOf(tester).pages.single.title, 'Settings');
+      // A phone's Settings is rows; Notifications opens over them (F18).
+      expect(
+        [for (final p in shellOf(tester).pages) p.title],
+        ['Settings', 'Notifications'],
+      );
       expect(key('life-reminders'), findsOneWidget);
+    });
+
+    androidTest('Coming up is one list: the Calendar\'s switches hide '
+        'nothing, and Needs you counts its overdue', (tester) async {
+      final session = await pumpDemo(tester);
+      final context = tester.element(find.byType(SalapiyaShell));
+      final hub = lifeHubOf(session);
+      final source = lifeSource(context, session);
+      final money = source.comingUp().where((r) => r.money).toList();
+      expect(money, isNotEmpty);
+      // Its money rows are Due and overdue's own, from today on and late.
+      final dues = {
+        for (final r in overviewDueSources(source.snapshot, source.today))
+          if (r.date.compareTo(addCivilDays(source.today, 3)) <= 0) r.id,
+      };
+      expect({for (final r in money) r.id}, dues);
+      // Show on Calendar off for Debts, Cards and Recurring: the Calendar
+      // drops them, Coming up doesn't.
+      await hub.saveView({
+        ...hub.view,
+        'calendar': {
+          ...hub.view['calendar'] as Map,
+          'Debts': false,
+          'Cards': false,
+          'Recurring': false,
+        },
+      });
+      await tester.pumpAndSettle();
+      final after = lifeSource(context, session);
+      expect(
+        after.rowsThrough(addCivilDays(after.today, 3)).where((r) => r.money),
+        isEmpty,
+      );
+      expect({
+        for (final r in after.comingUp().where((r) => r.money)) r.id,
+      }, dues);
+    });
+
+    androidTest('Coming up shows a due\'s amount, hidden with Hide amounts', (
+      tester,
+    ) async {
+      final session = await pumpDemo(tester);
+      final context = tester.element(find.byType(SalapiyaShell));
+      final rows = lifeSource(context, session).comingUp();
+      final at = rows.indexWhere((r) => r.money);
+      expect(at, inInclusiveRange(0, 5));
+      final shown = session.amount(rows[at].amount!);
+      Finder amountIn(int i) => find.descendant(
+        of: key('coming-$i'),
+        matching: find.byType(MoneyAmount),
+      );
+      await tapKey(tester, 'shell-notifications');
+      expect(
+        find.descendant(of: amountIn(at), matching: find.text(shown)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      session.hideAmounts = true;
+      session.notifyListeners();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'shell-notifications');
+      expect(
+        find.descendant(of: amountIn(at), matching: find.text(shown)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: amountIn(at),
+          matching: find.text(session.amount(rows[at].amount!)),
+        ),
+        findsOneWidget,
+      );
     });
 
     androidTest('many rows, then Close', (tester) async {
@@ -593,6 +717,36 @@ void main() {
         'Calculator',
       ]);
       expect(find.text('DEBTS'), findsOneWidget);
+      // 0.9, §7: the title, the headings and the rows' icons share one left
+      // edge, and the same line sits between every group.
+      final left = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.text('New'),
+            ),
+          )
+          .dx;
+      expect(tester.getTopLeft(find.text('LOG')).dx, left);
+      expect(tester.getTopLeft(find.text('DEBTS')).dx, left);
+      expect(tester.getTopLeft(find.text('UTILITIES')).dx, left);
+      expect(
+        tester
+            .getTopLeft(
+              find
+                  .descendant(
+                    of: key('new-Log expense'),
+                    matching: find.byType(Icon),
+                  )
+                  .first,
+            )
+            .dx,
+        left,
+      );
+      final lines = tester.widgetList<Divider>(key('new-group-line')).toList();
+      expect(lines, hasLength(2));
+      expect(lines.map((d) => (d.height, d.thickness)).toSet(), hasLength(1));
+      expect(find.byType(SectionRule), findsNothing);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 

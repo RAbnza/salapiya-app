@@ -6,6 +6,8 @@ import '../gallery/settings.dart';
 import '../local/finance_domain.dart';
 import '../profile/profile_actions.dart' show backupSecretErrors;
 import '../profile/profile_data.dart';
+import '../prototype/scenarios.dart' show PrototypeSession;
+import 'connect_step.dart';
 import 'google_page.dart';
 import 'greeting_page.dart';
 import 'onboarding_actions.dart';
@@ -26,8 +28,9 @@ enum DemoFirstRun {
   resumed('Welcome: a sign-in that carried over a restart'),
   partWay('Welcome: a first run or restore that stopped part-way'),
   setup('Local setup'),
-  setupQuestion('Local setup: what to keep track of'),
+  setupQuestion('Local setup: a few questions'),
   setupResume('Local setup: a first try stopped part-way'),
+  connect('Local setup: connect to Google'),
   opening('Opening'),
   googleReady('Google: what happens next'),
   googleWaiting('Google: waiting for the browser'),
@@ -234,9 +237,15 @@ class FirstRunPreview extends StatefulWidget {
     super.key,
     this.initial = DemoFirstRun.greeting,
     this.settings,
+    this.session,
   });
   final DemoFirstRun initial;
   final GallerySettings? settings;
+
+  /// The demo's profile, for Connect to Google, the step that opens with a
+  /// new profile. Without it (and [settings]) the preview stops at Create
+  /// profile, as before.
+  final PrototypeSession? session;
   @override
   State<FirstRunPreview> createState() => _FirstRunPreviewState();
 }
@@ -262,6 +271,9 @@ class _FirstRunPreviewState extends State<FirstRunPreview> {
 
   void home() => show(DemoFirstRun.welcome);
 
+  /// Connect to Google needs a profile to show on: the demo's own.
+  bool get connectable => widget.session != null && widget.settings != null;
+
   /// Back goes one step at a time, as far as the greeting.
   void back() =>
       demo.state == DemoFirstRun.welcome ? show(DemoFirstRun.greeting) : home();
@@ -283,14 +295,24 @@ class _FirstRunPreviewState extends State<FirstRunPreview> {
         ),
         DemoFirstRun.opening => const OpeningScreen(),
         DemoFirstRun.greeting => GreetingPage(actions: demo, onStart: home),
-        _ when state.isSetup => ProfileSetupPage(
-          actions: demo,
-          question: state == DemoFirstRun.setupQuestion,
+        DemoFirstRun.connect when connectable => ConnectStepPage(
+          session: widget.session!,
+          settings: widget.settings!,
           onDone: () {
             home();
             demo.said('No profile was created.');
           },
         ),
+        _ when state.isSetup || state == DemoFirstRun.connect =>
+          ProfileSetupPage(
+            actions: demo,
+            firstStep: state == DemoFirstRun.setupQuestion ? 2 : 1,
+            onDone: () {
+              if (connectable) return show(DemoFirstRun.connect);
+              home();
+              demo.said('No profile was created.');
+            },
+          ),
         _ when state.isGoogle => GooglePage(actions: demo, onDone: home),
         _ when state.isRestore => RestorePage(actions: demo, onDone: home),
         _ => WelcomePage(

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../connected/connected_runtime.dart';
 import '../finance/bounded_file_read.dart';
 import '../local/finance_domain.dart';
@@ -55,10 +56,10 @@ typedef BackupSaver = Future<Uri?> Function(String name, Uint8List bytes);
 typedef BackupPicker = Future<List<int>?> Function();
 
 Future<Uri?> _save(String name, Uint8List bytes) =>
-    FilePicker.saveFile(fileName: name, bytes: bytes);
+    AppLock.trip(() => FilePicker.saveFile(fileName: name, bytes: bytes));
 
 Future<List<int>?> _pick() async {
-  final file = await FilePicker.pickFile();
+  final file = await AppLock.trip(() => FilePicker.pickFile());
   return file == null
       ? null
       : readBoundedFinancialFile(file, LocalBackup.maxBytes + 128);

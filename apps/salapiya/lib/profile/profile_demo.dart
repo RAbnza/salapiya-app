@@ -59,7 +59,7 @@ class DemoToolsCard extends StatelessWidget {
                 icon: Icons.waving_hand_outlined,
                 onPressed: () => openDemoPage<void>(
                   context,
-                  FirstRunPreview(settings: settings),
+                  FirstRunPreview(settings: settings, session: session),
                   'first-run',
                 ),
               ),

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'menus.dart';
+
 import 'package:flutter/services.dart';
 
 import '../theme.dart';
@@ -201,7 +204,7 @@ class CalculatorEngine {
 class CalculatorButton extends StatelessWidget {
   const CalculatorButton({super.key});
   @override
-  Widget build(BuildContext context) => MenuAnchor(
+  Widget build(BuildContext context) => AppMenuAnchor(
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: const [CalculatorPanel()],
     builder: (context, controller, _) => AppIconButton(

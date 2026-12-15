@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'dashboard.dart' show RowEnd;
 import 'focus_ring.dart';
+import 'motion_transitions.dart' show AnimatedEntries;
 
 /// A list row. One line is at least 48 tall (36 on Windows); two lines are
 /// at least 56 (48 on Windows). The leading icon, the text block,
@@ -23,6 +24,7 @@ class ListRow extends StatelessWidget {
     this.titleEnd,
     this.status,
     this.statusColor,
+    this.chevron = true,
   });
   final String title;
   final String? subtitle;
@@ -55,6 +57,10 @@ class ListRow extends StatelessWidget {
 
   /// Adds a chevron and makes the row one target.
   final VoidCallback? onTap;
+
+  /// False for a choice in a picker: it chooses, it doesn't open anything,
+  /// so it has no chevron (0.9, 9.7).
+  final bool chevron;
 
   static const horizontalPadding = Space.md, leadingGap = Space.md;
 
@@ -178,7 +184,7 @@ class ListRow extends StatelessWidget {
                       child: end,
                     ),
                   ),
-                ] else if (onTap != null) ...[
+                ] else if (onTap != null && chevron) ...[
                   const SizedBox(width: Space.sm),
                   Icon(Icons.chevron_right, size: iconSize, color: c.secondary),
                 ],
@@ -193,28 +199,56 @@ class ListRow extends StatelessWidget {
 
 /// Rows separated by hairlines inset to the text start; none after the last.
 class ListGroup extends StatelessWidget {
-  const ListGroup({super.key, required this.children, this.leading = false});
+  const ListGroup({
+    super.key,
+    required this.children,
+    this.leading = false,
+    this.endIndent = 0,
+    this.animate = false,
+  });
   final List<Widget> children;
+
+  /// List insert and remove (0.9, §10): after my own change, a row that
+  /// arrives grows in and one that goes shrinks out ([AnimatedEntries]).
+  /// Each child needs its own key; without them the rows just swap.
+  final bool animate;
 
   /// True when the rows have leading icons, so dividers start at the text.
   final bool leading;
+
+  /// Where the dividers stop short of the right edge: the New sheet's rows
+  /// reach into its gutter, so their lines end where the gutter starts.
+  final double endIndent;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final (i, row) in children.indexed) ...[
-        if (i > 0)
-          Divider(
-            height: 1,
-            thickness: 1,
-            indent: leading
-                ? ListRow.textInset(context)
-                : ListRow.horizontalPadding,
-          ),
-        row,
+  Widget build(BuildContext context) {
+    Widget divider() => Divider(
+      height: 1,
+      thickness: 1,
+      indent: leading ? ListRow.textInset(context) : ListRow.horizontalPadding,
+      endIndent: endIndent,
+    );
+    if (animate && AnimatedEntries.keyed(children)) {
+      // Each row carries the hairline above it, so the two move together.
+      return AnimatedEntries(
+        children: [
+          for (final (i, row) in children.indexed)
+            KeyedSubtree(
+              key: row.key,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [if (i > 0) divider(), row],
+              ),
+            ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in children.indexed) ...[if (i > 0) divider(), row],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// The line between groups of rows in a sheet (24 November): full width and

@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
+import 'motion_transitions.dart' show afterThisFrame, shownNow;
 
 /// Swiping between the views of an [AppTabs] page, on Android. It wraps what
 /// sits under the tab row; the row itself stays the way to choose by tap,
@@ -14,7 +16,10 @@ import 'focus_ring.dart';
 /// goes to the next or previous entry of [tabs]. It stops at the first and
 /// last, where the content gives a little ([edgeTravel]) and springs back.
 /// The content follows the finger and the new view slides in; with reduced
-/// motion it doesn't move, and the tab just changes.
+/// motion it doesn't move, and the tab just changes. A tap on the row slides
+/// the new view in the same way, from the side it lies on, over
+/// [Motion.long] (12 December). The view I left slides out the other way
+/// alongside it, taking no taps, so the two move like pages (13 December).
 ///
 /// Under a [SwipeArea] the swipe starts anywhere in that area, such as the
 /// empty space below a short tab; without one, only on [child].
@@ -82,6 +87,48 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   _SwipeAreaState? _area;
   double width = 0, travelled = 0;
 
+  /// The change in hand came from a swipe, which already slid it in.
+  bool _swiped = false;
+
+  /// The view sliding out, as it was last built, until the slide ends.
+  ({int key, Widget child})? _leaving;
+
+  /// The key of the view showing. A slide gives the new view the next one,
+  /// so the old one keeps its element as it leaves; a change that doesn't
+  /// slide (Windows, reduced motion) updates the view in place.
+  int _key = 0;
+
+  /// The view I'm leaving, handed its key; the new one gets the next.
+  ({int key, Widget child}) _leave(Widget child) => (key: _key++, child: child);
+
+  /// The side the new view comes from: 1 the right, -1 the left.
+  double _side = 1;
+
+  /// How far a view travels: off the screen, or out of its own bounds when
+  /// [SwipeTabs.clip] keeps it there.
+  double distance = 0;
+
+  /// Counts slides and drags, so a slide waiting for its frame gives way
+  /// to anything that started after it.
+  int _moves = 0;
+
+  /// Slides the view at [offset] back to its place. The clock starts after
+  /// the frame that builds the new tab, so a slow build doesn't use up the
+  /// slide before anything is drawn.
+  void _slideIn(Duration duration) {
+    final run = ++_moves;
+    afterThisFrame(() {
+      if (!mounted || run != _moves) return;
+      offset.animateTo(0, duration: duration, curve: Motion.enter).whenComplete(
+        () {
+          if (mounted && run == _moves && _leaving != null) {
+            setState(() => _leaving = null);
+          }
+        },
+      );
+    });
+  }
+
   int get index => widget.tabs.indexOf(widget.selected);
   bool get still => Motion.of(context, Motion.short) == Duration.zero;
 
@@ -107,10 +154,32 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   @override
   void didUpdateWidget(SwipeTabs<T> old) {
     super.didUpdateWidget(old);
-    // A tap on the row while the content is away brings it back.
-    if (old.selected != widget.selected && !offset.isAnimating) {
-      offset.value = 0;
+    if (old.selected == widget.selected) return;
+    if (_swiped) {
+      _swiped = false;
+      _leaving = still ? null : _leave(old.child);
+      return;
     }
+    // A tap on the row: the new view comes in from the side it lies on, as a
+    // swipe would bring it. The next tab comes from the right. It crosses
+    // the whole width, so it takes a page's time.
+    final from = widget.tabs.indexOf(old.selected);
+    final duration = Motion.of(context, Motion.long);
+    if (!swipes ||
+        from < 0 ||
+        duration == Duration.zero ||
+        !shownNow(context)) {
+      _moves++;
+      offset.stop();
+      offset.value = 0;
+      _leaving = null;
+      return;
+    }
+    offset.stop();
+    _side = index > from ? 1 : -1;
+    offset.value = _side * distance;
+    _leaving = _leave(old.child);
+    _slideIn(duration);
   }
 
   @override
@@ -122,8 +191,11 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
 
   @override
   void start(DragStartDetails _) {
+    _moves++;
     offset.stop();
     travelled = 0;
+    // Caught mid-slide: the view leaving goes, and the new one is held.
+    if (_leaving != null) setState(() => _leaving = null);
   }
 
   @override
@@ -161,37 +233,90 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
     if (still) {
       offset.value = 0;
     } else {
-      // The new view comes in from the side the old one left by.
-      offset.value = offset.value + step * width;
-      offset.animateTo(0, duration: Motion.short, curve: Motion.enter);
+      // The new view comes in from the side the old one left by, and the
+      // old one carries on out from where the finger left it.
+      _side = step.toDouble();
+      offset.value = offset.value + step * distance;
+      _slideIn(Motion.short);
     }
+    Cue.selection(context);
+    _swiped = true;
     widget.onSelected(widget.tabs[to]);
+    // In case the page didn't take the change.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _swiped = false);
   }
 
-  /// Springs back to where it was.
+  /// Springs back to where it was. A tap or scroll during a slide lands
+  /// here too and takes the slide over, so the view leaving goes once it's
+  /// back; kept, it held the page at its height, leaving empty space under
+  /// a shorter tab (Releasing 0.9).
   @override
   void settle() {
     if (!mounted || offset.value == 0) return;
+    final run = ++_moves;
+    void done() {
+      if (mounted && run == _moves && _leaving != null) {
+        setState(() => _leaving = null);
+      }
+    }
+
     final duration = Motion.of(context, Motion.short);
     if (duration == Duration.zero) {
       offset.value = 0;
+      done();
     } else {
-      offset.animateTo(0, duration: duration, curve: Motion.enter);
+      offset
+          .animateTo(0, duration: duration, curve: Motion.enter)
+          .whenComplete(done);
     }
   }
+
+  Widget _view(int key, Widget child, double dx, {bool leaving = false}) =>
+      KeyedSubtree(
+        key: ValueKey<int>(key),
+        child: TickerMode(
+          enabled: !leaving,
+          child: IgnorePointer(
+            ignoring: leaving,
+            child: ExcludeSemantics(
+              excluding: leaving,
+              child: Transform.translate(offset: Offset(dx, 0), child: child),
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final content = LayoutBuilder(
       builder: (context, box) {
         width = math.max(box.maxWidth, 1);
+        // Inside its own bounds, its width takes it out; otherwise the
+        // screen's, so neither view shows a sliver in the gutter.
+        distance = widget.clip
+            ? width
+            : math.max(width, MediaQuery.sizeOf(context).width);
         final moving = AnimatedBuilder(
           animation: offset,
-          builder: (context, child) => Transform.translate(
-            offset: Offset(offset.value, 0),
-            child: child,
-          ),
-          child: widget.child,
+          builder: (context, _) {
+            final leaving = _leaving;
+            // The same widgets at rest and moving, each view keyed, so the
+            // view leaving keeps its state and isn't built again.
+            return Stack(
+              fit: StackFit.passthrough,
+              clipBehavior: Clip.none,
+              children: [
+                if (leaving != null)
+                  _view(
+                    leaving.key,
+                    leaving.child,
+                    offset.value - _side * distance,
+                    leaving: true,
+                  ),
+                _view(_key, widget.child, offset.value),
+              ],
+            );
+          },
         );
         return widget.clip ? ClipRect(child: moving) : moving;
       },

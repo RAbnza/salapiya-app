@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+
+import 'menus.dart';
+
 import 'package:flutter/services.dart';
 
 import '../theme.dart';
@@ -9,6 +13,7 @@ import 'calculator.dart';
 import 'compact_form.dart';
 import 'focus_ring.dart';
 import 'modals.dart';
+import 'motion_transitions.dart' show ModalEntrance;
 import 'rows.dart';
 
 /// The ⓘ control from §6. It says what a field or option *does*.
@@ -342,18 +347,31 @@ class HelpField extends StatelessWidget {
             Semantics(
               container: true,
               liveRegion: true,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline, size: Space.lg, color: error),
-                  const SizedBox(width: Space.xs),
-                  Expanded(
-                    child: Text(
-                      errorText!,
-                      style: text.bodySmall?.copyWith(color: error),
+              // The message fades in (0.9, the error pattern); a new message
+              // fades in again.
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(errorText),
+                tween: Tween(begin: 0, end: 1),
+                duration: Motion.of(context, Motion.short),
+                curve: Motion.enter,
+                builder: (_, t, child) => Opacity(
+                  opacity: t,
+                  alwaysIncludeSemantics: true,
+                  child: child,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.error_outline, size: Space.lg, color: error),
+                    const SizedBox(width: Space.xs),
+                    Expanded(
+                      child: Text(
+                        errorText!,
+                        style: text.bodySmall?.copyWith(color: error),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             )
           else
@@ -691,6 +709,11 @@ class BesideFields extends StatelessWidget {
 
 /// A money field with the calculator at its end (§2 Android parity). "Use
 /// result" fills the field; a result rounded to centavos says so.
+///
+/// Focusing it selects the whole amount, so typing replaces it (0.9, §6).
+/// Away from it, the amount reads formatted ("29,166.65"). [controller]
+/// always holds the plain amount ("29166.65"), so callers parse it as
+/// before; the field shows its own copy.
 class AmountField extends StatefulWidget {
   const AmountField({
     super.key,
@@ -701,6 +724,8 @@ class AmountField extends StatefulWidget {
     this.errorText,
     this.required = false,
     this.signed = false,
+    this.zeroHint = false,
+    this.hintAmount,
     this.onChanged,
   });
   final String label;
@@ -710,9 +735,30 @@ class AmountField extends StatefulWidget {
 
   /// Takes a minus sign, for the few amounts that can go below zero.
   final bool signed;
+
+  /// Empty means zero: "0.00" shows as the hint, not as a value.
+  final bool zeroHint;
+
+  /// Empty means this amount (a plain amount, "1984.67"): it shows as the
+  /// hint, formatted. The same amount each time lists every payment this way,
+  /// so only a changed one holds a value (0.9, §4).
+  final String? hintAmount;
   final ValueChanged<String>? onChanged;
 
   static const roundedNote = 'Rounded to centavos from the calculator.';
+
+  /// "29166.65" as "29,166.65", and "5" as "5.00". Anything that isn't a
+  /// plain amount is shown as it is.
+  static String formatted(String raw) {
+    final m = RegExp(r'^(-?)(\d+)(?:\.(\d{0,2}))?$').firstMatch(raw.trim());
+    if (m == null) return raw;
+    final whole = m[2]!.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final grouped = whole.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
+    return '${m[1]}$grouped.${(m[3] ?? '').padRight(2, '0')}';
+  }
 
   @override
   State<AmountField> createState() => _AmountFieldState();
@@ -720,7 +766,83 @@ class AmountField extends StatefulWidget {
 
 class _AmountFieldState extends State<AmountField> {
   final menu = MenuController();
+  final focus = FocusNode(debugLabel: 'AmountField');
+  final shown = TextEditingController();
   bool rounded = false;
+
+  /// Set while this field writes to the caller's controller, so its own
+  /// listener doesn't echo the change back.
+  bool writing = false;
+
+  String get plain => widget.controller.text;
+
+  @override
+  void initState() {
+    super.initState();
+    shown.text = AmountField.formatted(plain);
+    widget.controller.addListener(fromCaller);
+    focus.addListener(focusChanged);
+  }
+
+  @override
+  void didUpdateWidget(AmountField old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(fromCaller);
+      widget.controller.addListener(fromCaller);
+      fromCaller();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(fromCaller);
+    focus.dispose();
+    shown.dispose();
+    super.dispose();
+  }
+
+  /// The caller filled or cleared the amount (a prefill, the calculator).
+  void fromCaller() {
+    if (writing) return;
+    final want = focus.hasFocus ? plain : AmountField.formatted(plain);
+    if (shown.text != want) {
+      shown.value = TextEditingValue(
+        text: want,
+        selection: TextSelection.collapsed(offset: want.length),
+      );
+    }
+  }
+
+  void selectAll() => shown.selection = TextSelection(
+    baseOffset: 0,
+    extentOffset: shown.text.length,
+  );
+
+  void focusChanged() {
+    if (focus.hasFocus) {
+      final raw = plain;
+      shown.value = TextEditingValue(
+        text: raw,
+        selection: TextSelection(baseOffset: 0, extentOffset: raw.length),
+      );
+      // A tap or click may place the cursor after focus arrives; the whole
+      // amount stays selected until something is typed.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && focus.hasFocus && shown.text == raw) selectAll();
+      });
+    } else {
+      shown.text = AmountField.formatted(plain);
+    }
+  }
+
+  void typed(String value) {
+    writing = true;
+    widget.controller.text = value;
+    writing = false;
+    if (rounded) setState(() => rounded = false);
+    widget.onChanged?.call(value);
+  }
 
   void use(String value, bool wasRounded) {
     widget.controller.text = value;
@@ -735,17 +857,20 @@ class _AmountFieldState extends State<AmountField> {
     label: widget.label,
     amount: true,
     input: widget.signed ? FieldInput.signedAmount : FieldInput.amount,
-    controller: widget.controller,
+    controller: shown,
+    focusNode: focus,
+    hintText: widget.hintAmount != null
+        ? AmountField.formatted(widget.hintAmount!)
+        : widget.zeroHint
+        ? '0.00'
+        : null,
     required: widget.required,
     info: widget.info,
     errorText: widget.errorText,
     helper: rounded ? AmountField.roundedNote : widget.helper,
-    onChanged: (value) {
-      if (rounded) setState(() => rounded = false);
-      widget.onChanged?.call(value);
-    },
+    onChanged: typed,
     suffix: isDesktop(context)
-        ? MenuAnchor(
+        ? AppMenuAnchor(
             controller: menu,
             alignmentOffset: const Offset(0, Space.xs),
             menuChildren: [
@@ -837,6 +962,29 @@ class _DateFieldState extends State<DateField> {
         helpText: widget.label,
         confirmText: 'Choose date',
         cancelText: 'Cancel',
+        // The header reads "11 Dec 2026", as the field does (0.9, §7).
+        builder: (context, child) {
+          final dates = Localizations.override(
+            context: context,
+            delegates: const [_FormDates()],
+            child: ModalEntrance(child: child!),
+          );
+          // A wide window got the side-by-side picker, whose header leaves
+          // the label one short line: "Payment 1 · due 15 Jan 2027" was cut
+          // off. A window with room for the stacked one gets that instead,
+          // the label and date each on a full line (0.9, 9.7).
+          final media = MediaQuery.of(context);
+          if (media.orientation == Orientation.portrait ||
+              media.size.height < _stackedPickerHeight) {
+            return dates;
+          }
+          return MediaQuery(
+            data: media.copyWith(
+              size: Size(media.size.height - 1, media.size.height),
+            ),
+            child: dates,
+          );
+        },
       ),
     );
     if (!mounted) return;
@@ -866,6 +1014,32 @@ class _DateFieldState extends State<DateField> {
           : null,
     );
   }
+}
+
+/// Material's words, with dates written the way forms write them ("11 Dec
+/// 2026", not "Fri, Dec 11"), for the date picker's header.
+class _FormDateWords extends DefaultMaterialLocalizations {
+  const _FormDateWords();
+  @override
+  String formatMediumDate(DateTime date) => DateField.format(date);
+
+  /// Weeks start on Monday, as the Calendar's do (0.9, 9.7).
+  @override
+  int get firstDayOfWeekIndex => 1;
+}
+
+/// The height the stacked date picker (360 by 568) needs, with its margins.
+const _stackedPickerHeight = 640.0;
+
+class _FormDates extends LocalizationsDelegate<MaterialLocalizations> {
+  const _FormDates();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      SynchronousFuture(const _FormDateWords());
+  @override
+  bool shouldReload(_FormDates old) => false;
 }
 
 /// What [DateField], [TimeField] and [SearchPickerField] share: it looks like
@@ -900,6 +1074,22 @@ class _PickField extends StatefulWidget {
 
 class _PickFieldState extends State<_PickField> {
   bool hovered = false, focused = false;
+  late final own = FocusNode(debugLabel: 'PickField');
+  FocusNode get node => widget.focusNode ?? own;
+
+  @override
+  void dispose() {
+    own.dispose();
+    super.dispose();
+  }
+
+  /// A tap takes focus first, so when the picker closes focus comes back
+  /// here, not to the last text field: a phone's keyboard stays closed
+  /// (0.9, §7). The picker opens once the focus change has landed.
+  void tapped() {
+    node.requestFocus();
+    scheduleMicrotask(widget.onPick);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -908,6 +1098,7 @@ class _PickFieldState extends State<_PickField> {
     final input = Theme.of(context).inputDecorationTheme;
     final enabled = widget.enabled;
     final shown = widget.shown;
+    final icon = Icon(widget.icon, color: enabled ? c.text : c.secondary);
     return HelpField(
       label: widget.label,
       helper: widget.helper,
@@ -922,7 +1113,7 @@ class _PickFieldState extends State<_PickField> {
         value: shown ?? widget.hintText,
         child: FocusableActionDetector(
           enabled: enabled,
-          focusNode: widget.focusNode,
+          focusNode: node,
           mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
           onShowHoverHighlight: (v) => setState(() => hovered = v),
           onFocusChange: (v) => setState(() => focused = v),
@@ -936,31 +1127,33 @@ class _PickFieldState extends State<_PickField> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: enabled ? widget.onPick : null,
+            onTap: enabled ? tapped : null,
             child: InputDecorator(
               isFocused: focused || widget.open,
               isHovering: hovered,
               decoration: InputDecoration(
                 enabled: enabled,
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (widget.onClear != null && enabled)
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Clear ${widget.label}',
-                        color: c.secondary,
-                        onPressed: widget.onClear,
-                      ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: Space.md),
-                      child: Icon(
-                        widget.icon,
-                        color: enabled ? c.text : c.secondary,
-                      ),
-                    ),
-                  ],
-                ),
+                // The icon sits in the same end slot as the calculator and
+                // a dropdown's chevron, so their centres line up (0.9, §7).
+                suffixIcon: widget.onClear != null && enabled
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            tooltip: 'Clear ${widget.label}',
+                            color: c.secondary,
+                            onPressed: widget.onClear,
+                          ),
+                          SizedBox(
+                            width:
+                                input.suffixIconConstraints?.minWidth ??
+                                Space.target,
+                            child: Center(child: icon),
+                          ),
+                        ],
+                      )
+                    : icon,
                 enabledBorder: widget.errorText != null
                     ? input.errorBorder
                     : null,
@@ -1183,6 +1376,7 @@ class _SearchListState extends State<_SearchList> {
                     return ListRow(
                       key: ValueKey('search-picker-$value'),
                       title: name,
+                      chevron: false,
                       trailing: value == widget.selected
                           ? Icon(Icons.check, color: c.primary)
                           : null,

@@ -55,7 +55,11 @@ String shortMonthWords(String date) =>
 
 /// A small muted label over a compact amount.
 class _Figure extends StatelessWidget {
-  const _Figure(this.label, this.value, {this.overdue = false});
+  // Keyed by its label, so a figure that comes or goes never rolls from
+  // another one's value; [id] keeps one figure whose label changes (Due
+  // becoming Still due when something is paid), so it rolls.
+  _Figure(this.label, this.value, {this.overdue = false, String? id})
+    : super(key: ValueKey('figure-${id ?? label}'));
   final String label;
   final String value;
   final bool overdue;
@@ -89,7 +93,13 @@ class _Figure extends StatelessWidget {
           ],
         ),
         const SizedBox(height: Space.xxs),
-        MoneyAmount(value, size: MoneySize.tile, textAlign: TextAlign.start),
+        // It rolls after my own payment (0.9, §10).
+        MoneyAmount(
+          value,
+          size: MoneySize.tile,
+          textAlign: TextAlign.start,
+          roll: true,
+        ),
       ],
     );
   }
@@ -134,6 +144,64 @@ Widget dueRow(
   );
 }
 
+/// "9 Dec", or "9 Dec 2025" outside [today]'s year.
+String _dayMonth(String date, String today) {
+  final d = DateTime.parse(date);
+  final words = '${d.day} ${DateField.monthName(d.month)}';
+  return d.year == DateTime.parse(today).year ? words : '$words ${d.year}';
+}
+
+/// When a paid row was paid (0.9, §9): "Paid 7 Dec", "Paid 9 Dec · due 7
+/// Dec" when it was late, "Paid 3 Dec · no due date" when it had none.
+List<String> paidWhen(PaidReminder p, String today) => [
+  'Paid ${_dayMonth(p.paidOn, today)}',
+  if (p.due == null)
+    'no due date'
+  else if (p.late)
+    'due ${_dayMonth(p.due!, today)}',
+];
+
+/// One paid payment as a list row; it opens the payment I logged.
+Widget paidRow(
+  PaidReminder p,
+  String today,
+  Amount amount,
+  ValueChanged<String>? onOpen,
+) {
+  final (kind, icon) = dueKind(p.kind);
+  return AdaptiveRow(
+    key: ValueKey('paid-${p.id}'),
+    leading: icon,
+    title: p.title,
+    subtitle: detailLine([kind, ...paidWhen(p, today)]),
+    trailing: MoneyAmount(amount(p.amount)),
+    pill: const StatusPill.paid(),
+    onTap: onOpen == null ? null : () => onOpen(p.record),
+  );
+}
+
+/// A group's heading over its rows ("Overdue", "Due in December", "Paid").
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.label, {this.overdue = false});
+  final String label;
+  final bool overdue;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ListRow.horizontalPadding,
+        vertical: Space.xs,
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: overdue ? c.overdue.$1 : c.secondary),
+      ),
+    );
+  }
+}
+
 /// List view: the period heading with "as of", the totals, then every item
 /// of the period in one table (a list of rows when narrow), with no limit,
 /// for reading at a glance or a screenshot.
@@ -143,10 +211,14 @@ class DuesList extends StatelessWidget {
     required this.dues,
     required this.amount,
     required this.onOpen,
+    this.onPaid,
   });
   final OverviewDues dues;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
+
+  /// Opens the payment a paid row stands for (0.9, §9).
+  final ValueChanged<String>? onPaid;
 
   /// A card's statement usually includes its installments.
   bool get _overlap {
@@ -186,10 +258,12 @@ class DuesList extends StatelessWidget {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final items = [...dues.overdue, ...dues.coming];
+    final paid = dues.paid;
     final head = text.labelMedium?.copyWith(color: c.secondary);
     final amountWidth = moneyColumnWidth(context, [
       'Amount',
       for (final i in items) amount(i.amount),
+      for (final p in paid) amount(p.amount),
     ]);
     final rowHeight = isDesktop(context)
         ? Space.compactTwoLineRow
@@ -197,10 +271,44 @@ class DuesList extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         if (narrowAt(context, box.maxWidth, tableBase)) {
-          return ListGroup(
+          // Still due first, then the Paid group, newest first (0.9, §9).
+          return Column(
             key: const ValueKey('dues-list'),
-            leading: true,
-            children: [for (final i in items) dueRow(i, amount, onOpen)],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Each group comes and goes as one entry (0.9, §10).
+              AnimatedEntries(
+                children: [
+                  if (items.isNotEmpty)
+                    ListGroup(
+                      key: const ValueKey('dues-list-due'),
+                      leading: true,
+                      animate: true,
+                      children: [
+                        for (final i in items) dueRow(i, amount, onOpen),
+                      ],
+                    ),
+                  if (paid.isNotEmpty)
+                    Column(
+                      key: const ValueKey('dues-list-paid-group'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (items.isNotEmpty) const SizedBox(height: Space.sm),
+                        const _GroupLabel('Paid'),
+                        ListGroup(
+                          key: const ValueKey('dues-list-paid-rows'),
+                          leading: true,
+                          animate: true,
+                          children: [
+                            for (final p in paid)
+                              paidRow(p, dues.today, amount, onPaid),
+                          ],
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ],
           );
         }
         Widget cells(List<Widget> children) => Row(
@@ -241,60 +349,174 @@ class DuesList extends StatelessWidget {
               ),
             ),
             Divider(height: 1, color: c.divider),
-            for (final (n, i) in items.indexed) ...[
-              if (n > 0) Divider(height: 1, color: c.divider),
-              Semantics(
-                container: true,
-                onTap: () => onOpen(i.source),
-                button: true,
-                label: [
-                  i.source.title,
-                  dueKind(i.source.kind).$1,
-                  civilLabel(i.date),
-                  if (i.days < 0) '${_plural(-i.days, 'day')} overdue',
-                  i.expected ? 'Expected, not added yet' : i.status.label,
-                  amount(i.amount),
-                ].join(', '),
-                excludeSemantics: true,
-                child: Pressable(
-                  key: ValueKey('due-${i.source.id}'),
-                  onTap: () => onOpen(i.source),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Space.sm,
-                    vertical: Space.xs,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: rowHeight),
-                    child: cells([
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(civilLabel(i.date), style: text.bodyMedium),
-                          if (i.days < 0)
-                            Text(
+            // List insert and remove (0.9, §10): a row I log leaves here
+            // and grows into Paid below.
+            AnimatedEntries(
+              children: [
+                for (final (n, i) in items.indexed)
+                  KeyedSubtree(
+                    key: ValueKey('due-entry-${i.source.id}'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (n > 0) Divider(height: 1, color: c.divider),
+                        Semantics(
+                          container: true,
+                          onTap: () => onOpen(i.source),
+                          button: true,
+                          label: [
+                            i.source.title,
+                            dueKind(i.source.kind).$1,
+                            civilLabel(i.date),
+                            if (i.days < 0)
                               '${_plural(-i.days, 'day')} overdue',
-                              style: text.bodySmall?.copyWith(
-                                color: c.overdue.$1,
-                              ),
+                            i.expected
+                                ? 'Expected, not added yet'
+                                : i.status.label,
+                            amount(i.amount),
+                          ].join(', '),
+                          excludeSemantics: true,
+                          child: Pressable(
+                            key: ValueKey('due-${i.source.id}'),
+                            onTap: () => onOpen(i.source),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.sm,
+                              vertical: Space.xs,
                             ),
-                        ],
-                      ),
-                      Text(i.source.title, style: text.bodyMedium),
-                      Text(
-                        dueKind(i.source.kind).$1,
-                        style: text.bodySmall?.copyWith(color: c.secondary),
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: duePillFor(i),
-                      ),
-                      MoneyAmount(amount(i.amount)),
-                    ]),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: rowHeight),
+                              child: cells([
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      civilLabel(i.date),
+                                      style: text.bodyMedium,
+                                    ),
+                                    if (i.days < 0)
+                                      Text(
+                                        '${_plural(-i.days, 'day')} overdue',
+                                        style: text.bodySmall?.copyWith(
+                                          color: c.overdue.$1,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                Text(i.source.title, style: text.bodyMedium),
+                                Text(
+                                  dueKind(i.source.kind).$1,
+                                  style: text.bodySmall?.copyWith(
+                                    color: c.secondary,
+                                  ),
+                                ),
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: duePillFor(i),
+                                ),
+                                MoneyAmount(amount(i.amount)),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            ],
+              ],
+            ),
+            // Paid, newest first, under its own heading row (0.9, §9); the
+            // heading comes and goes with its first row.
+            AnimatedEntries(
+              children: [
+                if (paid.isNotEmpty)
+                  Column(
+                    key: const ValueKey('dues-list-paid'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (items.isNotEmpty)
+                        Divider(height: 1, color: c.divider),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.sm,
+                          vertical: Space.xs,
+                        ),
+                        child: Text('Paid', style: head),
+                      ),
+                    ],
+                  ),
+                for (final p in paid)
+                  KeyedSubtree(
+                    key: ValueKey('paid-entry-${p.id}'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Divider(height: 1, color: c.divider),
+                        Semantics(
+                          container: true,
+                          onTap: onPaid == null
+                              ? null
+                              : () => onPaid!(p.record),
+                          button: onPaid != null,
+                          label: [
+                            p.title,
+                            dueKind(p.kind).$1,
+                            if (p.due != null) civilLabel(p.due!),
+                            'Paid',
+                            ...paidWhen(p, dues.today),
+                            amount(p.amount),
+                          ].join(', '),
+                          excludeSemantics: true,
+                          child: Pressable(
+                            key: ValueKey('paid-${p.id}'),
+                            onTap: onPaid == null
+                                ? null
+                                : () => onPaid!(p.record),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.sm,
+                              vertical: Space.xs,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: rowHeight),
+                              child: cells([
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      civilLabel(p.date),
+                                      style: text.bodyMedium,
+                                    ),
+                                    Text(
+                                      p.due == null
+                                          ? 'No due date'
+                                          : 'Paid ${_dayMonth(p.paidOn, dues.today)}',
+                                      style: text.bodySmall?.copyWith(
+                                        color: c.secondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(p.title, style: text.bodyMedium),
+                                Text(
+                                  dueKind(p.kind).$1,
+                                  style: text.bodySmall?.copyWith(
+                                    color: c.secondary,
+                                  ),
+                                ),
+                                const Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: StatusPill.paid(),
+                                ),
+                                MoneyAmount(amount(p.amount)),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ],
         );
       },
@@ -315,16 +537,29 @@ class DueFigures extends StatelessWidget {
   final bool list;
   @override
   Widget build(BuildContext context) {
+    // Still due, Overdue, then Paid; a past month reads Paid and, while one
+    // of its payments is still open, Missed (0.9, §9).
     final figures = Wrap(
+      key: const ValueKey('dues-figures'),
       spacing: Space.xl,
       runSpacing: Space.md,
-      children: [
-        _Figure(dues.dueLabel, amount(dues.upcomingTotal)),
-        if (dues.overdue.isNotEmpty)
-          _Figure('Overdue', amount(dues.overdueTotal), overdue: true),
-        if (list && dues.overdue.isNotEmpty)
-          _Figure('Total due', amount(dues.overdueTotal + dues.upcomingTotal)),
-      ],
+      children: dues.past
+          ? [
+              _Figure('Paid', amount(dues.paidTotal)),
+              if (dues.overdue.isNotEmpty)
+                _Figure('Missed', amount(dues.missedTotal), overdue: true),
+            ]
+          : [
+              _Figure(dues.dueLabel, amount(dues.upcomingTotal), id: 'due'),
+              if (dues.overdue.isNotEmpty)
+                _Figure('Overdue', amount(dues.overdueTotal), overdue: true),
+              if (list && dues.overdue.isNotEmpty)
+                _Figure(
+                  'Total due',
+                  amount(dues.overdueTotal + dues.upcomingTotal),
+                ),
+              if (dues.paid.isNotEmpty) _Figure('Paid', amount(dues.paidTotal)),
+            ],
     );
     if (dues.expected.isEmpty) return figures;
     // Expected dates stay out of the total; the line says what they add.
@@ -370,17 +605,28 @@ class DuesCard extends StatefulWidget {
     this.monthAhead,
     this.ahead,
     this.onAhead,
+    this.behind = 0,
+    this.onPaid,
   });
   final OverviewDues week, month;
 
-  /// Due and overdue for a month ahead, from its first day (since 0.8, A
+  /// Due and overdue for another month, from its first day (since 0.8, A
   /// fuller Overview's review). With it, This month steps up to
-  /// [duesMonthsAhead] months forward with ‹ ›.
+  /// [duesMonthsAhead] months forward with ‹ ›, and since 0.9 (§9) [behind]
+  /// months back.
   final OverviewDues Function(String month)? monthAhead;
 
-  /// Set these to keep how many months ahead outside the card, as [period].
+  /// Set these to keep the month on show outside the card, as [period]:
+  /// months from this one, negative for months behind.
   final int? ahead;
   final ValueChanged<int>? onAhead;
+
+  /// How many months back ‹ goes (0.9, §9): to the oldest scheduled payment,
+  /// never more than [duesMonthsBackMost].
+  final int behind;
+
+  /// Opens the payment a paid row stands for, by its record id.
+  final ValueChanged<String>? onPaid;
   final Amount amount;
   final ValueChanged<FinancialReminderSource> onOpen;
   final bool available, hidden;
@@ -427,25 +673,24 @@ class _DuesCardState extends State<DuesCard> {
 
   Widget row(DueItem item) => dueRow(item, widget.amount, widget.onOpen);
 
-  Widget group(String label, List<DueItem> items, {bool overdue = false}) {
-    final c = CraftTheme.of(context);
+  Widget group<T>(
+    String label,
+    List<T> items,
+    Widget Function(T) row, {
+    bool overdue = false,
+    required String id,
+  }) {
     final shownItems = all ? items : items.take(widget.shown).toList();
     return Column(
+      // Keyed by what it holds, not its heading (Due becomes Still due), so
+      // a group that comes or goes leaves the others' rows alone.
+      key: ValueKey('due-group-$id'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ListRow.horizontalPadding,
-            vertical: Space.xs,
-          ),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium
-                ?.copyWith(color: overdue ? c.overdue.$1 : c.secondary),
-          ),
-        ),
+        _GroupLabel(label, overdue: overdue),
         ListGroup(
           leading: true,
+          animate: true,
           children: [for (final i in shownItems) row(i)],
         ),
         if (shownItems.length < items.length)
@@ -475,6 +720,9 @@ class _DuesCardState extends State<DuesCard> {
     final upcoming = day == null || list
         ? dues.coming
         : dues.coming.where((i) => i.date == day).toList();
+    final paid = day == null || list
+        ? dues.paid
+        : dues.paid.where((p) => p.date == day).toList();
     void pickPeriod(DuePeriod p) {
       widget.onPeriod?.call(p);
       widget.onAhead?.call(0);
@@ -486,11 +734,14 @@ class _DuesCardState extends State<DuesCard> {
       });
     }
 
-    final periodLabel = period == DuePeriod.week ? 'week' : 'month';
-    final whole = dues.month == null
-        ? 'this $periodLabel'
-        : monthWords(dues.month!, dues.today);
-    // On This month: ‹ month › to step through the next twelve.
+    // "in the next 7 days", "this month", "in December".
+    final span = dues.month == null
+        ? period == DuePeriod.week
+              ? 'in the next 7 days'
+              : 'this month'
+        : 'in ${monthWords(dues.month!, dues.today)}';
+    // On This month: ‹ month › to step back to the oldest scheduled payment
+    // (at most twelve) and forward through the next twelve.
     final months = period == DuePeriod.month && monthOf != null
         ? Padding(
             padding: const EdgeInsets.only(bottom: Space.sm),
@@ -546,7 +797,7 @@ class _DuesCardState extends State<DuesCard> {
                             key: const ValueKey('dues-month-back'),
                             icon: Icons.chevron_left,
                             tooltip: 'Previous month',
-                            onPressed: ahead == 0
+                            onPressed: ahead <= -widget.behind
                                 ? null
                                 : () => moveMonth(ahead - 1),
                           ),
@@ -570,7 +821,7 @@ class _DuesCardState extends State<DuesCard> {
                         ],
                       ),
                     ),
-                    if (ahead > 0)
+                    if (ahead != 0)
                       labelled
                           ? Tooltip(
                               message: 'Go to the current month',
@@ -610,7 +861,9 @@ class _DuesCardState extends State<DuesCard> {
           upcoming: [for (final i in dues.upcoming) i.amount],
           overdue: [for (final i in dues.overdue) i.amount],
           expected: [for (final i in dues.expected) i.amount],
+          paid: [for (final p in dues.paid) p.amount],
           total: list,
+          past: dues.past,
         ),
       ),
       stackBelow: periodBase + rowBase + Space.xxxl,
@@ -622,7 +875,7 @@ class _DuesCardState extends State<DuesCard> {
         onSelected: pickPeriod,
       ),
       // How the card lays out its items, from a menu in the corner.
-      corner: MenuAnchor(
+      corner: AppMenuAnchor(
         useRootOverlay: true,
         alignmentOffset: const Offset(0, Space.xs),
         menuChildren: [
@@ -669,8 +922,7 @@ class _DuesCardState extends State<DuesCard> {
                   ?months,
                   EmptyState(
                     icon: Icons.event_available_outlined,
-                    title:
-                        'Nothing due ${dues.month == null ? whole : 'in $whole'}',
+                    title: 'Nothing ${dues.past ? 'paid or due' : 'due'} $span',
                     message: 'Debts, card statements and recurring bills you track show here when they are due.',
                   ),
                 ],
@@ -684,6 +936,7 @@ class _DuesCardState extends State<DuesCard> {
                     dues: dues,
                     amount: widget.amount,
                     onOpen: widget.onOpen,
+                    onPaid: widget.onPaid,
                   ),
                 ],
               )
@@ -699,7 +952,10 @@ class _DuesCardState extends State<DuesCard> {
                   if (months != null)
                     SwipeChoices<int>(
                       key: const ValueKey('dues-month-swipe'),
-                      choices: [for (var i = 0; i <= duesMonthsAhead; i++) i],
+                      choices: [
+                        for (var i = -widget.behind; i <= duesMonthsAhead; i++)
+                          i,
+                      ],
                       selected: ahead,
                       onSelected: moveMonth,
                       child: DueCalendar(
@@ -725,21 +981,57 @@ class _DuesCardState extends State<DuesCard> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: CardLink(
-                        'Show the whole ${dues.month == null ? periodLabel : 'month'}',
+                        period == DuePeriod.week && dues.month == null
+                            ? 'Show all 7 days'
+                            : 'Show the whole month',
                         icon: Icons.close,
                         onPressed: () => setState(() => day = null),
                       ),
                     ),
-                  if (overdue.isNotEmpty)
-                    group('Overdue', overdue, overdue: true),
-                  if (overdue.isNotEmpty && upcoming.isNotEmpty)
-                    const SizedBox(height: Space.sm),
-                  if (upcoming.isNotEmpty)
-                    group(
-                      day == null ? dues.dueLabel : civilLabel(day!),
-                      upcoming,
-                    ),
-                  if (overdue.isEmpty && upcoming.isEmpty)
+                  // A whole group comes and goes as one entry (0.9, §10): a
+                  // payment I log that empties Still due, or starts Paid,
+                  // still moves.
+                  AnimatedEntries(
+                    children: [
+                      for (final (n, g) in <Widget>[
+                        if (overdue.isNotEmpty)
+                          group(
+                            'Overdue',
+                            overdue,
+                            row,
+                            overdue: true,
+                            id: 'overdue',
+                          ),
+                        if (upcoming.isNotEmpty)
+                          group(
+                            day == null ? dues.dueLabel : civilLabel(day!),
+                            upcoming,
+                            row,
+                            id: 'due',
+                          ),
+                        // What I logged as paid, newest first, under what's
+                        // still due (0.9, §9).
+                        if (paid.isNotEmpty)
+                          group(
+                            'Paid',
+                            paid,
+                            (p) => paidRow(
+                              p,
+                              dues.today,
+                              widget.amount,
+                              widget.onPaid,
+                            ),
+                            id: 'paid',
+                          ),
+                      ].indexed)
+                        Padding(
+                          key: g.key,
+                          padding: EdgeInsets.only(top: n > 0 ? Space.sm : 0),
+                          child: g,
+                        ),
+                    ],
+                  ),
+                  if (overdue.isEmpty && upcoming.isEmpty && paid.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(Space.md),
                       child: Text(
@@ -778,15 +1070,22 @@ class DueCalendar extends StatelessWidget {
     selected: selected,
     onSelected: onSelected,
     strip: dues.period == DuePeriod.week,
-    spoken: (day) => [
-      civilLabel(day.date),
-      if (day.date == dues.today) 'today',
-      day.count == 0
-          ? 'nothing due'
-          : day.late
-          ? '${_plural(day.count, 'item')}, overdue'
-          : '${_plural(day.count, 'item')} due',
-    ].join(', '),
+    // A check marks a day with something paid (0.9, §9).
+    paid: {for (final p in dues.paid) p.date},
+    spoken: (day) {
+      final paid = dues.paidOn(day.date);
+      return [
+        civilLabel(day.date),
+        if (day.date == dues.today) 'today',
+        if (paid > 0) '$paid paid',
+        if (day.count == 0 && paid == 0)
+          'nothing due'
+        else if (day.count > 0)
+          day.late
+              ? '${_plural(day.count, 'item')}, overdue'
+              : '${_plural(day.count, 'item')} due',
+      ].join(', ');
+    },
   );
 }
 
@@ -838,33 +1137,51 @@ class DebtProgressCard extends StatelessWidget {
   );
 
   /// The line under the bar. With amounts hidden it keeps to the count.
+  /// A debt with payments before tracking (0.9, §3) counts the lender's
+  /// way, "5 of 12 · 7 left · ₱13,892.66 to pay", since not all of them
+  /// were logged; every other debt reads as before.
   static String progressLine(
     DebtProgress d,
     Amount amount, {
     bool hidden = false,
-  }) => d.closed
-      ? 'Closed with a payoff'
-      : d.settled
-      ? d.onePayment
-            ? 'Payment logged'
-            : d.scheduled
-            ? 'All ${_plural(d.total, 'payment')} logged'
-            : 'Nothing left to pay'
-      : d.scheduleFinished
-      ? hidden
-            ? d.onePayment
-                  ? 'Payment logged'
-                  : 'All ${_plural(d.total, 'payment')} logged'
-            : '${d.onePayment ? 'Payment logged' : 'All ${_plural(d.total, 'payment')} logged'} · ${amount(d.outstanding)} still owed'
-      : !d.scheduled
-      ? 'No payment schedule yet'
-      : d.onePayment
-      ? hidden
-            ? 'One payment on ${civilLabel(d.rows.single.date)}'
-            : 'One payment on ${civilLabel(d.rows.single.date)} · ${amount(d.scheduledLeft)} left'
-      : hidden
-      ? '${d.done} of ${_plural(d.total, 'payment')} logged'
-      : '${d.done} of ${_plural(d.total, 'payment')} logged · ${amount(d.scheduledLeft)} of ${amount(d.scheduledTotal)} left';
+  }) {
+    final all = d.before > 0
+        ? 'All ${_plural(d.total, 'payment')} made'
+        : 'All ${_plural(d.total, 'payment')} logged';
+    return d.closed
+        ? 'Closed with a payoff'
+        : d.settled
+        ? d.onePayment
+              ? 'Payment logged'
+              : d.scheduled
+              ? all
+              : 'Nothing left to pay'
+        : d.scheduleFinished
+        ? hidden
+              ? d.onePayment
+                    ? 'Payment logged'
+                    : all
+              : '${d.onePayment ? 'Payment logged' : all} · ${amount(d.outstanding)} still owed'
+        : !d.scheduled
+        ? 'No payment schedule yet'
+        : d.onePayment
+        ? hidden
+              ? 'One payment on ${civilLabel(d.rows.single.date)}'
+              : 'One payment on ${civilLabel(d.rows.single.date)} · ${amount(d.scheduledLeft)} left'
+        : d.before > 0
+        ? hidden
+              ? '${d.done} of ${d.total} · ${d.left} left'
+              : '${d.done} of ${d.total} · ${d.left} left · ${amount(d.scheduledLeft)} to pay'
+        : hidden
+        ? '${d.done} of ${_plural(d.total, 'payment')} logged'
+        : '${d.done} of ${_plural(d.total, 'payment')} logged · ${amount(d.scheduledLeft)} of ${amount(d.scheduledTotal)} left';
+  }
+
+  /// The debt's statement of payments before tracking (0.9, §3): "5
+  /// payments before you started tracking", or null with none.
+  static String? beforeLine(DebtProgress d) => d.before == 0
+      ? null
+      : '${_plural(d.before, 'payment')} before you started tracking';
 
   @override
   Widget build(BuildContext context) {
@@ -876,6 +1193,7 @@ class DebtProgressCard extends StatelessWidget {
             done: d.finished ? d.total : d.done,
             total: d.total,
             fraction: d.fraction,
+            before: d.before,
           );
     Widget line(DebtProgress d) => Text(
       progressLine(d, amount, hidden: hidden),
@@ -1511,7 +1829,7 @@ class _SpendingCardState extends State<SpendingCard> {
 /// O6: what you owe at each month end, then today, with the figures that
 /// matter most beside it and what each debt holds of the total.
 class OwedCard extends StatelessWidget {
-  const OwedCard({
+  OwedCard({
     super.key,
     required this.owed,
     required this.debts,
@@ -1519,7 +1837,15 @@ class OwedCard extends StatelessWidget {
     required this.monthLabel,
     this.available = true,
     this.hidden = false,
-  });
+    BigInt? openings,
+    this.openingsCount = 0,
+  }) : openings = openings ?? BigInt.zero;
+
+  /// What Add a debt records put on what you owe since last month's end
+  /// (`debtOpeningsBetween`, 0.9, §3): debts I already had, so "Since end
+  /// of …" leaves them out of Added. The line still draws them as recorded.
+  final BigInt openings;
+  final int openingsCount;
 
   /// Month ends, then today (`debtBalanceByMonth`).
   final List<(String, BigInt)> owed;
@@ -1539,7 +1865,7 @@ class OwedCard extends StatelessWidget {
     // The theme's first series, purple, as the other charts (24 November).
     final color = c.chartSeries.first;
     final now = owed.last.$2, before = owed[owed.length - 2];
-    final change = now - before.$2;
+    final change = now - before.$2 - openings;
     final peak = owed.reduce((a, b) => b.$2 > a.$2 ? b : a);
     final byDebt = debts.where((d) => d.outstanding > BigInt.zero).toList()
       ..sort((a, b) => b.outstanding.compareTo(a.outstanding));
@@ -1561,6 +1887,7 @@ class OwedCard extends StatelessWidget {
                 beforeLabel: monthLabel(before.$1),
                 peak: peak.$2,
                 peakLabel: monthLabel(peak.$1),
+                openings: openings,
               ),
             ),
       child: !available
@@ -1594,6 +1921,7 @@ class OwedCard extends StatelessWidget {
                 const SizedBox(height: Space.md),
                 StatStrip(
                   key: const ValueKey('owed-stats'),
+                  roll: true,
                   stats: [
                     (label: 'Today', value: amount(now), detail: null),
                     (
@@ -1612,6 +1940,15 @@ class OwedCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (openings > BigInt.zero) ...[
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    'Not counted as added: ${amount(openings)} you already '
+                    'owed when you added ${openingsCount == 1 ? '1 debt' : '$openingsCount debts'}.',
+                    key: const ValueKey('owed-openings'),
+                    style: text.bodySmall?.copyWith(color: c.secondary),
+                  ),
+                ],
                 if (byDebt.isNotEmpty) ...[
                   const SizedBox(height: Space.lg),
                   Text(

@@ -1,0 +1,48 @@
+The 0.9 update. Most of it is about debts and the forms I fill in every week, and App lock and clearer reminders came with it.
+
+- Debts: add one you’re already paying, with the payments made before you started tracking it, and payment amounts that match your lender’s, the last ones included.
+- Debts › Schedule shows paid payments on their dates, so you can look back at past months.
+- Forms: amount fields you can type over, Needs your input that clears once you’ve checked, and one date format everywhere.
+- App lock: a 6-digit PIN for a profile on this device, with fingerprint or Windows Hello, in Settings › Security.
+- Reminders can say what they’re about, and Snooze 1 hour.
+- Motion and sound: pages slide, saves have a short sound and, on a phone, a light buzz, and a debt paid off gets its moment.
+- Profile opens from Settings, and a new profile starts with a few plain questions.
+- After an update, Salapiya shows what changed, once.
+
+## Debts
+- Add a debt asks first: a new loan, or one you’re already paying? For one you’re already paying, it takes each payment, how many in all and how many you’ve paid, and works out what you owe now. Your lender’s figure wins, and the last payment takes the difference.
+- Payments made before tracking are your statement, not payment records. Progress counts them ("5 of 12 · 7 left"), and an opening balance never counts as Added.
+- The same amount each time lists every payment, so you can change any of them, and checks the total against what you owe. Divide evenly rounds up, the way lenders do, and Fill the rest fills the payments you haven’t typed.
+- Schedule keeps a paid payment on its due date as Paid ("Paid 9 Dec · due 7 Dec" when late). ‹ goes back up to twelve months, with Paid and Missed for a past month. The shorter period is now the next 7 days.
+- A debt added by mistake lists every record that depends on it and reverses them together in one review. History keeps all of them; nothing is deleted.
+- The Cash forecast says what it leaves out: "Debt payments not included · ₱X due".
+- On a phone, Add a debt sits under What you owe as soon as anything is listed, even only accounts from Credit.
+
+## Forms
+- An amount that’s filled in is selected when you tap it, so typing replaces it, and it shows as 29,166.65 once you leave the field.
+- Update payment amounts has These are right, so Check amounts goes away once you’ve looked.
+- Dates read 11 Dec 2026 everywhere, and an error shows only after Review, on a field you can see.
+
+## Security and reminders
+- App lock locks every time Salapiya opens, after the time away you choose, and with Lock now. While it’s locked nothing of the profile shows, and links and reminders you tap open after you unlock.
+- Settings › Notifications › What may show: Private (the default), What it’s about, or What it’s about, with amounts. While App lock is on, reminders stay Private.
+- On Android a reminder plays Salapiya’s chime unless Sounds is off. The bell’s Coming up shows each due’s amount.
+
+## Look and feel
+- Pages slide in, tabs and dialogs fade, rows grow in and out, and totals move to their new values. Reduce motion makes it all instant.
+- Sounds and Vibration are on to start and turn off in Settings › General › Appearance.
+
+## Profile and setup
+- Settings starts with your profile, and Profile has a way back to Settings. On a phone both are lists of rows.
+- A new profile asks a few Yes or No questions, then shows the parts of the app they turned on, which you can still change. A build that can connect offers Google as the last step.
+
+## Fixes
+- A pay-later account is called an account, and its records read Pay-later purchase, Pay-later interest and so on.
+- A card’s or pay-later account’s Activity shows only its own records, and an account added after a card no longer stops that card being reversed.
+- After Correct or Change months, a record’s page moves to the new version, and an account’s Activity marks Corrected and Reversed.
+- Change months shows the monthly payment as 1,100.00 and has the calculator, like every other amount.
+- On a phone, Credit’s total stays on one line with its amount, lined up with the rows above it.
+- On a phone, Credit’s Due next rows are shorter, with the amount right over Log payment; tiles no longer leave a blank line around their labels; and Activity’s day totals and the lines between rows sit where the rows’ amounts and text do.
+- Scrolling while a tab slides in no longer leaves empty space under a short tab.
+- New › Log expense on an account’s page starts on that account, and on a card’s or pay-later account’s page on Credit & Installments with it.
+- On Windows, Esc closes an open menu first, menus stay on screen at the window’s edge, and a reminder’s buttons work from the notification.

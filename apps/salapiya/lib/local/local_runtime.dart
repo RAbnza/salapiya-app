@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../app/app_lock.dart' show AppLock;
 import '../connected/connected_runtime.dart';
 
 import 'package:flutter/material.dart';
@@ -91,6 +92,8 @@ class LocalRuntime extends ChangeNotifier {
         ThemeMode.system;
     settings.effects = preferences['effects'] != 'false';
     settings.reduceMotion = preferences['reduceMotion'] == 'true';
+    settings.sounds = preferences['sounds'] != 'false';
+    settings.vibration = preferences['vibration'] != 'false';
     settings.compact = preferences['compact'] == 'true';
     settings.textScale = [
       1.0,
@@ -100,15 +103,18 @@ class LocalRuntime extends ChangeNotifier {
     final life = DurableLifeController(store);
     await life.initialize();
     final financialView = await store.financialView();
-    session = LocalSession(
-      LocalFinancialController(
-        store,
-        financialView.$1,
-        accepted: financialView.$2,
-      ),
-      this,
-      life,
+    final finance = LocalFinancialController(
+      store,
+      financialView.$1,
+      accepted: financialView.$2,
     );
+    // Debts whose paid-off moment has shown here (0.9, §10).
+    finance.paidOffShown = {
+      for (final id in (preferences['paidOffShown'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
+    finance.onPaidOffShown = () => settings.change(() {});
+    session = LocalSession(finance, this, life);
     previousSession?.dispose();
     session!.profile.name = await store.displayName();
     session!.profile.profileId = store.owner;
@@ -159,6 +165,11 @@ class LocalRuntime extends ChangeNotifier {
     await life.startReminders(
       session!.finance,
       complete: () => session?.complete ?? false,
+      // What may show is held at Private while App lock is on (R4), and a
+      // reminder chimes only with Sounds on.
+      locked: () => AppLock.instance.enabled,
+      sounds: () => settings.sounds,
+      watch: [AppLock.instance, settings],
     );
     settings.addListener(_persist);
     settings.change(() {});
@@ -173,6 +184,8 @@ class LocalRuntime extends ChangeNotifier {
       'theme': settings.themeMode.name,
       'effects': '${settings.effects}',
       'reduceMotion': '${settings.reduceMotion}',
+      'sounds': '${settings.sounds}',
+      'vibration': '${settings.vibration}',
       'compact': '${settings.compact}',
       'textScale': '${settings.textScale}',
       'hideAmounts': '${s.hideAmounts}',
@@ -183,6 +196,10 @@ class LocalRuntime extends ChangeNotifier {
       'sharedDismissed': ?(s.sharedDismissed.isEmpty
           ? null
           : s.sharedDismissed.join(',')),
+      // Debts whose paid-off moment has shown on this device (0.9).
+      'paidOffShown': ?(s.localFinance.paidOffShown.isEmpty
+          ? null
+          : s.localFinance.paidOffShown.join(',')),
       // What to show, Getting started and the Calendar's newer sources. A
       // build from before 0.8 doesn't know these keys and drops them at its
       // next save, so everything shows there.
@@ -298,6 +315,8 @@ class LocalRuntime extends ChangeNotifier {
     await (session!.life as DurableLifeController).close();
     await session!.closeSources();
     await profiles.removeLocal(expectedOwner);
+    // App lock's record goes with the profile (0.9).
+    await AppLock.instance.forget(expectedOwner);
     final previous = session;
     session = null;
     previous?.dispose();

@@ -515,34 +515,37 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
     final ahead = sharedMinor(p['advance']);
     final over = amountNow! - (owed > BigInt.zero ? owed : BigInt.zero);
     final extra = ahead > over ? ahead : over;
-    return Padding(
-      key: anchor('acknowledge'),
-      padding: gapAbove(),
-      child: OptionPicker<String>(
-        helper: 'Say yes only if it really is right.',
-        key: const ValueKey('native-select-acknowledge'),
-        label: extra > BigInt.zero
-            ? 'That’s ${a(extra)} more than what’s owed'
-            : 'This is more than what’s owed',
-        style: PickerStyle.radio,
-        errorText: problemFor('acknowledge'),
-        value: values['acknowledge'],
-        options: const [
-          PickerOption(
-            value: 'yes',
-            label: 'That is right',
-            description: 'Keep the extra as paid ahead.',
-          ),
-          PickerOption(
-            value: 'no',
-            label: 'Let me check',
-            description: 'Change the amount first.',
-          ),
-        ],
-        onChanged: (x) {
-          if (errorField == 'acknowledge') errorField = errorMessage = null;
-          changed('acknowledge', x);
-        },
+    return shaken(
+      'acknowledge',
+      Padding(
+        key: anchor('acknowledge'),
+        padding: gapAbove(),
+        child: OptionPicker<String>(
+          helper: 'Say yes only if it really is right.',
+          key: const ValueKey('native-select-acknowledge'),
+          label: extra > BigInt.zero
+              ? 'That’s ${a(extra)} more than what’s owed'
+              : 'This is more than what’s owed',
+          style: PickerStyle.radio,
+          errorText: problemFor('acknowledge'),
+          value: values['acknowledge'],
+          options: const [
+            PickerOption(
+              value: 'yes',
+              label: 'That is right',
+              description: 'Keep the extra as paid ahead.',
+            ),
+            PickerOption(
+              value: 'no',
+              label: 'Let me check',
+              description: 'Change the amount first.',
+            ),
+          ],
+          onChanged: (x) {
+            if (errorField == 'acknowledge') errorField = errorMessage = null;
+            changed('acknowledge', x);
+          },
+        ),
       ),
     );
   }
@@ -550,39 +553,42 @@ class _SharedPaymentFormState extends State<SharedPaymentForm>
   Widget billFields() {
     final a = source.amount;
     final bills = openBills;
-    return Column(
-      key: anchor('bills'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (bills.isEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
-            child: const InlineNotice('Nothing is owed on any bill here.'),
-          ),
-        for (final b in bills.entries)
-          amountInput(
-            'allocation:${b.key}',
-            group.revision(b.key)['name'] as String,
-            helper: 'Up to ${a(b.value)}',
-          ),
-        if (bills.isNotEmpty)
-          FormRunningTotal(
-            label: 'This payment',
-            sum: amountNow ?? BigInt.zero,
-            total: null,
-            amount: a,
-          ),
-        if (errorField == 'bills')
-          Padding(
-            padding: const EdgeInsets.only(top: Space.xs),
-            child: Text(
-              errorMessage!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: CraftTheme.of(context).tone(NoticeTone.error).$1,
+    return shaken(
+      'bills',
+      Column(
+        key: anchor('bills'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (bills.isEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+              child: const InlineNotice('Nothing is owed on any bill here.'),
+            ),
+          for (final b in bills.entries)
+            amountInput(
+              'allocation:${b.key}',
+              group.revision(b.key)['name'] as String,
+              helper: 'Up to ${a(b.value)}',
+            ),
+          if (bills.isNotEmpty)
+            FormRunningTotal(
+              label: 'This payment',
+              sum: amountNow ?? BigInt.zero,
+              total: null,
+              amount: a,
+            ),
+          if (errorField == 'bills')
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: Text(
+                errorMessage!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: CraftTheme.of(context).tone(NoticeTone.error).$1,
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 

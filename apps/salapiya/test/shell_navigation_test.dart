@@ -80,6 +80,14 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: windows);
 
+  testWidgets('the breadcrumb names a tab as its tab does', (tester) async {
+    await pumpShell(tester, const Size(1440, 900));
+    await shellOf(tester).select(AppDestination.money, tab: 'Cards');
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Money', 'Credit & Installments']);
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
   testWidgets('Windows back and forward over destinations and tabs', (
     tester,
   ) async {
@@ -121,6 +129,10 @@ void main() {
   ) async {
     await pumpShell(tester, const Size(1440, 900));
     final shell = shellOf(tester);
+    // 0.9, §7: the Overview's lone crumb only repeated its heading, so it
+    // isn't shown; a page opened on it brings the trail back.
+    expect(find.byKey(const ValueKey('breadcrumb-hidden')), findsOneWidget);
+    expect(find.byType(ShellBreadcrumb), findsNothing);
     await tester.tap(find.byKey(const ValueKey('shell-new')));
     await tester.pumpAndSettle();
     await tester.tap(newItem('Log expense'));
@@ -128,6 +140,7 @@ void main() {
     expect(find.byType(FinancialEditor), findsOneWidget);
     expect(find.byType(ShellSidebar), findsOneWidget);
     expect(crumbs(tester), ['Overview', 'Log expense']);
+    expect(find.byType(ShellBreadcrumb), findsOneWidget);
     expect(shell.pages.single.name, 'action/Add expense');
     expect(shell.canGoBack, isTrue);
 
@@ -497,6 +510,48 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: android);
 
+  // 0.9, §7: a phone's tabs pin under the header and the section shares one
+  // scroller, so a new tab opened at the last tab's scroll position.
+  testWidgets('Money, Groups and Life open a new tab at its top', (
+    tester,
+  ) async {
+    await pumpWith(tester, const Size(412, 700));
+    await tapVisible(tester, find.byKey(const ValueKey('nav-shared')));
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('group-card-$demoHouseholdId')),
+    );
+    for (final (section, tabs, next) in [
+      ('money', 'money-tabs', 'Activity'),
+      ('shared', 'shared-tabs', 'Payments'),
+      ('life', 'life-tabs', 'Tasks'),
+    ]) {
+      await tapVisible(tester, find.byKey(ValueKey('nav-$section')));
+      final scroller = find.byKey(PageStorageKey('destination-$section'));
+      final controller = tester
+          .widget<SingleChildScrollView>(scroller)
+          .controller!;
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+      // Where the tab row starts, in the page's own coordinates.
+      final start =
+          tester.getTopLeft(find.byKey(ValueKey(tabs))).dy -
+          tester.getTopLeft(scroller).dy;
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(start), reason: section);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey(tabs)),
+          matching: find.text(next),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.offset, lessThanOrEqualTo(start + 1), reason: section);
+    }
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
   testWidgets('Windows: clicking the current section away from its start '
       'goes there', (tester) async {
     await pumpWith(tester, const Size(1440, 900));
@@ -521,6 +576,15 @@ void main() {
       ShellNavigation.pageTitle(const RouteSettings(name: 'debt/1')),
       'Debt',
     );
+    // A Life record's page says what it is, as a Money record's does.
+    for (final (name, title) in const [
+      ('life/event', 'Event'),
+      ('life/career/a1', 'Application'),
+      ('life/career-step/s1', 'Step'),
+      ('life/list', 'Life'),
+    ]) {
+      expect(ShellNavigation.pageTitle(RouteSettings(name: name)), title);
+    }
     expect(
       ShellNavigation.pageTitle(const RouteSettings(name: 'report/source')),
       'Details',

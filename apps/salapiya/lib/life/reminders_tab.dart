@@ -10,7 +10,8 @@ import 'meals_source.dart' show mealsShown;
 import 'life_data.dart';
 import 'life_forms.dart' show timezoneOptions;
 import 'life_hub.dart';
-import 'native_notifications.dart';
+import '../features/life/application/life_controller.dart' show AgendaItem;
+import 'notification_text.dart';
 import 'reminder_data.dart';
 import 'reminder_page.dart';
 
@@ -226,7 +227,13 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
                 ListGroup(
                   children: [
                     for (final row in rows.take(shown))
-                      reminderTile(context, session, row, r.timezone),
+                      reminderTile(
+                        context,
+                        session,
+                        row,
+                        r.timezone,
+                        shownIn: source.timezone,
+                      ),
                   ],
                 ),
                 if (rows.length > shown)
@@ -315,6 +322,33 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final showDate = r.preferences['showDate'] == true;
+    final level = NotificationLevel.of(r.preferences['show']);
+    // The words of the next real reminder, or of an example.
+    final next = comingReminders(r.rows, source.today).firstOrNull;
+    final item =
+        next?.item ??
+        AgendaItem(
+          'example',
+          'example',
+          'Debts',
+          'Car loan',
+          source.today,
+          'All day',
+          0,
+          amount: BigInt.from(350000),
+        );
+    final words = notificationText(
+      item,
+      level: level,
+      locked: r.held,
+      showDate: showDate,
+      fireDate: next?.view.at == null
+          ? source.today
+          : reminderFireDate(item, next!.view.at!, r.timezone),
+      name: next?.name,
+      money: source.amount,
+      use24h: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
     return OverviewCard(
       key: const ValueKey('life-reminders-show'),
       title: 'What may show',
@@ -322,7 +356,47 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          OptionPicker<NotificationLevel>(
+            key: const ValueKey('life-reminders-level'),
+            label: 'Notifications show',
+            style: PickerStyle.radio,
+            value: level,
+            disabledReason:
+                'App lock is on, so they show as Private until it’s off.',
+            onChanged: r.held
+                ? null
+                : (v) => run(() => r.configure({'show': v.name})),
+            options: const [
+              PickerOption(
+                value: NotificationLevel.private,
+                label: 'Private',
+                description:
+                    'Says “You have something coming up.” and nothing else.',
+              ),
+              PickerOption(
+                value: NotificationLevel.about,
+                label: 'What it’s about',
+                description:
+                    'Names the type and the item: “Debt payment · Car loan · '
+                    'due today”. Career says “Career follow-up”.',
+              ),
+              PickerOption(
+                value: NotificationLevel.amounts,
+                label: 'What it’s about, with amounts',
+                description:
+                    'Adds the amount where there is one: “Car loan · '
+                    '₱3,500.00 due today”.',
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            next == null ? 'For example' : 'Your next one',
+            style: text.labelSmall?.copyWith(color: c.secondary),
+          ),
+          const SizedBox(height: Space.xxs),
           Container(
+            key: const ValueKey('life-reminders-preview'),
             padding: const EdgeInsets.all(Space.md),
             decoration: BoxDecoration(
               color: c.subtle,
@@ -331,12 +405,9 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(reminderTitle, style: text.titleSmall),
+                Text(words.title, style: text.titleSmall),
                 const SizedBox(height: Space.xxs),
-                Text(
-                  reminderBody(showDate: showDate, date: source.today),
-                  style: text.bodySmall,
-                ),
+                Text(words.body, style: text.bodySmall),
               ],
             ),
           ),
@@ -348,7 +419,7 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
             switchKey: const ValueKey('life-reminders-date'),
           ),
           Text(
-            'Titles, amounts, company names, contacts and notes never show.',
+            'Notes, contacts and company names never show.',
             style: text.bodySmall?.copyWith(color: c.secondary),
           ),
         ],
@@ -407,7 +478,7 @@ class _LifeRemindersTabState extends State<LifeRemindersTab> {
                   AdaptiveRow(
                     title: row.title,
                     subtitle:
-                        '${reminderStamp(context, row.due, r.timezone)} · ${reminderLogLine(row.state)}',
+                        '${reminderStamp(context, row.due, r.timezone, shownIn: source.timezone)} · ${reminderLogLine(row.state)}',
                     onTap: row.row == null
                         ? null
                         : () => openLifeReminder(context, session, row.row!.id),
@@ -469,11 +540,12 @@ Widget reminderTile(
   BuildContext context,
   PrototypeSession session,
   ReminderRow row,
-  String timezone,
-) => AdaptiveRow(
+  String timezone, {
+  String? shownIn,
+}) => AdaptiveRow(
   key: ValueKey('life-reminder-${row.id}'),
   title: row.title,
-  subtitle: reminderLine(context, row, timezone),
+  subtitle: reminderLine(context, row, timezone, shownIn: shownIn),
   onTap: () => openLifeReminder(context, session, row.id),
 );
 
@@ -520,6 +592,7 @@ class _LifeRemindersPageState extends State<LifeRemindersPage> {
                               session,
                               row,
                               reminders!.timezone,
+                              shownIn: source.timezone,
                             ),
                         ],
                       ),

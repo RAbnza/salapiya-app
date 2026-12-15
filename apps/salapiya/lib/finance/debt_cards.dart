@@ -43,6 +43,50 @@ String frequencyLabel(LocalRevision? schedule) {
   };
 }
 
+/// When a debt's payments fall, from its schedule (0.9, §3): "Due every
+/// 25th", "Due every Monday", "Due every 25 Dec" or "Due every 14 days".
+/// Null for one payment, a schedule without a cadence, or nothing left.
+String? dueEvery(DebtProgress d) {
+  final v = d.due.schedule?.values ?? const <String, String>{};
+  final first = DateTime.tryParse(v['firstDue'] ?? '');
+  if (first == null || d.paidOff || d.finished) return null;
+  String ordinal(int n) {
+    final tens = n % 100;
+    return '$n${tens >= 11 && tens <= 13 ? 'th' : const {1: 'st', 2: 'nd', 3: 'rd'}[n % 10] ?? 'th'}';
+  }
+
+  const weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  final days = int.tryParse(v['intervalDays'] ?? '') ?? 0;
+  return switch (v['frequency']) {
+    'weekly' => 'Due every ${weekdays[first.weekday - 1]}',
+    'monthly' => 'Due every ${ordinal(first.day)}',
+    'yearly' => 'Due every ${first.day} ${DateField.monthName(first.month)}',
+    'custom' when days > 0 => 'Due every ${_plural(days, 'day')}',
+    _ => null,
+  };
+}
+
+/// The line under a debt's name in Your debts (0.9, §3, picked 11 December
+/// 2026): "GCash · Due every 25th · 7 left".
+String debtUnderName(DebtProgress d) => debtUnderNameParts(d).join(' · ');
+
+/// [debtUnderName]'s parts, for a phone's `detailLine`, which wraps between
+/// them and never inside one.
+List<String> debtUnderNameParts(DebtProgress d) => [
+  if ((d.debt.values['lender'] ?? '').isNotEmpty) d.debt.values['lender']!,
+  ?dueEvery(d),
+  if (d.scheduled && !d.paidOff && !d.finished && !d.onePayment)
+    '${d.left} left',
+];
+
 String debtTypeLabel(String? type) => switch (type) {
   'personal_loan' => 'Personal loan',
   'installment_loan' => 'Installment loan',
@@ -63,17 +107,11 @@ String nextLine(DebtProgress d, Amount amount, {bool hidden = false}) {
   ].join(' · ');
 }
 
-/// Log payment, kept small: a card link. Under a phone's row it sits at
-/// the top of its touch area ([underRow]).
-Widget logPaymentLink(
-  String id,
-  VoidCallback onPressed, {
-  bool underRow = false,
-}) => CardLink(
+/// Log payment, kept small: a card link.
+Widget logPaymentLink(String id, VoidCallback onPressed) => CardLink(
   'Log payment',
   key: ValueKey('debt-log-$id'),
   onPressed: onPressed,
-  alignment: underRow ? AlignmentDirectional.topEnd : null,
 );
 
 const _logLabel = 'Log payment';
@@ -115,13 +153,21 @@ class YourDebtsCard extends StatefulWidget {
 class _YourDebtsCardState extends State<YourDebtsCard> {
   DebtFilter filter = DebtFilter.all;
 
-  Widget bar(DebtProgress d) => d.fraction == null
-      ? const SizedBox.shrink()
-      : SegmentBar(
-          done: d.finished ? d.total : d.done,
-          total: d.total,
-          fraction: d.fraction,
-        );
+  /// On Windows a hovered row fills with `subtle`, the bar's usual track,
+  /// so the track there is `divider` and the bar stays whole (0.9, §7).
+  /// High contrast outlines the steps instead.
+  Widget bar(DebtProgress d) {
+    final c = CraftTheme.of(context);
+    return d.fraction == null
+        ? const SizedBox.shrink()
+        : SegmentBar(
+            done: d.finished ? d.total : d.done,
+            total: d.total,
+            fraction: d.fraction,
+            before: d.before,
+            track: isDesktop(context) && !c.highContrast ? c.divider : null,
+          );
+  }
 
   List<Widget> progress(DebtProgress d) {
     final style = Theme.of(context).textTheme.bodySmall
@@ -133,12 +179,28 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
         const SizedBox(height: Space.xs + Space.xxs),
       ],
       Text(
-        DebtProgressCard.progressLine(d, widget.amount, hidden: widget.hidden),
+        _whole(
+          DebtProgressCard.progressLine(
+            d,
+            widget.amount,
+            hidden: widget.hidden,
+          ),
+        ),
         style: style,
       ),
-      if (next.isNotEmpty) Text(next, style: style),
+      if (next.isNotEmpty) Text(_whole(next), style: style),
     ];
   }
+
+  /// A count kept with its unit, so a narrow column never leaves "days"
+  /// alone under "1", and each " · " kept with the part before it, so a
+  /// wrapped line never starts with one (0.9, 9.7).
+  static String _whole(String line) => line
+      .replaceAllMapped(
+        RegExp(r'(\d) (?=(days?|weeks?|months?|years?|payments?)\b)'),
+        (m) => '${m[1]}\u00A0',
+      )
+      .replaceAll(' · ', '\u00A0· ');
 
   String spoken(DebtProgress d) => [
     d.debt.title,
@@ -151,7 +213,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   AppTableRow row(DebtProgress d) {
     final text = Theme.of(context).textTheme;
     final c = CraftTheme.of(context);
-    final lender = d.debt.values['lender'] ?? '';
+    final lender = debtUnderName(d);
     final name = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -175,27 +237,21 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
       money: [widget.amount(d.outstanding)],
       action: log,
       cells: [
-        // The table's cell: the pill beside the name and lender together,
-        // centred on both lines (26 November); when both don't fit, it goes
-        // under them, as before. Narrow rows keep `name`.
-        OverflowBar(
-          spacing: Space.sm,
-          overflowSpacing: Space.xs,
+        // The name and lender, then the pill in its own Status column, so
+        // every pill starts at one x (0.9, §7; it sat wherever the name
+        // ended). Narrow rows keep `name`.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(d.debt.title, style: text.titleSmall),
-                if (lender.isNotEmpty)
-                  Text(
-                    lender,
-                    style: text.bodySmall?.copyWith(color: c.secondary),
-                  ),
-              ],
-            ),
-            DebtProgressCard.pill(d),
+            Text(d.debt.title, style: text.titleSmall),
+            if (lender.isNotEmpty)
+              Text(lender, style: text.bodySmall?.copyWith(color: c.secondary)),
           ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: DebtProgressCard.pill(d),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,11 +298,11 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   }
 
   /// A phone's row (picked 24 November): the name and what you owe, then
-  /// the status in words, the lender, the next date and the count logged.
-  /// Log payment stays at its end.
+  /// the status in words, the lender, the next date and the count logged,
+  /// then the bar (0.9). Log payment stays at its end.
   Widget phoneRow(DebtProgress d, Widget? log) {
     final c = CraftTheme.of(context);
-    final lender = d.debt.values['lender'] ?? '';
+    final lender = debtUnderNameParts(d);
     final next = d.due.next;
     final days = d.due.daysUntilNext;
     final late = !d.paidOff && d.due.status == DebtDueStatus.overdue;
@@ -266,7 +322,7 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             // The status and lender, then when and how far along, each on
             // its own line, so neither wraps mid-way (24 November).
             subtitle: [
-              detailLine([if (lender.isNotEmpty) lender]),
+              detailLine(lender),
               detailLine([
                 if (d.onePayment && !d.paidOff && !d.finished)
                   'One payment on ${civilLabel(d.rows.single.date)}'
@@ -274,7 +330,9 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                   if (!late && !d.paidOff && next != null)
                     'Next ${civilLabel(next.$1.date)}',
                   if (d.scheduled && !d.paidOff)
-                    '${d.done} of ${d.total} logged',
+                    d.before > 0
+                        ? '${d.done} of ${d.total}'
+                        : '${d.done} of ${d.total} logged',
                 ],
               ]),
             ].where((l) => l.isNotEmpty).join('\n'),
@@ -285,6 +343,25 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
             onTap: () => widget.onOpen(d),
           ),
         ),
+        // The bar under the lines, in line with the row's text, as the
+        // caption says (0.9, §7; picked 12 December). The row already
+        // reads its progress aloud, so the bar is only drawn.
+        if (d.fraction != null)
+          Padding(
+            key: ValueKey('row-debt-bar-${d.debt.actionId}'),
+            padding: const EdgeInsets.only(
+              left: ListRow.horizontalPadding,
+              right: ListRow.horizontalPadding,
+              bottom: Space.sm,
+            ),
+            child: ExcludeSemantics(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => widget.onOpen(d),
+                child: bar(d),
+              ),
+            ),
+          ),
         if (log != null)
           Align(alignment: AlignmentDirectional.centerEnd, child: log),
       ],
@@ -336,20 +413,17 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
               onPressed: pay,
             ),
       cells: [
-        OverflowBar(
-          spacing: Space.sm,
-          overflowSpacing: Space.xs,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(a.name, style: text.titleSmall),
-                Text('From Credit · ${a.kind}', style: muted),
-              ],
-            ),
-            duePill(d.status),
+            Text(a.name, style: text.titleSmall),
+            Text('From Credit · ${a.kind}', style: muted),
           ],
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: duePill(d.status),
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -370,9 +444,12 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                 ? 'Overdue ${_plural(-d.days, 'day')}'
                 : d.status.label,
             statusColor: late ? c.overdue.$1 : null,
+            // The months on their own line, as in the table: joined to the
+            // due date they wrapped with a "·" first on a phone.
             subtitle: [
               'From Credit · ${a.kind}',
-              detailLine([when, d.terms]),
+              when.replaceAll(' · ', '\u00A0· '),
+              if (d.terms.isNotEmpty) d.terms,
             ].join('\n'),
             trailing: MoneyAmount(
               widget.amount(a.row.owed),
@@ -449,9 +526,11 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
               )
             : AppTable(
                 key: const ValueKey('debts-table'),
+                animate: true,
                 columns: const [
                   (label: 'Debt', flex: 4, width: null),
-                  (label: 'Progress', flex: 5, width: null),
+                  (label: 'Status', flex: 2, width: null),
+                  (label: 'Progress', flex: 4, width: null),
                 ],
                 moneyColumns: const ['What you owe'],
                 actionLabel: _logLabel,
@@ -489,33 +568,44 @@ class DueNextCard extends StatelessWidget {
   final bool available;
   final int shown;
 
+  /// The amount, then its link beside it, as in Your debts' table (0.9,
+  /// §7: the link sat under the amount). Only when even a row's full width
+  /// can't hold both does the link wrap under the amount.
+  static Widget beside(Widget amount, Widget link) => Wrap(
+    spacing: Space.sm,
+    alignment: WrapAlignment.end,
+    runAlignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [amount, link],
+  );
+
+  /// The pair is wider than an amount alone, so the row moves it under the
+  /// title sooner than an amount would go (the title keeps its width).
+  static const pairBase = rowBase + Space.xxxl * 2;
+
   Widget row(OpenPayment p) => AdaptiveRow(
     key: ValueKey('due-next-${p.debt.debt.actionId}-${p.row.id}'),
+    narrowBelow: pairBase,
     title: p.debt.debt.title,
     subtitle: '${civilLabel(p.date)} · ${dueWhen(p.days)}',
-    trailing: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MoneyAmount(amount(p.left)),
-        logPaymentLink('${p.debt.debt.actionId}-${p.row.id}', () => onLog(p)),
-      ],
+    trailing: beside(
+      MoneyAmount(amount(p.left)),
+      logPaymentLink('${p.debt.debt.actionId}-${p.row.id}', () => onLog(p)),
     ),
   );
 
   Widget creditRow(CreditDue d) => AdaptiveRow(
     key: ValueKey('due-next-credit-${d.account.id}-${d.month.month.key}'),
+    narrowBelow: pairBase,
     title: '${d.name} · From Credit',
     subtitle: '${civilLabel(d.date)} · ${dueWhen(d.days)}',
     trailing: onPayCredit == null
         ? MoneyAmount(amount(d.left))
-        : AmountWithLink(
-            amount: MoneyAmount(amount(d.left)),
-            link: CardLink(
+        : beside(
+            MoneyAmount(amount(d.left)),
+            CardLink(
               'Pay',
               key: ValueKey('due-next-credit-pay-${d.account.id}'),
-              chevron: false,
-              alignment: AlignmentDirectional.topEnd,
               onPressed: () => onPayCredit!(d.account),
             ),
           ),
@@ -616,50 +706,58 @@ class DueNextCard extends StatelessWidget {
   }
 }
 
-/// What needs the user: a schedule, an amount to check, a breakdown.
+/// What needs the user: a schedule, an amount to check, a breakdown. Each
+/// row's action is a small button at its end, not a text link (0.9, §5).
 class NeedsInputCard extends StatelessWidget {
   const NeedsInputCard({super.key, required this.tasks, required this.actions});
   final List<DebtTask> tasks;
   final DebtActions actions;
   @override
-  Widget build(BuildContext context) => OverviewCard(
-    title: 'Needs your input',
-    caption: 'Small things that keep these figures right',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListGroup(
-          children: [
-            for (final t in tasks)
-              AdaptiveRow(
-                key: ValueKey('need-${t.need.name}-${t.debt.debt.actionId}'),
-                title: t.debt.debt.title,
-                subtitle: switch (t.need) {
-                  DebtNeed.schedule => 'No payment schedule yet',
-                  DebtNeed.confirmAmount => 'Each payment has its own amount',
-                  DebtNeed.breakdown => 'A payment has no breakdown yet',
-                },
-                trailing: switch (t.need) {
-                  DebtNeed.schedule => CardLink(
-                    'Set schedule',
-                    onPressed: () => actions.schedule(t.debt),
-                  ),
-                  DebtNeed.confirmAmount => CardLink(
-                    'Check amounts',
-                    onPressed: () => actions.updateAmounts(t.debt),
-                  ),
-                  DebtNeed.breakdown => CardLink(
-                    'Break down',
-                    onPressed: () => actions.breakDown(t.debt, null),
-                  ),
-                },
-              ),
-          ],
-        ),
-        const ListEnd(key: ValueKey('needs-end')),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final card = OverviewCard(
+      title: 'Needs your input',
+      caption: 'Small things that keep these figures right',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListGroup(
+            children: [
+              for (final t in tasks)
+                AdaptiveRow(
+                  key: ValueKey('need-${t.need.name}-${t.debt.debt.actionId}'),
+                  title: t.debt.debt.title,
+                  subtitle: switch (t.need) {
+                    DebtNeed.schedule => 'No payment schedule yet',
+                    DebtNeed.confirmAmount => 'Each payment has its own amount',
+                    DebtNeed.breakdown => 'A payment has no breakdown yet',
+                  },
+                  trailing: switch (t.need) {
+                    DebtNeed.schedule => AppButton.secondary(
+                      'Set schedule',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.schedule(t.debt),
+                    ),
+                    DebtNeed.confirmAmount => AppButton.secondary(
+                      'Check amounts',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.updateAmounts(t.debt),
+                    ),
+                    DebtNeed.breakdown => AppButton.secondary(
+                      'Break down',
+                      key: ValueKey('need-action-${t.debt.debt.actionId}'),
+                      onPressed: () => actions.breakDown(t.debt, null),
+                    ),
+                  },
+                ),
+            ],
+          ),
+          const ListEnd(key: ValueKey('needs-end')),
+        ],
+      ),
+    );
+    // A phone's buttons a step smaller, the touch target still 48.
+    return isDesktop(context) ? card : CompactButtons(child: card);
+  }
 }
 
 /// A bar per calendar month with its exact values, for the Schedule and
@@ -733,7 +831,8 @@ class MonthBarsCard extends StatelessWidget {
                     '$summary by month: ${[for (final m in months) '${civilMonth(m.$1)} ${amount(m.$2)}'].join(', ')}.',
               ),
               const SizedBox(height: Space.md),
-              StatStrip(stats: stats),
+              // They roll after my own payment (0.9, §10).
+              StatStrip(stats: stats, roll: true),
               // Room between the figures above and the disclosure.
               const SizedBox(height: Space.lg),
               ChartValues(
@@ -802,6 +901,7 @@ class BreakdownsCard extends StatelessWidget {
               ),
               const SizedBox(height: Space.sm),
               ListGroup(
+                animate: true,
                 children: [
                   for (final p in rows)
                     AdaptiveRow(
@@ -920,6 +1020,7 @@ class _PaymentHistoryCardState extends State<PaymentHistoryCard> {
               children: [
                 AppTable(
                   key: const ValueKey('payments-table'),
+                  animate: true,
                   columns: [
                     (label: 'Date', flex: 0, width: dateColumn),
                     if (widget.showDebt) (label: 'Debt', flex: 3, width: null),
@@ -1043,6 +1144,8 @@ class _RecordsCardState extends State<RecordsCard> {
               children: [
                 AppTable(
                   key: const ValueKey('records-table'),
+                  // A record I log or reverse grows in or shrinks out.
+                  animate: true,
                   columns: [
                     (label: 'Date', flex: 0, width: dateColumn),
                     (label: 'What happened', flex: 3, width: null),
@@ -1122,6 +1225,7 @@ class DebtPayoffCard extends StatelessWidget {
             kind: MoneyKind.owed,
             size: MoneySize.card,
             textAlign: TextAlign.start,
+            roll: true,
           ),
           const SizedBox(height: Space.md),
           if (d.fraction != null) ...[
@@ -1130,6 +1234,7 @@ class DebtPayoffCard extends StatelessWidget {
               total: d.total,
               fraction: d.fraction,
               track: c.surface,
+              before: d.before,
             ),
             const SizedBox(height: Space.xs + Space.xxs),
           ],
@@ -1137,6 +1242,13 @@ class DebtPayoffCard extends StatelessWidget {
             DebtProgressCard.progressLine(d, amount, hidden: hidden),
             style: text.bodySmall?.copyWith(color: c.secondary),
           ),
+          // My statement, not payment records (0.9, §3).
+          if (DebtProgressCard.beforeLine(d) case final line?)
+            Text(
+              line,
+              key: const ValueKey('debt-before-tracking'),
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
           if (d.scheduled) ...[
             const SizedBox(height: Space.md),
             StatStrip(
@@ -1156,15 +1268,17 @@ class DebtPayoffCard extends StatelessWidget {
                       ? 'Nothing overdue'
                       : _plural(overdue.length, 'payment'),
                 ),
+                // When the schedule ends, said plainly (0.9, §8, picked 11
+                // December 2026): a lender's payoff can come sooner.
                 (
-                  label: 'Last scheduled payment',
+                  label: 'Last payment',
                   value: civilDay(due.finalScheduledDue!),
-                  detail: 'Not a payoff date',
+                  detail: 'If every payment is made as scheduled',
                 ),
               ],
             ),
           ],
-          if (due.amountsVary && closeSoon && next != null) ...[
+          if (due.amountsUnconfirmed && closeSoon && next != null) ...[
             const SizedBox(height: Space.md),
             InlineNotice(
               hidden
@@ -1232,9 +1346,12 @@ class AboutDebtCard extends StatelessWidget {
           _ => 'Same each time',
         }),
         if (each.isNotEmpty) fact('Each payment', amount(parsePhp(each))),
+        // My statement on the debt, not payment records (0.9, §3).
+        if (d.before > 0)
+          fact('Paid before tracking', _plural(d.before, 'payment')),
       ],
       fact(
-        'Original principal',
+        'What you borrowed',
         original.isEmpty ? null : amount(parsePhp(original)),
       ),
       fact(
@@ -1339,15 +1456,16 @@ class InstallmentsCard extends StatelessWidget {
           key: ValueKey('row-installment-$id'),
           title: id,
           subtitle: [when, ?overdueBy, r.statusLabel].join(' · '),
+          // The amount over Log payment, on one right edge, the pair one
+          // target, so the row stays short (0.9, §7; picked 12 December).
           trailing: log == null
               ? MoneyAmount(amount(r.settled ? r.paid : r.left))
-              : AmountWithLink(
+              : AmountOverLink(
+                  key: ValueKey('debt-log-${debt.debt.actionId}-$id-row'),
                   amount: MoneyAmount(amount(r.settled ? r.paid : r.left)),
-                  link: logPaymentLink(
-                    '${debt.debt.actionId}-$id-row',
-                    () => onLog(OpenPayment(debt, r.row, r.left, today)),
-                    underRow: true,
-                  ),
+                  label: _logLabel,
+                  onPressed: () =>
+                      onLog(OpenPayment(debt, r.row, r.left, today)),
                 ),
         ),
       );

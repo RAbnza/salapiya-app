@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
 import 'modals.dart';
+import 'motion_patterns.dart';
+import 'motion_transitions.dart' show Reveal, revealAnimationStyle;
 
 /// A form's Review step and saved state, moved from `form_presentation.dart`,
 /// `editorial.dart` and `workspace.dart` (Chat 16), same look on tokens.
@@ -101,10 +104,15 @@ class ReviewFold extends StatefulWidget {
     required this.title,
     required this.children,
     this.open = false,
+    this.onChanged,
   });
   final String title;
   final List<Widget> children;
   final bool open;
+
+  /// Told when it opens or closes, for a caller that shows something else
+  /// while it's open.
+  final ValueChanged<bool>? onChanged;
   @override
   State<ReviewFold> createState() => _ReviewFoldState();
 }
@@ -114,7 +122,11 @@ class _ReviewFoldState extends State<ReviewFold> {
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
-    void toggle() => setState(() => open = !open);
+    void toggle() {
+      setState(() => open = !open);
+      widget.onChanged?.call(open);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -150,13 +162,23 @@ class _ReviewFoldState extends State<ReviewFold> {
             ),
           ),
         ),
-        if (open) ...widget.children,
+        // Disclosure (0.9, §10).
+        Reveal(
+          open: open,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: widget.children,
+          ),
+        ),
       ],
     );
   }
 }
 
 /// Presentation only: callers supply the authoritative outcome and recovery.
+///
+/// Saved (0.9): with the success tone, the circle's tick draws itself
+/// ([SuccessTick]) and the success cue plays as it lands, once per card.
 class FormStatus extends StatelessWidget {
   const FormStatus({
     super.key,
@@ -164,16 +186,67 @@ class FormStatus extends StatelessWidget {
     required this.message,
     this.tone = NoticeTone.information,
     this.busy = false,
+    this.cue,
+    this.paidOff = false,
   });
   final String title, message;
   final NoticeTone tone;
   final bool busy;
+
+  /// Debt paid off (0.9, §10): the card is the moment ([PaidOffMoment]),
+  /// the tick large and centred with the words under it, and the paid-off
+  /// cue as it lands. Success tone only.
+  final bool paidOff;
+
+  /// What the success tick plays as it lands: `Cue.saved`, or
+  /// `Cue.softDown` for a reversal (0.9, §10).
+  final void Function(BuildContext context)? cue;
 
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
     final (ink, surface) = c.tone(tone);
+    if (paidOff && tone == NoticeTone.success && !busy) {
+      return Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const ValueKey('form-status-paid-off'),
+          margin: const EdgeInsets.only(bottom: Space.lg),
+          padding: const EdgeInsets.all(Space.lg),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(Radii.controlOf(context)),
+            border: c.highContrast ? Border.all(color: ink) : null,
+          ),
+          child: PaidOffMoment(
+            size: Space.xxxl + Space.lg,
+            color: ink,
+            dots: c.primary,
+            onLanded: () => (cue ?? Cue.paidOff)(context),
+            child: Padding(
+              padding: const EdgeInsets.only(top: Space.md),
+              child: Column(
+                children: [
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: text.titleLarge?.copyWith(color: ink),
+                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: text.bodyMedium?.copyWith(color: c.text),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Semantics(
       liveRegion: true,
       child: Container(
@@ -202,6 +275,13 @@ class FormStatus extends StatelessWidget {
                         strokeWidth: Space.xxs,
                         color: ink,
                       ),
+                    )
+                  : tone == NoticeTone.success
+                  ? SuccessTick(
+                      key: const ValueKey('form-status-tick'),
+                      size: Space.xl + Space.xs,
+                      color: ink,
+                      onLanded: () => (cue ?? Cue.saved)(context),
                     )
                   : Icon(
                       switch (tone) {
@@ -336,6 +416,8 @@ class FormEvidence extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ExpansionTile(
     key: PageStorageKey('form-evidence-$title'),
+    // Disclosure (0.9, §10).
+    expansionAnimationStyle: revealAnimationStyle(context),
     tilePadding: EdgeInsets.zero,
     childrenPadding: const EdgeInsets.only(bottom: Space.lg),
     shape: const Border(),

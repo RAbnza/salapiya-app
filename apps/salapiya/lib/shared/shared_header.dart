@@ -472,7 +472,7 @@ class _GroupSwitcher extends StatelessWidget {
         ],
       );
     }
-    return MenuAnchor(
+    return AppMenuAnchor(
       useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: menu(context),
