@@ -163,7 +163,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('shell-new')));
     await tester.pumpAndSettle();
-    // Money's long list waits under More.
+    // Money's long list waits under More. It opens in place, so it has no
+    // chevron (0.9, 9.7).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('new-more')),
+        matching: find.byIcon(Icons.chevron_right),
+      ),
+      findsNothing,
+    );
     await tester.tap(find.byKey(const ValueKey('new-more')));
     await tester.pumpAndSettle();
     expect(find.text('Log a card payment'), findsOneWidget);

@@ -741,8 +741,11 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
             );
       // A phone's two main actions, once there's a debt (0.9, §7; picked 12
       // December): real buttons right under the accent, Log a payment first.
+      // With only Credit's rows listed, Add a debt alone: a Credit row pays
+      // through its own Pay (0.9, 9.7; picked 15 December).
       final open = debts.any((d) => !d.closed);
-      final phoneActions = !android || debts.isEmpty
+      final phoneActions =
+          !android || (debts.isEmpty && credit.accounts.isEmpty)
           ? null
           : Row(
               key: const ValueKey('debts-actions'),

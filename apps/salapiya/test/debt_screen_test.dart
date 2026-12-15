@@ -106,8 +106,12 @@ void main() {
         expect(inTable('Due soon'), findsOneWidget);
         expect(inTable('Upcoming'), findsOneWidget);
         expect(inTable('Schedule not set'), findsOneWidget);
-        // A count keeps its unit on the same line (0.9, 9.7).
-        expect(find.textContaining('5\u00A0days overdue'), findsWidgets);
+        // A count keeps its unit on the same line, and a " · " stays with
+        // the part before it (0.9, 9.7).
+        expect(
+          find.textContaining('\u00A0· 5\u00A0days overdue'),
+          findsWidgets,
+        );
         expect(inTable('No payment schedule yet'), findsOneWidget);
         expect(find.text('Set schedule'), findsOneWidget);
 

@@ -1435,6 +1435,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                         key: const ValueKey('new-more'),
                         title: more ? 'Fewer' : 'More',
                         leading: more ? Icons.expand_less : Icons.expand_more,
+                        // It opens in place, not a page (0.9, 9.7).
+                        chevron: false,
                         onTap: () => setSheet(() => more = !more),
                       ),
                     ],

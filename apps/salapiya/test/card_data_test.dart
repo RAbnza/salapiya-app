@@ -452,6 +452,25 @@ void main() {
       expect(can.blocked, isNotNull);
     });
 
+    test('a stale card value on a cash record is not on the card', () {
+      final book = Book();
+      final card = book.card();
+      final actionId = book.s.revision(card).actionId;
+      // Forms used to keep the first card in every record's values.
+      final wallet = book.post('account', {
+        'name': 'Wallet',
+        'kind': 'Cash',
+        'amount': '100.00',
+        'cutoff': '2026-01-01',
+        'card': actionId,
+      });
+      expect(isOnCard(book.s.revision(wallet), actionId), isFalse);
+      final can = recordActions(book.s, book.s.revision(card));
+      expect((can.correct, can.reverse, can.blocked), (true, true, null));
+      final buy = book.buy(actionId, '100.00');
+      expect(isOnCard(book.s.revision(buy), actionId), isTrue);
+    });
+
     test('a budget, goal or item is corrected, never reversed', () {
       final book = Book();
       final budget = book.post('budget', {

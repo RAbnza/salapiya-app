@@ -424,22 +424,6 @@ int _unmatched(LocalSnapshot s, String card) => s.current
     )
     .length;
 
-/// Every kind of record about a card.
-const cardRecordTypes = {
-  'creditCard',
-  'cardAuthorization',
-  'cardPurchase',
-  'cardPayment',
-  'cardRefund',
-  'cardFee',
-  'cardInterest',
-  'statement',
-  'statementLink',
-  'cardAllocation',
-  'installment',
-  'installmentApplication',
-};
-
 /// Records on a card that a statement can list.
 const _statementActivity = {
   'cardPurchase',

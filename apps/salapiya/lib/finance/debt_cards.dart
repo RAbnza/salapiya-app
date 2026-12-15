@@ -193,11 +193,14 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
   }
 
   /// A count kept with its unit, so a narrow column never leaves "days"
-  /// alone under "1" (0.9, 9.7).
-  static String _whole(String line) => line.replaceAllMapped(
-    RegExp(r'(\d) (?=(days?|weeks?|months?|years?|payments?)\b)'),
-    (m) => '${m[1]}\u00A0',
-  );
+  /// alone under "1", and each " · " kept with the part before it, so a
+  /// wrapped line never starts with one (0.9, 9.7).
+  static String _whole(String line) => line
+      .replaceAllMapped(
+        RegExp(r'(\d) (?=(days?|weeks?|months?|years?|payments?)\b)'),
+        (m) => '${m[1]}\u00A0',
+      )
+      .replaceAll(' · ', '\u00A0· ');
 
   String spoken(DebtProgress d) => [
     d.debt.title,
@@ -441,9 +444,12 @@ class _YourDebtsCardState extends State<YourDebtsCard> {
                 ? 'Overdue ${_plural(-d.days, 'day')}'
                 : d.status.label,
             statusColor: late ? c.overdue.$1 : null,
+            // The months on their own line, as in the table: joined to the
+            // due date they wrapped with a "·" first on a phone.
             subtitle: [
               'From Credit · ${a.kind}',
-              detailLine([when, d.terms]),
+              when.replaceAll(' · ', '\u00A0· '),
+              if (d.terms.isNotEmpty) d.terms,
             ].join('\n'),
             trailing: MoneyAmount(
               widget.amount(a.row.owed),
