@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../design_system/kit/motion_transitions.dart';
 import '../design_system/kit/section_page.dart';
+import '../design_system/motion.dart';
 import '../features/finance/presentation/financial_widgets.dart';
 
 export '../design_system/kit/section_page.dart' show RouteEscape;
@@ -16,8 +18,39 @@ Future<T?> openDemoPage<T>(
 }) async {
   if (!(ModalRoute.of(context)?.isCurrent ?? true)) return null;
   final origin = FocusManager.instance.primaryFocus;
+  final route = _demoRoute<T>(context, page, name, title);
+  final result = await Navigator.of(context).push<T>(route);
+  await route.completed;
+  // A page replaced by another (Add a debt's "A new loan") is still covered:
+  // focus comes back only when its opener shows again.
+  final opener = origin?.context;
+  if (opener != null &&
+      opener.mounted &&
+      (ModalRoute.of(opener)?.isCurrent ?? true)) {
+    origin!.requestFocus();
+  }
+  return result;
+}
+
+/// Puts [page] in place of the current page, as the same kind of route, for
+/// a form that hands over to another (Add a debt's "A new loan" opens Log a
+/// new loan).
+Future<void> replaceDemoPage(
+  BuildContext context,
+  Widget page,
+  String name, {
+  String? title,
+}) => Navigator.of(context)
+    .pushReplacement<void, void>(_demoRoute<void>(context, page, name, title));
+
+PageRouteBuilder<T> _demoRoute<T>(
+  BuildContext context,
+  Widget page,
+  String name,
+  String? title,
+) {
   final reduced = MediaQuery.disableAnimationsOf(context);
-  final route = PageRouteBuilder<T>(
+  return PageRouteBuilder<T>(
     settings: RouteSettings(
       name: name,
       arguments:
@@ -29,20 +62,15 @@ Future<T?> openDemoPage<T>(
             _ => null,
           },
     ),
-    transitionDuration: reduced
-        ? Duration.zero
-        : const Duration(milliseconds: 160),
+    // Page forward and back (0.9, §10): instant with reduced motion.
+    transitionDuration: reduced ? Duration.zero : Motion.long,
     reverseTransitionDuration: reduced
         ? Duration.zero
-        : const Duration(milliseconds: 120),
+        : Motion.exitOf(Motion.long),
     pageBuilder: (_, _, _) => page,
-    transitionsBuilder: (_, animation, _, child) =>
-        FadeTransition(opacity: animation, child: child),
+    transitionsBuilder: (_, animation, secondary, child) =>
+        PageMotion(animation: animation, secondary: secondary, child: child),
   );
-  final result = await Navigator.of(context).push<T>(route);
-  await route.completed;
-  if (origin?.context != null) origin!.requestFocus();
-  return result;
 }
 
 class DemoPage extends StatelessWidget {

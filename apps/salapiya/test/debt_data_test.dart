@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:salapiya/app/overview_cards.dart' show DebtProgressCard;
 import 'package:salapiya/app/overview_data.dart';
 import 'package:salapiya/finance/debt_data.dart';
 import 'package:salapiya/connected/financial_contract.dart';
@@ -192,9 +193,14 @@ void main() {
       final sources = overviewDueSources(book.s, today);
       final week = OverviewDues.from(sources, today, DuePeriod.week);
       final month = OverviewDues.from(sources, today, DuePeriod.month);
-      expect((week.start, week.end), ('2026-10-26', '2026-11-01'));
+      // Since 0.9 (§7) the next 7 days: on this Friday, Monday is in it.
+      expect((week.start, week.end), ('2026-10-30', '2026-11-05'));
       expect(week.overdue.map((i) => i.date), ['2026-10-25', '2026-10-26']);
-      expect(week.upcoming.map((i) => i.date), ['2026-10-31', '2026-11-01']);
+      expect(week.upcoming.map((i) => i.date), [
+        '2026-10-31',
+        '2026-11-01',
+        '2026-11-02',
+      ]);
       expect((month.start, month.end), ('2026-10-01', '2026-10-31'));
       expect(month.upcoming.map((i) => i.date), ['2026-10-31']);
       expect(book.summary.thisMonth.map((p) => p.date), ['2026-10-31']);
@@ -395,6 +401,148 @@ void main() {
       expect(tasks.single.debt.debt.actionId, soon);
     });
 
+    group('Check amounts asks once (0.9, §5)', () {
+      String varied(Book book, String name, {String confirmed = ''}) {
+        final debt = book.debt(name, '300.00');
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule':
+              'one,2026-11-01,100.00\ntwo,2026-12-01,150.00\n'
+              'three,2027-01-01,50.00',
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'varied',
+          'installmentAmount': '',
+          if (confirmed.isNotEmpty) 'amountsConfirmed': confirmed,
+        });
+        return debt;
+      }
+
+      LocalRevision scheduleOf(Book book, String debt) =>
+          book.s.current.firstWhere(
+            (r) => financeType(r) == 'debtSchedule' && r.values['debt'] == debt,
+          );
+
+      test('an unconfirmed schedule asks; a confirmed one doesn’t', () {
+        final book = Book();
+        final asked = varied(book, 'Saved before 0.9');
+        varied(book, 'Typed in', confirmed: '2026-10-29');
+        final tasks = debtTasks(book.progress);
+        expect(tasks.single.need, DebtNeed.confirmAmount);
+        expect(tasks.single.debt.debt.actionId, asked);
+        expect(book.of(asked).due.amountsUnconfirmed, isTrue);
+      });
+
+      test('These are right clears the row and keeps the amounts', () {
+        final book = Book();
+        final debt = varied(book, 'GLoan');
+        final before = scheduleOf(book, debt);
+        // What Update payment amounts saves with nothing changed.
+        book.post('financeCorrection', {
+          'replace': before.id,
+          'replaceVersion': '${before.number}',
+          'reason': amountsConfirmedReason,
+          'schedule': before.values['schedule']!,
+          'amountsConfirmed': today,
+        });
+        final after = scheduleOf(book, debt);
+        expect(after.number, before.number + 1);
+        expect(after.values['schedule'], before.values['schedule']);
+        expect(after.values['splitMode'], 'varied');
+        expect(debtTasks(book.progress), isEmpty);
+        expect(recordLabel(after), 'Payment amounts confirmed');
+      });
+
+      test('amounts typed in Set schedule don’t create the task', () {
+        final book = Book();
+        // Set schedule's command carries the day they were typed.
+        varied(book, 'New', confirmed: today);
+        expect(debtTasks(book.progress), isEmpty);
+      });
+
+      test('an even split never asks', () {
+        final book = Book();
+        final debt = book.debt('Even', '200.00');
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule': 'one,2026-11-01,100.00\ntwo,2026-12-01,100.00',
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'divide',
+          'installmentAmount': '100.00',
+        });
+        expect(debtTasks(book.progress), isEmpty);
+      });
+
+      // The same amount each time (0.9, §4).
+      String same(
+        Book book,
+        String name,
+        String rows, {
+        String confirmed = '',
+        String owed = '300.00',
+      }) {
+        final debt = book.debt(name, owed);
+        book.post('debtSchedule', {
+          'date': '2026-02-01',
+          'name': 'Plan',
+          'debt': debt,
+          'schedule': rows,
+          'verified': 'true',
+          'reference': 'Agreement',
+          'frequency': 'monthly',
+          'firstDue': '2026-11-01',
+          'splitMode': 'equal',
+          'installmentAmount': '100.00',
+          if (confirmed.isNotEmpty) 'amountsConfirmed': confirmed,
+        });
+        return debt;
+      }
+
+      test('the same amount with only the last different never asks', () {
+        final book = Book();
+        final debt = same(
+          book,
+          'Same',
+          'one,2026-11-01,100.00\ntwo,2026-12-01,100.00\n'
+              'three,2027-01-01,100.00',
+        );
+        final last = same(
+          book,
+          'Last smaller',
+          'one,2026-11-01,100.00\ntwo,2026-12-01,100.00\n'
+              'three,2027-01-01,80.00',
+          owed: '280.00',
+        );
+        expect(book.of(debt).due.amountsVary, isFalse);
+        expect(book.of(last).due.amountsVary, isFalse);
+        expect(debtTasks(book.progress), isEmpty);
+      });
+
+      test('changed payments count as varied; typed ones are confirmed', () {
+        final book = Book();
+        const changed =
+            'one,2026-11-01,100.00\ntwo,2026-12-01,120.00\n'
+            'three,2027-01-01,80.00';
+        final typed = same(book, 'Typed', changed, confirmed: today);
+        expect(book.of(typed).due.amountsVary, isTrue);
+        expect(book.of(typed).due.amountsUnconfirmed, isFalse);
+        expect(debtTasks(book.progress), isEmpty);
+        // Without the date (a hand-made record), it asks as varied does.
+        final bare = same(book, 'Bare', changed);
+        expect(book.of(bare).due.amountsUnconfirmed, isTrue);
+        expect(debtTasks(book.progress).single.need, DebtNeed.confirmAmount);
+      });
+    });
+
     test('monthly totals cover six calendar months and skip overdue', () {
       final book = Book();
       book.schedule(
@@ -481,6 +629,109 @@ void main() {
       final book = Book();
       final initial = debtPaymentInitial(book.of(book.debt('Loan', '10.00')));
       expect(initial.keys, unorderedEquals(['debt', 'name']));
+    });
+  });
+
+  group('debts I was already paying (0.9, §3)', () {
+    String amount(BigInt v) => '₱${phpDecimal(v)}';
+
+    /// 12 payments in all, 5 made before tracking: Add a debt with what I
+    /// owe now and the 7 payments left, numbered as the lender does.
+    String paying(Book book, {String date = '2026-02-01'}) {
+      final id = book.post('debtImport', {
+        'date': date,
+        'name': 'GLoan',
+        'lender': 'GCash',
+        'debtType': 'personal_loan',
+        'amount': '700.00',
+        'principal': '1200.00',
+        'paymentsBefore': '5',
+      });
+      book.post('debtSchedule', {
+        'date': date,
+        'name': 'Schedule record',
+        'debt': id,
+        'verified': 'true',
+        'reference': 'Agreement',
+        'schedule': [
+          for (final (i, day) in const [
+            '2026-11-25',
+            '2026-12-25',
+            '2027-01-25',
+            '2027-02-25',
+            '2027-03-25',
+            '2027-04-25',
+            '2027-05-25',
+          ].indexed)
+            'Installment ${i + 6},$day,100.00',
+        ].join('\n'),
+      });
+      return id;
+    }
+
+    test('progress counts payments before tracking as made', () {
+      final book = Book();
+      final d = book.of(paying(book));
+      expect(d.before, 5);
+      expect(d.total, 12);
+      expect(d.done, 5);
+      expect(d.left, 7);
+      expect(d.fraction, closeTo(5 / 12, 1e-9));
+      expect(
+        DebtProgressCard.progressLine(d, amount),
+        '5 of 12 · 7 left · ₱700.00 to pay',
+      );
+      expect(
+        DebtProgressCard.progressLine(d, amount, hidden: true),
+        '5 of 12 · 7 left',
+      );
+      expect(
+        DebtProgressCard.beforeLine(d),
+        '5 payments before you started tracking',
+      );
+    });
+
+    test('payments before tracking move no money and log no payment', () {
+      final book = Book();
+      final id = paying(book);
+      final debt = book.s.current.firstWhere((r) => r.actionId == id);
+      expect(debt.postings.where((p) => p.account != null), isEmpty);
+      expect(book.of(id).outstanding, BigInt.from(70000));
+      expect(book.of(id).due.open, hasLength(7));
+    });
+
+    test('an opening balance is not Added; a lender charge still is', () {
+      final book = Book();
+      final id = paying(book, date: '2026-10-15');
+      book.charge(id, '25.00');
+      expect(
+        debtOpeningsBetween(book.s, '2026-09-30', today),
+        BigInt.from(70000),
+      );
+      expect(debtOpeningsCount(book.s, '2026-09-30', today), 1);
+      // Before last month's end, it's in the month-end figure already.
+      expect(debtOpeningsBetween(book.s, '2026-10-15', today), BigInt.zero);
+      final owed = debtBalanceByMonth(book.s, today);
+      final before = owed[owed.length - 2].$2;
+      final change =
+          owed.last.$2 -
+          before -
+          debtOpeningsBetween(book.s, owed[owed.length - 2].$1, today);
+      expect(change, BigInt.from(2500));
+    });
+
+    test('a debt added before 0.9 reads as it did', () {
+      final book = Book();
+      final id = book.debt('Loan', '300.00');
+      book.schedule(id, 'one,2026-09-01,100.00\ntwo,2026-12-01,200.00');
+      final d = book.of(id);
+      expect(d.before, 0);
+      expect(d.total, 2);
+      expect(DebtProgressCard.beforeLine(d), isNull);
+      expect(
+        DebtProgressCard.progressLine(d, amount),
+        startsWith('0 of 2 payments logged'),
+      );
     });
   });
 }

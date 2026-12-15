@@ -23,9 +23,11 @@ String monthEnd(String date) {
   return _iso(DateTime.utc(d.year, d.month + 1, 0));
 }
 
-/// The period toggle on the dues card.
+/// The period toggle on the dues card. Since 0.9 (§7) the shorter one is the
+/// next 7 days, not Monday to Sunday: on a Friday, Monday's payment is
+/// already Due soon.
 enum DuePeriod {
-  week('This week'),
+  week('Next 7 days'),
   month('This month');
 
   const DuePeriod(this.label);
@@ -33,6 +35,7 @@ enum DuePeriod {
 }
 
 /// W1: Monday to Sunday (ISO week). W2: the calendar month. Both inclusive.
+/// Life's week; the dues use [duesRange].
 (String, String) duePeriodRange(String today, DuePeriod period) =>
     switch (period) {
       DuePeriod.week => (
@@ -41,6 +44,13 @@ enum DuePeriod {
       ),
       DuePeriod.month => (monthStart(today), monthEnd(today)),
     };
+
+/// The dues' periods (0.9, §7): today and the six days after, or the
+/// calendar month. Both inclusive.
+(String, String) duesRange(String today, DuePeriod period) => switch (period) {
+  DuePeriod.week => (today, addCivilDays(today, 6)),
+  DuePeriod.month => (monthStart(today), monthEnd(today)),
+};
 
 /// One unpaid due row with the existing status rule applied.
 class DueItem {
@@ -71,21 +81,25 @@ class OverviewDues {
     this.upcoming, {
     this.month,
     this.expected = const [],
+    this.paid = const [],
+    this.past = false,
   });
 
   /// A month ahead of this one (since 0.8, A fuller Overview's review):
   /// everything due in it, overdue rows still on top as for this month, and
-  /// recurring dates not added yet as [expected], outside the totals.
+  /// recurring dates not added yet as [expected], outside the totals. Since
+  /// 0.9 (§9) its [paid] rows too: paid early, by due date.
   factory OverviewDues.ahead(
     Iterable<FinancialReminderSource> sources,
     String today,
     String month, {
     Iterable<FinancialReminderSource> expected = const [],
+    Iterable<PaidReminder> paid = const [],
   }) {
     final start = monthStart(month), end = monthEnd(month);
     final sorted = sources.toList()..sort(_byDate);
-    bool inMonth(FinancialReminderSource s) =>
-        s.date.compareTo(start) >= 0 && s.date.compareTo(end) <= 0;
+    bool inMonth(String date) =>
+        date.compareTo(start) >= 0 && date.compareTo(end) <= 0;
     return OverviewDues._(
       today,
       DuePeriod.month,
@@ -97,13 +111,49 @@ class OverviewDues {
       ],
       [
         for (final s in sorted)
-          if (s.date.compareTo(today) >= 0 && inMonth(s)) DueItem(s, today),
+          if (s.date.compareTo(today) >= 0 && inMonth(s.date))
+            DueItem(s, today),
       ],
       month: start,
       expected: [
         for (final s in expected.toList()..sort(_byDate))
-          if (inMonth(s)) DueItem(s, today, expected: true),
+          if (inMonth(s.date)) DueItem(s, today, expected: true),
       ],
+      paid: _newestPaid([
+        for (final p in paid)
+          if (inMonth(p.date)) p,
+      ]),
+    );
+  }
+
+  /// A month before this one (0.9, §9): only its own rows. What's still open
+  /// from it is overdue and counted as Missed; what was paid sits on its due
+  /// date. Other months' overdue rows aren't pinned on top here.
+  factory OverviewDues.behind(
+    Iterable<FinancialReminderSource> sources,
+    String today,
+    String month, {
+    Iterable<PaidReminder> paid = const [],
+  }) {
+    final start = monthStart(month), end = monthEnd(month);
+    bool inMonth(String date) =>
+        date.compareTo(start) >= 0 && date.compareTo(end) <= 0;
+    return OverviewDues._(
+      today,
+      DuePeriod.month,
+      start,
+      end,
+      [
+        for (final s in sources.toList()..sort(_byDate))
+          if (inMonth(s.date) && s.date.compareTo(today) < 0) DueItem(s, today),
+      ],
+      const [],
+      month: start,
+      past: true,
+      paid: _newestPaid([
+        for (final p in paid)
+          if (inMonth(p.date)) p,
+      ]),
     );
   }
 
@@ -112,12 +162,23 @@ class OverviewDues {
     return byDate != 0 ? byDate : a.title.compareTo(b.title);
   }
 
+  /// Newest paid first, then by name.
+  static List<PaidReminder> _newestPaid(List<PaidReminder> paid) =>
+      paid..sort((a, b) {
+        final byDay = b.paidOn.compareTo(a.paidOn);
+        return byDay != 0 ? byDay : a.title.compareTo(b.title);
+      });
+
+  /// This month or the next 7 days. Since 0.9 (§9) [paid] rows due in the
+  /// period are listed too, and so is anything paid today, so paying a
+  /// payment never makes it vanish.
   factory OverviewDues.from(
     Iterable<FinancialReminderSource> sources,
     String today,
-    DuePeriod period,
-  ) {
-    final (start, end) = duePeriodRange(today, period);
+    DuePeriod period, {
+    Iterable<PaidReminder> paid = const [],
+  }) {
+    final (start, end) = duesRange(today, period);
     final sorted = sources.toList()
       ..sort((a, b) {
         final byDate = a.date.compareTo(b.date);
@@ -137,6 +198,12 @@ class OverviewDues {
           if (s.date.compareTo(today) >= 0 && s.date.compareTo(end) <= 0)
             DueItem(s, today),
       ],
+      paid: _newestPaid([
+        for (final p in paid)
+          if (p.paidOn == today ||
+              (p.date.compareTo(start) >= 0 && p.date.compareTo(end) <= 0))
+            p,
+      ]),
     );
   }
 
@@ -144,22 +211,39 @@ class OverviewDues {
   final DuePeriod period;
   final List<DueItem> overdue, upcoming;
 
-  /// The first day of a month ahead; null for this week or this month.
+  /// The first day of a month ahead or behind; null for the next 7 days or
+  /// this month.
   final String? month;
+
+  /// A month before this one: its open rows are Missed.
+  final bool past;
 
   /// Recurring dates not added yet, in a month ahead.
   final List<DueItem> expected;
 
+  /// What I logged as paid in the period, newest paid first (0.9, §9).
+  final List<PaidReminder> paid;
+
   BigInt get overdueTotal => sumMinor(overdue.map((i) => i.amount));
   BigInt get upcomingTotal => sumMinor(upcoming.map((i) => i.amount));
   BigInt get expectedTotal => sumMinor(expected.map((i) => i.amount));
-  bool get isEmpty => overdue.isEmpty && upcoming.isEmpty && expected.isEmpty;
+  BigInt get paidTotal => sumMinor(paid.map((p) => p.amount));
 
-  /// "Due this week", "Due this month", "Due in December", "Due in January
-  /// 2027".
-  String get dueLabel => month == null
-      ? 'Due this ${period == DuePeriod.week ? 'week' : 'month'}'
-      : 'Due in ${monthWords(month!, today)}';
+  /// A past month's payments still open: its overdue rows.
+  BigInt get missedTotal => past ? overdueTotal : BigInt.zero;
+  bool get isEmpty =>
+      overdue.isEmpty && upcoming.isEmpty && expected.isEmpty && paid.isEmpty;
+
+  /// "Due in the next 7 days", "Due this month", "Due in December", "Due in
+  /// January 2027"; "Still due …" once something in the period is paid.
+  String get dueLabel {
+    final when = month == null
+        ? period == DuePeriod.week
+              ? 'in the next 7 days'
+              : 'this month'
+        : 'in ${monthWords(month!, today)}';
+    return '${paid.isEmpty ? 'Due' : 'Still due'} $when';
+  }
 
   /// What's due in the period and what's expected, by date.
   List<DueItem> get coming =>
@@ -171,6 +255,9 @@ class OverviewDues {
     for (var d = start; d.compareTo(end) <= 0; d = addCivilDays(d, 1))
       (d, [...overdue, ...coming].where((i) => i.date == d).toList()),
   ];
+
+  /// How many paid rows sit on [date].
+  int paidOn(String date) => paid.where((p) => p.date == date).length;
 }
 
 /// Everything unpaid due on or before the later of the two period ends, or
@@ -181,7 +268,7 @@ List<FinancialReminderSource> overviewDueSources(
   String today, {
   String? through,
 }) {
-  final week = duePeriodRange(today, DuePeriod.week).$2;
+  final week = duesRange(today, DuePeriod.week).$2;
   final month = monthEnd(today);
   return namedDueSources(
     s,
@@ -196,6 +283,52 @@ List<FinancialReminderSource> overviewDueSources(
 
 /// How far ahead Due and overdue goes: this month and the next twelve.
 const duesMonthsAhead = 12;
+
+/// How far back it can go at most (0.9, §9): twelve months, so the row of
+/// months can't grow forever.
+const duesMonthsBackMost = 12;
+
+/// How many months back Due and overdue goes: to the month of [oldest], the
+/// oldest scheduled payment on record, and no more than twelve. None when
+/// nothing is older than this month.
+int duesMonthsBehind(String? oldest, String today) {
+  if (oldest == null) return 0;
+  int index(String d) =>
+      int.parse(d.substring(0, 4)) * 12 + int.parse(d.substring(5, 7));
+  final back = index(today) - index(oldest);
+  return back < 0 ? 0 : (back > duesMonthsBackMost ? duesMonthsBackMost : back);
+}
+
+/// Paid rows for the dues card (0.9, §9), each under its debt's or card's
+/// own name, as [namedDueSources] does for open rows.
+List<PaidReminder> paidDueSources(
+  LocalSnapshot s,
+  String today, {
+  bool debtsOnly = false,
+}) => [
+  for (final p in paidReminderSources(s, asOf: today))
+    if (!debtsOnly || p.kind == 'Debt due')
+      p.kind == 'Debt due'
+          ? PaidReminder(
+              p.id,
+              p.source,
+              p.record,
+              _paidDebtName(s, p) ?? p.title,
+              p.due,
+              p.paidOn,
+              p.amount,
+              p.kind,
+            )
+          : p,
+];
+
+String? _paidDebtName(LocalSnapshot s, PaidReminder p) {
+  final source = s.revisions.where((r) => r.id == p.source).firstOrNull;
+  if (source == null) return null;
+  // A scheduled payment names its schedule; one without names the debt.
+  final debt = p.due == null ? source.actionId : source.values['debt'];
+  return debtRecord(s, debt)?.title;
+}
 
 /// The first day of the month [months] after [date]'s.
 String addMonths(String date, int months) {
@@ -217,7 +350,9 @@ String monthWords(String month, String today) {
 
 /// Due and overdue for a month ahead of [today]'s: what the records say is
 /// due then, the same overdue rows, and recurring dates not added yet as
-/// Expected. With [debtsOnly], only debts (Debts' scope).
+/// Expected. With [debtsOnly], only debts (Debts' scope). Since 0.9 (§9) a
+/// month before this one too, with its own open rows as Missed, and either
+/// way the payments paid in it.
 OverviewDues dueMonth(
   LocalSnapshot s,
   String today,
@@ -225,7 +360,20 @@ OverviewDues dueMonth(
   bool debtsOnly = false,
 }) {
   final start = monthStart(month), end = monthEnd(month);
+  final paid = paidDueSources(s, today, debtsOnly: debtsOnly);
+  if (start.compareTo(monthStart(today)) < 0) {
+    return OverviewDues.behind(
+      [
+        for (final r in overviewDueSources(s, today))
+          if (!debtsOnly || r.kind == 'Debt due') r,
+      ],
+      today,
+      start,
+      paid: paid,
+    );
+  }
   return OverviewDues.ahead(
+    paid: paid,
     [
       for (final r in overviewDueSources(s, today, through: end))
         if (!debtsOnly || r.kind == 'Debt due') r,
@@ -318,8 +466,19 @@ class DebtProgress {
   /// after a later lender charge.
   bool get scheduleFinished => !closed && finished && outstanding > BigInt.zero;
   bool get paidOff => closed || settled;
-  int get total => rows.length;
+
+  /// Payments made before tracking (0.9, §3): my statement on the debt,
+  /// never payment records. They count in [total] and [done] as whole
+  /// payments, so a loan 5 payments into 12 reads "5 of 12". 0 without a
+  /// schedule, and for every debt added before 0.9.
+  int get before => scheduled ? debtPaymentsBefore(debt) : 0;
+
+  /// Payments in all: those before tracking and the schedule's.
+  int get total => before + rows.length;
   int get done => total - due.open.length;
+
+  /// Payments still to make.
+  int get left => due.open.length;
   BigInt get scheduledTotal => sumMinor(rows.map((r) => r.amount));
   BigInt get scheduledLeft => sumMinor(due.open.map((o) => o.$2));
 
@@ -329,14 +488,16 @@ class DebtProgress {
       due.schedule?.values['frequency'] == 'once' && rows.length == 1;
 
   /// Share of the scheduled amount covered, for the bar only. Null without a
-  /// schedule. A closed debt shows a full bar.
-  double? get fraction => !scheduled
-      ? null
-      : finished
-      ? 1
-      : scheduledTotal == BigInt.zero
-      ? 0
-      : (scheduledTotal - scheduledLeft) / scheduledTotal;
+  /// schedule. A closed debt shows a full bar. Payments before tracking
+  /// count as whole payments of the term.
+  double? get fraction {
+    if (!scheduled) return null;
+    if (finished) return 1;
+    final tracked = scheduledTotal == BigInt.zero
+        ? 0.0
+        : (scheduledTotal - scheduledLeft) / scheduledTotal;
+    return before == 0 ? tracked : (before + tracked * rows.length) / total;
+  }
 
   /// The pill label: the debt status, or a display label when there is no
   /// status to show. These are never stored (DOMAIN_RULES).
@@ -528,6 +689,43 @@ List<(String, BigInt)> debtBalanceByMonth(
     for (final d in [...ends, today]) (d, owed(d)),
   ];
 }
+
+/// Opening balances (0.9, §3): what Add a debt records put on what you owe
+/// after [from], through [to]. Each is a debt I already had when I started
+/// tracking it, not new borrowing, so "Since end of …" and the change badge
+/// leave it out of Added. Log a new loan and lender charges still count.
+/// Applies to every Add a debt record, those from before 0.9 too; no saved
+/// record changes.
+BigInt debtOpeningsBetween(LocalSnapshot s, String from, String to) =>
+    -sumMinor(
+      s.current
+          .where((r) => financeType(r) == 'debtImport')
+          .expand((r) => r.postings)
+          .where(
+            (p) =>
+                p.ledger == 'debt_liability' &&
+                p.amount < BigInt.zero &&
+                p.date.compareTo(from) > 0 &&
+                p.date.compareTo(to) <= 0,
+          )
+          .map((p) => p.amount),
+    );
+
+/// The Add a debt records whose opening balance falls after [from], through
+/// [to]: how many debts "Not counted as added" speaks of.
+int debtOpeningsCount(LocalSnapshot s, String from, String to) => s.current
+    .where(
+      (r) =>
+          financeType(r) == 'debtImport' &&
+          r.postings.any(
+            (p) =>
+                p.ledger == 'debt_liability' &&
+                p.amount < BigInt.zero &&
+                p.date.compareTo(from) > 0 &&
+                p.date.compareTo(to) <= 0,
+          ),
+    )
+    .length;
 
 /// O8: an active budget covering today, with its spending.
 class BudgetProgress {
@@ -721,7 +919,7 @@ List<String> overviewInsights({
     if (week.overdue.isNotEmpty)
       '${week.overdue.length} ${count(week.overdue.length, 'payment is', 'payments are')} overdue${total(week.overdueTotal)}.',
     if (week.upcoming.isNotEmpty)
-      '${week.upcoming.length} ${count(week.upcoming.length, 'payment is', 'payments are')} due by Sunday${total(week.upcomingTotal)}.',
+      '${week.upcoming.length} ${count(week.upcoming.length, 'payment is', 'payments are')} due in the next 7 days${total(week.upcomingTotal)}.',
     if (comparison != null && comparison.difference != BigInt.zero)
       'You have spent ${hidden ? '' : '${amount(comparison.difference.abs())} '}${comparison.difference > BigInt.zero ? 'more' : 'less'} than by this day last month.',
     if (top != null) 'Your largest spending category this month is ${top.$1}.',

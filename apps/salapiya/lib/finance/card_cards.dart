@@ -260,10 +260,55 @@ class YourCardsCard extends StatelessWidget {
     );
   }
 
+  /// Credit debt under the table. On a phone it lines up with the rows, as
+  /// Money's totals do: the label with the names, the amount with the
+  /// amounts, clear of the ⋯ (Releasing 0.9's spacing pass).
+  Widget total(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final figures = LabelAmount(
+      // One line wherever "Credit debt" fits beside its amount, as Money's
+      // Credit debt row; it stacks only when large text leaves the label no
+      // room (0.9).
+      stackBelow:
+          titleBase +
+          Space.md +
+          moneyColumnWidth(context, [amount(summary.owed)]) /
+              MediaQuery.textScalerOf(context).scale(1),
+      label: Text('Credit debt', style: text.titleSmall),
+      amount: MoneyAmount(amount(summary.owed)),
+    );
+    if (isDesktop(context)) {
+      return Padding(
+        key: const ValueKey('cards-total'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.sm,
+          vertical: Space.xs,
+        ),
+        child: figures,
+      );
+    }
+    final size = ListRow.leadingSize(context);
+    return Padding(
+      key: const ValueKey('cards-total'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ListRow.horizontalPadding,
+        vertical: Space.sm,
+      ),
+      child: Row(
+        children: [
+          SizedBox(width: size),
+          const SizedBox(width: ListRow.leadingGap),
+          Expanded(child: figures),
+          const SizedBox(width: Space.sm),
+          SizedBox(width: size),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
-    final text = Theme.of(context).textTheme;
     final used = summary.usedBasisPoints;
     return OverviewCard(
       title: 'Your credit',
@@ -312,17 +357,7 @@ class YourCardsCard extends StatelessWidget {
                   rows: [for (final card in summary.cards) row(context, card)],
                 ),
                 Divider(height: 1, color: c.divider),
-                Padding(
-                  key: const ValueKey('cards-total'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: Space.sm,
-                    vertical: Space.xs,
-                  ),
-                  child: LabelAmount(
-                    label: Text('Credit debt', style: text.titleSmall),
-                    amount: MoneyAmount(amount(summary.owed)),
-                  ),
-                ),
+                total(context),
                 if (!hidden) ...[
                   const SizedBox(height: Space.sm),
                   StatStrip(
@@ -405,24 +440,17 @@ class CardDuesCard extends StatelessWidget {
                             : Icons.credit_score_outlined,
                         title: d.name,
                         subtitle: dueDetail(d),
-                        trailing: AmountWithLink(
+                        // The amount over Log payment, the pair one target,
+                        // as a debt's payments (Releasing 0.9's spacing
+                        // pass); the overdue pill goes where a row's pill
+                        // goes.
+                        trailing: AmountOverLink(
+                          key: ValueKey('card-log-${d.id}'),
                           amount: MoneyAmount(amount(d.item.amount)),
-                          between: d.item.days < 0
-                              ? Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: Space.xxs,
-                                  ),
-                                  child: duePill(d.item.status),
-                                )
-                              : null,
-                          link: CardLink(
-                            'Log payment',
-                            key: ValueKey('card-log-${d.id}'),
-                            chevron: false,
-                            alignment: AlignmentDirectional.topEnd,
-                            onPressed: () => onLog(d),
-                          ),
+                          label: 'Log payment',
+                          onPressed: () => onLog(d),
                         ),
+                        pill: d.item.days < 0 ? duePill(d.item.status) : null,
                         onTap: () => onOpen(d),
                       ),
                   ],

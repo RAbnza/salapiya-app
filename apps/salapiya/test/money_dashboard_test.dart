@@ -8,6 +8,8 @@ import 'package:salapiya/features/finance/presentation/money_screen.dart';
 import 'package:salapiya/finance/money_cards.dart';
 import 'package:salapiya/finance/money_data.dart';
 import 'package:salapiya/finance/money_demo.dart';
+import 'package:salapiya/finance/debt_reversal.dart'
+    show debtDependents, dependentKind, reversesWithDependents;
 import 'package:salapiya/finance/money_details.dart';
 import 'package:salapiya/finance/record_facts.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -290,7 +292,7 @@ void main() {
       expect(where.dy, lessThan(900));
     });
 
-    testWidgets('Due this week matches the Overview’s figure', (tester) async {
+    testWidgets('Due in 7 days matches the Overview’s figure', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
       await show(tester, session, platform: windows, width: 1440);
@@ -315,7 +317,7 @@ void main() {
         find.descendant(
           of: tile,
           // The tile leaves out a part that's empty, so on a day with
-          // nothing upcoming this week it reads "1 overdue".
+          // nothing upcoming in 7 days it reads "1 overdue".
           matching: find.text(
             [
               if (week.upcoming.isNotEmpty) '${week.upcoming.length} due',
@@ -481,6 +483,66 @@ void main() {
       }
     });
 
+    testWidgets('the trend line is centred on the amount, change and caption', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      for (final (platform, width) in const [
+        (android, 412.0),
+        (windows, 1200.0),
+        (windows, 1440.0),
+      ]) {
+        await show(tester, session, platform: platform, width: width);
+        final tile = find.byKey(const ValueKey('money-available'));
+        Rect rect(Type type) => tester.getRect(
+          find.descendant(of: tile, matching: find.byType(type)).first,
+        );
+        final amount = rect(MoneyAmount), spark = rect(Sparkline);
+        // The figures run from the amount down to the last of its change
+        // line and the caption, whichever the tile shows.
+        var bottom = amount.bottom;
+        for (final below in [
+          find.descendant(of: tile, matching: find.byType(ChangeLine)),
+          find.descendant(
+            of: tile,
+            matching: find.byKey(const ValueKey('kpi-caption')),
+          ),
+        ]) {
+          if (below.evaluate().isNotEmpty) {
+            final edge = tester.getRect(below.first).bottom;
+            if (edge > bottom) bottom = edge;
+          }
+        }
+        // Beside the figures, not under them.
+        expect(spark.left, greaterThan(amount.left), reason: '$width');
+        expect(
+          spark.center.dy,
+          closeTo((amount.top + bottom) / 2, 0.5),
+          reason: '$width',
+        );
+        // The caption sits right under the figures, as close as the
+        // change line sits under the amount.
+        final caption = find.descendant(
+          of: tile,
+          matching: find.byKey(const ValueKey('kpi-caption')),
+        );
+        expect(caption, findsOneWidget, reason: '$width');
+        final changes = find.descendant(
+          of: tile,
+          matching: find.byType(ChangeLine),
+        );
+        final above = changes.evaluate().isEmpty
+            ? amount.bottom
+            : tester.getRect(changes.first).bottom;
+        expect(
+          tester.getRect(caption).top - above,
+          closeTo(Space.xs, 0.5),
+          reason: '$width',
+        );
+      }
+    });
+
     testWidgets('table columns line up on every row', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
@@ -525,6 +587,51 @@ void main() {
         tester.getTopLeft(later).dy,
         lessThan(tester.getTopLeft(today).dy),
       );
+    });
+
+    testWidgets('on a phone a day’s total ends over the rows’ amounts', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: android,
+        width: 412,
+        tab: 'Activity',
+      );
+      // A day header with its total: a header's Wrap of the day and amount.
+      final totals = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is Semantics && (w.properties.header ?? false),
+        ),
+        matching: find.byType(Wrap),
+      );
+      // One whose total shares the day's line (the test font is wide enough
+      // to wrap a long one, as 200% text does).
+      Finder? total;
+      for (var i = 0; i < totals.evaluate().length && total == null; i++) {
+        final texts = find.descendant(
+          of: totals.at(i),
+          matching: find.byType(Text),
+        );
+        if (tester.getTopLeft(texts.first).dy ==
+            tester.getTopLeft(texts.last).dy) {
+          total = texts.last;
+        }
+      }
+      expect(total, isNotNull);
+      // The first amount under that header.
+      final top = tester.getBottomLeft(total!).dy;
+      final under =
+          [
+            for (var i = 0; i < find.byType(MoneyAmount).evaluate().length; i++)
+              tester.getRect(find.byType(MoneyAmount).at(i)),
+          ].where((r) => r.top > top).toList()..sort(
+            (a, b) => a.top.compareTo(b.top),
+          );
+      expect(tester.getTopRight(total).dx, moreOrLessEquals(under.first.right));
     });
 
     testWidgets('search finds an old record whatever the period', (
@@ -713,6 +820,77 @@ void main() {
         width: 1200,
       );
       expect(find.byKey(const ValueKey('record-correct')), findsOneWidget);
+    });
+
+    // 0.9, §8: a debt added by mistake. Its page names what depends on it
+    // and offers to reverse them all, where it used to say only "Reverse
+    // those first".
+    testWidgets('a debt names what depends on it and offers to reverse them '
+        'together', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      final s = sample();
+      final debt = s.current.firstWhere(
+        (r) => reversesWithDependents(r) && debtDependents(s, r).length > 1,
+      );
+      final dependents = debtDependents(s, debt);
+      LocalRevision? asked;
+      for (final offered in [false, true]) {
+        await app(
+          tester,
+          RecordDetailView(
+            listenable: session,
+            source: (context) {
+              final d = demoMoneySource(context, session);
+              return offered ? withReverseDebt(d, (r) => asked = r) : d;
+            },
+            id: debt.id,
+          ),
+          platform: windows,
+          width: 1200,
+        );
+        final notice = find.byKey(const ValueKey('record-dependents'));
+        expect(notice, findsOneWidget);
+        expect(
+          find.descendant(
+            of: notice,
+            matching: find.text('Other records depend on this one'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Reverse those first'), findsNothing);
+        for (final d in dependents) {
+          expect(
+            find.byKey(ValueKey('record-dependent-${d.id}')),
+            findsOneWidget,
+            reason: dependentKind(d),
+          );
+        }
+        // Correct and Reverse stay off: only all of it can go.
+        expect(find.byKey(const ValueKey('record-correct')), findsNothing);
+        final all = find.byKey(const ValueKey('record-reverse-all'));
+        if (!offered) {
+          // The demo doesn't save, so it only lists them.
+          expect(all, findsNothing);
+          continue;
+        }
+        expect(
+          find.descendant(
+            of: all,
+            matching: find.text(
+              'Reverse this debt and ${dependents.length} records',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<AppButton>(all).variant,
+          AppButtonVariant.destructive,
+        );
+        await tester.tap(all);
+        await tester.pump();
+        expect(asked?.id, debt.id);
+      }
     });
 
     testWidgets('a record with a refund says what to do first', (tester) async {
@@ -978,7 +1156,7 @@ void main() {
         today,
         DuePeriod.week,
       );
-      await open(tester, 'Due this week');
+      await open(tester, 'Due in 7 days');
       expect(
         find.textContaining('= ${session.amount(week.upcomingTotal)}'),
         findsWidgets,
@@ -1099,4 +1277,63 @@ void main() {
       await close(tester);
     });
   });
+}
+
+/// The demo's Money, with Reverse this debt and its records offered: the
+/// demo itself doesn't save, so it leaves the action out.
+MoneySource withReverseDebt(
+  MoneySource d,
+  void Function(LocalRevision debt) reverseDebt,
+) {
+  final a = d.actions;
+  return MoneySource(
+    today: d.today,
+    snapshot: d.snapshot,
+    complete: d.complete,
+    hidden: d.hidden,
+    amount: d.amount,
+    categoryName: d.categoryName,
+    waiting: d.waiting,
+    cards: d.cards,
+    pending: d.pending,
+    pendingCount: d.pendingCount,
+    needsReview: d.needsReview,
+    syncLabel: d.syncLabel,
+    onReview: d.onReview,
+    draftCount: d.draftCount,
+    importDraft: d.importDraft,
+    files: d.files,
+    actions: MoneyActions(
+      logExpense: a.logExpense,
+      logIncome: a.logIncome,
+      logTransfer: a.logTransfer,
+      addAccount: a.addAccount,
+      addCategory: a.addCategory,
+      checkBalance: a.checkBalance,
+      adjustBalance: a.adjustBalance,
+      archive: a.archive,
+      openAccount: a.openAccount,
+      openRecord: a.openRecord,
+      openCategories: a.openCategories,
+      openDrafts: a.openDrafts,
+      correct: a.correct,
+      reverse: a.reverse,
+      refund: a.refund,
+      adjustToMatch: a.adjustToMatch,
+      form: a.form,
+      openItem: a.openItem,
+      openForecast: a.openForecast,
+      openCardDues: a.openCardDues,
+      openCreditReport: a.openCreditReport,
+      exportCsv: a.exportCsv,
+      importFile: a.importFile,
+      continueImport: a.continueImport,
+      openImport: a.openImport,
+      attachFile: a.attachFile,
+      openFile: a.openFile,
+      logAgain: a.logAgain,
+      changeMonths: a.changeMonths,
+      reverseDebt: reverseDebt,
+    ),
+  );
 }

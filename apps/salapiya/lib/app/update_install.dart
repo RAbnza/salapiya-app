@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_lock.dart' show AppLock;
 import 'updates.dart';
 
 // Downloading and handing over an update (0.8, 3.19). The file goes to a
@@ -192,13 +193,18 @@ class AndroidUpdates {
       await _channel.invokeMethod<bool>('canInstall') ?? false;
 
   /// Opens Salapiya's own "Install unknown apps" page.
-  Future<void> openInstallSettings() =>
-      _channel.invokeMethod<void>('openInstallSettings');
+  Future<void> openInstallSettings() {
+    AppLock.instance.leaving();
+    return _channel.invokeMethod<void>('openInstallSettings');
+  }
 
   /// Hands [apk] to Android's installer, which asks me to confirm, checks
   /// the signature and refuses a lower versionCode.
-  Future<bool> install(File apk) async =>
-      await _channel.invokeMethod<bool>('install', {'path': apk.path}) ?? false;
+  Future<bool> install(File apk) async {
+    AppLock.instance.leaving();
+    return await _channel.invokeMethod<bool>('install', {'path': apk.path}) ??
+        false;
+  }
 }
 
 /// Starts Windows setup silently; `/RELAUNCH` makes it open Salapiya again

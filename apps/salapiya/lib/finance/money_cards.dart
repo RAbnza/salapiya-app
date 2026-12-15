@@ -134,7 +134,7 @@ class _AccountsCardState extends State<AccountsCard> {
                   if (!hidden && share != null) percentLabel(share),
                   if (!hidden) 'This month $change',
                 ]),
-                trailing: MoneyAmount(balance),
+                trailing: MoneyAmount(balance, roll: true),
                 onTap: () => widget.onOpen(a.account.id),
               )
             : AdaptiveRow(
@@ -142,7 +142,7 @@ class _AccountsCardState extends State<AccountsCard> {
                 leading: accountIcon(a.account.kind),
                 title: a.account.name,
                 subtitle: _account(a),
-                trailing: MoneyAmount(balance),
+                trailing: MoneyAmount(balance, roll: true),
                 onTap: () => widget.onOpen(a.account.id),
               ),
       ),
@@ -759,19 +759,28 @@ class _ActivityListCardState extends State<ActivityListCard> {
       // Wraps rather than cut an amount at 200% text.
       child: later || widget.hidden || change == BigInt.zero
           ? title
-          : Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: Space.sm,
-              children: [
-                title,
-                Text(
-                  signedAmount(change, widget.amount, hidden: false),
-                  style: text.labelMedium?.copyWith(
-                    color: c.secondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+          : Padding(
+              // On a phone the day's total ends over the rows' amounts,
+              // clear of their chevron or ⋯ (Releasing 0.9's spacing pass).
+              padding: EdgeInsetsDirectional.only(
+                end: isDesktop(context)
+                    ? 0
+                    : Space.sm + ListRow.leadingSize(context),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: Space.sm,
+                children: [
+                  title,
+                  Text(
+                    signedAmount(change, widget.amount, hidden: false),
+                    style: text.labelMedium?.copyWith(
+                      color: c.secondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }
@@ -821,6 +830,7 @@ class _ActivityListCardState extends State<ActivityListCard> {
               children: [
                 AppTable(
                   key: const ValueKey('activity-table'),
+                  animate: true,
                   dense: true,
                   columns: [
                     (label: 'Description', flex: 3, width: null),
@@ -900,6 +910,7 @@ class _RecordListCardState extends State<RecordListCard> {
               children: [
                 AppTable(
                   key: const ValueKey('record-list-table'),
+                  animate: true,
                   dense: true,
                   columns: const [
                     (label: 'Date', flex: 0, width: dateColumn),
@@ -914,6 +925,9 @@ class _RecordListCardState extends State<RecordListCard> {
                         final kind = r.categoryLabel.isEmpty
                             ? r.label
                             : r.categoryLabel;
+                        // Corrected and Reversed, as Activity marks them
+                        // (0.9, 9.7).
+                        final states = _states(r);
                         return AppTableRow(
                           id: 'record-${r.id}',
                           spoken: [
@@ -921,11 +935,22 @@ class _RecordListCardState extends State<RecordListCard> {
                             r.title,
                             kind,
                             money,
+                            if (states.isNotEmpty) states,
                           ].join(', '),
                           onTap: () => widget.onOpen(r.id),
                           cells: [
                             Text(civilDay(r.date), style: text.bodyMedium),
-                            Text(r.title, style: text.bodyMedium),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(r.title, style: text.bodyMedium),
+                                if (states.isNotEmpty) ...[
+                                  const SizedBox(height: Space.xxs),
+                                  _pill(r),
+                                ],
+                              ],
+                            ),
                             Text(kind, style: muted),
                           ],
                           money: [money],
@@ -933,7 +958,11 @@ class _RecordListCardState extends State<RecordListCard> {
                             key: ValueKey('row-record-${r.id}'),
                             child: AdaptiveRow(
                               title: r.title,
-                              subtitle: [civilDay(r.date), kind].join(' · '),
+                              subtitle: [
+                                civilDay(r.date),
+                                kind,
+                                if (states.isNotEmpty) states,
+                              ].join(' · '),
                               trailing: MoneyAmount(money),
                               onTap: () => widget.onOpen(r.id),
                             ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'focus_ring.dart';
+import 'motion_patterns.dart';
 
 enum AppButtonVariant { primary, secondary, tertiary, destructive }
 
@@ -158,6 +160,11 @@ class AppButton extends StatelessWidget {
                 label: text,
               ),
     };
+    button = PressScale(
+      enabled: enabled,
+      depth: Motion.pressButton,
+      child: button,
+    );
     if (expand) button = SizedBox(width: double.infinity, child: button);
     final reason = busy
         ? 'Working'
@@ -195,7 +202,13 @@ class AppIconButton extends StatelessWidget {
   final AppIconButtonVariant variant;
   final FocusNode? focusNode;
   @override
-  Widget build(BuildContext context) => switch (variant) {
+  Widget build(BuildContext context) => PressScale(
+    enabled: onPressed != null,
+    depth: Motion.pressIcon,
+    child: _button(context),
+  );
+
+  Widget _button(BuildContext context) => switch (variant) {
     AppIconButtonVariant.standard => IconButton(
       icon: Icon(icon),
       tooltip: tooltip,
@@ -257,6 +270,34 @@ class DeleteMenuItem extends StatelessWidget {
       child: Text(label),
     );
   }
+}
+
+/// Two buttons offered as a choice in a sheet's or dialog's content, such
+/// as Use fingerprint and Not now (0.9, milestone 9.7): stacked full width
+/// on a phone, like the sheet's own actions under them, and two equal
+/// halves side by side on Windows. A direction pair (‹ Previous, Save and
+/// next ›) isn't a choice and stays side by side.
+class ButtonPair extends StatelessWidget {
+  const ButtonPair({super.key, required this.first, required this.second});
+  final Widget first, second;
+  @override
+  Widget build(BuildContext context) => isDesktop(context)
+      ? Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: first),
+            const SizedBox(width: Space.sm),
+            Expanded(child: second),
+          ],
+        )
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            first,
+            const SizedBox(height: Space.sm),
+            second,
+          ],
+        );
 }
 
 /// Buttons a step smaller on a phone (review 5 of Simpler groups): about

@@ -17,6 +17,7 @@ class FinancialReview extends StatelessWidget {
     this.details = const {},
     this.quietNotes = false,
     this.title,
+    this.dateLine,
     this.summary = false,
     this.receipt = false,
   });
@@ -32,6 +33,10 @@ class FinancialReview extends StatelessWidget {
 
   /// The record's title for the eye, when it differs from the stored one.
   final String Function(LocalRevision)? title;
+
+  /// The line under the title, when the record's own date means nothing to
+  /// the eye: a new schedule says when its first payment is (0.9, §5).
+  final String? dateLine;
 
   /// The Review step (24 November): the record, its date and its main rows
   /// open, the rest folded under What changes, so the button shows without
@@ -98,10 +103,20 @@ class FinancialReview extends StatelessWidget {
         .where((c) => c.id == p.category)
         .firstOrNull
         ?.name;
+    // Add a debt (0.9, §3): a debt I already had, as on the record page,
+    // never "Opening balance · Decreases by ₱…". Accounts and cards keep it.
+    final opening =
+        p.ledger == 'equity' &&
+        plan.revision != null &&
+        financeType(plan.revision!) == 'debtImport';
     return ReviewRow(
-      labels[p.ledger] ?? p.ledger.replaceAll('_', ' '),
+      opening
+          ? 'Owed before tracking'
+          : labels[p.ledger] ?? p.ledger.replaceAll('_', ' '),
       hidden
           ? 'Amounts hidden'
+          : opening
+          ? amount(p.amount.abs())
           : known
           ? '${value.isNegative ? 'Decreases by' : 'Increases by'} ${amount(value.abs())}'
           : 'Changes by ${amount(p.amount)}',
@@ -147,6 +162,14 @@ class FinancialReview extends StatelessWidget {
                 case final String name)
               ReviewRow(
                 switch (key) {
+                  // A pay-later account isn't a card (0.9, 9.7).
+                  'card'
+                      when snapshot.revisions
+                              .where((x) => x.actionId == id || x.id == id)
+                              .lastOrNull
+                              ?.values['cardKind'] ==
+                          'later' =>
+                    'Account',
                   'card' => 'Card',
                   'debt' => 'Debt',
                   _ => 'To',
@@ -166,7 +189,7 @@ class FinancialReview extends StatelessWidget {
                   ? 'No money moves'
                   : amount(r.amount),
               emphasis: true,
-              detail: 'Date · ${_day(r.date)}',
+              detail: dateLine ?? 'Date · ${_day(r.date)}',
             ),
             ...refs,
           ];

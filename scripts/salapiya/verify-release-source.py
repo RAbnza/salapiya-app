@@ -7,6 +7,14 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / 'apps/salapiya'
 version = re.search(r'^version: (\S+)$', (APP / 'pubspec.yaml').read_text(), re.M)[1]
 assert f"'{version}'" in (APP / 'lib/app/release_identity.dart').read_text()
+# What's new (0.9): a version can't ship without its notes, bundled from the
+# folder pubspec.yaml lists once. Plain text only: the app shows it as it is.
+notes_file = APP / f"assets/release_notes/{version.split('+')[0]}.txt"
+assert notes_file.is_file(), f'No What\'s new for {version}: add {notes_file.relative_to(ROOT).as_posix()}'
+notes = notes_file.read_text(encoding='utf-8')
+assert any(line.startswith('- ') for line in notes.split('## ')[0].splitlines()), 'The notes need highlights before their first ## heading'
+assert not any(mark in notes for mark in ['**', '](', '<', '`']), 'The notes are plain text: no Markdown emphasis, links, code or HTML'
+assert re.search(r'^    - assets/release_notes/$', (APP / 'pubspec.yaml').read_text(), re.M)
 gradle = (APP / 'android/app/build.gradle.kts').read_text()
 assert 'applicationId = "dev.salapiya.salapiya"' in gradle
 assert 'signingConfigs.getByName("debug")' not in gradle
@@ -32,4 +40,4 @@ for api in [26, 33]:
         assert icon.find('monochrome').get(android + 'drawable') == '@drawable/ic_launcher_monochrome'
 suite = (APP / 'integration_test/p6_local_regression_test.dart').read_text()
 assert 'final_redesign_test.dart' not in suite and 'gallery' not in suite.replace('// Explicit no-image native suite. Never import gallery/image-capture targets.', '')
-print(f'Release identity {version}, signing guard, callback, backup exclusions and adaptive/themed references verified.')
+print(f'Release identity {version}, its What\'s new, signing guard, callback, backup exclusions and adaptive/themed references verified.')

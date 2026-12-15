@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../app/app_lock.dart' show AppLock;
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart';
@@ -22,6 +23,8 @@ import '../shared/shared_pages.dart' show SharedFlows;
 import '../prototype/scenarios.dart';
 import 'card_pages.dart';
 import 'change_months.dart' show offersChangeMonths, openChangeMonths;
+import 'debt_reversal.dart'
+    show debtDependents, dependentKind, openDebtReversal;
 import 'file_access.dart';
 import 'file_pages.dart';
 import 'debt_cards.dart' show civilDay;
@@ -173,6 +176,7 @@ MoneySource localMoneySource(
       refund: (r) => edit(FinancialAction.refund, sourceId: r.id),
       adjustToMatch: (r) => edit(FinancialAction.reconcile, sourceId: r.id),
       changeMonths: (r) => openChangeMonths(context, c, r),
+      reverseDebt: (r) => openDebtReversal(context, c, r),
       logAgain: (r) {
         final action = logAgainAction(c.snapshot, r);
         if (action == null) return;
@@ -382,9 +386,11 @@ Future<void> _exportCsv(
         ),
       ),
     );
-    final saved = await FilePicker.saveFile(
-      fileName: 'salapiya-report-$from-$to.csv',
-      bytes: bytes,
+    final saved = await AppLock.trip(
+      () => FilePicker.saveFile(
+        fileName: 'salapiya-report-$from-$to.csv',
+        bytes: bytes,
+      ),
     );
     tell(saved == null ? 'Export cancelled.' : 'CSV saved.');
   } catch (_) {
@@ -467,14 +473,68 @@ Future<void> openMoneyRecord(
   PrototypeSession? session,
 }) => openDemoPage<void>(
   context,
-  RecordDetailView(
+  CurrentRecordView(
     listenable: _listening(c, session),
     source: (context) => localMoneySource(context, c, session),
     id: id,
   ),
   'money/transaction/$id',
-  title: recordTitle(c.snapshot.revision(id)),
+  title: _pageTitle(c.snapshot, id),
 );
+
+/// The breadcrumb's name for a record: the page's own title, so a reversed
+/// one reads as itself, not "Reversal · …" (0.9, 9.7).
+String _pageTitle(LocalSnapshot s, String id) {
+  final r = s.revision(id);
+  if (r.change != 'reverse') return recordTitle(r);
+  final before = s.revisions.where((x) => x.id == r.previous).firstOrNull;
+  return recordTitle(before ?? r);
+}
+
+/// A record's page that moves to the record's new version when it changes
+/// while open (Change months, Correct), so it never stays on one that no
+/// longer counts. A page opened on an earlier version stays there (0.9,
+/// 9.7).
+class CurrentRecordView extends StatefulWidget {
+  const CurrentRecordView({
+    super.key,
+    required this.listenable,
+    required this.source,
+    required this.id,
+  });
+  final Listenable listenable;
+  final MoneySource Function(BuildContext context) source;
+  final String id;
+
+  @override
+  State<CurrentRecordView> createState() => _CurrentRecordViewState();
+}
+
+class _CurrentRecordViewState extends State<CurrentRecordView> {
+  late String id = widget.id;
+
+  /// Whether the page opened on the current version.
+  bool? follows;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.listenable,
+    builder: (context, _) {
+      final s = widget.source(context).snapshot;
+      final r = s.revisions.where((x) => x.id == id).firstOrNull;
+      if (r != null) {
+        follows ??= s.current.any((x) => x.id == id);
+        if (follows!) id = recordActions(s, r).superseded ?? id;
+      }
+      return RecordDetailView(
+        key: ValueKey(id),
+        listenable: widget.listenable,
+        source: widget.source,
+        id: id,
+      );
+    },
+  );
+}
 
 /// One account: what it holds, how that changed and everything on it.
 class AccountDetailView extends StatefulWidget {
@@ -895,6 +955,9 @@ class RecordDetailView extends StatelessWidget {
       final effect = reversed
           ? versions.where((x) => x.id == r.previous).firstOrNull ?? r
           : r;
+      // A pay-later account's records aren't a card's (9.7).
+      final laterIds = payLaterIds(s);
+      final onLater = laterIds.contains(effect.values['card']);
       final row = moneyActivity(
         s,
         source.categoryName,
@@ -975,7 +1038,7 @@ class RecordDetailView extends StatelessWidget {
               for (final e in effects)
                 _Effect(
                   e.label,
-                  e.cash
+                  e.signed
                       ? signedAmount(e.amount, amount, hidden: hidden)
                       : amount(e.amount),
                   detail: e.detail,
@@ -994,7 +1057,7 @@ class RecordDetailView extends StatelessWidget {
           : effect.values[key]!.trim();
       final own = recordFacts(s, effect, amount, source.categoryName);
       final facts = <(String, String?)>[
-        ('Type', moneyLabel(r)),
+        ('Type', moneyLabel(r, payLater: onLater)),
         ('Date', civilDay(r.date)),
         if (accounts.isNotEmpty) ('Account', accounts),
         if (row != null && row.categoryLabel.isNotEmpty)
@@ -1107,7 +1170,8 @@ class RecordDetailView extends StatelessWidget {
                   AdaptiveRow(
                     key: ValueKey('evidence-${x.id}'),
                     title: recordTitle(x),
-                    subtitle: '${moneyLabel(x)} · ${civilDay(x.date)}',
+                    subtitle:
+                        '${moneyLabel(x, payLater: laterIds.contains(x.values['card']))} · ${civilDay(x.date)}',
                     trailing: MoneyAmount(amount(x.amount)),
                     onTap: () => actions.openRecord(x.id),
                   ),
@@ -1157,6 +1221,47 @@ class RecordDetailView extends StatelessWidget {
             onPressed: () => actions.openRecord(can.superseded!),
           ),
         );
+      } else if (can.reverseWithDependents) {
+        // A debt added by mistake (0.9, §8): what names it, by name, and
+        // one way to reverse them all, each before what it depends on.
+        final dependents = debtDependents(s, r);
+        final n = dependents.length;
+        notice = InlineNotice(
+          key: const ValueKey('record-dependents'),
+          'Reversing it also reverses ${n == 1 ? 'this record' : 'these $n records'}. '
+          'It changes your records only; no money moves.',
+          title: 'Other records depend on this one',
+          tone: NoticeTone.error,
+          action: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final d in dependents)
+                Padding(
+                  key: ValueKey('record-dependent-${d.id}'),
+                  padding: const EdgeInsets.only(bottom: Space.xxs),
+                  child: Text(
+                    [
+                      dependentKind(d),
+                      civilLabel(d.date),
+                      if (financeType(d) != 'debtSchedule' &&
+                          d.amount != BigInt.zero)
+                        hidden ? 'Amount hidden' : amount(d.amount),
+                    ].join(' · '),
+                  ),
+                ),
+              if (actions.reverseDebt != null) ...[
+                const SizedBox(height: Space.sm),
+                AppButton(
+                  'Reverse this debt and ${n == 1 ? '1 record' : '$n records'}',
+                  key: const ValueKey('record-reverse-all'),
+                  variant: AppButtonVariant.destructive,
+                  icon: Icons.undo,
+                  onPressed: () => actions.reverseDebt!(r),
+                ),
+              ],
+            ],
+          ),
+        );
       } else if (can.blocked != null) {
         notice = InlineNotice(can.blocked!);
       }
@@ -1176,7 +1281,7 @@ class RecordDetailView extends StatelessWidget {
       return SectionPage(
         title: recordTitle(effect),
         caption: [
-          moneyLabel(r),
+          moneyLabel(r, payLater: onLater),
           civilDay(r.date),
           if (accounts.isNotEmpty) accounts,
         ].join(' · '),

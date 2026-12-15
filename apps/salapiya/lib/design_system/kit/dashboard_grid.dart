@@ -14,9 +14,19 @@ typedef GridCard = (Widget card, int wide, int medium);
 /// stacks ([cards] is null). Cards in a row share the tallest card's height,
 /// and the grid owns the gap (§4).
 class DashboardGrid extends StatelessWidget {
-  const DashboardGrid({super.key, required this.cards, required this.stacked});
+  const DashboardGrid({
+    super.key,
+    required this.cards,
+    required this.stacked,
+    this.medium,
+  });
   final List<GridCard>? cards;
   final List<Widget> stacked;
+
+  /// The medium layout's own order, when it differs from the wide one's
+  /// (Debts' Needs your input: beside the chart when wide, first after the
+  /// tiles when medium, 0.9 §7). Null uses [cards] for both.
+  final List<GridCard>? medium;
 
   static const two = Space.xxxl * 14 + Space.lg, four = Space.xxxl * 23;
   static const columns = 12;
@@ -25,7 +35,20 @@ class DashboardGrid extends StatelessWidget {
   static const pairWidth = Space.xxxl * 7;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => KpiMarks(
+    // The tiles' marks, so each tile measures the set's labels as drawn.
+    marks: {
+      for (final card in [
+        ...stacked,
+        ...?cards?.map((c) => c.$1),
+        ...?medium?.map((c) => c.$1),
+      ])
+        if (card is KpiTile) card.label: card.marks,
+    },
+    child: _grid(),
+  );
+
+  Widget _grid() => LayoutBuilder(
     builder: (context, box) {
       final gap = Space.cardGapOf(context);
       final large = MediaQuery.textScalerOf(context).scale(1) >= 1.5;
@@ -61,7 +84,8 @@ class DashboardGrid extends StatelessWidget {
         }
       } else {
         var used = columns;
-        for (final (card, wideSpan, mediumSpan) in cards!) {
+        for (final (card, wideSpan, mediumSpan)
+            in mode == 1 ? medium ?? cards! : cards!) {
           final span = (mode == 2 ? wideSpan : mediumSpan).clamp(1, columns);
           if (used + span > columns) {
             rows.add((columns, []));

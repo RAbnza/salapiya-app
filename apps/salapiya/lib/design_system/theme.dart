@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
+import 'kit/motion_transitions.dart' show SalapiyaPageTransitions;
+import 'motion.dart';
+
+export 'motion.dart';
+
 // Tokens for the redesign. docs/DESIGN_SYSTEM.md §3 names each one and its
 // use; widgets read them here and never write their own literals.
 
@@ -135,6 +140,9 @@ abstract final class CaptionButtons {
     fontFamilyFallback: ['Segoe MDL2 Assets'],
     fontSize: 10,
     height: 1,
+    // The title bar has no Material above it: without this the glyphs
+    // inherit Flutter's fallback yellow double underline (0.9, 9.7).
+    decoration: TextDecoration.none,
   );
 }
 
@@ -156,20 +164,6 @@ abstract final class Radii {
   static double cardOf(BuildContext context) => cardFor(Density.of(context));
   static double overlayOf(BuildContext context) =>
       overlayFor(Density.of(context));
-}
-
-abstract final class Motion {
-  static const quick = Duration(milliseconds: 100);
-  static const short = Duration(milliseconds: 160);
-  static const medium = Duration(milliseconds: 200);
-
-  /// How long a small field note stays up.
-  static const note = Duration(seconds: 3);
-  static const Curve enter = Curves.easeOutCubic, exit = Curves.easeInCubic;
-
-  /// [duration], or zero when reduced motion is on.
-  static Duration of(BuildContext context, Duration duration) =>
-      MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
 }
 
 /// Legacy raw colors. Screens still reference these directly; section chats
@@ -220,6 +214,13 @@ class CraftTheme extends ThemeExtension<CraftTheme> {
       dark ? const Color(0xFF30284A) : const Color(0xFFEEE9F8);
   Color get onSelection =>
       dark ? const Color(0xFFDDD3FC) : const Color(0xFF4A2F7E);
+
+  /// A progress step made before tracking (0.9, §3): the brand tint, light
+  /// enough to read as not logged and clear of the `subtle` track. High
+  /// contrast fills with `surface`; the bar outlines it in `primary`.
+  Color get priorStep => highContrast
+      ? surface
+      : Color.alphaBlend(primary.withValues(alpha: dark ? .42 : .36), surface);
   Color get focus => primary;
   Color get modalScrim => Colors.black.withValues(alpha: dark ? .64 : .44);
 
@@ -376,15 +377,27 @@ class CraftPreferences extends InheritedWidget {
   const CraftPreferences({
     super.key,
     required this.effects,
+    this.sounds = true,
+    this.vibration = true,
     required super.child,
   });
   final bool effects;
+
+  /// Settings › Appearance › Sounds and Vibration (0.9), read by `Cue`.
+  /// Both are on where nothing above says otherwise.
+  final bool sounds, vibration;
   static bool effectsOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CraftPreferences>()?.effects ??
       true;
+
+  /// Read once for a cue, so it doesn't rebuild anything.
+  static CraftPreferences? peek(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CraftPreferences>();
   @override
   bool updateShouldNotify(CraftPreferences oldWidget) =>
-      effects != oldWidget.effects;
+      effects != oldWidget.effects ||
+      sounds != oldWidget.sounds ||
+      vibration != oldWidget.vibration;
 }
 
 abstract final class SalapiyaTheme {
@@ -546,6 +559,13 @@ abstract final class SalapiyaTheme {
       fontFamily: 'Geist',
       extensions: [c],
       textTheme: textTheme,
+      // Page forward and back (0.9, §10), for routes the theme builds.
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          for (final p in TargetPlatform.values)
+            p: const SalapiyaPageTransitions(),
+        },
+      ),
       // Standalone icons on Windows; Android keeps Flutter's default.
       iconTheme: dense
           ? IconThemeData(

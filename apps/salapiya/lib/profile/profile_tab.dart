@@ -20,9 +20,14 @@ class ProfileTab extends StatelessWidget {
     this.note,
     this.noteLoaded = false,
     this.demoTools,
+    this.onSettings,
   });
   final ProfileSource source;
   final ValueChanged<String> onTab;
+
+  /// Opens Settings: a row at the end on a phone (9.5). Windows has it at
+  /// the end of the page's heading.
+  final VoidCallback? onSettings;
 
   /// The last backup noted on this device.
   final BackupNote? note;
@@ -33,26 +38,45 @@ class ProfileTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = isDesktop(context);
     final profile = _ThisProfile(source: source);
+    // On a phone At a glance's rows are Profile's list, with no title (9.5).
     final glance = _AtAGlance(
       source: source,
       onTab: onTab,
+      titled: desktop,
       backup: !noteLoaded
           ? 'Not available yet'
           : note == null
           ? 'No backup on this device yet'
           : 'Last backup ${manilaWhen(note!.at)}',
     );
+    final settings = desktop || onSettings == null
+        ? null
+        : SurfaceCard(
+            child: ListGroup(
+              leading: true,
+              children: [
+                ListRow(
+                  key: const ValueKey('profile-settings'),
+                  leading: Icons.settings_outlined,
+                  title: 'Settings',
+                  subtitle: 'How the app behaves on this device',
+                  onTap: onSettings,
+                ),
+              ],
+            ),
+          );
     return DashboardGrid(
       key: const ValueKey('profile-grid'),
-      cards: isDesktop(context)
+      cards: desktop
           ? [
               (profile, 8, 12),
               (glance, 4, 12),
               ?(demoTools == null ? null : (demoTools!, 12, 12)),
             ]
           : null,
-      stacked: [profile, glance, ?demoTools],
+      stacked: [profile, glance, ?settings, ?demoTools],
     );
   }
 }
@@ -287,55 +311,63 @@ class _AtAGlance extends StatelessWidget {
     required this.source,
     required this.onTab,
     required this.backup,
+    this.titled = true,
   });
   final ProfileSource source;
   final ValueChanged<String> onTab;
   final String backup;
+
+  /// False on a phone: the rows stand alone, like Settings' (9.5).
+  final bool titled;
   @override
-  Widget build(BuildContext context) => OverviewCard(
-    key: const ValueKey('profile-glance'),
-    title: 'At a glance',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final rows = ListGroup(
+      leading: !titled,
       children: [
-        ListGroup(
-          children: [
-            AdaptiveRow(
-              key: const ValueKey('glance-connection'),
-              leading: Icons.cloud_outlined,
-              title: 'Connection',
-              subtitle: source.syncLine,
-              pill: source.needsReview
-                  ? const StatusPill(
-                      'Needs review',
-                      icon: Icons.error_outline,
-                      tone: PillTone.warning,
-                    )
-                  : null,
-              onTap: () => onTab('Connection'),
-            ),
-            AdaptiveRow(
-              key: const ValueKey('glance-devices'),
-              leading: Icons.devices_outlined,
-              title: 'Devices',
-              subtitle: source.connected
-                  ? 'See what’s signed in'
-                  : 'This device only',
-              onTap: () => onTab('Devices'),
-            ),
-            AdaptiveRow(
-              key: const ValueKey('glance-backup'),
-              leading: Icons.restore,
-              title: 'Backup & Recovery',
-              subtitle: backup,
-              onTap: () => onTab('Backup & Recovery'),
-            ),
-          ],
+        AdaptiveRow(
+          key: const ValueKey('glance-connection'),
+          leading: Icons.cloud_outlined,
+          title: 'Connection',
+          subtitle: source.syncLine,
+          pill: source.needsReview
+              ? const StatusPill(
+                  'Needs review',
+                  icon: Icons.error_outline,
+                  tone: PillTone.warning,
+                )
+              : null,
+          onTap: () => onTab('Connection'),
         ),
-        const ListEnd(),
+        AdaptiveRow(
+          key: const ValueKey('glance-devices'),
+          leading: Icons.devices_outlined,
+          title: 'Devices',
+          subtitle: source.connected
+              ? 'See what’s signed in'
+              : 'This device only',
+          onTap: () => onTab('Devices'),
+        ),
+        AdaptiveRow(
+          key: const ValueKey('glance-backup'),
+          leading: Icons.restore,
+          title: 'Backup & Recovery',
+          subtitle: backup,
+          onTap: () => onTab('Backup & Recovery'),
+        ),
       ],
-    ),
-  );
+    );
+    if (!titled) {
+      return SurfaceCard(key: const ValueKey('profile-glance'), child: rows);
+    }
+    return OverviewCard(
+      key: const ValueKey('profile-glance'),
+      title: 'At a glance',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [rows, const ListEnd()],
+      ),
+    );
+  }
 }
 
 /// A label with its control, which moves under it when the card is narrow.
@@ -376,6 +408,7 @@ class _Appearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = source.settings;
+    final phone = Theme.of(context).platform == TargetPlatform.android;
     return OverviewCard(
       key: const ValueKey('profile-appearance'),
       title: 'Appearance',
@@ -422,6 +455,26 @@ class _Appearance extends StatelessWidget {
             value: settings.reduceMotion,
             onChanged: (v) => settings.change(() => settings.reduceMotion = v),
           ),
+          // 0.9 (§10): a cue's sound and, on a phone, its vibration.
+          SwitchRow(
+            label: 'Sounds',
+            switchKey: const ValueKey('profile-sounds'),
+            note: phone
+                ? 'A short sound when something saves or needs a change. '
+                      'Quiet on silent and Do Not Disturb.'
+                : 'A short sound when something saves or needs a change. '
+                      'Follows the Windows volume.',
+            value: settings.sounds,
+            onChanged: (v) => settings.change(() => settings.sounds = v),
+          ),
+          if (phone)
+            SwitchRow(
+              label: 'Vibration',
+              switchKey: const ValueKey('profile-vibration'),
+              note: 'A light buzz with those sounds.',
+              value: settings.vibration,
+              onChanged: (v) => settings.change(() => settings.vibration = v),
+            ),
         ],
       ),
     );

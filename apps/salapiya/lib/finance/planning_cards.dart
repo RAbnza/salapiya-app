@@ -580,6 +580,36 @@ class ForecastFigures extends StatelessWidget {
   }
 }
 
+/// "Debt payments not included · ₱… due" with an info icon (0.9, §8), on
+/// the Cash forecast card and first in the forecast's What's left out.
+class ForecastDebtLine extends StatelessWidget {
+  const ForecastDebtLine(this.line, {super.key});
+  final String line;
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    return Row(
+      key: const ValueKey('forecast-debt-line'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          InlineNotice.iconFor(NoticeTone.information),
+          size: Space.lg,
+          color: c.secondary,
+        ),
+        const SizedBox(width: Space.xs),
+        Expanded(
+          child: Text(
+            line,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.secondary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class ForecastCard extends StatelessWidget {
   const ForecastCard({
     super.key,
@@ -589,12 +619,17 @@ class ForecastCard extends StatelessWidget {
     required this.available,
     required this.hidden,
     required this.onOpen,
+    this.debtDue,
   });
   final FinanceForecast? forecast;
   final String today;
   final Amount amount;
   final bool available, hidden;
   final VoidCallback onOpen;
+
+  /// Debt payments unpaid and due by the forecast's last day, which it
+  /// leaves out (0.9, §8).
+  final BigInt? debtDue;
 
   @override
   Widget build(BuildContext context) {
@@ -636,6 +671,11 @@ class ForecastCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ForecastFigures(forecast: f, amount: amount),
+                if (debtNotIncluded(debtDue ?? BigInt.zero, amount)
+                    case final line?) ...[
+                  const SizedBox(height: Space.sm),
+                  ForecastDebtLine(line),
+                ],
                 // The first note is always there: what a forecast never has.
                 if (f.exclusions.length > 1) ...[
                   const SizedBox(height: Space.sm),

@@ -97,17 +97,25 @@ Future<void> pump(WidgetTester tester, Widget child) async {
 
 void main() {
   group('periods', () {
-    test('a week runs Monday to Sunday, a month is the calendar month', () {
+    test('Life\'s week runs Monday to Sunday; the dues\' next 7 days start '
+        'today; a month is the calendar month', () {
       expect(duePeriodRange(today, DuePeriod.week), (
         '2026-10-26',
         '2026-11-01',
       ));
       expect(duePeriodRange('2026-10-26', DuePeriod.week).$1, '2026-10-26');
       expect(duePeriodRange('2026-11-01', DuePeriod.week).$2, '2026-11-01');
+      // 0.9, §7: on a Friday, Monday and Tuesday are in the next 7 days.
+      expect(duesRange('2026-12-11', DuePeriod.week), (
+        '2026-12-11',
+        '2026-12-17',
+      ));
+      expect(DuePeriod.week.label, 'Next 7 days');
       expect(duePeriodRange(today, DuePeriod.month), (
         '2026-10-01',
         '2026-10-31',
       ));
+      expect(duesRange(today, DuePeriod.month), ('2026-10-01', '2026-10-31'));
       expect(monthEnd('2028-02-10'), '2028-02-29');
       expect(monthEnd('2026-12-31'), '2026-12-31');
     });
@@ -120,13 +128,13 @@ void main() {
       expect(week.overdueTotal, BigInt.zero);
       expect(week.upcomingTotal, BigInt.zero);
       expect(week.days.map((d) => d.$1), [
-        '2026-10-26',
-        '2026-10-27',
         '2026-10-28',
         '2026-10-29',
         '2026-10-30',
         '2026-10-31',
         '2026-11-01',
+        '2026-11-02',
+        '2026-11-03',
       ]);
       expect(
         OverviewDues.from(const [], today, DuePeriod.month).days,
@@ -153,24 +161,29 @@ void main() {
       expect(week.overdueTotal, BigInt.from(150000));
     });
 
-    test('items exactly on the week and month boundaries', () {
+    test('items exactly on the 7 days\' and month boundaries', () {
       final sources = [
         due('2026-10-26'), // Monday of this week, before today: overdue
         due('2026-10-01'), // first of the month, before today: overdue
         due('2026-10-31'), // last of the month
-        due('2026-11-01'), // Sunday, last day of the week
-        due('2026-11-02'), // the next Monday
+        due('2026-11-01'), // Sunday
+        due('2026-11-03'), // the seventh day, counting today
+        due('2026-11-04'), // the eighth
       ];
       final week = OverviewDues.from(sources, today, DuePeriod.week);
       final month = OverviewDues.from(sources, today, DuePeriod.month);
       expect(week.overdue.map((i) => i.date), ['2026-10-01', '2026-10-26']);
-      expect(week.upcoming.map((i) => i.date), ['2026-10-31', '2026-11-01']);
+      expect(week.upcoming.map((i) => i.date), [
+        '2026-10-31',
+        '2026-11-01',
+        '2026-11-03',
+      ]);
       expect(month.overdue.map((i) => i.date), ['2026-10-01', '2026-10-26']);
       expect(month.upcoming.map((i) => i.date), ['2026-10-31']);
-      expect(week.upcomingTotal, BigInt.from(300000));
+      expect(week.upcomingTotal, BigInt.from(450000));
       // Overdue rows on a day of the period show on its calendar day too.
       expect(
-        week.days.firstWhere((d) => d.$1 == '2026-10-26').$2.single.days,
+        month.days.firstWhere((d) => d.$1 == '2026-10-26').$2.single.days,
         -2,
       );
     });
@@ -325,7 +338,7 @@ void main() {
         ),
         [
           '1 payment is overdue, ₱1500.00 in total.',
-          '2 payments are due by Sunday, ₱3000.00 in total.',
+          '2 payments are due in the next 7 days, ₱3000.00 in total.',
           'Your largest spending category this month is Food.',
         ],
       );
@@ -341,7 +354,7 @@ void main() {
         ),
         [
           '1 payment is overdue.',
-          '2 payments are due by Sunday.',
+          '2 payments are due in the next 7 days.',
           'Your largest spending category this month is Food.',
         ],
       );
@@ -360,7 +373,7 @@ void main() {
           onOpen: (_) {},
         ),
       );
-      expect(find.text('Nothing due this week'), findsOneWidget);
+      expect(find.text('Nothing due in the next 7 days'), findsOneWidget);
       await tester.tap(find.text('This month'));
       await tester.pump();
       expect(find.text('Nothing due this month'), findsOneWidget);
@@ -445,6 +458,10 @@ void main() {
       expect(find.byKey(const ValueKey('dues-month')), findsNothing);
       await tester.tap(find.text('This month'));
       await tester.pump();
+      // The month slides in from the right, as a swipe would bring it.
+      // It starts after the frame that builds it, then takes long.
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.long);
       Text month() =>
           tester.widget<Text>(find.byKey(const ValueKey('dues-month')));
       expect(month().data, 'October 2026');
@@ -609,7 +626,7 @@ void main() {
         ),
       );
       expect(find.text('Overdue'), findsWidgets);
-      expect(find.text('Due this week'), findsWidgets);
+      expect(find.text('Due in the next 7 days'), findsWidgets);
       expect(find.textContaining('1 day overdue'), findsOneWidget);
       expect(pill('Due today'), findsOneWidget);
       final overdueRow = tester.getTopLeft(find.text('Item 2026-10-27'));
@@ -624,6 +641,12 @@ void main() {
       expect(find.text('Item 2026-10-27'), findsNothing);
 
       await tester.tap(find.text('This month'));
+      await tester.pump();
+      // It starts after the frame that builds it, then takes long; the
+      // view leaving goes once it's done, on the frame after.
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.quick);
       await tester.pump();
       expect(find.text('Item 2026-11-01'), findsNothing);
       expect(find.text('Item 2026-10-31'), findsOneWidget);
@@ -674,7 +697,10 @@ void main() {
       expect(find.text('Due date'), findsOneWidget);
       expect(find.text('Total due'), findsOneWidget);
       expect(find.text('₱6000.00'), findsOneWidget);
-      expect(find.textContaining('This week · 26 Oct – 1 Nov'), findsOneWidget);
+      expect(
+        find.textContaining('Next 7 days · 28 Oct – 3 Nov'),
+        findsOneWidget,
+      );
       // Amounts end at the same x on every row.
       expect({
         for (final e
@@ -684,6 +710,11 @@ void main() {
           tester.getTopRight(find.byWidget(e.widget)).dx,
       }, hasLength(1));
       await tester.tap(find.text('This month'));
+      await tester.pump();
+      // The old view slides out first.
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.long);
+      await tester.pump(Motion.quick);
       await tester.pump();
       expect(find.text('Item 2026-11-01'), findsNothing);
       expect(find.textContaining('This month · 1–31 Oct'), findsOneWidget);
@@ -1101,6 +1132,55 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$label ${tab.label}');
       }
     }
+
+    testWidgets('a trend line beside the figures is centred on them', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      // Four tiles to a row at 1440 and two at 900 leave room beside the
+      // figures; at about 1200 the line goes under them.
+      for (final width in const [1440.0, 900.0]) {
+        await show(
+          tester,
+          session,
+          platform: TargetPlatform.windows,
+          width: width,
+        );
+        for (final key in const [
+          'overview-available',
+          'overview-spent',
+          'overview-owed',
+        ]) {
+          final tile = find.byKey(ValueKey(key));
+          Rect rect(Type type) => tester.getRect(
+            find.descendant(of: tile, matching: find.byType(type)).first,
+          );
+          final amount = rect(MoneyAmount), spark = rect(Sparkline);
+          // The figures run from the amount down to the last of its change
+          // line and the caption, whichever the tile shows.
+          var bottom = amount.bottom;
+          for (final below in [
+            find.descendant(of: tile, matching: find.byType(ChangeLine)),
+            find.descendant(
+              of: tile,
+              matching: find.byKey(const ValueKey('kpi-caption')),
+            ),
+          ]) {
+            if (below.evaluate().isNotEmpty) {
+              final edge = tester.getRect(below.first).bottom;
+              if (edge > bottom) bottom = edge;
+            }
+          }
+          expect(spark.left, greaterThan(amount.left), reason: '$width $key');
+          expect(
+            spark.center.dy,
+            closeTo((amount.top + bottom) / 2, 0.5),
+            reason: '$width $key',
+          );
+        }
+      }
+    });
 
     testWidgets('the demo sample fills every tab on both platforms', (
       tester,

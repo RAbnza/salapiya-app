@@ -193,6 +193,9 @@ Future<void> shellJourney(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('shell-hide-amounts')));
   await tester.pumpAndSettle();
   await openSettings(tester);
+  // A phone's Settings is a list of rows (0.9); General opens as a page.
+  final general = find.byKey(const ValueKey('settings-row-General'));
+  if (general.evaluate().isNotEmpty) await tapVisible(tester, general);
   await tapVisible(tester, find.text('Dark'));
   expect(settings.themeMode, ThemeMode.dark);
   await tapVisible(tester, find.byKey(const ValueKey('profile-reduce-motion')));

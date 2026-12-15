@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
 import '../app/overview_cards.dart' show civilLabel, duePill;
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../features/life/application/life_controller.dart' show AgendaItem;
@@ -210,9 +211,11 @@ class LifeTasksTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ListGroup(
+                  animate: true,
                   children: [
                     for (final r in next.take(_next))
                       TaskTile(
+                        key: ValueKey('task-next-${r.id}'),
                         row: r,
                         onCheck: () => toggleTask(source, hub, r),
                         onOpen: () => source.actions.openTask(r.id),
@@ -548,9 +551,12 @@ class LifeTaskListPage extends StatelessWidget {
                 ),
               ),
               ListGroup(
+                key: ValueKey('task-group-${group.label}'),
+                animate: true,
                 children: [
                   for (final r in tasks)
                     AdaptiveRow(
+                      key: ValueKey('task-${r.id}'),
                       title: r.title,
                       subtitle: detailLine(taskDetails(r)),
                       trailing: taskPill(r),
@@ -589,6 +595,7 @@ void openLifeTask(BuildContext context, PrototypeSession session, String id) =>
         id: id,
       ),
       'life/entry/$id',
+      title: 'Task',
     );
 
 /// A task: what it is, when it's due, and what's been done to it.
@@ -640,10 +647,13 @@ class _LifeTaskPageState extends State<LifeTaskPage> {
       ),
       primary: const ModalAction('Archive task', value: true),
     );
-    if (yes == true) await change(source, r, {'archived': 'true'}, 'Archived');
+    if (yes != true) return;
+    await change(source, r, {'archived': 'true'}, 'Archived');
+    // Archived (0.9, §10): it leaves the list.
+    if (mounted && problem == null) Cue.softDown(context);
   }
 
-  Widget more(LifeSource source, TaskRow r) => MenuAnchor(
+  Widget more(LifeSource source, TaskRow r) => AppMenuAnchor(
     useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [

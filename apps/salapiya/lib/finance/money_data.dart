@@ -31,7 +31,25 @@ enum ActivityType {
 enum RecordChange { none, corrected, reversed }
 
 /// What a stored record type is, in everyday words.
-String moneyLabel(LocalRevision r) {
+/// [payLater] is for a record on a pay-later account ([payLaterIds]), which
+/// isn't a card (9.7); the account's own record says so itself.
+String moneyLabel(LocalRevision r, {bool payLater = false}) {
+  if (payLater || r.values['cardKind'] == 'later') {
+    switch (financeType(r)) {
+      case 'creditCard':
+        return 'Pay-later account';
+      case 'cardPurchase':
+        return 'Pay-later purchase';
+      case 'cardPayment':
+        return 'Pay-later payment';
+      case 'cardRefund':
+        return 'Pay-later refund';
+      case 'cardFee':
+        return 'Pay-later fee';
+      case 'cardInterest':
+        return 'Pay-later interest';
+    }
+  }
   if (r.values.containsKey('sharedGroup')) {
     return switch (r.kind) {
       'refund' => 'Shared refund',
@@ -90,6 +108,16 @@ String moneyLabel(LocalRevision r) {
     _ => 'Record',
   };
 }
+
+/// The ids a pay-later account goes by, revision and action, so a record's
+/// `card` can be checked against them.
+Set<String> payLaterIds(LocalSnapshot s) => {
+  for (final x in s.revisions)
+    if (financeType(x) == 'creditCard' && x.values['cardKind'] == 'later') ...[
+      x.id,
+      x.actionId,
+    ],
+};
 
 /// A record's title for the eye. Stored titles stay as they were saved.
 String recordTitle(LocalRevision r) => r.title.startsWith('Reconciliation · ')
@@ -730,8 +758,14 @@ class RecordActions {
     this.blocked,
     this.shared = false,
     this.superseded,
+    this.reverseWithDependents = false,
   });
   final bool correct, reverse, refund, adjust, checkAgain;
+
+  /// A debt or new loan that other records name (its schedule, payments,
+  /// breakdowns, payoff, charges): reversed only together with them, from
+  /// its record page (0.9, §8).
+  final bool reverseWithDependents;
 
   /// Why Correct and Reverse are off, when they are.
   final String? blocked;
@@ -742,7 +776,13 @@ class RecordActions {
   /// The current version's id, when this is an earlier one.
   final String? superseded;
 
-  bool get any => correct || reverse || refund || adjust || checkAgain;
+  bool get any =>
+      correct ||
+      reverse ||
+      refund ||
+      adjust ||
+      checkAgain ||
+      reverseWithDependents;
 }
 
 /// Money records are corrected with Money's forms; others have their own
@@ -805,6 +845,12 @@ RecordActions recordActions(LocalSnapshot s, LocalRevision r) {
       'savingsGoal',
       'recurrence',
     }.contains(type);
+    // A debt added by mistake: it and what names it are reversed together
+    // (0.9, §8), so its page lists them instead of saying only "Reverse
+    // those first".
+    if (depended && const {'debtImport', 'borrowing'}.contains(type)) {
+      return const RecordActions(reverseWithDependents: true);
+    }
     return RecordActions(
       correct: !depended || replaceable,
       reverse: !depended && !permanent,
@@ -847,8 +893,9 @@ typedef RecordEffect = ({
   String? detail,
   BigInt amount,
 
-  /// Money moving in or out of an account, shown with its sign.
-  bool cash,
+  /// Shown with its sign: money moving in or out of an account, or what an
+  /// Add a debt record put on what you owe (0.9, §3).
+  bool signed,
 });
 
 /// Each posting in words, signed as the person sees it: money leaving an
@@ -881,15 +928,25 @@ List<RecordEffect> recordEffects(
     'equity',
   };
   final names = {for (final a in s.accounts) a.id: a.name};
+  // Add a debt (0.9, §3, picked 11 December 2026): a debt I already had, so
+  // its other side reads "Owed before tracking" with no minus sign, never
+  // "Opening balance −₱…". Accounts' and cards' opening balances keep theirs.
+  final opening = financeType(r) == 'debtImport';
   return [
     for (final p in r.postings)
       (
         label: p.account != null
             ? names[p.account] ?? 'Account'
+            : opening && p.ledger == 'equity'
+            ? 'Owed before tracking'
             : words[p.ledger] ?? p.ledger.replaceAll('_', ' '),
         detail: p.category != null ? categoryName(p.category) : null,
-        amount: credits.contains(p.ledger) ? -p.amount : p.amount,
-        cash: p.account != null,
+        amount: opening && p.ledger == 'equity'
+            ? p.amount.abs()
+            : credits.contains(p.ledger)
+            ? -p.amount
+            : p.amount,
+        signed: p.account != null || (opening && p.ledger == 'debt_liability'),
       ),
   ];
 }
@@ -1011,6 +1068,7 @@ class MoneyActions {
     required this.openFile,
     this.logAgain,
     this.changeMonths,
+    this.reverseDebt,
   });
 
   /// Log again (0.8, S1): the record's form, filled in and dated today.
@@ -1020,6 +1078,10 @@ class MoneyActions {
   /// Change months on a purchase over months (0.8, R20). Null where it
   /// isn't offered, as in the demo.
   final void Function(LocalRevision purchase)? changeMonths;
+
+  /// Reverses a debt together with every record that depends on it (0.9,
+  /// §8). Null where it isn't offered, as in the demo.
+  final void Function(LocalRevision debt)? reverseDebt;
   final void Function(String? account) logExpense, logIncome, logTransfer;
   final void Function() addAccount, addCategory, openCategories, openDrafts;
   final void Function(String account) checkBalance, adjustBalance, archive;

@@ -369,7 +369,7 @@ class _LifeEventPageState extends State<LifeEventPage> {
           ),
         ),
     ];
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final (key, label, icon, run) in items)

@@ -456,25 +456,38 @@ class _ForecastPageState extends State<ForecastPage> {
     );
   }
 
-  Widget leftOutCard(FinanceForecast f) {
+  Widget leftOutCard(FinanceForecast f, {String? debtLine}) {
     final text = Theme.of(context).textTheme;
     final notes = f.exclusions
         .skip(1)
         .where((e) => !e.endsWith(forecastLeftOutByYou));
+    final debt = debtLine == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs),
+            child: ForecastDebtLine(debtLine),
+          );
     return OverviewCard(
       key: const ValueKey('forecast-left-out-card'),
       title: 'What’s left out',
       caption: f.exclusions.first,
       child: notes.isEmpty && left.isEmpty
-          ? Text(
-              'Everything else expected is included.',
-              style: text.bodySmall?.copyWith(
-                color: CraftTheme.of(context).secondary,
-              ),
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?debt,
+                Text(
+                  'Everything else expected is included.',
+                  style: text.bodySmall?.copyWith(
+                    color: CraftTheme.of(context).secondary,
+                  ),
+                ),
+              ],
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ?debt,
                 for (final e in left.entries)
                   Row(
                     key: ValueKey('put-back-row-${e.key}'),
@@ -607,7 +620,18 @@ class _ForecastPageState extends State<ForecastPage> {
       final what = whatIfCard(today, through);
       final detail = f == null
           ? const <Widget>[]
-          : [includedCard(f, amount), leftOutCard(f)];
+          : [
+              includedCard(f, amount),
+              leftOutCard(
+                f,
+                debtLine: hidden
+                    ? null
+                    : debtNotIncluded(
+                        debtDueThrough(s, through, today: today),
+                        amount,
+                      ),
+              ),
+            ];
       return SectionPage(
         title: 'Cash forecast',
         caption: 'An estimate, not money you have · as of ${civilLabel(today)}',

@@ -20,6 +20,7 @@ import 'package:salapiya/onboarding/onboarding_demo.dart';
 import 'package:salapiya/onboarding/records_map.dart';
 import 'package:salapiya/onboarding/restore_page.dart';
 import 'package:salapiya/onboarding/setup_page.dart';
+import 'package:salapiya/onboarding/start_page.dart';
 import 'package:salapiya/onboarding/startup_pages.dart';
 import 'package:salapiya/onboarding/welcome_page.dart';
 import 'package:salapiya/profile/profile_data.dart';
@@ -238,8 +239,10 @@ void main() {
         start: const DeviceStart(phase: 'restoring', pendingName: 'Amihan'),
       ),
       'setup': () => ProfileSetupPage(actions: FakeActions()),
-      'setup, the question': () =>
-          ProfileSetupPage(actions: FakeActions(), question: true),
+      'setup, the questions': () =>
+          ProfileSetupPage(actions: FakeActions(), firstStep: 2),
+      'setup, your setup': () =>
+          ProfileSetupPage(actions: FakeActions(), firstStep: 3),
       'setup, part-way': () => ProfileSetupPage(
         actions: FakeActions(
           start: const DeviceStart(
@@ -673,7 +676,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('setup-continue')));
       await tester.pump();
       await tester.pump();
-      expect(find.text('What do you want to keep track of?'), findsOneWidget);
+      expect(find.text('A few questions'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('start-continue')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('start-continue')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Your setup'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('setup-create')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('setup-create')));
       await tester.pump();
       await tester.pump();
@@ -1252,8 +1263,13 @@ void main() {
       tester,
     ) async {
       await show(tester, ProfileSetupPage(actions: FakeActions()));
+      // A build that can connect ends on Connect to Google.
+      expect(find.text('Step 1 of 4'), findsOneWidget);
       expect(
-        find.text('A name and a theme. Next, what you want to keep track of.'),
+        find.text(
+          'A name and a theme. Next, a few questions about what you want to '
+          'keep track of.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Continue'), findsOneWidget);
@@ -1261,36 +1277,53 @@ void main() {
       // Without a name it stays, and says so on the field.
       await press(tester, 'setup-continue');
       expect(find.textContaining('Enter a display name'), findsOneWidget);
-      expect(find.text('What do you want to keep track of?'), findsNothing);
+      expect(find.text('A few questions'), findsNothing);
     });
 
-    testWidgets('the question starts on everyday spending and tasks, and '
-        'Create profile hands over the ticks', (tester) async {
+    bool on(WidgetTester tester, String key) =>
+        tester.widget<AppSwitch>(find.byKey(ValueKey('start-$key'))).value;
+
+    testWidgets('the questions start unanswered; Your setup starts on Money '
+        'and tasks, says it came from the answers, and Create profile hands '
+        'over the switches', (tester) async {
       final actions = FakeActions();
       await show(tester, ProfileSetupPage(actions: actions));
       await name(tester, 'Amihan');
       await press(tester, 'setup-continue');
-      expect(find.text('What do you want to keep track of?'), findsOneWidget);
+      expect(find.text('A few questions'), findsOneWidget);
+      expect(find.text('Step 2 of 4'), findsOneWidget);
+      // Nothing is picked until I pick it. Each chip keeps a hidden copy
+      // of its picked look to size itself, so only the shown checks count.
+      int checks() =>
+          find.byIcon(Icons.check).evaluate().length -
+          find
+              .descendant(
+                of: find.byWidgetPredicate(
+                  (w) => w is Visibility && !w.visible,
+                ),
+                matching: find.byIcon(Icons.check),
+              )
+              .evaluate()
+              .length;
+      expect(checks(), 0);
+      await press(tester, 'start-cards-yes');
+      expect(checks(), 1);
+      await press(tester, 'start-continue');
+      expect(find.text('Your setup'), findsOneWidget);
       expect(
-        find.text('You can change this any time in Settings.'),
+        find.text(
+          'Turned on from your answers in step 2. Change anything before '
+          'you start.',
+        ),
         findsOneWidget,
       );
-      bool ticked(String key) => tester
-          .widget<CheckboxListTile>(find.byKey(ValueKey('start-$key')))
-          .value!;
       expect(
         [
           for (final k in ['money', 'debts', 'cards', 'groups', 'tasks'])
-            ticked(k),
+            on(tester, k),
         ],
-        [true, false, false, false, true],
+        [true, false, true, false, true],
       );
-      // Money and tasks is the preset it starts on (16.6 review).
-      expect(
-        find.text('Everyday spending, tasks and calendar'),
-        findsOneWidget,
-      );
-      await press(tester, 'start-cards');
       await press(tester, 'start-groups');
       await press(tester, 'start-tasks');
       await press(tester, 'setup-create');
@@ -1306,49 +1339,175 @@ void main() {
       });
     });
 
-    testWidgets('Windows shows What you’ll see beside the list, and it '
-        'follows the ticks', (tester) async {
+    testWidgets('a build that can\'t connect has three steps', (tester) async {
       await show(
         tester,
-        ProfileSetupPage(actions: FakeActions(), question: true),
+        ProfileSetupPage(
+          actions: FakeActions(f: const ConnectionFacts(configured: false)),
+        ),
       );
-      final list = tester.getRect(find.byKey(const ValueKey('setup-question')));
-      final sample = tester.getRect(find.byKey(const ValueKey('setup-sample')));
-      expect(sample.left, greaterThan(list.right));
-      expect(sample.top, list.top);
-      expect(sample.bottom, list.bottom);
-      expect(find.text('Accounts · Activity · Planning'), findsOneWidget);
-      expect(find.text('Calendar · Tasks'), findsOneWidget);
-      expect(find.textContaining('add what you owe'), findsNothing);
-      await press(tester, 'start-cards');
-      await press(tester, 'start-debts');
-      await press(tester, 'start-tasks');
-      expect(
-        find.text('Accounts · Activity · Credit & Installments · Planning'),
-        findsOneWidget,
-      );
-      expect(find.text('Calendar'), findsOneWidget);
-      expect(find.textContaining('add what you owe'), findsOneWidget);
-      expect(find.textContaining('Log a debt payment'), findsOneWidget);
-      expect(find.textContaining('Add task'), findsNothing);
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      await name(tester, 'Amihan');
+      await press(tester, 'setup-continue');
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      await press(tester, 'start-continue');
+      expect(find.text('Step 3 of 3'), findsOneWidget);
     });
 
-    testWidgets('a phone has the list and Create profile, and no sample', (
+    testWidgets('Start from: My answers, Everything or Nothing; none once a '
+        'switch is changed by hand', (tester) async {
+      await show(tester, ProfileSetupPage(actions: FakeActions()));
+      await name(tester, 'Amihan');
+      await press(tester, 'setup-continue');
+      await press(tester, 'start-debts-yes');
+      await press(tester, 'start-learning-yes');
+      await press(tester, 'start-continue');
+      StartFrom? from() => tester
+          .widget<MiniSegmented<StartFrom?>>(
+            find.byKey(const ValueKey('start-from')),
+          )
+          .selected;
+      Future<void> pick(String label) async {
+        final target = find.descendant(
+          of: find.byKey(const ValueKey('start-from')),
+          matching: find.text(label),
+        );
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pump();
+      }
+
+      List<bool> mine() => [
+        for (final k in ['debts', 'cards', 'learning', 'books', 'groups'])
+          on(tester, k),
+      ];
+      expect(from(), StartFrom.answers);
+      await press(tester, 'start-debts');
+      expect(from(), isNull);
+      await pick('Everything');
+      expect(from(), StartFrom.everything);
+      expect(on(tester, 'groups'), isTrue);
+      expect(on(tester, 'career'), isTrue);
+      await pick('Nothing');
+      expect(from(), StartFrom.nothing);
+      expect(on(tester, 'money'), isFalse);
+      await pick('My answers');
+      expect(from(), StartFrom.answers);
+      expect(mine(), [true, false, true, true, false]);
+      // Back to the questions and on again keeps a switch changed here, so
+      // My answers is the way back to what they set.
+      await press(tester, 'start-groups');
+      await press(tester, 'setup-back');
+      await press(tester, 'start-continue');
+      expect(on(tester, 'groups'), isTrue);
+      expect(from(), isNull);
+      await pick('My answers');
+      expect(on(tester, 'groups'), isFalse);
+    });
+
+    testWidgets('one column on both platforms, with no side panel', (
       tester,
     ) async {
+      for (final (platform, size) in const [
+        (TargetPlatform.windows, Size(1200, 900)),
+        (TargetPlatform.android, Size(360, 780)),
+      ]) {
+        for (final step in const [1, 2, 3]) {
+          await show(
+            tester,
+            ProfileSetupPage(actions: FakeActions(), firstStep: step),
+            platform: platform,
+            size: size,
+          );
+          expect(find.byType(RecordsMap), findsNothing, reason: '$step');
+          expect(find.byKey(const ValueKey('setup-sample')), findsNothing);
+          final card = tester.getRect(
+            find.byKey(
+              ValueKey(switch (step) {
+                1 => 'setup-form',
+                2 => 'setup-questions',
+                _ => 'setup-switches',
+              }),
+            ),
+          );
+          expect(
+            card.width,
+            lessThanOrEqualTo(Space.formMaxWidth),
+            reason: '$platform $step',
+          );
+        }
+      }
+    });
+
+    testWidgets('a phone: each answer and switch is a full target, and Yes '
+        'and No move under a question when it\'s narrow', (tester) async {
       await show(
         tester,
-        ProfileSetupPage(actions: FakeActions(), question: true),
+        ProfileSetupPage(actions: FakeActions(), firstStep: 2),
+        platform: TargetPlatform.android,
+        size: const Size(320, 780),
+        scale: 2,
+      );
+      final yes = find.byKey(const ValueKey('start-debts-yes'));
+      final question = find.text(StartAsk.debts.question);
+      expect(
+        tester.getTopLeft(yes).dy,
+        greaterThan(tester.getRect(question).bottom),
+      );
+      expect(tester.takeException(), isNull);
+      await show(
+        tester,
+        ProfileSetupPage(actions: FakeActions(), firstStep: 3),
         platform: TargetPlatform.android,
         size: const Size(360, 780),
       );
-      expect(find.byKey(const ValueKey('setup-sample')), findsNothing);
       expect(find.byKey(const ValueKey('setup-create')), findsOneWidget);
-      // Each tick is a full 48 target.
       expect(
-        tester.getSize(find.byKey(const ValueKey('start-debts'))).height,
+        tester
+            .getSize(
+              find.ancestor(
+                of: find.byKey(const ValueKey('start-debts')),
+                matching: find.byType(SwitchRow),
+              ),
+            )
+            .height,
         greaterThanOrEqualTo(Space.target),
       );
+    });
+
+    testWidgets('picking an answer doesn\'t move the other one', (
+      tester,
+    ) async {
+      for (final platform in const [
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      ]) {
+        await show(
+          tester,
+          ProfileSetupPage(actions: FakeActions(), firstStep: 2),
+          platform: platform,
+          size: platform == TargetPlatform.android
+              ? const Size(412, 900)
+              : const Size(1200, 900),
+        );
+        final yes = find.byKey(const ValueKey('start-debts-yes'));
+        final no = find.byKey(const ValueKey('start-debts-no'));
+        final before = (tester.getRect(yes), tester.getRect(no));
+        await tester.tap(yes);
+        await tester.pumpAndSettle();
+        expect(
+          (tester.getRect(yes), tester.getRect(no)),
+          before,
+          reason: platform.name,
+        );
+        await tester.tap(no);
+        await tester.pumpAndSettle();
+        expect(
+          (tester.getRect(yes), tester.getRect(no)),
+          before,
+          reason: platform.name,
+        );
+      }
     });
 
     testWidgets('on a phone the form comes first and the map folds away', (
@@ -1407,7 +1566,7 @@ void main() {
       expect(actions.calls, ['resume']);
     });
 
-    testWidgets('the preview shows the question as a state of its own', (
+    testWidgets('the preview shows the questions as a state of their own', (
       tester,
     ) async {
       await show(
@@ -1415,8 +1574,7 @@ void main() {
         const FirstRunPreview(initial: DemoFirstRun.setupQuestion),
         size: const Size(1200, 900),
       );
-      expect(find.text('What do you want to keep track of?'), findsOneWidget);
-      expect(find.byKey(const ValueKey('setup-sample')), findsOneWidget);
+      expect(find.text('A few questions'), findsOneWidget);
     });
   });
 

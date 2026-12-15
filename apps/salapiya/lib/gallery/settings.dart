@@ -17,6 +17,10 @@ enum GallerySection {
 class GallerySettings extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   bool effects = true, reduceMotion = false, compact = false;
+
+  /// Settings › Appearance (0.9): a cue's sound, and on a phone its
+  /// vibration. Both on until turned off.
+  bool sounds = true, vibration = true;
   double? textScale;
   GallerySection section = GallerySection.foundations;
   int resetRevision = 0;
@@ -29,6 +33,8 @@ class GallerySettings extends ChangeNotifier {
     themeMode = ThemeMode.system;
     effects = true;
     reduceMotion = false;
+    sounds = true;
+    vibration = true;
     compact = false;
     textScale = null;
     section = GallerySection.foundations;

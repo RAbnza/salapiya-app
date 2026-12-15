@@ -206,15 +206,42 @@ extension LifeLocalStore on LocalStore {
     String? draft,
     bool interrupt = false,
     Future<void> Function()? beforeCommit,
-  }) => db.writeTransaction((tx) async {
-    if (c.owner != owner) lifeReject('Wrong private profile.');
-    final old = await tx.getAll(
-      'SELECT payload FROM life_intent WHERE id=? UNION ALL SELECT payload FROM life_revision WHERE id=?',
-      [c.id, c.id],
-    );
-    if (old.isNotEmpty) {
-      if (old.any((r) => r['payload'] != c.payload)) {
-        lifeReject('Command ID reused with a changed payload.');
+  }) async {
+    await db.writeTransaction((tx) async {
+      if (c.owner != owner) lifeReject('Wrong private profile.');
+      final old = await tx.getAll(
+        'SELECT payload FROM life_intent WHERE id=? UNION ALL SELECT payload FROM life_revision WHERE id=?',
+        [c.id, c.id],
+      );
+      if (old.isNotEmpty) {
+        if (old.any((r) => r['payload'] != c.payload)) {
+          lifeReject('Command ID reused with a changed payload.');
+        }
+        if (draft != null) {
+          await tx.execute(
+            'DELETE FROM local_draft WHERE owner_id=? AND operation=?',
+            [owner, draft],
+          );
+        }
+        return;
+      }
+      final binding = await connectionIn(tx);
+      if (binding == null) {
+        await _insertLife(tx, c, c.recordedAt.toIso8601String());
+      } else {
+        if (binding['phase'] != 'connected') {
+          lifeReject(
+            'Finish checking your connection first. What you entered is kept.',
+          );
+        }
+        final current = await lifeRecordsIn(tx);
+        if (c.expectedVersion == 0 && current.length >= 10000) {
+          lifeReject(
+            'Life can’t hold any more. Nothing was lost. Older items can be archived, but they still count.',
+          );
+        }
+        applyLifeCommand(current, c);
+        await _queueLife(tx, c);
       }
       if (draft != null) {
         await tx.execute(
@@ -222,35 +249,13 @@ extension LifeLocalStore on LocalStore {
           [owner, draft],
         );
       }
-      return;
-    }
-    final binding = await connectionIn(tx);
-    if (binding == null) {
-      await _insertLife(tx, c, c.recordedAt.toIso8601String());
-    } else {
-      if (binding['phase'] != 'connected') {
-        lifeReject(
-          'Finish checking your connection first. What you entered is kept.',
-        );
-      }
-      final current = await lifeRecordsIn(tx);
-      if (c.expectedVersion == 0 && current.length >= 10000) {
-        lifeReject(
-          'Life can’t hold any more. Nothing was lost. Older items can be archived, but they still count.',
-        );
-      }
-      applyLifeCommand(current, c);
-      await _queueLife(tx, c);
-    }
-    if (draft != null) {
-      await tx.execute(
-        'DELETE FROM local_draft WHERE owner_id=? AND operation=?',
-        [owner, draft],
-      );
-    }
-    if (beforeCommit != null) await beforeCommit();
-    if (interrupt) throw StateError('Injected Life transaction interruption');
-  });
+      if (beforeCommit != null) await beforeCommit();
+      if (interrupt) throw StateError('Injected Life transaction interruption');
+    });
+    // My own change (0.9, §10): its rows and totals move.
+    LocalStore.onCommitted?.call();
+  }
+
   Future<void> _queueLife(SqliteWriteContext tx, LifeCommand c) async {
     if (((await tx.get('SELECT count(*) n FROM life_intent'))['n'] as int) >=
         20000) {

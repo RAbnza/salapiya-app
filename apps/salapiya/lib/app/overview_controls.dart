@@ -53,6 +53,7 @@ class AccountMiniCard extends StatelessWidget with PairCard {
             balance,
             size: MoneySize.tile,
             textAlign: TextAlign.start,
+            roll: true,
           ),
           if (spark.length > 1) ...[
             const SizedBox(height: Space.sm),

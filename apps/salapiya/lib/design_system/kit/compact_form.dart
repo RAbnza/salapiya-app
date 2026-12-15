@@ -164,9 +164,13 @@ class FormMoreDetails extends StatefulWidget {
     required this.children,
     this.label = 'More details',
     this.open = false,
+    this.tapKey = const ValueKey('form-more-details'),
   });
   final List<Widget> children;
   final String label;
+
+  /// Finds its header in tests; a form with a second fold gives its own.
+  final Key tapKey;
 
   /// Starts open, e.g. when a field inside has an error.
   final bool open;
@@ -196,7 +200,7 @@ class _FormMoreDetailsState extends State<FormMoreDetails> {
           label: widget.label,
           excludeSemantics: true,
           child: Pressable(
-            key: const ValueKey('form-more-details'),
+            key: widget.tapKey,
             onTap: () => setState(() => open = !open),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: hitTarget(context)),

@@ -10,6 +10,9 @@ typedef GridDay = ({String date, int count, bool late});
 /// A period's days: a week strip, or a month's grid. A dot marks a day with
 /// something on it and an icon marks one with something late, so the two
 /// differ by shape as well as color. Moved from the Overview's dues card.
+/// Since 0.9 (§9) a check in the success tone marks a day with something
+/// paid: in place of the dot when that's all, beside the dot or the late icon
+/// when there's more.
 class MonthGrid extends StatelessWidget {
   const MonthGrid({
     super.key,
@@ -20,8 +23,12 @@ class MonthGrid extends StatelessWidget {
     required this.spoken,
     this.strip = false,
     this.keyPrefix = 'due-day-',
+    this.paid = const {},
   });
   final List<GridDay> days;
+
+  /// Days with something paid on them.
+  final Set<String> paid;
   final String today;
   final String? selected;
   final ValueChanged<String> onSelected;
@@ -46,6 +53,26 @@ class MonthGrid extends StatelessWidget {
       final date = day.date;
       final isToday = date == today, isSelected = date == selected;
       final late = day.late, count = day.count;
+      final dot = Container(
+        width: Space.xs + Space.xxs,
+        height: Space.xs + Space.xxs,
+        decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle),
+      );
+      final lateIcon = Icon(
+        Icons.error_outline,
+        size: Space.md,
+        color: c.overdue.$1,
+      );
+      final marks = [
+        if (late) lateIcon else if (count > 0) dot,
+        if (paid.contains(date))
+          Icon(
+            Icons.check,
+            key: ValueKey('$keyPrefix$date-paid'),
+            size: Space.md,
+            color: c.tone(NoticeTone.success).$1,
+          ),
+      ];
       return Semantics(
         container: true,
         onTap: () => onSelected(date),
@@ -54,6 +81,7 @@ class MonthGrid extends StatelessWidget {
         label: spoken(day),
         excludeSemantics: true,
         child: Pressable(
+          press: false,
           key: ValueKey('$keyPrefix$date'),
           radius: Radii.controlOf(context),
           color: isSelected
@@ -84,24 +112,17 @@ class MonthGrid extends StatelessWidget {
                 ),
                 SizedBox(
                   height: Space.md,
-                  child: late
-                      ? Icon(
-                          Icons.error_outline,
-                          size: Space.md,
-                          color: c.overdue.$1,
-                        )
-                      : count > 0
-                      ? Center(
-                          child: Container(
-                            width: Space.xs + Space.xxs,
-                            height: Space.xs + Space.xxs,
-                            decoration: BoxDecoration(
-                              color: c.primary,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        )
-                      : null,
+                  child: marks.isEmpty
+                      ? null
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            for (final (i, m) in marks.indexed) ...[
+                              if (i > 0) const SizedBox(width: Space.xxs),
+                              m,
+                            ],
+                          ],
+                        ),
                 ),
               ],
             ),

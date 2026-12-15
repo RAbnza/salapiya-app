@@ -123,7 +123,7 @@ class CardDetailView extends StatelessWidget {
         s,
         source.categoryName,
         waiting: source.waiting,
-      ).where((r) => r.record.values['card'] == id).toList();
+      ).where((r) => isOnCard(r.record, id)).toList();
       final overview = BalanceCard(
         key: const ValueKey('card-balance'),
         title: 'What you owe',
@@ -202,7 +202,7 @@ class CardDetailView extends StatelessWidget {
       );
       final about = OverviewCard(
         key: const ValueKey('card-about'),
-        title: 'About this card',
+        title: later ? 'About this account' : 'About this card',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

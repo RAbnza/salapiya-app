@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show Listenable;
+
 import '../features/life/application/life_controller.dart';
 import '../features/finance/application/financial_controller.dart';
 import '../features/planning/application/planning_controller.dart';
@@ -8,6 +10,7 @@ import '../local/local_finance_controller.dart';
 import '../local/local_store.dart';
 import '../local/finance_domain.dart' show newLocalId;
 import '../local/finance_domain.dart' show financialReminderSources;
+import '../app/overview_data.dart' show debtRecord;
 import 'life_domain.dart';
 import 'device_reminders.dart';
 
@@ -57,24 +60,34 @@ class DurableLifeController extends LifeController {
   Future<void> startReminders(
     FinancialController finance, {
     required bool Function() complete,
+    bool Function()? locked,
+    bool Function()? sounds,
+    List<Listenable> watch = const [],
   }) async {
     _finance = finance;
-    device = DeviceReminders(store, () {
-      final today = LifeTime.today(),
-          day = DateTime.parse('${today}T00:00:00Z');
-      final from = day
-          .subtract(const Duration(days: 90))
-          .toIso8601String()
-          .substring(0, 10);
-      final through = day
-          .add(const Duration(days: 90))
-          .toIso8601String()
-          .substring(0, 10);
-      return [
-        ...agendaWindow(finance, from, through, financial: complete()),
-        ...?extraAgenda?.call(from, through),
-      ];
-    });
+    device = DeviceReminders(
+      store,
+      () {
+        final today = LifeTime.today(),
+            day = DateTime.parse('${today}T00:00:00Z');
+        final from = day
+            .subtract(const Duration(days: 90))
+            .toIso8601String()
+            .substring(0, 10);
+        final through = day
+            .add(const Duration(days: 90))
+            .toIso8601String()
+            .substring(0, 10);
+        return [
+          ...agendaWindow(finance, from, through, financial: complete()),
+          ...?extraAgenda?.call(from, through),
+        ];
+      },
+      locked: locked,
+      sounds: sounds,
+      watch: watch,
+      name: (item) => debtNameOf(finance, item),
+    );
     device!.addListener(notifyListeners);
     finance.addListener(_financialChanged);
     await device!.initialize();
@@ -754,4 +767,14 @@ List<AgendaItem> sortedAgenda(List<AgendaItem> items) => items
   final local = utc.add(value.timeZone(utc.millisecondsSinceEpoch).offset);
   final text = local.toIso8601String();
   return (text.substring(0, 10), text.substring(11, 16));
+}
+
+/// A debt's reminder under the debt's own name: its row carries its
+/// schedule's title, and people know it by its name.
+String? debtNameOf(FinancialController finance, AgendaItem item) {
+  if (item.kind != 'Debts' || finance is! LocalFinancialController) {
+    return null;
+  }
+  final s = finance.acceptedSnapshot;
+  return debtRecord(s, s.revision(item.sourceId).values['debt'])?.title;
 }

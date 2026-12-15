@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'motion.dart';
+
 /// Reports actual layout after the frame, including OS text scaling.
 class MeasureSize extends SingleChildRenderObjectWidget {
   const MeasureSize({super.key, required this.onChanged, required super.child});
@@ -82,8 +84,8 @@ void selectPage(BuildContext context, PageController controller, int index) {
   } else {
     controller.animateToPage(
       index,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+      duration: Motion.short,
+      curve: Motion.enter,
     );
   }
 }

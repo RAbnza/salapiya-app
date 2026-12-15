@@ -12,16 +12,18 @@ import '../design_system/theme.dart';
 import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
+import 'app_lock.dart';
 import 'demo_routes.dart';
 import 'getting_started.dart';
 import 'history_data.dart';
 import 'history_page.dart';
 import 'launch_actions.dart';
-import 'overview_data.dart' show addCivilDays;
 import 'overview.dart';
 import 'previews.dart';
 import 'profile_utilities.dart';
 import 'release_identity.dart' show salapiyaReleaseVersion;
+import 'release_notes.dart' show ReleaseNotes;
+import 'release_notes_views.dart';
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
@@ -123,6 +125,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         if (mounted) u.start();
       });
     }
+    AppLock.instance.addListener(lockChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       LaunchActions.instance.addListener(launchArrived);
@@ -131,6 +134,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       if (life is DurableLifeController && life.device != null) {
         life.device!.navigate = (item) {
           if (!mounted) return;
+          openedAtLaunch = true;
+          // A reminder tapped while locked opens once unlocked (0.9, §1).
+          if (AppLock.instance.locked) {
+            AppLock.instance.whenUnlocked(
+              () => life.device?.navigate?.call(item),
+            );
+            return;
+          }
           if (item == null) {
             lifeHubOf(session)
                 .setProblem('This changed, so its reminder no longer applies.');
@@ -145,7 +156,35 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         };
         life.device!.openPendingTap();
       }
+      unawaited(whatsNewAtLaunch());
     });
+  }
+
+  /// A shortcut, an invite link or a tapped reminder opened something at
+  /// launch, so What's new waits for the next open (0.9, §15).
+  bool openedAtLaunch = false;
+
+  /// What's new after an update (0.9, §15): once per profile on this device,
+  /// on a real profile, after App lock is unlocked. A new profile starts
+  /// marked, so it sees nothing.
+  Future<void> whatsNewAtLaunch() async {
+    final local = this.local;
+    if (local == null) return;
+    final ({List<ReleaseNotes> notes, String? since}) due;
+    try {
+      due = await whatsNewDue(
+        DeviceUpdateStore(local.localFinance.store),
+        skip: () => openedAtLaunch,
+      );
+    } catch (_) {
+      return;
+    }
+    showWhatsNewUnlocked(
+      () => mounted ? navigation.navigatorKey.currentContext ?? context : null,
+      due.notes,
+      store: DeviceUpdateStore(local.localFinance.store),
+      since: due.since,
+    );
   }
 
   late final PrototypeSession session = widget.session ?? PrototypeSession();
@@ -232,22 +271,38 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   void launchArrived() =>
       WidgetsBinding.instance.addPostFrameCallback((_) => runLaunch());
 
+  /// Lock now shows in the profile menu only while the lock is on.
+  late bool lockOn = AppLock.instance.enabled;
+  void lockChanged() {
+    if (mounted && AppLock.instance.enabled != lockOn) {
+      setState(() => lockOn = AppLock.instance.enabled);
+    }
+  }
+
   /// Launcher shortcuts (0.8, S9): the waiting one, once the shell is up.
   /// Each opens what the + would; before the first download Log expense
   /// isn't offered, so Money opens instead.
   void runLaunch() {
     if (!mounted) return;
+    // A shortcut or an invite link that came while locked waits (0.9, §1).
+    if (AppLock.instance.locked) {
+      AppLock.instance.whenUnlocked(runLaunch);
+      return;
+    }
     NewItem? item(AppDestination d, String label) =>
         newItemsFor(d).where((i) => i.$2 == label).firstOrNull;
     // An invite link (16.6): Groups, then Join with a code filled in.
     if (LaunchActions.instance.takeJoin() case final code?) {
+      openedAtLaunch = true;
       navigation.select(AppDestination.shared);
       SharedFlows(sharedHub).joinGroup(
         navigation.navigatorKey.currentContext ?? context,
         code: code,
       );
     }
-    switch (LaunchActions.instance.take()) {
+    final action = LaunchActions.instance.take();
+    if (action != null) openedAtLaunch = true;
+    switch (action) {
       case null:
         return;
       case LaunchAction.logExpense:
@@ -266,6 +321,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     _returns?.dispose();
     updates?.dispose();
     LaunchActions.instance.removeListener(launchArrived);
+    AppLock.instance.removeListener(lockChanged);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -344,22 +400,22 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         _ => tab,
       };
 
-  /// The bell's Coming up: what's overdue, then the next three days, from the
-  /// Calendar's own rows (so it follows Life's Show on Calendar switches).
-  /// Read when the panel opens.
+  /// The bell's Coming up: [LifeSource.comingUp], the one list Money's
+  /// Needs you line counts too, with amounts as Hide amounts says. Read when
+  /// the panel opens.
   List<ComingNotice> coming() {
     final context = navigation.navigatorKey.currentContext ?? this.context;
     final source = lifeSource(context, session);
     return [
-      for (final r in source.rowsThrough(addCivilDays(source.today, 3)))
-        if (r.late || r.days >= 0)
-          ComingNotice(
-            r.title,
-            icon: lifeIcon(r),
-            detail: detailLine(lifeDetails(context, r)),
-            late: r.late,
-            onTap: () => source.actions.openRow(r),
-          ),
+      for (final r in source.comingUp())
+        ComingNotice(
+          r.title,
+          icon: lifeIcon(r),
+          detail: detailLine(lifeDetails(context, r)),
+          late: r.late,
+          amount: r.money && r.amount != null ? source.amount(r.amount!) : null,
+          onTap: () => source.actions.openRow(r),
+        ),
     ];
   }
 
@@ -413,18 +469,36 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Opens Profile on [section]: who this profile is and where its data is.
   void utilities([String section = 'Profile']) => _openPage(false, section);
 
-  /// Opens Settings on [section]: how the app behaves on this device.
-  void openSettings([String section = 'General']) => _openPage(true, section);
+  /// Opens Settings on [section]: how the app behaves on this device. With
+  /// none, Windows opens on General and a phone on its list of rows (F18),
+  /// where a section opens as a page over the rows.
+  void openSettings([String? section]) =>
+      _openPage(true, section ?? (isDesktop(context) ? 'General' : ''));
 
   /// If the page is already on top, it moves to [section] and doesn't open a
-  /// second copy. The two pages don't stack: the other one closes first.
+  /// second copy. The two pages don't stack: the other one closes first,
+  /// with a phone's Settings section open over its rows.
   Future<void> _openPage(bool settingsPage, String section) async {
     final name = settingsPage ? 'settings' : 'profile';
+    final other = settingsPage ? 'profile' : 'settings';
+    bool of(String? page, String n) => page == n || '$page'.startsWith('$n/');
     (settingsPage ? settingsTab : profileTab).value = section;
-    final top = navigation.pages.lastOrNull?.name;
-    if (top == name) return;
-    if (top == (settingsPage ? 'profile' : 'settings')) {
-      navigation.navigatorKey.currentState?.pop();
+    final names = [for (final p in navigation.pages) p.name];
+    final top = names.lastOrNull;
+    if (of(top, name)) {
+      // On a phone no section means Settings' rows, and Profile means
+      // Profile's rows (9.5): a page open over them closes.
+      final list = settingsPage ? section.isEmpty : section == 'Profile';
+      if (list && top != name) {
+        navigation.navigatorKey.currentState?.pop();
+      }
+      return;
+    }
+    if (of(top, other)) {
+      final first = names.indexWhere((n) => of(n, other));
+      for (var i = first; i < names.length; i++) {
+        navigation.navigatorKey.currentState?.pop();
+      }
       // [open] holds until its page has finished closing, which takes the
       // page's exit transition; the other page is gone, so this one can open.
       await Future<void>.delayed(Duration.zero);
@@ -440,9 +514,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         hub: sharedHub,
         goTo: (destination, tab) =>
             navigation.select(destination, tab: shownTab(destination, tab)),
-        // A link to the other page's tab swaps pages.
-        onOtherPage: (tab) =>
-            settingsTabs.contains(tab) ? openSettings(tab) : utilities(tab),
+        // A link to the other page's tab swaps pages; "Settings" is its
+        // start, and "Profile" Profile's (9.5).
+        onOtherPage: (tab) => tab == 'Settings'
+            ? openSettings()
+            : settingsTabs.contains(tab)
+            ? openSettings(tab)
+            : utilities(tab),
       ),
       name,
       title: settingsPage ? 'Settings' : 'Profile',
@@ -564,6 +642,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   /// The profile menu: shortcuts into Profile. The demo's has only Profile.
+  /// Lock now joins them while the app lock is on (0.9, §1).
   List<SidebarLink> get profileLinks => [
     (label: 'Profile', icon: Icons.person_outline, onSelected: utilities),
     if (local != null)
@@ -572,6 +651,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ('Devices', Icons.devices_outlined),
       ])
         (label: label, icon: icon, onSelected: () => utilities(label)),
+    if (lockOn)
+      (
+        label: 'Lock now',
+        icon: Icons.lock_outline,
+        onSelected: AppLock.instance.lockNow,
+      ),
   ];
 
   /// Each section's tabs, mirroring the tab lists in the section screens.
@@ -773,23 +858,26 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       for (final link in profileLinks)
         GoToEntry(
           link.label,
-          where: link.label == 'Profile' ? null : 'Profile',
+          where: link.label == 'Profile' || link.label == 'Lock now'
+              ? null
+              : 'Profile',
           icon: link.icon,
           group: 'Profile',
           onSelected: link.onSelected,
         ),
-      for (final (label, icon, tab) in [
-        ('Settings', Icons.settings_outlined, 'General'),
+      for (final (label, icon, tab) in <(String, IconData, String?)>[
+        ('Settings', Icons.settings_outlined, null),
         ('Notifications', Icons.notifications_none, 'Notifications'),
         // Reminders used to be a Life tab; this is where they went.
         ('Reminders', Icons.notifications_none, 'Notifications'),
         if (local != null)
           ('Backup & Recovery', Icons.restore, 'Backup & Recovery'),
         ('Help', Icons.help_outline, 'Help'),
+        ('Security', Icons.lock_outline, 'Security'),
       ])
         GoToEntry(
           label,
-          where: label == 'Settings'
+          where: tab == null
               ? null
               : label == tab
               ? 'Settings'
@@ -1299,10 +1387,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       context,
       title: 'New',
       primary: null,
+      // The rows' own padding brings their icons under the title, and the
+      // headings start there too (0.9, §7).
+      bodySide: Space.dialogPadding - ListRow.horizontalPadding,
       body: StatefulBuilder(
         builder: (context, setSheet) {
           ListGroup rows(List<NewItem> items) => ListGroup(
             leading: true,
+            endIndent: ListRow.horizontalPadding,
             children: [
               for (final item in items)
                 ListRow(
@@ -1313,24 +1405,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 ),
             ],
           );
-          List<Widget> grouped(List<NewGroup> groups, {bool first = true}) => [
+          List<Widget> grouped(List<NewGroup> groups) => [
             for (final (i, group) in groups.indexed) ...[
+              if (i > 0) const _NewGroupLine(),
               if (groups.length > 1 && group.heading != null)
-                _NewHeading(
-                  group.heading!,
-                  padding: EdgeInsets.fromLTRB(
-                    ListRow.horizontalPadding,
-                    i == 0 && first ? 0 : Space.md,
-                    ListRow.horizontalPadding,
-                    Space.xs,
-                  ),
-                ),
+                _NewHeading(group.heading!),
               rows(group.items),
             ],
           ];
-          // Every group under its heading; Money's opens on a short list
-          // and More shows the whole one, nothing twice; Calculator is
-          // under Utilities, after a section line (picked 24 November).
+          // Every group under its heading, with the same full-width line
+          // between each (0.9, §7; was a thick line before Utilities only);
+          // Money's opens on a short list and More shows the whole one,
+          // nothing twice; Calculator is under Utilities, always last.
           final hasMore =
               short.expand((g) => g.items).length <
               all.expand((g) => g.items).length;
@@ -1349,21 +1435,15 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                         key: const ValueKey('new-more'),
                         title: more ? 'Fewer' : 'More',
                         leading: more ? Icons.expand_less : Icons.expand_more,
+                        // It opens in place, not a page (0.9, 9.7).
+                        chevron: false,
                         onTap: () => setSheet(() => more = !more),
                       ),
                     ],
                   ),
               ],
-              const SectionRule(),
-              const _NewHeading(
-                'Utilities',
-                padding: EdgeInsets.fromLTRB(
-                  ListRow.horizontalPadding,
-                  0,
-                  ListRow.horizontalPadding,
-                  Space.xs,
-                ),
-              ),
+              const _NewGroupLine(),
+              const _NewHeading('Utilities'),
               ListGroup(
                 leading: true,
                 children: [
@@ -1436,7 +1516,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final finance = live ?? session.finance;
     return finance is LocalFinancialController &&
             moneyFormActions.contains(action)
-        ? MoneyEditor(controller: finance, action: action)
+        ? MoneyEditor(
+            controller: finance,
+            action: action,
+            // On an account's or a card's page, Log expense starts on it.
+            initial: action == FinancialAction.expense
+                ? finance.expenseFromPage(navigation.pages.lastOrNull?.name)
+                : null,
+          )
         : FinancialEditor(controller: finance, action: action);
   }
 
@@ -1581,7 +1668,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   }
 
   /// Windows: the New menu (Ctrl+N).
-  Widget newButton(bool compact) => MenuAnchor(
+  Widget newButton(bool compact) => AppMenuAnchor(
     controller: newMenu,
     onClose: () {
       final previous = beforeNewMenu;
@@ -1659,10 +1746,17 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         child: Row(
           children: [
             Expanded(
-              child: Semantics(
-                header: true,
-                child: ShellBreadcrumb(crumbs: crumbs),
-              ),
+              // The Overview's lone crumb only repeated its page heading
+              // (0.9, §7), so the heading names the page there; any page
+              // opened on it brings the trail back.
+              child:
+                  navigation.destination == AppDestination.overview &&
+                      crumbs.length == 1
+                  ? const SizedBox.shrink(key: ValueKey('breadcrumb-hidden'))
+                  : Semantics(
+                      header: true,
+                      child: ShellBreadcrumb(crumbs: crumbs),
+                    ),
             ),
             const SizedBox(width: Space.md),
             if (!titleBar) ...[
@@ -1789,13 +1883,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 : width == WidthClass.compact
                 ? dockLabel(navigation.destination)
                 : navigation.destination.label,
-            // Android: the Salapiya mark on a section's start, the ← away
-            // from it (picked 24 November).
+            // Android: the Salapiya mark on every tab of a dock section; a
+            // tab is a peer, not a page, so it has no ← (picked 12 December,
+            // was the ← away from a section's start). Pages bring their own
+            // ←, and the system gesture still steps back through stepBack.
             logo: desktop
                 ? navigation.destination == AppDestination.overview
-                : atStart,
+                : true,
             actions: actions,
-            onBack: !desktop && !atStart ? stepBack : null,
           );
     // The status row is as tall as its targets, and its spare height under
     // the pill is the header's gap on Android. On Windows the title bar
@@ -1910,9 +2005,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       final gutter = Space.pageGutter(width);
       final side = (box.maxWidth - Space.contentMaxWidth) / 2;
       final inset = side > gutter ? side : gutter;
-      return IndexedStack(
+      // Tab change (0.9, §10): the new destination fades in on Windows; on
+      // a phone it slides in from its side of the dock as the old one
+      // slides out. Every destination keeps its state, as in an
+      // IndexedStack.
+      return TabFade(
         index: navigation.destination.index,
-        sizing: StackFit.expand,
         children: [
           for (final destination in AppDestination.values)
             // A destination this platform doesn't have isn't built (Android's
@@ -1979,10 +2077,51 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           final isExpanded =
               canExpand && (expanded ?? !widget.settings.compact);
           final paged = navigation.hasPages;
+          // On a phone the header and the dock belong to the destinations'
+          // route, so a page slides in over them and they move back with
+          // the screen under it, instead of vanishing as it starts (0.9,
+          // §10). Covered by a page, they're offstage.
           final showDock =
-              !desktop &&
-              !paged &&
-              MediaQuery.viewInsetsOf(context).bottom == 0;
+              !desktop && MediaQuery.viewInsetsOf(context).bottom == 0;
+          final Widget dock = Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: MeasureSize(
+              onChanged: (size) {
+                if (mounted && dockHeight != size.height) {
+                  setState(() => dockHeight = size.height);
+                }
+              },
+              child: ShellBottomBar(
+                destinations: navigation.shown,
+                selected: navigation.destination,
+                select: dockSelect,
+                onNew: showNewSheet,
+              ),
+            ),
+          );
+          final Widget home = desktop
+              ? destinations(false)
+              : Column(
+                  children: [
+                    header(
+                      context,
+                      desktop: false,
+                      rail: rail,
+                      titleBar: titleBar,
+                    ),
+                    Expanded(
+                      // The scroll viewport extends behind the dock. Only
+                      // its trailing content padding reserves final-item
+                      // clearance.
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [destinations(showDock), if (showDock) dock],
+                      ),
+                    ),
+                  ],
+                );
           return TitleBarSlot(
             items: TitleBarItems(
               navigation: navigation,
@@ -2090,7 +2229,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                 Expanded(
                                   child: Column(
                                     children: [
-                                      if (desktop || !paged)
+                                      if (desktop)
                                         header(
                                           context,
                                           desktop: desktop,
@@ -2116,42 +2255,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                     key: const ValueKey(
                                                       'shell-destinations',
                                                     ),
-                                                    child: destinations(
-                                                      showDock,
-                                                    ),
+                                                    child: home,
                                                   ),
                                                 ],
                                                 onDidRemovePage: (_) {},
                                               ),
                                             ),
-                                            // The scroll viewport extends behind the dock. Only its
-                                            // trailing content padding reserves final-item clearance.
-                                            if (showDock)
-                                              Positioned(
-                                                left: 0,
-                                                right: 0,
-                                                bottom: 0,
-                                                child: MeasureSize(
-                                                  onChanged: (size) {
-                                                    if (mounted &&
-                                                        dockHeight !=
-                                                            size.height) {
-                                                      setState(
-                                                        () => dockHeight =
-                                                            size.height,
-                                                      );
-                                                    }
-                                                  },
-                                                  child: ShellBottomBar(
-                                                    destinations:
-                                                        navigation.shown,
-                                                    selected:
-                                                        navigation.destination,
-                                                    select: dockSelect,
-                                                    onNew: showNewSheet,
-                                                  ),
-                                                ),
-                                              ),
                                           ],
                                         ),
                                       ),
@@ -2177,8 +2286,31 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
 /// A group's heading in the + sheet and the New menu: the bell panel's
 /// eyebrow. A heading to screen readers, never a focus stop.
+/// The line between the New sheet's groups: a full-width hairline, the same
+/// between every group (0.9, §7).
+class _NewGroupLine extends StatelessWidget {
+  const _NewGroupLine();
+  @override
+  Widget build(BuildContext context) => Divider(
+    key: const ValueKey('new-group-line'),
+    height: Space.lg,
+    thickness: 1,
+    indent: ListRow.horizontalPadding,
+    endIndent: ListRow.horizontalPadding,
+    color: CraftTheme.of(context).divider,
+  );
+}
+
 class _NewHeading extends StatelessWidget {
-  const _NewHeading(this.label, {required this.padding});
+  const _NewHeading(
+    this.label, {
+    this.padding = const EdgeInsets.fromLTRB(
+      ListRow.horizontalPadding,
+      0,
+      ListRow.horizontalPadding,
+      Space.xs,
+    ),
+  });
   final String label;
   final EdgeInsetsGeometry padding;
   @override
@@ -2208,7 +2340,7 @@ class _CloseMenu extends DismissAction {
   void invoke(DismissIntent intent) => menu.close();
 }
 
-/// Android's app bar row: the logo on Overview, the title, and the actions
+/// Android's app bar row: the logo, the title, and the actions
 /// at the end. When the title doesn't fit beside them (at large text), it
 /// drops to its own line under them, rather than being cut or broken.
 class _AppBarRow extends StatelessWidget {
@@ -2216,14 +2348,10 @@ class _AppBarRow extends StatelessWidget {
     required this.title,
     required this.logo,
     required this.actions,
-    this.onBack,
   });
   final String title;
   final bool logo;
   final List<Widget> actions;
-
-  /// Android's ← at the start, while there's a step to go back to.
-  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -2235,7 +2363,6 @@ class _AppBarRow extends StatelessWidget {
         maxLines: 1,
       )..layout();
       final needed =
-          (onBack == null ? 0 : hitTarget(context)) +
           (logo ? Space.xl + Space.sm : 0) +
           painter.width +
           Space.sm +
@@ -2247,20 +2374,11 @@ class _AppBarRow extends StatelessWidget {
         child: Text(title, style: style),
       );
       const mark = BrandMark(size: Space.xl);
-      final back = onBack == null
-          ? null
-          : AppIconButton(
-              key: const ValueKey('shell-back'),
-              icon: Icons.arrow_back,
-              tooltip: 'Back',
-              onPressed: onBack,
-            );
       if (needed <= box.maxWidth) {
         return ConstrainedBox(
           constraints: BoxConstraints(minHeight: hitTarget(context)),
           child: Row(
             children: [
-              ?back,
               if (logo) ...[mark, const SizedBox(width: Space.sm)],
               Expanded(child: heading),
               const SizedBox(width: Space.sm),
@@ -2272,7 +2390,7 @@ class _AppBarRow extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [?back, if (logo) mark, const Spacer(), ...actions]),
+          Row(children: [if (logo) mark, const Spacer(), ...actions]),
           heading,
         ],
       );

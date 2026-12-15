@@ -1,7 +1,5 @@
 import '../features/life/application/life_controller.dart' show AgendaItem;
-import '../app/overview_data.dart' show debtRecord;
 import '../features/finance/application/financial_controller.dart';
-import '../local/local_finance_controller.dart';
 import 'device_reminders.dart';
 import 'life_controller.dart';
 import 'native_notifications.dart';
@@ -100,6 +98,9 @@ abstract interface class LifeReminders {
   /// The device won't say whether they can show.
   bool get unknown;
   bool get failed;
+
+  /// App lock is on, so What may show is held at Private (R4).
+  bool get held;
   String get capability;
   Map<String, dynamic> get preferences;
   String get timezone;
@@ -156,6 +157,8 @@ class LocalReminders implements LifeReminders {
   @override
   bool get failed => d?.reconcileFailed == true;
   @override
+  bool get held => d?.locked() == true;
+  @override
   String get capability => d?.device.capability ?? '';
   @override
   Map<String, dynamic> get preferences => d?.preferences ?? const {};
@@ -177,13 +180,7 @@ class LocalReminders implements LifeReminders {
     ];
   }
 
-  /// A debt's row carries its schedule's title; people know it by its name.
-  String? _debtName(AgendaItem item) {
-    final f = finance;
-    if (item.kind != 'Debts' || f is! LocalFinancialController) return null;
-    final s = f.acceptedSnapshot;
-    return debtRecord(s, s.revision(item.sourceId).values['debt'])?.title;
-  }
+  String? _debtName(AgendaItem item) => debtNameOf(finance, item);
 
   @override
   Future<void> configure(
@@ -199,7 +196,7 @@ class LocalReminders implements LifeReminders {
   Future<bool> sendTest() async {
     final device = d?.device;
     if (device is! NativeNotificationDevice) return false;
-    await device.showTest();
+    await device.showTest(sound: d!.sounds());
     await d!.reconcile();
     return true;
   }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme.dart';
 import 'dashboard.dart';
 import 'focus_ring.dart';
+import 'menus.dart';
 import 'states.dart';
 import 'swipe_tabs.dart';
 
@@ -14,8 +15,10 @@ class RouteEscape extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
-      const SingleActivator(LogicalKeyboardKey.escape): () =>
-          Navigator.of(context).maybePop(),
+      // An open menu closes first (0.9, 9.7).
+      const SingleActivator(LogicalKeyboardKey.escape): () {
+        if (!AppMenuAnchor.closeNewest()) Navigator.of(context).maybePop();
+      },
       const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () =>
           Navigator.of(context).maybePop(),
     },

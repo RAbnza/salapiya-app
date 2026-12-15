@@ -102,8 +102,13 @@ class _LifeScreenState extends State<LifeScreen> {
   PrototypeSession get s => widget.session;
   LifeHub get hub => lifeHubOf(s);
 
+  final _tabs = GlobalKey();
+
   void selectTab(String t) {
-    ShellNavigation.reportTab(context, t);
+    ShellNavigation.reportTab(context, t, of: AppDestination.life);
+    // A phone's page scrolls under the pinned tabs: the new tab opens at its
+    // top, not at the last tab's scroll position (0.9, §7).
+    if (t != tab) PinnedTabs.settle(_tabs);
     setState(() => tab = t);
   }
 
@@ -254,6 +259,7 @@ class _LifeScreenState extends State<LifeScreen> {
           SizedBox(height: android ? Space.xs : Space.lg),
           // Swiping skips a tab turned off in What to show.
           PinnedTabs(
+            key: _tabs,
             tabs: AppTabs<String>(
               key: const ValueKey('life-tabs'),
               tabs: [for (final t in visibleTabs) (t, t)],

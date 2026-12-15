@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/demo_routes.dart';
 import '../app/getting_started.dart' show needAccount;
 import '../app/overview_cards.dart' show civilLabel;
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../features/finance/contracts/financial_models.dart'
@@ -389,6 +390,8 @@ Future<String?> _editItem(
       } else {
         await source.deleteItem(item);
       }
+      // Deleted (0.9, §10).
+      if (context.mounted) Cue.softDown(context);
       if (context.mounted) groceriesToast(context, '${item.title} deleted');
     } catch (e) {
       if (context.mounted) groceriesToast(context, _problem(e));

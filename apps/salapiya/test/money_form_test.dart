@@ -119,13 +119,21 @@ void main() {
 
   /// The saved record kept every value the form started from: nothing it
   /// doesn't show is lost or changed, and what it does show is what was typed.
+  /// Since 0.9 the one exception is a card's id on a record that isn't on a
+  /// card, which isn't saved.
   void kept(
     LocalFinancialController c,
     LocalRevision r,
     Map<String, String> before,
     Map<String, String> typed,
   ) {
-    final expected = {...before, ...typed};
+    final expected = LocalFinancialController.withoutStrayCard({
+      ...before,
+      ...typed,
+    });
+    if (!expected.containsKey('card')) {
+      expect(r.values.containsKey('card'), isFalse, reason: 'card');
+    }
     for (final e in expected.entries) {
       // The rules fill in a blank description.
       if (e.key == 'name' && e.value.isEmpty) continue;

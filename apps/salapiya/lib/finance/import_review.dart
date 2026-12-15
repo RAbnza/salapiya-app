@@ -275,7 +275,7 @@ class _ImportReviewPageState extends State<ImportReviewPage> {
   Widget categoryChip(ImportRow r, MoneySource source) {
     final id = flow.choice(r.index)['category'] as String;
     final kind = r.income ? 'income' : 'expense';
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final cat in source.snapshot.categories.where(

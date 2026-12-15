@@ -4,6 +4,8 @@ import 'package:salapiya/connected/financial_contract.dart';
 import 'package:salapiya/finance/card_data.dart';
 import 'package:salapiya/finance/money_data.dart';
 import 'package:salapiya/local/finance_domain.dart';
+import 'package:salapiya/local/local_finance_controller.dart'
+    show LocalFinancialController;
 
 BigInt php(int pesos) => BigInt.from(pesos * 100);
 
@@ -450,6 +452,51 @@ void main() {
       expect(can.correct, isFalse);
       expect(can.reverse, isFalse);
       expect(can.blocked, isNotNull);
+    });
+
+    test('a stale card value on a cash record is not on the card', () {
+      final book = Book();
+      final card = book.card();
+      final actionId = book.s.revision(card).actionId;
+      // Forms used to keep the first card in every record's values.
+      final wallet = book.post('account', {
+        'name': 'Wallet',
+        'kind': 'Cash',
+        'amount': '100.00',
+        'cutoff': '2026-01-01',
+        'card': actionId,
+      });
+      expect(isOnCard(book.s.revision(wallet), actionId), isFalse);
+      final can = recordActions(book.s, book.s.revision(card));
+      expect((can.correct, can.reverse, can.blocked), (true, true, null));
+      final buy = book.buy(actionId, '100.00');
+      expect(isOnCard(book.s.revision(buy), actionId), isTrue);
+    });
+
+    test('a new record off a card saves no card; one on a card keeps it', () {
+      const card = 'card-action';
+      // Money's forms start with the first card in their values.
+      for (final values in [
+        {'funding': 'cash', 'account': 'wallet', 'card': card},
+        {'kind': 'Cash', 'amount': '500.00', 'card': card},
+        {'account': 'wallet', 'destination': 'bank', 'card': card},
+        {'financeType': 'expense', 'funding': 'cash', 'card': card},
+      ]) {
+        final saved = LocalFinancialController.withoutStrayCard(values);
+        expect(saved.containsKey('card'), isFalse, reason: '$values');
+        expect(saved.length, values.length - 1);
+      }
+      for (final values in [
+        {'funding': 'card', 'card': card},
+        {'financeType': 'cardPurchase', 'funding': 'card', 'card': card},
+        {'financeType': 'cardPayment', 'card': card},
+      ]) {
+        expect(
+          LocalFinancialController.withoutStrayCard(values)['card'],
+          card,
+          reason: '$values',
+        );
+      }
     });
 
     test('a budget, goal or item is corrected, never reversed', () {

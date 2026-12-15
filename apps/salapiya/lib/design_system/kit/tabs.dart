@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
 import 'dashboard.dart' show TouchArea;
@@ -40,6 +41,11 @@ class AppTabs<T> extends StatelessWidget {
     final c = CraftTheme.of(context);
     final style = Theme.of(context).textTheme.labelLarge;
     final phone = !isDesktop(context);
+    // A tab change ticks (0.9, §10), only when it changes.
+    void select(T value) {
+      if (value != selected) Cue.selection(context);
+      onSelected(value);
+    }
 
     Widget semantics({
       required Key key,
@@ -71,11 +77,12 @@ class AppTabs<T> extends StatelessWidget {
               key: ValueKey(value),
               label: label,
               on: value == selected,
-              onTap: () => onSelected(value),
+              onTap: () => select(value),
               child: TouchArea(
-                onTap: () => onSelected(value),
+                onTap: () => select(value),
                 child: Pressable(
-                  onTap: () => onSelected(value),
+                  press: false,
+                  onTap: () => select(value),
                   radius: Radii.pill,
                   color: value == selected ? c.primary : c.subtle,
                   hoverColor: value == selected ? c.primary : null,
@@ -124,9 +131,10 @@ class AppTabs<T> extends StatelessWidget {
                 key: ValueKey(value),
                 label: label,
                 on: value == selected,
-                onTap: () => onSelected(value),
+                onTap: () => select(value),
                 child: Pressable(
-                  onTap: () => onSelected(value),
+                  press: false,
+                  onTap: () => select(value),
                   child: Container(
                     constraints: BoxConstraints(minHeight: hitTarget(context)),
                     padding: const EdgeInsets.symmetric(horizontal: Space.xs),
@@ -297,6 +305,13 @@ class PinnedTabs extends MultiChildRenderObjectWidget {
   /// Defaults to phones: Android, not Windows.
   final bool? pinned;
 
+  /// Brings the tabs under [key] back to where they pin, when the page has
+  /// scrolled past them, so a newly picked tab opens at its top.
+  static void settle(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject();
+    if (box is RenderPinnedTabs && box.attached) box.settle();
+  }
+
   ScrollPosition? _position(BuildContext context) =>
       (pinned ?? !isDesktop(context))
       ? Scrollable.maybeOf(context, axis: Axis.vertical)?.position
@@ -426,6 +441,20 @@ class RenderPinnedTabs extends RenderBox
         _bar.size.height + _gap + _body.size.height,
       ),
     );
+  }
+
+  /// After a tab change (0.9, §7): when the page has scrolled past the row,
+  /// scroll back to where it starts to pin, so the new tab opens at its top,
+  /// right under the row, not at the old tab's offset. Nothing on Windows,
+  /// where the row doesn't pin.
+  void settle() {
+    final position = _position;
+    final viewport = RenderAbstractViewport.maybeOf(this);
+    if (position == null || viewport == null || !position.hasPixels) return;
+    final top = viewport.getOffsetToReveal(this, 0).offset;
+    if (position.pixels > top) {
+      position.jumpTo(math.max(top, position.minScrollExtent));
+    }
   }
 
   /// How far the page has scrolled past the row's own place, kept within
