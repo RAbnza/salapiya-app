@@ -23,9 +23,7 @@ List<(String, String?)> recordFacts(
   LocalRevision? record(String key) {
     final id = text(key);
     if (id == null) return null;
-    return s.revisions
-        .where((x) => x.id == id || x.actionId == id)
-        .lastOrNull;
+    return s.revisions.where((x) => x.id == id || x.actionId == id).lastOrNull;
   }
 
   String? name(String key) {

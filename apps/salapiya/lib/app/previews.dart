@@ -30,21 +30,21 @@ class _DemoActionPageState extends State<DemoActionPage> {
       animationStyle: modalAnimationStyle(context),
       builder: (context) => ModalEntrance(
         child: AlertDialog(
-        title: const Text('Discard demo draft?'),
-        content: const Text(
-          'Your note exists only in this session. No financial operation has occurred.',
-        ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
+          title: const Text('Discard demo draft?'),
+          content: const Text(
+            'Your note exists only in this session. No financial operation has occurred.',
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard demo draft'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard demo draft'),
+            ),
+          ],
         ),
       ),
     );

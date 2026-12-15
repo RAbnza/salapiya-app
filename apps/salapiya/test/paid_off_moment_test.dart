@@ -139,7 +139,10 @@ void main() {
           'verified': 'true',
           'reference': 'Letter',
         });
-        controller = LocalFinancialController(f.store, await f.store.snapshot());
+        controller = LocalFinancialController(
+          f.store,
+          await f.store.snapshot(),
+        );
       });
       return (f, controller);
     }

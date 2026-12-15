@@ -264,12 +264,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final paid = complete
         ? paidDueSources(current, today)
         : const <PaidReminder>[];
-    final week = OverviewDues.from(
-      sources,
-      today,
-      DuePeriod.week,
-      paid: paid,
-    );
+    final week = OverviewDues.from(sources, today, DuePeriod.week, paid: paid);
     final month = OverviewDues.from(
       sources,
       today,
@@ -287,7 +282,11 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final owed = debtBalanceByMonth(accepted, today);
     // Opening balances since last month's end aren't Added (0.9, §3): the
     // badge and the chart's "Since end of …" compare like for like.
-    final openings = debtOpeningsBetween(accepted, owed[owed.length - 2].$1, today);
+    final openings = debtOpeningsBetween(
+      accepted,
+      owed[owed.length - 2].$1,
+      today,
+    );
     final openingsCount = debtOpeningsCount(
       accepted,
       owed[owed.length - 2].$1,

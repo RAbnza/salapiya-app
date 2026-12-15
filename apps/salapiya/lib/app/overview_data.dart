@@ -145,8 +145,7 @@ class OverviewDues {
       end,
       [
         for (final s in sources.toList()..sort(_byDate))
-          if (inMonth(s.date) && s.date.compareTo(today) < 0)
-            DueItem(s, today),
+          if (inMonth(s.date) && s.date.compareTo(today) < 0) DueItem(s, today),
       ],
       const [],
       month: start,
@@ -164,11 +163,11 @@ class OverviewDues {
   }
 
   /// Newest paid first, then by name.
-  static List<PaidReminder> _newestPaid(List<PaidReminder> paid) => paid
-    ..sort((a, b) {
-      final byDay = b.paidOn.compareTo(a.paidOn);
-      return byDay != 0 ? byDay : a.title.compareTo(b.title);
-    });
+  static List<PaidReminder> _newestPaid(List<PaidReminder> paid) =>
+      paid..sort((a, b) {
+        final byDay = b.paidOn.compareTo(a.paidOn);
+        return byDay != 0 ? byDay : a.title.compareTo(b.title);
+      });
 
   /// This month or the next 7 days. Since 0.9 (§9) [paid] rows due in the
   /// period are listed too, and so is anything paid today, so paying a

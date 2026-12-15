@@ -47,6 +47,7 @@ class LocalFinancialController extends FinancialController {
     }
     onPaidOffShown?.call();
   }
+
   String decimal(BigInt value) => amountsHidden ? '••••' : phpDecimal(value);
   final Map<String, String> synchronizationStates = {};
   @override

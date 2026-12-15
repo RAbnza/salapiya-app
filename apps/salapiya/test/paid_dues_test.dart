@@ -231,12 +231,10 @@ void main() {
 
     test('a paid row sits on its due date with the date it was paid', () {
       final p = paidRowOf(paid, 'debt:schedule:P1');
-      expect((p.due, p.paidOn, p.date, p.late), (
-        '2026-09-30',
-        '2026-09-30',
-        '2026-09-30',
-        false,
-      ));
+      expect(
+        (p.due, p.paidOn, p.date, p.late),
+        ('2026-09-30', '2026-09-30', '2026-09-30', false),
+      );
       expect(p.amount, BigInt.from(320000));
       expect(p.record, 'pay-p1');
       // Under the debt's own name, not its schedule's.
@@ -280,18 +278,16 @@ void main() {
         ('2026-10-25', '2026-10-20', 'cardpay', false),
       );
       final row = paidRowOf(paid, 'installment:plan:I1');
-      expect((row.due, row.paidOn, row.record), (
-        '2026-10-15',
-        '2026-10-20',
-        'cardpay',
-      ));
+      expect(
+        (row.due, row.paidOn, row.record),
+        ('2026-10-15', '2026-10-20', 'cardpay'),
+      );
       expect(paid.where((p) => p.id == 'installment:plan:I2'), isEmpty);
       final payLater = paidRowOf(paid, 'months:card:2026-10');
-      expect((payLater.due, payLater.paidOn, payLater.amount), (
-        '2026-10-05',
-        '2026-10-03',
-        BigInt.from(150000),
-      ));
+      expect(
+        (payLater.due, payLater.paidOn, payLater.amount),
+        ('2026-10-05', '2026-10-03', BigInt.from(150000)),
+      );
       expect(paid.where((p) => p.id == 'months:card:2026-11'), isEmpty);
       // Debts only leaves the cards out.
       expect(
@@ -320,9 +316,7 @@ void main() {
       final october = dueMonth(snapshot(), today, '2026-10-01');
       expect(october.past, isTrue);
       // Only October's open row, not every overdue row.
-      expect(october.overdue.map((i) => i.source.id), [
-        'debt:schedule:M1',
-      ]);
+      expect(october.overdue.map((i) => i.source.id), ['debt:schedule:M1']);
       expect(october.missedTotal, BigInt.from(70000));
       expect(october.paid.map((p) => p.id), [
         // Newest paid first; on the same day, by name.
@@ -370,8 +364,10 @@ void main() {
           containsAll(['debt:schedule:M1', 'debt:schedule:P3']),
           reason: '$period',
         );
-        expect(dues.overdue.where((i) => i.source.id == 'debt:schedule:M1'),
-            isEmpty);
+        expect(
+          dues.overdue.where((i) => i.source.id == 'debt:schedule:M1'),
+          isEmpty,
+        );
       }
     });
   });
@@ -426,9 +422,7 @@ void main() {
         tester.getTopLeft(find.text('Overdue').first).dy,
         lessThan(tester.getTopLeft(find.text('Paid').last).dy),
       );
-      await tester.ensureVisible(
-        line(['Debt', 'Paid 2 Nov', 'due 30 Oct']),
-      );
+      await tester.ensureVisible(line(['Debt', 'Paid 2 Nov', 'due 30 Oct']));
       await tester.tap(line(['Debt', 'Paid 2 Nov', 'due 30 Oct']));
       expect(opened, 'pay-p2b');
       expect(tester.takeException(), isNull);
@@ -522,13 +516,15 @@ void main() {
         findsNWidgets(4),
       );
       expect(
-        tester.getTopLeft(
-          find.descendant(of: table, matching: pill('Overdue')),
-        ).dy,
+        tester
+            .getTopLeft(find.descendant(of: table, matching: pill('Overdue')))
+            .dy,
         lessThan(
-          tester.getTopLeft(
-            find.descendant(of: table, matching: pill('Paid')).first,
-          ).dy,
+          tester
+              .getTopLeft(
+                find.descendant(of: table, matching: pill('Paid')).first,
+              )
+              .dy,
         ),
       );
       expect(tester.takeException(), isNull);

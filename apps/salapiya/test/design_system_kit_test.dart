@@ -1889,9 +1889,7 @@ void main() {
         );
       });
 
-      testWidgets('trailing icons line up on ${platform.name}', (
-        tester,
-      ) async {
+      testWidgets('trailing icons line up on ${platform.name}', (tester) async {
         await tester.pumpWidget(
           form([
             DateField(
@@ -1997,10 +1995,7 @@ void main() {
       await tester.pumpAndSettle();
       // Back on the date field, so a phone's keyboard stays closed.
       expect(notes.hasFocus, isFalse);
-      expect(
-        FocusManager.instance.primaryFocus?.debugLabel,
-        'PickField',
-      );
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'PickField');
     });
   });
 

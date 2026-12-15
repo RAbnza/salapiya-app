@@ -1026,9 +1026,7 @@ class _DuesCardState extends State<DuesCard> {
                       ].indexed)
                         Padding(
                           key: g.key,
-                          padding: EdgeInsets.only(
-                            top: n > 0 ? Space.sm : 0,
-                          ),
+                          padding: EdgeInsets.only(top: n > 0 ? Space.sm : 0),
                           child: g,
                         ),
                     ],

@@ -20,7 +20,10 @@ Widget harness(
 );
 
 TextField box(WidgetTester tester, String key) => tester.widget<TextField>(
-  find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(TextField)),
+  find.descendant(
+    of: find.byKey(ValueKey(key)),
+    matching: find.byType(TextField),
+  ),
 );
 
 void main() {

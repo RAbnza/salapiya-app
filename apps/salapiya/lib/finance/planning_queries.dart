@@ -994,9 +994,8 @@ List<PaidReminder> paidReminderSources(LocalSnapshot s, {String? asOf}) {
   return out;
 }
 
-int _byDayThenNumber(LocalRevision a, LocalRevision b) => a.date != b.date
-    ? a.date.compareTo(b.date)
-    : a.number.compareTo(b.number);
+int _byDayThenNumber(LocalRevision a, LocalRevision b) =>
+    a.date != b.date ? a.date.compareTo(b.date) : a.number.compareTo(b.number);
 
 /// The oldest scheduled payment on record, paid or not (0.9, §9): debt
 /// schedule rows and debt payments logged without one, and unless
