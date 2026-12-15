@@ -735,7 +735,10 @@ void main() {
       Map<String, String> initial = const {},
     }) => MaterialApp(
       themeAnimationDuration: Duration.zero,
-      theme: SalapiyaTheme.build(Brightness.light, platform: TargetPlatform.windows),
+      theme: SalapiyaTheme.build(
+        Brightness.light,
+        platform: TargetPlatform.windows,
+      ),
       home: FinancialEnvironment(
         production: true,
         child: NativeFinanceEditor(
@@ -836,9 +839,7 @@ void main() {
         expect(find.textContaining('Step 2 of 2'), findsOneWidget);
         expect(find.text('Payment schedule'), findsOneWidget);
         expect(
-          find.text(
-            'First payment · ${DateField.format(DateTime.parse(due))}',
-          ),
+          find.text('First payment · ${DateField.format(DateTime.parse(due))}'),
           findsOneWidget,
         );
         expect(find.text('Test no schedule payment schedule'), findsNothing);
@@ -1381,7 +1382,11 @@ void main() {
         await tester.pumpWidget(
           editor(
             c,
-            initial: {'name': 'GLoan', 'lender': 'GCash', 'firstDue': _offset(14)},
+            initial: {
+              'name': 'GLoan',
+              'lender': 'GCash',
+              'firstDue': _offset(14),
+            },
           ),
         );
         await localSettle(tester);

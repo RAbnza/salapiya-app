@@ -294,25 +294,12 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         ? paidDueSources(s, today, debtsOnly: debtsOnly)
         : const <PaidReminder>[];
     final behind = complete
-        ? duesMonthsBehind(
-            oldestReminderDate(s, debtsOnly: debtsOnly),
-            today,
-          )
+        ? duesMonthsBehind(oldestReminderDate(s, debtsOnly: debtsOnly), today)
         : 0;
     // Switching to Debts only can leave the month on show past the limit.
     final shownAhead = ahead < -behind ? -behind : ahead;
-    final week = OverviewDues.from(
-      scoped,
-      today,
-      DuePeriod.week,
-      paid: paid,
-    );
-    final month = OverviewDues.from(
-      scoped,
-      today,
-      DuePeriod.month,
-      paid: paid,
-    );
+    final week = OverviewDues.from(scoped, today, DuePeriod.week, paid: paid);
+    final month = OverviewDues.from(scoped, today, DuePeriod.month, paid: paid);
     final debtWeek = OverviewDues.from(
       [
         if (complete)
@@ -1530,8 +1517,7 @@ class _NativeScheduleAmountsState extends State<NativeScheduleAmounts> {
     return CompactForm(
       child: SectionPage(
         title: 'Update payment amounts',
-        caption:
-            'Check them against your lender’s statement. Change any payment not paid yet.',
+        caption: 'Check them against your lender’s statement. Change any payment not paid yet.',
         maxWidth: Space.formMaxWidth,
         child: SurfaceCard(
           child: Column(

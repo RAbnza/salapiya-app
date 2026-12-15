@@ -580,12 +580,7 @@ class _LifeEventFormState extends State<LifeEventForm>
       children: [
         notices(),
         textInput('title', 'Title', required: true),
-        dateInput(
-          'date',
-          'Date',
-          helper: 'The day it’s on.',
-          required: true,
-        ),
+        dateInput('date', 'Date', helper: 'The day it’s on.', required: true),
         allDayInput(),
         if (!allDay) timeInput(),
         if (twice) foldInput(),

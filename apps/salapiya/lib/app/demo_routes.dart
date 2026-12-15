@@ -40,9 +40,8 @@ Future<void> replaceDemoPage(
   Widget page,
   String name, {
   String? title,
-}) => Navigator.of(
-  context,
-).pushReplacement<void, void>(_demoRoute<void>(context, page, name, title));
+}) => Navigator.of(context)
+    .pushReplacement<void, void>(_demoRoute<void>(context, page, name, title));
 
 PageRouteBuilder<T> _demoRoute<T>(
   BuildContext context,

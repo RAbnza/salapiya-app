@@ -50,7 +50,8 @@ List<FormulaLine> duesFormulas(
     if (paid.isNotEmpty || past)
       FormulaLine(
         name: 'Paid',
-        formula: 'The sum of what you logged on each payment paid in the period',
+        formula:
+            'The sum of what you logged on each payment paid in the period',
         worked: sumWords(a, paid),
         result: a(sumMinor(paid)),
         why: 'Payments you logged as paid, on their due dates. One logged without a due date counts on the day you logged it.',
@@ -116,7 +117,8 @@ List<FormulaLine> owedChartFormulas(
     if (opened > BigInt.zero)
       FormulaLine(
         name: 'Not counted as added',
-        formula: 'What you already owed on each debt you added since the end of $beforeLabel',
+        formula:
+            'What you already owed on each debt you added since the end of $beforeLabel',
         worked: a(opened),
         result: a(opened),
         why: 'A debt you add is one you already had when you started tracking it, not new borrowing. The line shows it where it was recorded; the change leaves it out.',

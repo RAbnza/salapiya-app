@@ -214,6 +214,7 @@ class CraftTheme extends ThemeExtension<CraftTheme> {
       dark ? const Color(0xFF30284A) : const Color(0xFFEEE9F8);
   Color get onSelection =>
       dark ? const Color(0xFFDDD3FC) : const Color(0xFF4A2F7E);
+
   /// A progress step made before tracking (0.9, §3): the brand tint, light
   /// enough to read as not logged and clear of the `subtle` track. High
   /// contrast fills with `surface`; the bar outlines it in `primary`.

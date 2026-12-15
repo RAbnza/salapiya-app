@@ -191,7 +191,10 @@ void main() {
         expect(find.text('Log a payment'), findsOneWidget);
         expect(find.text('Next payment'), findsOneWidget);
         expect(find.text('Last payment'), findsOneWidget);
-        expect(find.text('If every payment is made as scheduled'), findsOneWidget);
+        expect(
+          find.text('If every payment is made as scheduled'),
+          findsOneWidget,
+        );
         expect(
           find.text(DateField.format(DateTime.parse(_offset(25)))),
           findsWidgets,

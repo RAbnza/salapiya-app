@@ -946,8 +946,7 @@ List<RecordEffect> recordEffects(
             : credits.contains(p.ledger)
             ? -p.amount
             : p.amount,
-        signed:
-            p.account != null || (opening && p.ledger == 'debt_liability'),
+        signed: p.account != null || (opening && p.ledger == 'debt_liability'),
       ),
   ];
 }

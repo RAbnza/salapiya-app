@@ -678,20 +678,20 @@ class _FinancialEditorState extends State<FinancialEditor> {
       animationStyle: modalAnimationStyle(context),
       builder: (context) => ModalEntrance(
         child: AlertDialog(
-        title: const Text('Leave this demo draft?'),
-        content: const Text(
-          'Editing and review preserve your entries. Leaving this workflow discards the unsubmitted draft.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
+          title: const Text('Leave this demo draft?'),
+          content: const Text(
+            'Editing and review preserve your entries. Leaving this workflow discards the unsubmitted draft.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard draft'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard draft'),
+            ),
+          ],
         ),
       ),
     );

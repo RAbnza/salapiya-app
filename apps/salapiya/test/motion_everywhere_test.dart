@@ -241,7 +241,8 @@ void main() {
 
     double shift(WidgetTester tester, [String of = 'Three']) => tester
         .widget<Transform>(
-          find.ancestor(of: find.text(of), matching: find.byType(Transform))
+          find
+              .ancestor(of: find.text(of), matching: find.byType(Transform))
               .first,
         )
         .transform
@@ -320,10 +321,12 @@ void main() {
       expect(
         tester
             .widget<IgnorePointer>(
-              find.ancestor(
-                of: find.text('One'),
-                matching: find.byType(IgnorePointer),
-              ).first,
+              find
+                  .ancestor(
+                    of: find.text('One'),
+                    matching: find.byType(IgnorePointer),
+                  )
+                  .first,
             )
             .ignoring,
         isTrue,
@@ -605,9 +608,7 @@ void main() {
       expect(frames.every((f) => f.grown), isTrue);
     });
 
-    testWidgets('a data change moves; a change of shape swaps', (
-      tester,
-    ) async {
+    testWidgets('a data change moves; a change of shape swaps', (tester) async {
       await tester.pumpWidget(chart());
       await tester.pump();
       await tester.pumpWidget(chart());
@@ -617,9 +618,7 @@ void main() {
       expect(frames.last.duration, Duration.zero);
     });
 
-    testWidgets('with reduced motion it never grows or moves', (
-      tester,
-    ) async {
+    testWidgets('with reduced motion it never grows or moves', (tester) async {
       await tester.pumpWidget(chart(reduced: true));
       expect(frames.every((f) => f.grown), isTrue);
       await tester.pumpWidget(chart(reduced: true));
@@ -643,9 +642,12 @@ void main() {
       MyChange.mark();
       await tester.pumpWidget(amount(HideFade.hidden));
       await tester.pump(Motion.quick);
-      expect(find.byType(CustomPaint).evaluate().where((e) {
-        return e.findAncestorWidgetOfExactType<RollingAmount>() != null;
-      }), isEmpty);
+      expect(
+        find.byType(CustomPaint).evaluate().where((e) {
+          return e.findAncestorWidgetOfExactType<RollingAmount>() != null;
+        }),
+        isEmpty,
+      );
       expect(opacityOf(tester, find.text(HideFade.hidden)), lessThan(1));
       await tester.pump(Motion.short);
       expect(find.text(HideFade.hidden), findsOneWidget);

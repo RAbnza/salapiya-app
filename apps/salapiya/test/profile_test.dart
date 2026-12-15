@@ -225,7 +225,9 @@ void main() {
                 expect(find.byType(AppTabs<String>), findsNothing);
                 expect(
                   find.byKey(
-                    ValueKey(tab == 'Profile' ? 'profile-rows' : 'settings-rows'),
+                    ValueKey(
+                      tab == 'Profile' ? 'profile-rows' : 'settings-rows',
+                    ),
                     skipOffstage: false,
                   ),
                   findsOneWidget,
@@ -233,9 +235,9 @@ void main() {
                 );
                 if (tab != 'Profile') {
                   expect(
-                    ModalRoute.of(
-                      tester.element(find.byType(Scaffold).last),
-                    )?.settings.name,
+                    ModalRoute.of(tester.element(find.byType(Scaffold).last))
+                        ?.settings
+                        .name,
                     'settings/$tab',
                     reason: label,
                   );
@@ -690,9 +692,7 @@ void main() {
       expect(find.byKey(const ValueKey('help-about')), findsOneWidget);
     });
 
-    testWidgets('About opens every version’s notes (0.9, §15)', (
-      tester,
-    ) async {
+    testWidgets('About opens every version’s notes (0.9, §15)', (tester) async {
       final session = PrototypeSession();
       final settings = GallerySettings();
       addTearDown(() {

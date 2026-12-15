@@ -477,28 +477,24 @@ void main() {
       expect(saved.values[debtPaymentsBeforeKey], '5');
       expect(debtPaymentsBefore(saved), 5);
       // Only the opening balance is posted: no account, no payment.
-      expect(saved.postings.map((p) => p.ledger), [
-        'debt_liability',
-        'equity',
-      ]);
+      expect(saved.postings.map((p) => p.ledger), ['debt_liability', 'equity']);
       expect(saved.postings.every((p) => p.account == null), isTrue);
-      expect(
-        s.current.where((r) => financeType(r) == 'debtPayment'),
-        isEmpty,
-      );
+      expect(s.current.where((r) => financeType(r) == 'debtPayment'), isEmpty);
       expect(s.balance(account), before.balance(account));
       // A debt from before 0.9 has none.
       expect(debtPaymentsBefore(s.revision(debt)), 0);
       for (final bad in ['0', '240', 'five', '-1']) {
         await expectLater(
-          f.command('debtImport', {
-            'name': 'Bad',
-            'lender': 'GCash',
-            'debtType': 'installment_loan',
-            'amount': '100.00',
-            'principal': '',
-            debtPaymentsBeforeKey: bad,
-          }).then((c) => planLocal(s, c)),
+          f
+              .command('debtImport', {
+                'name': 'Bad',
+                'lender': 'GCash',
+                'debtType': 'installment_loan',
+                'amount': '100.00',
+                'principal': '',
+                debtPaymentsBeforeKey: bad,
+              })
+              .then((c) => planLocal(s, c)),
           rejected,
         );
       }

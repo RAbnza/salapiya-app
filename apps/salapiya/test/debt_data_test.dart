@@ -422,10 +422,9 @@ void main() {
         return debt;
       }
 
-      LocalRevision scheduleOf(Book book, String debt) => book.s.current
-          .firstWhere(
-            (r) =>
-                financeType(r) == 'debtSchedule' && r.values['debt'] == debt,
+      LocalRevision scheduleOf(Book book, String debt) =>
+          book.s.current.firstWhere(
+            (r) => financeType(r) == 'debtSchedule' && r.values['debt'] == debt,
           );
 
       test('an unconfirmed schedule asks; a confirmed one doesn’t', () {

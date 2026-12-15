@@ -464,21 +464,24 @@ class _MoneyEditorState extends State<MoneyEditor>
     return [
       // Chips, as everywhere a purchase picks its months (my review, 1
       // December).
-      shaken('months', Padding(
-        key: anchor('months'),
-        padding: gapAbove(),
-        child: MonthsChoice(
-          keyPrefix: 'native-months',
-          label: 'Months',
-          options: options,
-          value: values['months'],
-          helper: later
-              ? 'One of the months it offers. Add others in its details.'
-              : 'In full, or one of the months its installment plan offers.',
-          errorText: problemFor('months'),
-          onChanged: (v) => setState(() => changed('months', v)),
+      shaken(
+        'months',
+        Padding(
+          key: anchor('months'),
+          padding: gapAbove(),
+          child: MonthsChoice(
+            keyPrefix: 'native-months',
+            label: 'Months',
+            options: options,
+            value: values['months'],
+            helper: later
+                ? 'One of the months it offers. Add others in its details.'
+                : 'In full, or one of the months its installment plan offers.',
+            errorText: problemFor('months'),
+            onChanged: (v) => setState(() => changed('months', v)),
+          ),
         ),
-      )),
+      ),
       if (over) ...[
         amountInput(
           'monthly',
@@ -486,19 +489,21 @@ class _MoneyEditorState extends State<MoneyEditor>
           required: true,
           helper: 'As the provider’s app shows it.',
         ),
-        shaken('first', Padding(
-          key: anchor('first'),
-          padding: gapAbove(),
-          child: MonthYearField(
-            helper:
-                'The month of the first installment; empty is the month after.',
-            key: const ValueKey('money-first'),
-            label: 'First payment',
-            value: values['first'] ?? '',
-            none: 'The month after it’s bought',
-            onChanged: (v) => setState(() => changed('first', v)),
+        shaken(
+          'first',
+          Padding(
+            key: anchor('first'),
+            padding: gapAbove(),
+            child: MonthYearField(
+              helper: 'The month of the first installment; empty is the month after.',
+              key: const ValueKey('money-first'),
+              label: 'First payment',
+              value: values['first'] ?? '',
+              none: 'The month after it’s bought',
+              onChanged: (v) => setState(() => changed('first', v)),
+            ),
           ),
-        )),
+        ),
         if (sum != null)
           Padding(
             key: const ValueKey('money-months-total'),

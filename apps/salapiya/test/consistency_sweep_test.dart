@@ -283,10 +283,10 @@ void main() {
         'Curve curve = Curves.ease,',
         'await Future<void>.delayed(const Duration(milliseconds: 200));',
       ];
-      expect(
-        [for (final l in lines) if (literalMotion(l)) l],
-        lines.take(5).toList(),
-      );
+      expect([
+        for (final l in lines)
+          if (literalMotion(l)) l,
+      ], lines.take(5).toList());
     });
 
     test('real-use code takes durations and curves from Motion (0.9)', () {

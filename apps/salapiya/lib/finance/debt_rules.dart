@@ -1053,7 +1053,8 @@ List<DebtPaidRow> debtRowsPaid(
               : a.number.compareTo(b.number),
         );
   final allocations = [
-    for (final p in payments) (p, debtAllocations(p.values['allocations'] ?? '')),
+    for (final p in payments)
+      (p, debtAllocations(p.values['allocations'] ?? '')),
   ];
   final result = <DebtPaidRow>[];
   for (final row in financeSchedule(schedule.values['schedule']!)) {

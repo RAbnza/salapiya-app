@@ -99,8 +99,7 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
   int _key = 0;
 
   /// The view I'm leaving, handed its key; the new one gets the next.
-  ({int key, Widget child}) _leave(Widget child) =>
-      (key: _key++, child: child);
+  ({int key, Widget child}) _leave(Widget child) => (key: _key++, child: child);
 
   /// The side the new view comes from: 1 the right, -1 the left.
   double _side = 1;

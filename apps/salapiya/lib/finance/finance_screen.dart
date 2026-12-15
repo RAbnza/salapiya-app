@@ -901,7 +901,8 @@ List<FinanceInput> financeInputs(
           debtPaymentsBeforeKey,
           'Payments before you started tracking',
           more: true,
-          help: 'How many you’d made when you added it. Leave it blank for none.',
+          help:
+              'How many you’d made when you added it. Leave it blank for none.',
         ),
       if (op == 'borrowing') ...[
         const FinanceInput(
@@ -1550,6 +1551,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
   String get recordType => widget.replacing == null
       ? widget.operation
       : financeType(widget.replacing!);
+
   /// What the form asked, as it reads: only fields on screen (a hidden
   /// field's default isn't an answer), the debt once (the review names it
   /// already) and dates as the form writes them (0.9, §5).
@@ -1567,8 +1569,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           (values[input.key] ?? '').isNotEmpty)
         input.label: shownValue(input),
     // What a debt I'm already paying works out (0.9, §3).
-    if (alreadyPaying && paymentCount != null)
-      'Payments left': '$paymentCount',
+    if (alreadyPaying && paymentCount != null) 'Payments left': '$paymentCount',
     if ((values['reason'] ?? '').isNotEmpty) 'Reason': values['reason']!,
   };
 
@@ -2051,7 +2052,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       'firstDue' => (values['frequency'] ?? '').isNotEmpty,
       // A debt I'm already paying: payments left are worked out, and its
       // split is always the same amount each time (0.9, §3).
-      'paymentsInAll' => alreadyPaying && (values['frequency'] ?? '').isNotEmpty,
+      'paymentsInAll' =>
+        alreadyPaying && (values['frequency'] ?? '').isNotEmpty,
       debtPaymentsBeforeKey when widget.replacing == null =>
         alreadyPaying && (values['frequency'] ?? '').isNotEmpty,
       'installmentCount' || 'splitMode' when alreadyPaying => false,
@@ -2694,18 +2696,22 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     } on FormatException {
       chosen = const [];
     }
-    return shaken('terms', Padding(
-      key: anchor('terms'),
-      padding: gapAbove(),
-      child: MonthsOffered(
-        keyPrefix: 'native-term',
-        label: input.label,
-        chosen: chosen,
-        helper: input.help,
-        errorText: problemFor('terms'),
-        onChanged: (next) => setState(() => changed('terms', writeTerms(next))),
+    return shaken(
+      'terms',
+      Padding(
+        key: anchor('terms'),
+        padding: gapAbove(),
+        child: MonthsOffered(
+          keyPrefix: 'native-term',
+          label: input.label,
+          chosen: chosen,
+          helper: input.help,
+          errorText: problemFor('terms'),
+          onChanged: (next) =>
+              setState(() => changed('terms', writeTerms(next))),
+        ),
       ),
-    ));
+    );
   }
 
   /// Pay ‹month› (16.7, picked 29 November): the month's payments folded
@@ -2816,57 +2822,60 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final text = Theme.of(context).textTheme;
     final chosen = answer('weekdays').split(',').toSet();
     final problem = problemFor('weekdays');
-    return shaken('weekdays', Padding(
-      key: anchor('weekdays'),
-      padding: gapAbove(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('On these days', style: text.labelMedium),
-          const SizedBox(height: Space.xs),
-          if (problem == null) ...[
-            Text(
-              formHelp('weekdays', 'On these days')!,
-              style: text.bodySmall?.copyWith(
-                color: CraftTheme.of(context).secondary,
-              ),
-            ),
+    return shaken(
+      'weekdays',
+      Padding(
+        key: anchor('weekdays'),
+        padding: gapAbove(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('On these days', style: text.labelMedium),
             const SizedBox(height: Space.xs),
-          ],
-          Wrap(
-            spacing: Space.xs,
-            runSpacing: Space.xs,
-            children: [
-              for (final (i, name) in names.indexed)
-                FilterChip(
-                  key: ValueKey('native-weekday-${i + 1}'),
-                  label: Text(name),
-                  selected: chosen.contains('${i + 1}'),
-                  onSelected: (on) {
-                    final next = {...chosen}..remove('');
-                    on ? next.add('${i + 1}') : next.remove('${i + 1}');
-                    setState(
-                      () => changed(
-                        'weekdays',
-                        (next.toList()..sort()).join(','),
-                      ),
-                    );
-                  },
+            if (problem == null) ...[
+              Text(
+                formHelp('weekdays', 'On these days')!,
+                style: text.bodySmall?.copyWith(
+                  color: CraftTheme.of(context).secondary,
                 ),
-            ],
-          ),
-          if (problem != null) ...[
-            const SizedBox(height: Space.xs),
-            Text(
-              problem,
-              style: text.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.error,
               ),
+              const SizedBox(height: Space.xs),
+            ],
+            Wrap(
+              spacing: Space.xs,
+              runSpacing: Space.xs,
+              children: [
+                for (final (i, name) in names.indexed)
+                  FilterChip(
+                    key: ValueKey('native-weekday-${i + 1}'),
+                    label: Text(name),
+                    selected: chosen.contains('${i + 1}'),
+                    onSelected: (on) {
+                      final next = {...chosen}..remove('');
+                      on ? next.add('${i + 1}') : next.remove('${i + 1}');
+                      setState(
+                        () => changed(
+                          'weekdays',
+                          (next.toList()..sort()).join(','),
+                        ),
+                      );
+                    },
+                  ),
+              ],
             ),
+            if (problem != null) ...[
+              const SizedBox(height: Space.xs),
+              Text(
+                problem,
+                style: text.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ));
+    );
   }
 
   Widget fieldFor(FinanceInput input) {
@@ -3240,21 +3249,24 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       ),
       if (needsConsent) consentInput(),
       dateInput('date', 'Date', required: true),
-      shaken('certainty', Padding(
-        key: anchor('certainty'),
-        padding: gapAbove(info: true),
-        child: OptionPicker<String>(
-          helper: 'Pick the first only if your lender confirmed it.',
-          key: const ValueKey('native-select-certainty'),
-          label: 'What does this payment cover?',
-          style: PickerStyle.radio,
-          value: answer('certainty'),
-          info: 'Only choose the first if your lender confirmed it. If you are not sure, log it now and break it down later.',
-          errorText: problemFor('certainty'),
-          options: coverageChoices,
-          onChanged: (x) => setState(() => changed('certainty', x)),
+      shaken(
+        'certainty',
+        Padding(
+          key: anchor('certainty'),
+          padding: gapAbove(info: true),
+          child: OptionPicker<String>(
+            helper: 'Pick the first only if your lender confirmed it.',
+            key: const ValueKey('native-select-certainty'),
+            label: 'What does this payment cover?',
+            style: PickerStyle.radio,
+            value: answer('certainty'),
+            info: 'Only choose the first if your lender confirmed it. If you are not sure, log it now and break it down later.',
+            errorText: problemFor('certainty'),
+            options: coverageChoices,
+            onChanged: (x) => setState(() => changed('certainty', x)),
+          ),
         ),
-      )),
+      ),
       if (known) ...[
         amountInput('reduction', 'Lowers what you owe', zeroHint: true),
         amountInput(
@@ -3266,11 +3278,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
         amountInput('fee', 'New fee', zeroHint: true),
         pickInput('interestCategory', 'Interest category', categories),
         pickInput('feeCategory', 'Fee category', categories),
-        amountInput(
-          'clearing',
-          'Still without a breakdown',
-          zeroHint: true,
-        ),
+        amountInput('clearing', 'Still without a breakdown', zeroHint: true),
       ],
       SizedBox(height: CompactForm.fieldGap(context)),
       FormMoreDetails(
@@ -4083,17 +4091,20 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final problem = problemFor('paymentTotal');
     final (error, _) = CraftTheme.of(context).tone(NoticeTone.error);
     return [
-      shaken('paymentTotal', Padding(
-        key: anchor('paymentTotal'),
-        padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
-        child: Text(
-          line,
-          // A helper line, not a heading (0.9, §7).
-          style: text.bodySmall?.copyWith(
-            color: problem != null ? error : CraftTheme.of(context).secondary,
+      shaken(
+        'paymentTotal',
+        Padding(
+          key: anchor('paymentTotal'),
+          padding: EdgeInsets.only(top: CompactForm.fieldGap(context)),
+          child: Text(
+            line,
+            // A helper line, not a heading (0.9, §7).
+            style: text.bodySmall?.copyWith(
+              color: problem != null ? error : CraftTheme.of(context).secondary,
+            ),
           ),
         ),
-      )),
+      ),
       if (problem != null)
         Text(problem, style: text.bodySmall?.copyWith(color: error)),
     ];
@@ -4166,34 +4177,37 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
           ),
         ),
         for (var i = 0; i < count; i++)
-          shaken('payment-$i', Padding(
-            key: anchor('payment-$i'),
-            padding: top,
-            child: AmountField(
-              key: ValueKey('native-payment-$i'),
-              label: 'Payment ${i + 1} · due ${formDay(dates[i])}',
-              controller: fields.putIfAbsent(
-                'payment-$i',
-                () => TextEditingController(
-                  text: i < entered.length ? entered[i] : '',
+          shaken(
+            'payment-$i',
+            Padding(
+              key: anchor('payment-$i'),
+              padding: top,
+              child: AmountField(
+                key: ValueKey('native-payment-$i'),
+                label: 'Payment ${i + 1} · due ${formDay(dates[i])}',
+                controller: fields.putIfAbsent(
+                  'payment-$i',
+                  () => TextEditingController(
+                    text: i < entered.length ? entered[i] : '',
+                  ),
                 ),
+                errorText: problemFor('payment-$i'),
+                onChanged: (x) {
+                  final list = payments.toList();
+                  while (list.length <= i) {
+                    list.add('');
+                  }
+                  list[i] = x.trim();
+                  values['paymentAmounts'] = list.join('\n');
+                  if (errorField == 'payment-$i' ||
+                      errorField == 'paymentTotal') {
+                    errorField = errorMessage = null;
+                  }
+                  retain();
+                },
               ),
-              errorText: problemFor('payment-$i'),
-              onChanged: (x) {
-                final list = payments.toList();
-                while (list.length <= i) {
-                  list.add('');
-                }
-                list[i] = x.trim();
-                values['paymentAmounts'] = list.join('\n');
-                if (errorField == 'payment-$i' ||
-                    errorField == 'paymentTotal') {
-                  errorField = errorMessage = null;
-                }
-                retain();
-              },
             ),
-          )),
+          ),
         if (rest != null) ...[
           Padding(
             padding: top,
@@ -4299,42 +4313,45 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
       line = totalLine(debtTotalDifference(amounts, target!), target);
     }
     final lastLeft = !changed.containsKey(count - 1);
-    Widget box(int i) => shaken('same-$i', Padding(
-      key: anchor('same-$i'),
-      padding: top,
-      child: AmountField(
-        key: ValueKey('native-same-$i'),
-        label: 'Payment ${i + first} · due ${formDay(dates[i])}',
-        controller: fields.putIfAbsent(
-          'same-$i',
-          () => TextEditingController(text: typedAt(i)),
+    Widget box(int i) => shaken(
+      'same-$i',
+      Padding(
+        key: anchor('same-$i'),
+        padding: top,
+        child: AmountField(
+          key: ValueKey('native-same-$i'),
+          label: 'Payment ${i + first} · due ${formDay(dates[i])}',
+          controller: fields.putIfAbsent(
+            'same-$i',
+            () => TextEditingController(text: typedAt(i)),
+          ),
+          // Empty is the regular amount; the last one, what's left.
+          hintAmount: i == count - 1 && lastLeft
+              ? (amounts == null ? null : phpDecimal(amounts.last))
+              : each == null
+              ? null
+              : phpDecimal(each),
+          helper: i == count - 1 && lastLeft && count > 1
+              ? 'Takes what’s left unless you change it.'
+              : null,
+          errorText: problemFor('same-$i'),
+          onChanged: (x) {
+            final list = changes.toList();
+            while (list.length <= i) {
+              list.add('');
+            }
+            list[i] = x.trim();
+            values['paymentChanges'] = list.join('\n');
+            if (errorField == 'same-$i' ||
+                errorField == 'paymentTotal' ||
+                errorField == 'installmentAmount') {
+              errorField = errorMessage = null;
+            }
+            retain();
+          },
         ),
-        // Empty is the regular amount; the last one, what's left.
-        hintAmount: i == count - 1 && lastLeft
-            ? (amounts == null ? null : phpDecimal(amounts.last))
-            : each == null
-            ? null
-            : phpDecimal(each),
-        helper: i == count - 1 && lastLeft && count > 1
-            ? 'Takes what’s left unless you change it.'
-            : null,
-        errorText: problemFor('same-$i'),
-        onChanged: (x) {
-          final list = changes.toList();
-          while (list.length <= i) {
-            list.add('');
-          }
-          list[i] = x.trim();
-          values['paymentChanges'] = list.join('\n');
-          if (errorField == 'same-$i' ||
-              errorField == 'paymentTotal' ||
-              errorField == 'installmentAmount') {
-            errorField = errorMessage = null;
-          }
-          retain();
-        },
       ),
-    ));
+    );
     const shownFirst = 12;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4374,9 +4391,7 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
     final left = paymentCount!;
     final each = parsePhp(answer('installmentAmount'));
     final plain = worked.workedOut == each * BigInt.from(left);
-    final payments = plain
-        ? '$left × ${c.amount(each)}'
-        : 'the payments left';
+    final payments = plain ? '$left × ${c.amount(each)}' : 'the payments left';
     if (values['owedTyped'] != 'true') {
       return c.amountsHidden
           ? 'Worked out from the payments left. Change it to match your lender’s statement.'
@@ -4574,7 +4589,8 @@ class _NativeFinanceEditorState extends State<NativeFinanceEditor>
               ? 'Paid off'
               : widget.replacing != null
               ? 'Changes saved'
-              : widget.operation == 'creditCard' && values['cardKind'] == 'later'
+              : widget.operation == 'creditCard' &&
+                    values['cardKind'] == 'later'
               ? 'Pay-later account added'
               : savedTitles[widget.operation] ?? 'Saved',
           message: [

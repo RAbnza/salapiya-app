@@ -2286,9 +2286,7 @@ void main() {
           expect(use.top, skip.top);
           expect(use.right, lessThan(skip.left));
         } else {
-          final close = tester.getRect(
-            find.widgetWithText(AppButton, 'Close'),
-          );
+          final close = tester.getRect(find.widgetWithText(AppButton, 'Close'));
           expect(use.bottom, lessThan(skip.top));
           expect(use.width, moreOrLessEquals(close.width));
         }

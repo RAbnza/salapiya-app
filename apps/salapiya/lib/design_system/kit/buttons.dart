@@ -292,7 +292,11 @@ class ButtonPair extends StatelessWidget {
         )
       : Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [first, const SizedBox(height: Space.sm), second],
+          children: [
+            first,
+            const SizedBox(height: Space.sm),
+            second,
+          ],
         );
 }
 
