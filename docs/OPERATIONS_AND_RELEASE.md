@@ -316,8 +316,29 @@ shows 0.9's notes once.
 were never tried end to end, for want of a second Windows account, and in the
 Windows manual check (9.7) I built the two test builds, 0.8.90+90 and
 0.8.91+91, installed 0.8.90 on this PC, then skipped signing and publishing the
-pre-release. So updating from 0.8.0 to 0.9.0 is the first time the updater
-installs a release on Windows, and on Android, with a real published release.
+pre-release. So updating from 0.8.0 to 0.9.0 was the first time the updater
+installed a release on Windows, and on Android, with a real published release.
+It worked on both, on 15 and 16 December:
+- **Before publishing:** on the emulator I installed the signed 0.9.0 APK by
+  hand over 0.8.0 with a profile. What's new showed once, the profile's
+  records stayed, and App lock's PIN and fingerprint worked in the release
+  build.
+- **Windows:** on this PC I replaced 0.8.90 with the 0.8.0 setup and let it
+  offer 0.9.0. Install and restart closed the app, ran the setup with no
+  screens and reopened it on 0.9.0 with What's new. Help › About then said it
+  was the latest version.
+- **Android (the emulator):** a fresh 0.8.0 with a profile found 0.9.0 by
+  itself, in the bell and in Help › About (the 103 MB universal APK, on an
+  x86_64 emulator). After Install and the backup question, Android asked for
+  Allow from this source (once, for Salapiya), then Update this app?, then
+  Play Protect's "App scan recommended", which comes up for any app from
+  outside the Play Store; Install without scanning asks for the phone's own
+  fingerprint or PIN. It reopened on 0.9.0+21 with What's new and the
+  profile's account and balance as they were, and Check for updates said it
+  was the latest.
+- **Publishing:** I first published the release without its files and added
+  all six a few minutes later. With no manifest an app finds no update, so
+  nothing was offered in between, but next time I upload before publishing.
 
 The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
 `Salapiya-0.9.0-windows-x64-setup.exe` (unsigned), `Salapiya-0.9.0-android.apk`
@@ -333,7 +354,8 @@ signed with my update key. Its What's new is
   with no Salapiya on it; this PC has one account.
 - **Left for the next version:** What you owe's change counting a debt that
   started during the period from its start (Log a new loan, a card, a
-  pay-later purchase), which needs a rule decision first.
+  pay-later purchase), which needs a rule decision first; and Life's tab row,
+  which doesn't scroll the picked tab into view.
 
 ### 0.8.0+20 — December 2026
 
