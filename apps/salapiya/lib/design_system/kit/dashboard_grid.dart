@@ -35,7 +35,20 @@ class DashboardGrid extends StatelessWidget {
   static const pairWidth = Space.xxxl * 7;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => KpiMarks(
+    // The tiles' marks, so each tile measures the set's labels as drawn.
+    marks: {
+      for (final card in [
+        ...stacked,
+        ...?cards?.map((c) => c.$1),
+        ...?medium?.map((c) => c.$1),
+      ])
+        if (card is KpiTile) card.label: card.marks,
+    },
+    child: _grid(),
+  );
+
+  Widget _grid() => LayoutBuilder(
     builder: (context, box) {
       final gap = Space.cardGapOf(context);
       final large = MediaQuery.textScalerOf(context).scale(1) >= 1.5;

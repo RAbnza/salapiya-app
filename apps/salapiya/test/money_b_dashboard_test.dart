@@ -1470,6 +1470,25 @@ void main() {
       }
     });
 
+    testWidgets('on a phone a due’s amount sits over Log payment, the pair '
+        'one target', (tester) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(tester, session, tab: 'Cards', platform: android, width: 412);
+      final due = cardDues(sample(), civilToday()).first;
+      final pair = find.byKey(ValueKey('card-log-${due.id}'));
+      // Releasing 0.9's spacing pass: as a debt's payments, so the row
+      // needn't grow for a separate link.
+      for (final words in [session.amount(due.item.amount), 'Log payment']) {
+        expect(
+          find.descendant(of: pair, matching: find.text(words)),
+          findsOneWidget,
+        );
+      }
+      expect(tester.getSize(pair).height, Space.target);
+      expect(find.byType(AmountOverLink), findsWidgets);
+    });
+
     test('details break between themselves, never inside one', () {
       final line = detailLine(['Installment', 'Mon, 11 Jan', 'in 72 days']);
       expect(line.split(' '), [

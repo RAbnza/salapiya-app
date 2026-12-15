@@ -759,19 +759,28 @@ class _ActivityListCardState extends State<ActivityListCard> {
       // Wraps rather than cut an amount at 200% text.
       child: later || widget.hidden || change == BigInt.zero
           ? title
-          : Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: Space.sm,
-              children: [
-                title,
-                Text(
-                  signedAmount(change, widget.amount, hidden: false),
-                  style: text.labelMedium?.copyWith(
-                    color: c.secondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+          : Padding(
+              // On a phone the day's total ends over the rows' amounts,
+              // clear of their chevron or ⋯ (Releasing 0.9's spacing pass).
+              padding: EdgeInsetsDirectional.only(
+                end: isDesktop(context)
+                    ? 0
+                    : Space.sm + ListRow.leadingSize(context),
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: Space.sm,
+                children: [
+                  title,
+                  Text(
+                    signedAmount(change, widget.amount, hidden: false),
+                    style: text.labelMedium?.copyWith(
+                      color: c.secondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }

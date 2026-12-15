@@ -246,16 +246,28 @@ class _SwipeTabsState<T> extends State<SwipeTabs<T>>
     WidgetsBinding.instance.addPostFrameCallback((_) => _swiped = false);
   }
 
-  /// Springs back to where it was.
+  /// Springs back to where it was. A tap or scroll during a slide lands
+  /// here too and takes the slide over, so the view leaving goes once it's
+  /// back; kept, it held the page at its height, leaving empty space under
+  /// a shorter tab (Releasing 0.9).
   @override
   void settle() {
     if (!mounted || offset.value == 0) return;
-    _moves++;
+    final run = ++_moves;
+    void done() {
+      if (mounted && run == _moves && _leaving != null) {
+        setState(() => _leaving = null);
+      }
+    }
+
     final duration = Motion.of(context, Motion.short);
     if (duration == Duration.zero) {
       offset.value = 0;
+      done();
     } else {
-      offset.animateTo(0, duration: duration, curve: Motion.enter);
+      offset
+          .animateTo(0, duration: duration, curve: Motion.enter)
+          .whenComplete(done);
     }
   }
 

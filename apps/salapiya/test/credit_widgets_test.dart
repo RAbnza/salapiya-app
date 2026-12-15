@@ -546,6 +546,25 @@ void main() {
           lessThan(Space.xs),
         );
         if (platform == TargetPlatform.android) {
+          // A phone's total lines up with the rows above it: the label with
+          // their names, the amount with theirs, clear of the ⋯ (Releasing
+          // 0.9's spacing pass).
+          final row = find.byKey(ValueKey('row-card-$sp'));
+          final amount = find.descendant(
+            of: row,
+            matching: find.byType(MoneyAmount),
+          );
+          expect(
+            tester.getTopLeft(label()).dx,
+            moreOrLessEquals(
+              tester.getTopLeft(row).dx +
+                  ListRow.textInset(tester.element(row)),
+            ),
+          );
+          expect(
+            tester.getTopRight(figure()).dx,
+            moreOrLessEquals(tester.getTopRight(amount).dx),
+          );
           tester.platformDispatcher.textScaleFactorTestValue = 2;
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           await tester.pumpAndSettle();

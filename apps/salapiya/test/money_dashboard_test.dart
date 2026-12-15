@@ -589,6 +589,51 @@ void main() {
       );
     });
 
+    testWidgets('on a phone a day’s total ends over the rows’ amounts', (
+      tester,
+    ) async {
+      final session = PrototypeSession();
+      addTearDown(session.dispose);
+      await show(
+        tester,
+        session,
+        platform: android,
+        width: 412,
+        tab: 'Activity',
+      );
+      // A day header with its total: a header's Wrap of the day and amount.
+      final totals = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is Semantics && (w.properties.header ?? false),
+        ),
+        matching: find.byType(Wrap),
+      );
+      // One whose total shares the day's line (the test font is wide enough
+      // to wrap a long one, as 200% text does).
+      Finder? total;
+      for (var i = 0; i < totals.evaluate().length && total == null; i++) {
+        final texts = find.descendant(
+          of: totals.at(i),
+          matching: find.byType(Text),
+        );
+        if (tester.getTopLeft(texts.first).dy ==
+            tester.getTopLeft(texts.last).dy) {
+          total = texts.last;
+        }
+      }
+      expect(total, isNotNull);
+      // The first amount under that header.
+      final top = tester.getBottomLeft(total!).dy;
+      final under =
+          [
+            for (var i = 0; i < find.byType(MoneyAmount).evaluate().length; i++)
+              tester.getRect(find.byType(MoneyAmount).at(i)),
+          ].where((r) => r.top > top).toList()..sort(
+            (a, b) => a.top.compareTo(b.top),
+          );
+      expect(tester.getTopRight(total).dx, moreOrLessEquals(under.first.right));
+    });
+
     testWidgets('search finds an old record whatever the period', (
       tester,
     ) async {

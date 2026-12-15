@@ -169,6 +169,56 @@ void main() {
       expect(made, 2);
     });
 
+    testWidgets('a scroll during the slide still lets the view leaving go', (
+      tester,
+    ) async {
+      // As a section: the page scrolls, the tabs inside it; One is taller.
+      final selected = ValueNotifier(tabs.first);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        harness(
+          SizedBox(
+            height: Space.xxxl * 6,
+            child: SingleChildScrollView(
+              child: ValueListenableBuilder<String>(
+                valueListenable: selected,
+                builder: (context, tab, _) => SwipeTabs<String>(
+                  tabs: tabs,
+                  selected: tab,
+                  onSelected: (t) => selected.value = t,
+                  child: SizedBox(
+                    key: ValueKey('tab-$tab'),
+                    height: Space.xxxl * (tab == 'One' ? 12 : 2),
+                    child: Text(tab),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          platform: TargetPlatform.android,
+        ),
+      );
+      selected.value = 'Two';
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(Motion.long ~/ 4);
+      expect(find.text('One'), findsOneWidget);
+      // A scroll that starts mid-slide wins over the swipe, which springs
+      // the view back; the one leaving goes with it, or it kept the page at
+      // its height (Releasing 0.9: empty space under a shorter tab).
+      await tester.dragFrom(
+        tester.getTopLeft(find.byType(SwipeTabs<String>)) +
+            const Offset(Space.md, Space.md),
+        const Offset(0, -Space.xxxl),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('One'), findsNothing);
+      expect(
+        tester.getSize(find.byType(SwipeTabs<String>)).height,
+        Space.xxxl * 2,
+      );
+    });
+
     testWidgets('a slow frame building the tab doesn’t use up the slide', (
       tester,
     ) async {
@@ -1784,6 +1834,78 @@ void main() {
       await tester.pump();
       expect(opened, 1, reason: '$platform');
     }
+  });
+
+  testWidgets('a places card’s dividers start at the text, not the icon', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      harness(
+        PlacesCard(
+          places: [
+            for (final t in ['Categories', 'Drafts'])
+              (
+                key: null,
+                icon: Icons.folder_outlined,
+                title: t,
+                line: 'Where it is',
+                onTap: () {},
+              ),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final divider = tester.widget<Divider>(find.byType(Divider));
+    expect(
+      divider.indent,
+      ListRow.textInset(tester.element(find.byType(PlacesCard))),
+    );
+  });
+
+  testWidgets('a set of KPI tiles reserves the label height its labels need '
+      'with the marks their tiles show, no more', (tester) async {
+    // "Still due later" fits one line beside its ⓘ at this width, and
+    // wouldn't with a chevron too; no tile in the set has one (Releasing
+    // 0.9's spacing pass: Credit's tiles had a blank line's worth around
+    // their labels).
+    const labels = ['Due next', 'Still due later'];
+    KpiTile tile(String label, {Key? key, List<String> set = labels}) =>
+        KpiTile(
+          key: key,
+          icon: Icons.event_outlined,
+          label: label,
+          labels: set,
+          value: Text('₱1.00', key: ValueKey('value-$label-${set.length}')),
+          formulas: label == 'Due next' ? null : () {},
+        );
+    await tester.pumpWidget(
+      harness(
+        Column(
+          children: [
+            DashboardGrid(
+              cards: null,
+              stacked: [
+                tile('Due next', key: const ValueKey('in-set')),
+                tile('Still due later'),
+              ],
+            ),
+            tile('Due next', key: const ValueKey('alone'), set: ['Due next']),
+          ],
+        ),
+        platform: TargetPlatform.android,
+      ),
+    );
+    final long = find.text('Still due later');
+    final short = find.descendant(
+      of: find.byKey(const ValueKey('alone')),
+      matching: find.text('Due next'),
+    );
+    expect(tester.getSize(long).height, tester.getSize(short).height);
+    double offset(String key, int set) =>
+        tester.getTopLeft(find.byKey(ValueKey('value-Due next-$set'))).dy -
+        tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+    expect(offset('in-set', 2), offset('alone', 1));
   });
 
   testWidgets('a two-line row centres its amount on the row, beside the '
