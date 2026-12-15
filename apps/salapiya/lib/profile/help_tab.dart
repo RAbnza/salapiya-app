@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app/release_identity.dart';
-import '../app/release_notes.dart' show releaseNameOf;
 import '../app/release_notes_views.dart';
 import '../app/update_controller.dart';
 import '../app/update_views.dart';
