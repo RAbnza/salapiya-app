@@ -16,6 +16,7 @@ The 0.9 update. Most of it is about debts and the forms I fill in every week, an
 - Schedule keeps a paid payment on its due date as Paid ("Paid 9 Dec · due 7 Dec" when late). ‹ goes back up to twelve months, with Paid and Missed for a past month. The shorter period is now the next 7 days.
 - A debt added by mistake lists every record that depends on it and reverses them together in one review. History keeps all of them; nothing is deleted.
 - The Cash forecast says what it leaves out: "Debt payments not included · ₱X due".
+- On a phone, Add a debt sits under What you owe as soon as anything is listed, even only accounts from Credit.
 
 ## Forms
 - An amount that’s filled in is selected when you tap it, so typing replaces it, and it shows as 29,166.65 once you leave the field.
@@ -34,3 +35,9 @@ The 0.9 update. Most of it is about debts and the forms I fill in every week, an
 ## Profile and setup
 - Settings starts with your profile, and Profile has a way back to Settings. On a phone both are lists of rows.
 - A new profile asks a few Yes or No questions, then shows the parts of the app they turned on, which you can still change. A build that can connect offers Google as the last step.
+
+## Fixes
+- A pay-later account is called an account, and its records read Pay-later purchase, Pay-later interest and so on.
+- A card’s or pay-later account’s Activity shows only its own records, and an account added after a card no longer stops that card being reversed.
+- After Correct or Change months, a record’s page moves to the new version, and an account’s Activity marks Corrected and Reversed.
+- On Windows, Esc closes an open menu first, menus stay on screen at the window’s edge, and a reminder’s buttons work from the notification.

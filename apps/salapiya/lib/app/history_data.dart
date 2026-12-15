@@ -1,4 +1,3 @@
-import '../finance/card_data.dart' show cardRecordTypes;
 import '../life/groceries_data.dart' show GroceryList;
 import '../finance/money_data.dart' show moneyLabel, payLaterIds, recordTitle;
 import '../life/life_domain.dart';

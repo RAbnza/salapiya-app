@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../connected/financial_contract.dart' show applyFinancialPlan;
+import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
@@ -234,6 +235,26 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
   final reason = TextEditingController();
   String? monthlyError, reasonError, problem;
 
+  /// Where each problem shows, so a refused save brings it into view: on a
+  /// phone the sheet can hide it below the fold.
+  final _anchors = {
+    for (final k in ['problem', 'monthly', 'reason']) k: GlobalKey(),
+  };
+
+  void _reveal(String key) {
+    Cue.error(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _anchors[key]?.currentContext;
+      if (target == null || !target.mounted) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .15,
+        duration: Motion.of(context, Motion.medium),
+        curve: Motion.move,
+      );
+    });
+  }
+
   @override
   void dispose() {
     monthly.dispose();
@@ -241,13 +262,16 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
     super.dispose();
   }
 
-  void fail(String message, {String? field}) => setState(() {
-    if (field == 'monthly') {
-      monthlyError = message;
-    } else {
-      problem = message;
-    }
-  });
+  void fail(String message, {String? field}) {
+    setState(() {
+      if (field == 'monthly') {
+        monthlyError = message;
+      } else {
+        problem = message;
+      }
+    });
+    _reveal(field == 'monthly' ? 'monthly' : 'problem');
+  }
 
   bool get over => months.isNotEmpty;
 
@@ -306,7 +330,16 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
       reasonError = rError;
       problem = whole;
     });
-    if (mError != null || rError != null || whole != null) return null;
+    if (mError != null || rError != null || whole != null) {
+      _reveal(
+        whole != null
+            ? 'problem'
+            : mError != null
+            ? 'monthly'
+            : 'reason',
+      );
+      return null;
+    }
     return (
       months: months,
       monthly: over ? typed : '',
@@ -330,7 +363,10 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (problem != null) ...[
-          InlineNotice(problem!, tone: NoticeTone.error, live: true),
+          KeyedSubtree(
+            key: _anchors['problem'],
+            child: InlineNotice(problem!, tone: NoticeTone.error, live: true),
+          ),
           SizedBox(height: gap),
         ],
         Text(
@@ -359,19 +395,22 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
         ),
         if (over) ...[
           SizedBox(height: gap),
-          HelpTextField(
-            key: const ValueKey('change-months-monthly'),
-            label: 'Monthly payment',
-            required: true,
-            amount: true,
-            input: FieldInput.amount,
-            controller: monthly,
-            helper: 'As the provider’s app shows it.',
-            errorText: monthlyError,
-            onChanged: (_) => setState(() {
-              monthlyError = null;
-              problem = null;
-            }),
+          KeyedSubtree(
+            key: _anchors['monthly'],
+            child: HelpTextField(
+              key: const ValueKey('change-months-monthly'),
+              label: 'Monthly payment',
+              required: true,
+              amount: true,
+              input: FieldInput.amount,
+              controller: monthly,
+              helper: 'As the provider’s app shows it.',
+              errorText: monthlyError,
+              onChanged: (_) => setState(() {
+                monthlyError = null;
+                problem = null;
+              }),
+            ),
           ),
           SizedBox(height: gap),
           MonthYearField(
@@ -404,15 +443,18 @@ class _ChangeMonthsFormState extends State<_ChangeMonthsForm> {
             ),
         ],
         SizedBox(height: gap),
-        HelpTextField(
-          key: const ValueKey('change-months-reason'),
-          label: 'Why?',
-          required: true,
-          controller: reason,
-          helper: 'Kept with the change in its Edit history.',
-          errorText: reasonError,
-          textCapitalization: TextCapitalization.sentences,
-          onChanged: (_) => setState(() => reasonError = null),
+        KeyedSubtree(
+          key: _anchors['reason'],
+          child: HelpTextField(
+            key: const ValueKey('change-months-reason'),
+            label: 'Why?',
+            required: true,
+            controller: reason,
+            helper: 'Kept with the change in its Edit history.',
+            errorText: reasonError,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() => reasonError = null),
+          ),
         ),
       ],
     );

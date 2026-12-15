@@ -448,6 +448,22 @@ void main() {
       expect(find.byKey(ValueKey('debts-credit-pay-$sp')), findsOneWidget);
       expect(find.text('Your debts and Credit & Installments'), findsOneWidget);
       expect(find.textContaining('Credit ₱3,000.00'), findsOneWidget);
+      // A phone with only Credit's rows: Add a debt alone, since a Credit
+      // row pays through its own Pay (0.9, 9.7; picked 15 December).
+      tester.view.physicalSize = const Size(412, 3200);
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: NativeDebtsScreen(controller: c, session: session),
+            ),
+          ),
+          TargetPlatform.android,
+        ),
+      );
+      await localSettle(tester);
+      expect(find.byKey(const ValueKey('debts-add-debt')), findsOneWidget);
+      expect(find.byKey(const ValueKey('debts-log-payment')), findsNothing);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       session.dispose();
@@ -644,6 +660,9 @@ void main() {
           await tester.pump();
         }
 
+        // A phone-tall view, so Why? starts below the fold.
+        tester.view.physicalSize = Size(width, 900);
+        await tester.pumpAndSettle();
         await type('change-months-monthly', '300.00');
         expect(find.textContaining('Interest and fees ₱600.00'), findsWidgets);
         Future<void> saveIt() async {
@@ -657,8 +676,33 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        // Back at the top of the form, as it opens.
+        tester
+            .state<ScrollableState>(
+              find
+                  .ancestor(
+                    of: find.byKey(const ValueKey('change-months-form')),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position
+            .jumpTo(0);
+        await tester.pump();
         await saveIt();
         expect(find.text('Say why you’re changing this.'), findsOneWidget);
+        // The refused save brings the problem into view: a phone's sheet
+        // can hide it below the fold.
+        final why = find.byKey(const ValueKey('change-months-reason'));
+        final view = find
+            .ancestor(of: why, matching: find.byType(Scrollable))
+            .first;
+        expect(
+          tester.getRect(view).contains(tester.getRect(why).center),
+          isTrue,
+        );
+        tester.view.physicalSize = Size(width, 3200);
+        await tester.pumpAndSettle();
         await type('change-months-reason', 'Picked 12 at checkout');
         await saveIt();
         expect(find.byKey(const ValueKey('change-months-form')), findsNothing);
