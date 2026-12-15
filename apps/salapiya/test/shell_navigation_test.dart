@@ -80,6 +80,14 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: windows);
 
+  testWidgets('the breadcrumb names a tab as its tab does', (tester) async {
+    await pumpShell(tester, const Size(1440, 900));
+    await shellOf(tester).select(AppDestination.money, tab: 'Cards');
+    await tester.pumpAndSettle();
+    expect(crumbs(tester), ['Money', 'Credit & Installments']);
+    expect(tester.takeException(), isNull);
+  }, variant: windows);
+
   testWidgets('Windows back and forward over destinations and tabs', (
     tester,
   ) async {
@@ -568,6 +576,15 @@ void main() {
       ShellNavigation.pageTitle(const RouteSettings(name: 'debt/1')),
       'Debt',
     );
+    // A Life record's page says what it is, as a Money record's does.
+    for (final (name, title) in const [
+      ('life/event', 'Event'),
+      ('life/career/a1', 'Application'),
+      ('life/career-step/s1', 'Step'),
+      ('life/list', 'Life'),
+    ]) {
+      expect(ShellNavigation.pageTitle(RouteSettings(name: name)), title);
+    }
     expect(
       ShellNavigation.pageTitle(const RouteSettings(name: 'report/source')),
       'Details',

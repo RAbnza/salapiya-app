@@ -768,7 +768,7 @@ class _ActivityTabState extends State<ActivityTab> {
   );
 
   Widget band() {
-    final periods = MenuAnchor(
+    final periods = AppMenuAnchor(
       useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [

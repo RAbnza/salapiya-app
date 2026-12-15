@@ -403,7 +403,7 @@ class LocalLifeWriter implements LifeWriter {
             i['id'] == command && ['pending', 'accepted'].contains(i['state']),
       )
       ? 'Saved on this device. It’s waiting to sync.'
-      : 'Saved.';
+      : 'Saved on this device.';
   @override
   Future<List<(String, LifeCommand)>> history(String id) =>
       store.lifeRecordHistory(id);

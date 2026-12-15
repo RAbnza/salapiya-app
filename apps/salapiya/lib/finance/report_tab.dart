@@ -138,7 +138,7 @@ class ReportsTab extends StatelessWidget {
 
   Widget band(BuildContext context) {
     final (from, to) = filter.range(source.today);
-    final periods = MenuAnchor(
+    final periods = AppMenuAnchor(
       useRootOverlay: true,
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [

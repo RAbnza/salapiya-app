@@ -1655,7 +1655,8 @@ int oldestDays(DebtsSummary summary, CreditInDebts credit) {
 /// Flutter keeps a menu that would spill off the right flush with the edge,
 /// and it reads its safe area from the app's overlay, not from here. So once
 /// it's open, the menu is placed again from its measured width with its right
-/// edge one gutter in from the screen's.
+/// edge one gutter in from the screen's. On Windows `AppMenuAnchor` already
+/// lines it up under the button (0.9, 9.7), so this is the phone's.
 class _DebtMoreMenu extends StatefulWidget {
   const _DebtMoreMenu({required this.items});
   final List<(String, String, IconData, VoidCallback)> items;
@@ -1673,6 +1674,7 @@ class _DebtMoreMenuState extends State<_DebtMoreMenu> {
 
   void _place() {
     if (!mounted || !_controller.isOpen || _placed) return;
+    if (isDesktop(context)) return;
     final item = _first.currentContext?.findRenderObject();
     final anchor = context.findRenderObject();
     if (item is! RenderBox || anchor is! RenderBox) return;
@@ -1688,7 +1690,7 @@ class _DebtMoreMenuState extends State<_DebtMoreMenu> {
   }
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
+  Widget build(BuildContext context) => AppMenuAnchor(
     controller: _controller,
     useRootOverlay: true,
     alignmentOffset: const Offset(0, Space.xs),

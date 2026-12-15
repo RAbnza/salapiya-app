@@ -20,12 +20,16 @@ List<(String, String?)> recordFacts(
   String? date(String key) => text(key) == null ? null : civilLabel(text(key)!);
   String? money(String key) =>
       text(key) == null ? null : amount(parsePhp(text(key)!));
-  String? name(String key) {
+  LocalRevision? record(String key) {
     final id = text(key);
     if (id == null) return null;
-    final found = s.revisions
+    return s.revisions
         .where((x) => x.id == id || x.actionId == id)
         .lastOrNull;
+  }
+
+  String? name(String key) {
+    final found = record(key);
     return found == null ? null : recordTitle(found);
   }
 
@@ -39,7 +43,9 @@ List<(String, String?)> recordFacts(
     'suspended' => 'Suspended',
     final other => other,
   };
-  final card = ('Card', name('card'));
+  // A pay-later account isn't a card: "Account", as its forms say (9.7).
+  final later = record('card')?.values['cardKind'] == 'later';
+  final card = (later ? 'Account' : 'Card', name('card'));
   return switch (financeType(r)) {
     'creditCard' => [
       ('Issuer', text('issuer')),

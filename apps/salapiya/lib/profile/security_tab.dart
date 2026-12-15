@@ -476,25 +476,21 @@ class _PinSetupBodyState extends State<_PinSetupBody> {
         }
         children.add(const SizedBox(height: Space.lg));
         children.add(
-          Wrap(
-            spacing: Space.sm,
-            runSpacing: Space.sm,
-            children: [
-              AppButton(
-                'Use ${kind?.name ?? platformBiometric}',
-                key: const ValueKey('pin-setup-biometric'),
-                icon: kind == BiometricKind.windowsHello
-                    ? Icons.face_outlined
-                    : Icons.fingerprint,
-                busy: working,
-                onPressed: working ? null : useBiometrics,
-              ),
-              AppButton.secondary(
-                'Not now',
-                key: const ValueKey('pin-setup-skip'),
-                onPressed: working ? null : () => go(_Step.saved),
-              ),
-            ],
+          ButtonPair(
+            first: AppButton(
+              'Use ${kind?.name ?? platformBiometric}',
+              key: const ValueKey('pin-setup-biometric'),
+              icon: kind == BiometricKind.windowsHello
+                  ? Icons.face_outlined
+                  : Icons.fingerprint,
+              busy: working,
+              onPressed: working ? null : useBiometrics,
+            ),
+            second: AppButton.secondary(
+              'Not now',
+              key: const ValueKey('pin-setup-skip'),
+              onPressed: working ? null : () => go(_Step.saved),
+            ),
           ),
         );
       } else {
@@ -530,10 +526,17 @@ class _PinSetupBodyState extends State<_PinSetupBody> {
         }
       }
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: children,
+    // Each step is a different height; the dialog eases to the next one
+    // rather than jumping and centring again (0.9, 9.7).
+    return AnimatedSize(
+      duration: Motion.of(context, Motion.short),
+      curve: Motion.enter,
+      alignment: Alignment.topCenter,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
     );
   }
 }

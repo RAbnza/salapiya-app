@@ -154,7 +154,7 @@ mixin _PageChanges<T extends StatefulWidget> on State<T> {
   Widget menu(
     String key,
     List<(String, String, IconData, VoidCallback)> items,
-  ) => MenuAnchor(
+  ) => AppMenuAnchor(
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [
       for (final (key, label, icon, go) in items)

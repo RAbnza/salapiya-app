@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'menus.dart';
+
 import '../theme.dart';
 import 'buttons.dart';
 import 'compact_form.dart';
@@ -63,7 +65,7 @@ class QuantityField extends StatelessWidget {
           // overlay portals, which kept it in the tree on its own).
           : Semantics(
               container: true,
-              child: MenuAnchor(
+              child: AppMenuAnchor(
                 useRootOverlay: true,
                 alignmentOffset: const Offset(0, Space.xs),
                 menuChildren: [

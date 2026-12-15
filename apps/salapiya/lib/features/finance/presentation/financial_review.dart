@@ -162,6 +162,14 @@ class FinancialReview extends StatelessWidget {
                 case final String name)
               ReviewRow(
                 switch (key) {
+                  // A pay-later account isn't a card (0.9, 9.7).
+                  'card'
+                      when snapshot.revisions
+                              .where((x) => x.actionId == id || x.id == id)
+                              .lastOrNull
+                              ?.values['cardKind'] ==
+                          'later' =>
+                    'Account',
                   'card' => 'Card',
                   'debt' => 'Debt',
                   _ => 'To',

@@ -10,7 +10,9 @@ import 'package:salapiya/finance/credit_report.dart';
 import 'package:salapiya/finance/debt_screen.dart' show NativeDebtsScreen;
 import 'package:salapiya/finance/finance_screen.dart';
 import 'package:salapiya/finance/money_details.dart'
-    show RecordDetailView, localMoneySource;
+    show CurrentRecordView, localMoneySource;
+import 'package:salapiya/finance/money_cards.dart' show RecordListCard;
+import 'package:salapiya/finance/money_data.dart' show moneyActivity;
 import 'package:salapiya/finance/money_editor.dart';
 import 'package:salapiya/finance/months_offered.dart';
 import 'package:salapiya/local/finance_domain.dart';
@@ -181,7 +183,15 @@ void main() {
       expect(find.byKey(const ValueKey('native-term-24')), findsOneWidget);
       await localTap(tester, find.byKey(const ValueKey('native-term-24')));
       await enter(tester, 'billDay', '5');
-      await save(tester);
+      // Review names the months as the form does, not as they're stored.
+      await localTap(tester, submit());
+      expect(
+        find.text('1 month, 3 months, 6 months, 12 months'),
+        findsOneWidget,
+      );
+      await localTap(tester, submit());
+      expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
+      expect(find.text('Pay-later account added'), findsOneWidget);
       final r = saved('creditCard');
       expect(r.title, 'SPayLater');
       expect(r.values['issuer'], 'SPayLater');
@@ -221,9 +231,15 @@ void main() {
       await enter(tester, 'monthly', '1100.00');
       expect(find.byKey(const ValueKey('money-months-total')), findsOneWidget);
       expect(find.textContaining('Interest and fees ₱300.00'), findsWidgets);
+      expect(find.text('When it appeared on your account.'), findsOneWidget);
       await enter(tester, 'date', today);
       await enter(tester, 'postingDate', today);
-      await save(tester);
+      // Review calls it what the form does: an account, not a card.
+      await localTap(tester, submit());
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Card'), findsNothing);
+      await localTap(tester, submit());
+      expect(find.byKey(const ValueKey('form-saved')), findsOneWidget);
       final p = saved('cardPurchase');
       expect(p.values['months'], '3');
       expect(p.values['monthly'], '1100.00');
@@ -580,7 +596,7 @@ void main() {
         });
         await tester.pumpWidget(
           app(
-            RecordDetailView(
+            CurrentRecordView(
               listenable: c,
               source: (context) => localMoneySource(context, c, session),
               id: fryer,
@@ -647,6 +663,15 @@ void main() {
         await saveIt();
         expect(find.byKey(const ValueKey('change-months-form')), findsNothing);
         await tester.runAsync(c.reload);
+        // The page moves to the new version, as Correct leaves it.
+        await tester.pumpAndSettle();
+        expect(
+          find.text('This is an earlier version. It no longer counts.'),
+          findsNothing,
+        );
+        // A pay-later account's purchase isn't a card's.
+        expect(find.textContaining('Pay-later purchase'), findsWidgets);
+        expect(find.textContaining('Card purchase'), findsNothing);
         final p = saved('cardPurchase');
         expect(p.actionId, fryer);
         expect(p.values['months'], '12');
@@ -656,6 +681,29 @@ void main() {
           -financeBalance(c.snapshot, 'card_liability', 'card', sp),
           BigInt.from(360000),
         );
+        // The account's Activity marks the purchase Corrected and the old
+        // charge Reversed, as Activity does.
+        await tester.pumpWidget(
+          app(
+            SingleChildScrollView(
+              child: RecordListCard(
+                title: 'Activity',
+                rows: moneyActivity(
+                  c.snapshot,
+                  (_) => '',
+                ).where((r) => r.record.values['card'] == sp).toList(),
+                amount: c.amount,
+                hidden: false,
+                onOpen: (_) {},
+                empty: const SizedBox.shrink(),
+              ),
+            ),
+            platform,
+          ),
+        );
+        await tester.pump();
+        expect(find.textContaining('Corrected'), findsOneWidget);
+        expect(find.textContaining('Reversed'), findsOneWidget);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         session.dispose();

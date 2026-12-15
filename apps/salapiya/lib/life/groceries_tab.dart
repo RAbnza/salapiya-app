@@ -1156,7 +1156,7 @@ class _WindowsGroceries extends StatelessWidget {
 
   /// Next trip's Switch list: every open list, the one shown ticked. The
   /// pick is kept with the profile's settings on this device.
-  Widget switcher(GroceryList shown) => MenuAnchor(
+  Widget switcher(GroceryList shown) => AppMenuAnchor(
     key: const ValueKey('grocery-next-switch'),
     alignmentOffset: const Offset(0, Space.xs),
     menuChildren: [

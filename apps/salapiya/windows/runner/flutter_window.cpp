@@ -27,8 +27,23 @@ void RegisterDevelopmentNotifications() {
   if (count == 0 || count == MAX_PATH) winrt::throw_last_error();
   PWSTR programs = nullptr;
   winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Programs, KF_FLAG_CREATE, nullptr, &programs));
-  const std::wstring shortcut = std::wstring(programs) + L"\\Salapiya.Private.Development.lnk";
+  const std::wstring folder(programs);
   CoTaskMemFree(programs);
+  const std::wstring shortcut = folder + L"\\Salapiya.Private.Development.lnk";
+  // An installed copy (0.9, 9.7): its setup made Salapiya.lnk with this same
+  // AppUserModelID and toast activator. A second shortcut for the ID stopped
+  // Windows from activating any toast (Open, Snooze 1 hour and a click did
+  // nothing), so this one is made only when there's no installed shortcut,
+  // and one left from before is removed.
+  bool installed = GetFileAttributesW((folder + L"\\Salapiya.lnk").c_str()) != INVALID_FILE_ATTRIBUTES;
+  PWSTR common = nullptr;
+  if (!installed && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_CommonPrograms, 0, nullptr, &common))) {
+    installed = GetFileAttributesW((std::wstring(common) + L"\\Salapiya.lnk").c_str()) != INVALID_FILE_ATTRIBUTES;
+  }
+  CoTaskMemFree(common);
+  if (installed) {
+    DeleteFileW(shortcut.c_str());
+  } else {
   Microsoft::WRL::ComPtr<IShellLinkW> link;
   winrt::check_hresult(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)));
   winrt::check_hresult(link->SetPath(executable));
@@ -49,6 +64,7 @@ void RegisterDevelopmentNotifications() {
   Microsoft::WRL::ComPtr<IPersistFile> persist;
   winrt::check_hresult(link.As(&persist));
   winrt::check_hresult(persist->Save(shortcut.c_str(), TRUE));
+  }
   // Narrow per-user development identity/COM registration. The maintained
   // plugin remains responsible for delivery, schedules and activation callbacks.
   const std::wstring key_path = std::wstring(L"Software\\Classes\\CLSID\\") + kReminderGuid + L"\\LocalServer32";

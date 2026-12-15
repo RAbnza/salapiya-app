@@ -384,7 +384,9 @@ class _MoneyEditorState extends State<MoneyEditor>
             'postingDate',
             'Date it posted',
             required: true,
-            helper: 'When it appeared on your card.',
+            helper: isPayLater(chosenCard)
+                ? 'When it appeared on your account.'
+                : 'When it appeared on your card.',
           ),
           if (pendingChoices().isNotEmpty)
             more(

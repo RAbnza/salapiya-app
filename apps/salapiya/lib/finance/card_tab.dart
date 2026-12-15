@@ -190,7 +190,7 @@ class CardsTab extends StatelessWidget {
               ),
         caption: !complete
             ? null
-            : 'Not money you have · $limited of ${summary.cards.length} ${summary.cards.length == 1 ? 'card has' : 'cards have'} a limit',
+            : 'Not money you have · $limited of ${summary.cards.length} ${summary.cards.length == 1 ? 'account has' : 'accounts have'} a limit',
         // "No limit recorded" isn't worked out.
         formulas: complete && limited == 0
             ? null

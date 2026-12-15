@@ -1097,7 +1097,10 @@ class _ForgotBodyState extends State<_ForgotBody> {
             const SizedBox(height: Space.sm),
           ],
           const SizedBox(height: Space.xs),
-          Wrap(spacing: Space.sm, runSpacing: Space.sm, children: buttons),
+          if (buttons.length == 2)
+            ButtonPair(first: buttons.first, second: buttons.last)
+          else
+            Wrap(spacing: Space.sm, runSpacing: Space.sm, children: buttons),
         ],
       ),
     );

@@ -369,7 +369,7 @@ class _HistoryPageState extends State<HistoryPage> {
       selected: part,
       onSelected: choose,
     );
-    final menu = MenuAnchor(
+    final menu = AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       useRootOverlay: true,
       menuChildren: [

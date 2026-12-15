@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'menus.dart';
+
 import '../cue.dart';
 import '../theme.dart';
 import 'fields.dart';
@@ -259,7 +261,7 @@ class _DropdownState<T> extends State<_Dropdown<T>> {
           (outline is OutlineInputBorder ? outline.gapPadding : 0),
     );
     return LayoutBuilder(
-      builder: (context, box) => MenuAnchor(
+      builder: (context, box) => AppMenuAnchor(
         controller: menu,
         alignmentOffset: const Offset(0, Space.xs),
         // Without this the panel takes its items' width and ignores the

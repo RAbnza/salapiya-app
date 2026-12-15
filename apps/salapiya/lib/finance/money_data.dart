@@ -31,7 +31,25 @@ enum ActivityType {
 enum RecordChange { none, corrected, reversed }
 
 /// What a stored record type is, in everyday words.
-String moneyLabel(LocalRevision r) {
+/// [payLater] is for a record on a pay-later account ([payLaterIds]), which
+/// isn't a card (9.7); the account's own record says so itself.
+String moneyLabel(LocalRevision r, {bool payLater = false}) {
+  if (payLater || r.values['cardKind'] == 'later') {
+    switch (financeType(r)) {
+      case 'creditCard':
+        return 'Pay-later account';
+      case 'cardPurchase':
+        return 'Pay-later purchase';
+      case 'cardPayment':
+        return 'Pay-later payment';
+      case 'cardRefund':
+        return 'Pay-later refund';
+      case 'cardFee':
+        return 'Pay-later fee';
+      case 'cardInterest':
+        return 'Pay-later interest';
+    }
+  }
   if (r.values.containsKey('sharedGroup')) {
     return switch (r.kind) {
       'refund' => 'Shared refund',
@@ -90,6 +108,16 @@ String moneyLabel(LocalRevision r) {
     _ => 'Record',
   };
 }
+
+/// The ids a pay-later account goes by, revision and action, so a record's
+/// `card` can be checked against them.
+Set<String> payLaterIds(LocalSnapshot s) => {
+  for (final x in s.revisions)
+    if (financeType(x) == 'creditCard' && x.values['cardKind'] == 'later') ...[
+      x.id,
+      x.actionId,
+    ],
+};
 
 /// A record's title for the eye. Stored titles stay as they were saved.
 String recordTitle(LocalRevision r) => r.title.startsWith('Reconciliation · ')

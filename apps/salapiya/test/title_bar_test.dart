@@ -247,6 +247,23 @@ void main() {
         CaptionButtons.width,
       );
     }
+    // No Material above the bar: the glyphs mustn't pick up the fallback
+    // underline.
+    for (final glyph in [
+      CaptionButtons.minimize,
+      CaptionButtons.maximize,
+      CaptionButtons.close,
+    ]) {
+      final text = tester
+          .widget<RichText>(
+            find.descendant(
+              of: find.text(glyph),
+              matching: find.byType(RichText),
+            ),
+          )
+          .text;
+      expect(text.style?.decoration, TextDecoration.none, reason: glyph);
+    }
     for (final (label, method) in [
       ('Minimize', 'minimize'),
       ('Maximize', 'toggleMaximize'),

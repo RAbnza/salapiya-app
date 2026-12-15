@@ -52,16 +52,21 @@ class ProgressBar extends StatelessWidget {
 }
 
 /// A learning item or book's page, from anywhere.
-void openLifeEntry(BuildContext context, PrototypeSession session, String id) =>
-    openDemoPage<void>(
-      context,
-      LifeEntryPage(
-        listenable: Listenable.merge([session, lifeHubOf(session)]),
-        source: (context) => lifeSource(context, session),
-        id: id,
-      ),
-      'life/entry/$id',
-    );
+void openLifeEntry(BuildContext context, PrototypeSession session, String id) {
+  final record = lifeSource(context, session).records[id];
+  openDemoPage<void>(
+    context,
+    LifeEntryPage(
+      listenable: Listenable.merge([session, lifeHubOf(session)]),
+      source: (context) => lifeSource(context, session),
+      id: id,
+    ),
+    'life/entry/$id',
+    title: record is ProgressRecord && record.type == LifeType.book
+        ? 'Book'
+        : 'Learning goal',
+  );
+}
 
 /// A learning item or book: how far along, what it is, and what's been done.
 /// It offers only what applies now.
@@ -158,7 +163,7 @@ class _LifeEntryPageState extends State<LifeEntryPage> {
           () => change(source, r, {'archived': 'false'}, 'Restored'),
         ),
     ];
-    return MenuAnchor(
+    return AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
       menuChildren: [
         for (final (key, label, icon, run) in items)
