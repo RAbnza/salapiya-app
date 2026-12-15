@@ -7,8 +7,9 @@ import 'package:powersync/powersync.dart';
 import 'package:powersync/native.dart';
 import 'package:sqlite_async/sqlite_async.dart';
 
+// Never release_notes.dart: it loads Flutter, and this store also runs in
+// plain Dart processes (the crash tests' workers).
 import '../app/release_identity.dart';
-import '../app/release_notes.dart' show seenNote, updateSeenKey;
 import '../p0/exact_money.dart';
 import 'finance_domain.dart';
 import '../connected/financial_contract.dart';

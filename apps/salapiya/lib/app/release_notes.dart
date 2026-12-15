@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'release_identity.dart';
+
+export 'release_identity.dart'
+    show parseRelease, releaseNameOf, seenNote, seenVersionOf, updateSeenKey;
+
 // What's new after an update (0.9, §15). Each version's notes are one plain
 // text file, `assets/release_notes/<version>.txt`, bundled with the app so
 // they show offline. The same file is the signed manifest's `notes` and the
@@ -17,36 +22,9 @@ import 'package:flutter/services.dart';
 
 const releaseNotesFolder = 'assets/release_notes/';
 
-/// `life_device`: the version whose notes were last shown on this device, or
-/// that a new profile started on. This profile, this device; never synced or
-/// in a backup.
-const updateSeenKey = 'update:seen';
-
-/// What [updateSeenKey] holds.
-String seenNote(String version) =>
-    jsonEncode({'version': releaseNameOf(version)});
-
-/// The version in a saved [updateSeenKey] note, or null.
-String? seenVersionOf(String? raw) {
-  if (raw == null) return null;
-  try {
-    final v = (jsonDecode(raw) as Map)['version'];
-    return v is String && parseRelease(v) != null ? v : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/// "0.9.0" from "0.9.0+21": notes key on the version, not the build, so a
-/// build-only release shows nothing new.
-String releaseNameOf(String version) => version.split('+').first;
-
-/// (0, 9, 0) from "0.9.0", or null.
-(int, int, int)? parseRelease(String version) {
-  final m = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(version);
-  if (m == null) return null;
-  return (int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
-}
+// `updateSeenKey`, `seenNote`, `seenVersionOf`, `releaseNameOf` and
+// `parseRelease` live in release_identity.dart, without Flutter, for the
+// local store.
 
 /// Below zero when [a] is older than [b]. Both must parse.
 int compareReleases(String a, String b) {
