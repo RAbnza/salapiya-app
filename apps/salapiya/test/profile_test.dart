@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app/release_identity.dart';
-import 'package:salapiya/app/release_notes.dart' show releaseNameOf;
 import 'package:salapiya/app/release_notes_views.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
 import 'package:salapiya/design_system/theme.dart';
