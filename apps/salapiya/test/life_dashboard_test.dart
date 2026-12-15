@@ -770,14 +770,22 @@ void main() {
     testWidgets('the header counts what the tab counts', (tester) async {
       final session = PrototypeSession();
       addTearDown(session.dispose);
-      await app(tester, tasks(session), platform: android, width: 412);
-      // Calendar also counts a debt, a learning goal and a follow-up; Tasks
-      // only the task.
-      expect(find.text('1 overdue'), findsOneWidget);
-      expect(find.text('4 overdue'), findsNothing);
-      expect(find.byKey(const ValueKey('life-pill')), findsNothing);
       await app(tester, life(session), platform: android, width: 412);
-      expect(find.text('4 overdue'), findsOneWidget);
+      // The Calendar's own late rows: a debt, a learning goal and a
+      // follow-up as well as the task, however many today's date makes of
+      // the demo's.
+      final s = lifeSource(tester.element(find.byType(LifeScreen)), session);
+      final late = s
+          .rowsThrough(lifeWindowEnd(s.today, s.today))
+          .where((r) => r.late)
+          .length;
+      expect(late, greaterThan(1));
+      expect(find.text('$late overdue'), findsOneWidget);
+      // Tasks counts only the task.
+      await app(tester, tasks(session), platform: android, width: 412);
+      expect(find.text('1 overdue'), findsOneWidget);
+      expect(find.text('$late overdue'), findsNothing);
+      expect(find.byKey(const ValueKey('life-pill')), findsNothing);
     });
 
     testWidgets('a finished task isn’t told to add a due date', (tester) async {

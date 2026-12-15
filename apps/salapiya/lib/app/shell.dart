@@ -1516,7 +1516,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     final finance = live ?? session.finance;
     return finance is LocalFinancialController &&
             moneyFormActions.contains(action)
-        ? MoneyEditor(controller: finance, action: action)
+        ? MoneyEditor(
+            controller: finance,
+            action: action,
+            // On an account's or a card's page, Log expense starts on it.
+            initial: action == FinancialAction.expense
+                ? finance.expenseFromPage(navigation.pages.lastOrNull?.name)
+                : null,
+          )
         : FinancialEditor(controller: finance, action: action);
   }
 

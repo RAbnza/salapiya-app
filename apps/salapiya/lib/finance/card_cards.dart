@@ -319,6 +319,14 @@ class YourCardsCard extends StatelessWidget {
                     vertical: Space.xs,
                   ),
                   child: LabelAmount(
+                    // One line wherever "Credit debt" fits beside its
+                    // amount, as Money's Credit debt row; it stacks only
+                    // when large text leaves the label no room (0.9).
+                    stackBelow:
+                        titleBase +
+                        Space.md +
+                        moneyColumnWidth(context, [amount(summary.owed)]) /
+                            MediaQuery.textScalerOf(context).scale(1),
                     label: Text('Credit debt', style: text.titleSmall),
                     amount: MoneyAmount(amount(summary.owed)),
                   ),

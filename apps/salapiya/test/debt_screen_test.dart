@@ -798,6 +798,18 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('amount-0')), '2000.00');
       await tester.pump();
       await localTap(tester, button());
+      // The save runs on the real store, and under load it can finish after
+      // localTap has settled; wait for it, a few seconds at most.
+      for (
+        var i = 0;
+        i < 60 && find.text('Amounts confirmed').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       expect(find.text('No amounts were changed.'), findsNothing);
       expect(find.text('Amounts confirmed'), findsOneWidget);
       final current = controller.snapshot.current.firstWhere(
