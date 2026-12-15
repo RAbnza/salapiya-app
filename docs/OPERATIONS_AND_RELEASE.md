@@ -289,6 +289,52 @@ maintenance/product decisions and do not reopen this approved full release.
 
 ## Salapiya release history
 
+### 0.9.0+21 — December 2026
+
+The 0.9 update, tagged `salapiya-v0.9.0`, and the first release an earlier
+version can install by itself. It's mostly about debts and the forms I fill in
+every week, from a week of using 0.8 for my own: Add a debt for a loan I'm
+already paying, with the payments made before I started tracking it; payment
+amounts that match the lender's, the last ones included; paid payments shown
+on their dates in Debts › Schedule; amount fields I can type over; Needs your
+input that clears once I've checked. App lock (R10) and more detailed
+notifications (R4), moved from 0.8, came with it, and so did motion and sound,
+Profile from Settings, a new profile's setup asking a few plain questions, and
+What's new after an update. The plan, with every milestone's "As built", is
+archived as [the 0.9 update plan](archive/UPDATE_0.9_PLAN.md).
+
+**Updating from 0.8.0 is in the app:** the bell and Help › About offer 0.9.0,
+and Install downloads it, checks it against my signed manifest and installs
+it. Installing the setup or APK over 0.8.0 by hand works too. 0.9 has no hosted
+migrations or PowerSync changes and no local schema change
+([DATABASE](DATABASE.md#09-no-schema-change)): its new values ride on records
+0.8.0 already syncs, so a device still on 0.8.0 keeps syncing and just doesn't
+show them (payments before tracking, for one). The first open after the update
+shows 0.9's notes once.
+
+**The updater's first real run.** In 0.8 the Windows silent setup and relaunch
+were never tried end to end, for want of a second Windows account, and in the
+Windows manual check (9.7) I built the two test builds, 0.8.90+90 and
+0.8.91+91, installed 0.8.90 on this PC, then skipped signing and publishing the
+pre-release. So updating from 0.8.0 to 0.9.0 is the first time the updater
+installs a release on Windows, and on Android, with a real published release.
+
+The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
+`Salapiya-0.9.0-windows-x64-setup.exe` (unsigned), `Salapiya-0.9.0-android.apk`
+and `Salapiya-0.9.0-android-arm64.apk` (signed with the existing release key,
+versionCode `21`), `SHA256SUMS.txt`, and `salapiya-release.json` with its `.sig`,
+signed with my update key. Its What's new is
+`apps/salapiya/assets/release_notes/0.9.0.txt`.
+- **Build numbers.** The updater compares builds only, so 0.8.0 (20) is offered
+  21. The 9.7 test builds' 90 and 91 don't block it: a test build only ever
+  asks its own test tag, and the Windows setup compares the whole version
+  (0.9.0.21 is above 0.8.90.90), so 0.9.0 installs over 0.8.90 by hand.
+- **Not run:** `test-windows-installer.ps1`, which needs a Windows account
+  with no Salapiya on it; this PC has one account.
+- **Left for the next version:** What you owe's change counting a debt that
+  started during the period from its start (Log a new loan, a card, a
+  pay-later purchase), which needs a rule decision first.
+
 ### 0.8.0+20 — December 2026
 
 The first release with the in-app updater (R7), tagged `salapiya-v0.8.0`. It's
@@ -609,6 +655,10 @@ It hashes and sizes the files it finds, writes the manifest, asks for the passph
 - Windows: `package-windows.ps1 -Test -TestVersion 0.7.80 -TestBuild 10`, which names the output `…-TEST-…`; without `-Test` it refuses a build that reads a test feed. Installed only in a spare Windows account;
 - Android: debug-signed APKs, installed only on the `Medium_Phone_API_37.0` emulator;
 - delete the pre-release afterwards.
+
+In the Windows manual check (0.9, 9.7) the test builds were 0.8.90+90 and 0.8.91+91, above 0.8.0 so the setup would install over it, and 0.8.90 went on this PC's own account after my profile was off it (there's no spare account). Their build numbers are above the real ones that follow (0.9.0 is 21), which is harmless: a test build only asks its test tag, so it's never offered a real release, and the Windows setup compares the whole version, so a real release installs over it by hand. The next test builds only have to sort above the release they're installed over.
+
+**Windows builds need Developer Mode** (since 0.9): with Developer Mode off, `flutter run -d windows` stopped at "Building with plugins requires symlink support" (9.7). I turn it on for a release's Windows build and the README screenshots, then off again; `reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense` shows 0x0 when it's off.
 
 ### Invite links: the link page and opening the app (0.8)
 

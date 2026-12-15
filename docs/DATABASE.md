@@ -11,6 +11,7 @@
 - [Profile picture: local schema 9 and shared pictures](#profile-picture-local-schema-9-and-shared-pictures) (0.8)
 - [Invite codes](#invite-codes) (0.8)
 - [Credit & Installments](#credit--installments-08-167-r20) (0.8)
+- [0.9: no schema change](#09-no-schema-change) (0.9)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1400,13 +1401,14 @@ I built this in the Groups as a shared space milestone of 0.8 (rule R9). The too
 
 ## Updates: notes on this device
 
-The updater (0.8, 3.19, R7) keeps three keys in `life_device`, the table that never syncs and isn't in a backup beyond `life:view`. No migration: the table already exists in every profile. The server and every synced table are unchanged; releases come from GitHub, not Supabase.
+The updater (0.8, 3.19, R7) keeps three keys in `life_device`, and What's new (0.9) a fourth, the table that never syncs and isn't in a backup beyond `life:view`. No migration: the table already exists in every profile. The server and every synced table are unchanged; releases come from GitHub, not Supabase.
 
 | Key | Holds |
 | --- | --- |
 | `update:check` | The last answer from GitHub: `at` (when it last answered), `tried` (the last attempt), `waitUntil` (a rate limit), the release's `etag` and `tag`, its asset list (`name → [size, download URL]`), and the signed manifest's exact bytes (base64) with its signature. A 304 is answered from these, and they're verified again every time they're read. |
 | `update:auto` | `{"on": false}` when I turn Check for updates automatically off in Settings › Notifications. Absent means on. |
 | `update:later` | `{"build": N}`: the Windows Overview's notice was put off for that build with Not now. |
+| `update:seen` | Since 0.9 (What's new): `{"version": "0.9.0"}`, the version whose notes this profile last showed on this device. `LocalStore.initializeProfile` writes it when it creates a profile, so a new, restored or downloaded profile sees no notes; a profile without it is from before 0.9 and sees 0.9's once. |
 
 - They're per profile, because `life_device` is in each profile's database: two profiles on one device each check at most once a day, and each has its own switch.
 - A profile restored from a backup starts with none of them, so it checks as new.
@@ -1525,6 +1527,20 @@ My review on 30 November: `groupPlanAccount` lists gain `billDay` (format `dayOf
 ### Tests
 
 `record-details.test.mjs` (the fixture `contracts/salapiya/p8_record_details.json` now holds a pay-later account, a purchase over months, its interest, Pay ‹month›, a details change naming the months offered and one leaving them out, and a refusal for a length past 120) and `p8-lists-server.test.mjs` (the `terms` cases in `contracts/salapiya/p8_lists.json`), both on PGlite.
+
+## 0.9: no schema change
+
+0.9 changed no schema. The local schema stays 9, there's no hosted migration and no PowerSync stream change: nothing under `services/` or `contracts/` changed between 0.8.0 and 0.9.0. Every milestone's As built says the same. What 0.9 keeps rides on what was already there:
+
+| Where | What 0.9 adds | Why no migration |
+| --- | --- | --- |
+| A debt's values | `paymentsBefore`, payments made before tracking (Add a debt's Already paying), saved only when 1 or more | `p4_command` has no key allowlist for a debt's values, and corrections keep old values. Readers treat a missing value as 0. |
+| A schedule's values | `amountsConfirmed`, the date the payment amounts were last confirmed; the same amount each time saves `splitMode: equal` and `installmentAmount` | The server keeps any schedule value, and its cadence check (`plan_budget_series_base`) already accepted `equal` with `installmentAmount`. |
+| The profile's preferences JSON | `paidOffShown`, the debts whose Paid off moment has played on this device (the newest 500) | The preferences are one JSON value. |
+| `life_device` | `update:seen` ([above](#updates-notes-on-this-device)), `reminder:texts` (each set reminder's words, sound and OS id, as hashes), and What may show as `show` inside `reminder:preferences` | The table exists in every profile, never syncs and isn't in a backup. |
+| OS secure storage | App lock's record, `salapiya.applock.v1.<profileId>`: the PIN's salt, iteration count and hash, and the wrong-try count (rule R10) | Never in the database, a backup or sync. Removing a profile deletes it. |
+
+Outside the database: snoozes pressed while Salapiya wasn't running wait in `reminder_snoozes.json` in the app's support folder until the next start.
 
 ## V1 CSV export contract
 

@@ -475,6 +475,8 @@ I approved this on 29 November 2026 with milestone 16.7, Credit & Installments.
 
 Card purchases show up in the ordinary expense, history and reporting views next to every other purchase, with filters where they help: payment source, card, category, transaction date, and posting date where appropriate. Nobody should have to open the Cards page to find out what they bought.
 
+**Which records are on a card (since 0.9).** Only a card record counts as on a card: the card itself, its pending authorizations, purchases (an expense paid with the card), fees and interest, payments and their allocations, refunds, statements and their links, and installments and their applications (`cardRecordTypes` and `isOnCard` in `finance_rules.dart`). Money's forms used to start with the first card's id in their values, so a cash expense, income, a transfer or an account's opening balance saved after a card kept that id. A card's Activity then listed my Wallet's opening balance, and the card couldn't be reversed because the opening balance seemed to depend on it. Since 0.9 the reads ignore a card id on any other record, and new records off a card are saved without one (`LocalFinancialController.withoutStrayCard`). Records already saved keep their values; nothing needed changing, on the device or the service, which reads a card id only on card records.
+
 ### 23. Integration with shared expenses
 
 Once Shared Expenses is out, one real purchase can be both paid by card and a shared bill. For example:
