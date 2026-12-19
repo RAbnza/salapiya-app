@@ -316,8 +316,29 @@ shows 0.9's notes once.
 were never tried end to end, for want of a second Windows account, and in the
 Windows manual check (9.7) I built the two test builds, 0.8.90+90 and
 0.8.91+91, installed 0.8.90 on this PC, then skipped signing and publishing the
-pre-release. So updating from 0.8.0 to 0.9.0 is the first time the updater
-installs a release on Windows, and on Android, with a real published release.
+pre-release. So updating from 0.8.0 to 0.9.0 was the first time the updater
+installed a release on Windows, and on Android, with a real published release.
+It worked on both, on 15 and 16 December:
+- **Before publishing:** on the emulator I installed the signed 0.9.0 APK by
+  hand over 0.8.0 with a profile. What's new showed once, the profile's
+  records stayed, and App lock's PIN and fingerprint worked in the release
+  build.
+- **Windows:** on this PC I replaced 0.8.90 with the 0.8.0 setup and let it
+  offer 0.9.0. Install and restart closed the app, ran the setup with no
+  screens and reopened it on 0.9.0 with What's new. Help › About then said it
+  was the latest version.
+- **Android (the emulator):** a fresh 0.8.0 with a profile found 0.9.0 by
+  itself, in the bell and in Help › About (the 103 MB universal APK, on an
+  x86_64 emulator). After Install and the backup question, Android asked for
+  Allow from this source (once, for Salapiya), then Update this app?, then
+  Play Protect's "App scan recommended", which comes up for any app from
+  outside the Play Store; Install without scanning asks for the phone's own
+  fingerprint or PIN. It reopened on 0.9.0+21 with What's new and the
+  profile's account and balance as they were, and Check for updates said it
+  was the latest.
+- **Publishing:** I first published the release without its files and added
+  all six a few minutes later. With no manifest an app finds no update, so
+  nothing was offered in between, but next time I upload before publishing.
 
 The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
 `Salapiya-0.9.0-windows-x64-setup.exe` (unsigned), `Salapiya-0.9.0-android.apk`
@@ -333,7 +354,8 @@ signed with my update key. Its What's new is
   with no Salapiya on it; this PC has one account.
 - **Left for the next version:** What you owe's change counting a debt that
   started during the period from its start (Log a new loan, a card, a
-  pay-later purchase), which needs a rule decision first.
+  pay-later purchase), which needs a rule decision first; and Life's tab row,
+  which doesn't scroll the picked tab into view.
 
 ### 0.8.0+20 — December 2026
 
@@ -614,6 +636,7 @@ The key I made on 26 November 2026 has the fingerprint (SHA-256 of the raw publi
 - Assets: `Salapiya-X.Y.Z-android.apk`, `Salapiya-X.Y.Z-android-arm64.apk`, `Salapiya-X.Y.Z-windows-x64-setup.exe`, `SHA256SUMS.txt`, `salapiya-release.json` and `salapiya-release.json.sig`.
 - The two APKs have the same versionCode: `sign-android-interactive.ps1` builds the universal one, then `--target-platform android-arm64`, and checks both signatures (and both versionCodes when `aapt2` is in the build-tools). Not `--split-per-abi`, which gives each ABI its own versionCode.
 - A release isn't marked latest until every asset is uploaded. Drafts and pre-releases are never offered: the app asks `releases/latest`.
+- The GitHub release's text ends with "Install help: https://salapiya.vercel.app/download". The notes file doesn't: it's plain text, shown as it is in the app.
 
 **The manifest.** `salapiya-release.json`, signed as its exact bytes:
 
@@ -646,6 +669,8 @@ node scripts/salapiya/sign-release.mjs --version 0.8.1 --build 21 --notes apps/s
 
 It hashes and sizes the files it finds, writes the manifest, asks for the passphrase the same hidden way, signs, verifies, and writes `salapiya-release.json`, `.sig` and `SHA256SUMS.txt` into the folder. It refuses a key that isn't the one in `update_key.dart`. Then upload every file in the folder and mark the release latest last.
 
+Within a few minutes of marking it latest, `https://salapiya.vercel.app/download` shows the new version, and its SHA-256 fingerprints match `SHA256SUMS.txt`. If not, run the website workflow by hand ([The website](#the-website)) and check the Vercel build log.
+
 **If I lose the key** (or the passphrase), the app can't verify a new release. I make a new pair, put its public key into the app, and publish that release with a manifest signed by the new key; every device installs that one release by hand, the old way. From then on the new key signs. **If the key leaks**, the same, and the old public key is never put back.
 
 **Updater test builds.** They prove the updater against a real GitHub pre-release and never go over my real installs:
@@ -668,10 +693,12 @@ so browsers never send it to GitHub or in a referrer. Nothing in the page is
 secret: without the code it says the link is missing its code.
 
 **The page** is `site/join/index.html`: the code in large type, Open in Salapiya,
-and where to get the app. No scripts, fonts or images from elsewhere; it uses the
-app's colours for light, dark and high contrast. Open in Salapiya opens
-`salapiya://join/‹code›`; on Android it's an `intent:` link to
-`dev.salapiya.salapiya` that falls back to the latest release page. On Windows
+and a link to get the app from the website's download page
+(`https://salapiya.vercel.app/download`, [The website](#the-website)). No
+scripts, fonts or images from elsewhere; it uses the app's colours for light,
+dark and high contrast. Open in Salapiya opens `salapiya://join/‹code›`; on
+Android it's an `intent:` link to `dev.salapiya.salapiya` that still falls back
+to the latest release page, which works even if the website is down. On Windows
 (not Firefox) the page tries the app once on load; the browser asks first, and
 nothing happens if Salapiya isn't installed.
 
@@ -732,6 +759,18 @@ both platforms (app_links, already a dependency); anything else, the OAuth
 callback included, isn't a join link. A link waits until a profile's shell is
 open, then opens Groups and Join with a code with the code filled in; Continue
 looks it up.
+
+### The website
+
+**What it is.** `https://salapiya.vercel.app`, built from its own repository, RAbnza/salapiya-web, as static files on Vercel (project `salapiya`, Hobby plan). Home, Download, What's new and Privacy. No analytics.
+
+**What it trusts.** Each build fetches this repository's `releases/latest` and checks `salapiya-release.json` and its `.sig` against the same update key as the app (`update_key.dart`), the release's tag, and each file's size. If any check fails, the build fails and Vercel keeps the last good site, so the site never links a release the updater wouldn't install. What's new comes from `apps/salapiya/assets/release_notes/`.
+
+**What rebuilds it.** `.github/workflows/salapiya-website.yml` posts to the Vercel Deploy Hook (secret `VERCEL_DEPLOY_HOOK_URL`, hook "salapiya-app release" on `main`) when a release is published or edited, daily at 03:17 UTC to catch files uploaded after publishing, and by hand. A page opened before the rebuild says a newer version is out and links the release page; it never swaps its download links itself.
+
+**Rebuilding by hand.** Actions › Salapiya website › Run workflow, or Vercel › Deployments › Redeploy.
+
+**If the hook URL leaks.** I delete the hook in Vercel, make a new one, and replace the `VERCEL_DEPLOY_HOOK_URL` secret with its URL.
 
 ### Local profile, device and account lifecycle
 
