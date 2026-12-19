@@ -14,6 +14,8 @@
   <img src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey" alt="License: all rights reserved">
 </p>
 
+<p align="center"><a href="https://salapiya.vercel.app/download"><strong>Download Salapiya</strong></a> · <a href="https://salapiya.vercel.app">salapiya.vercel.app</a></p>
+
 ## Table of Contents
 
 - [About](#about)
