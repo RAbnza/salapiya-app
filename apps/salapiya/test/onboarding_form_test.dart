@@ -542,6 +542,52 @@ void main() {
     });
   });
 
+  // 1.0: "Want a quick look around?" right after Create profile only.
+  testWidgets('a new profile is asked once whether it wants a tour', (
+    tester,
+  ) async {
+    await onDevice(tester, (runtime, _) async {
+      await openSetup(tester);
+      await enterName(tester, 'Amihan');
+      await createProfile(tester);
+      await opened(tester, runtime);
+      await localWait(
+        tester,
+        () => find.text('Want a quick look around?').evaluate().isNotEmpty,
+      );
+      await localTap(tester, find.text('Not now'));
+      expect(find.text('Want a quick look around?'), findsNothing);
+      expect(runtime.session!.toursSeen, {'ask'});
+      // Saved through the preferences (reading the store back here would
+      // hang the test).
+      expect(runtime.preferenceError, isNull);
+    });
+  });
+
+  testWidgets('a profile opened again, not created, isn\'t asked', (
+    tester,
+  ) async {
+    await onDevice(
+      tester,
+      (runtime, vault) async {
+        expect(runtime.session!.profile.name, 'Amihan');
+        await localSettle(tester);
+        expect(find.text('Want a quick look around?'), findsNothing);
+        expect(runtime.session!.offerTour, isFalse);
+      },
+      prepare: (vault, dir) {
+        vault.value = jsonEncode({
+          'version': 1,
+          'phase': 'initializing',
+          'id': newLocalId(),
+          'key': base64Url.encode(List.filled(32, 7)),
+          'name': 'Amihan',
+          'preferences': <String, String>{},
+        });
+      },
+    );
+  });
+
   testWidgets('a restart part-way through a first run resumes it', (
     tester,
   ) async {

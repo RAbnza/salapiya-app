@@ -21,6 +21,7 @@ import '../shared/group_tools.dart' show groupTools, toolHistoryRows;
 import '../shared/shared_hub.dart';
 import '../shared/shared_pages.dart' show SharedFlows;
 import '../profile/what_to_show.dart' show sectionsOff;
+import 'app_tour.dart' show SectionTourButton;
 import 'history_data.dart';
 import 'overview_dashboard.dart' show overviewLongDate;
 import 'shell_navigation.dart';
@@ -404,6 +405,11 @@ class _HistoryPageState extends State<HistoryPage> {
             spoken: 'Only ${scope.label}. Show all of Money',
             onPressed: feed.clearScope,
           );
+    // A phone's tour button ends the search row; Windows has it on the
+    // title row (1.0).
+    final phoneTour = desktop
+        ? const <Widget>[]
+        : SectionTourButton.after(context, AppDestination.history);
     final controls = LayoutBuilder(
       builder: (context, box) {
         final row = Row(
@@ -418,7 +424,14 @@ class _HistoryPageState extends State<HistoryPage> {
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  field,
+                  phoneTour.isEmpty
+                      ? field
+                      : Row(
+                          children: [
+                            Expanded(child: field),
+                            ...phoneTour,
+                          ],
+                        ),
                   const SizedBox(height: Space.sm),
                   row,
                 ],
@@ -428,6 +441,7 @@ class _HistoryPageState extends State<HistoryPage> {
                   Expanded(child: field),
                   const SizedBox(width: Space.md),
                   Flexible(child: row),
+                  ...phoneTour,
                 ],
               );
       },
@@ -496,9 +510,16 @@ class _HistoryPageState extends State<HistoryPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (desktop) ...[
-          PageHeader(
-            heading,
-            caption: 'As of ${overviewLongDate(today)} · newest first',
+          Row(
+            children: [
+              Expanded(
+                child: PageHeader(
+                  heading,
+                  caption: 'As of ${overviewLongDate(today)} · newest first',
+                ),
+              ),
+              ...SectionTourButton.after(context, AppDestination.history),
+            ],
           ),
           const SizedBox(height: Space.lg),
         ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show AppTourScope;
 import '../app/release_identity.dart';
 import '../app/release_notes_views.dart';
 import '../app/update_controller.dart';
@@ -101,9 +102,43 @@ class _HelpTabState extends State<HelpTab> {
         ],
       ),
     );
+    // "Take the tour again" (1.0): first on the page, inside the shell only.
+    final tours = AppTourScope.maybeOf(context);
+    final desktop = isDesktop(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (tours != null) ...[
+          OverviewCard(
+            key: const ValueKey('help-tour'),
+            title: 'Take the tour again',
+            child: Column(
+              crossAxisAlignment: desktop
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'A short look at the sections, New, search, the bell and '
+                    'your profile.',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: CraftTheme.of(context).secondary),
+                  ),
+                ),
+                const SizedBox(height: Space.md),
+                AppButton.secondary(
+                  'Take the tour',
+                  key: const ValueKey('help-take-tour'),
+                  icon: Icons.explore_outlined,
+                  expand: !desktop,
+                  onPressed: () => tours.replay(),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: Space.cardGapOf(context)),
+        ],
         CompactForm(
           child: HelpTextField(
             key: const ValueKey('help-search'),

@@ -13,6 +13,7 @@ import '../gallery/settings.dart';
 import '../prototype/fixtures.dart';
 import '../prototype/scenarios.dart';
 import 'app_lock.dart';
+import 'app_tour.dart';
 import 'demo_routes.dart';
 import 'getting_started.dart';
 import 'history_data.dart';
@@ -159,8 +160,53 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         };
         life.device!.openPendingTap();
       }
-      unawaited(whatsNewAtLaunch());
+      unawaited(
+        whatsNewAtLaunch().whenComplete(() {
+          // What's new, when due, is open by the next frame (1.0).
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            whatsNewChecked = true;
+            maybeAskTour();
+          });
+        }),
+      );
     });
+    session.addListener(maybeAskTour);
+  }
+
+  /// What's new has been looked at, and shown when it was due.
+  bool whatsNewChecked = false;
+  bool askingTour = false;
+
+  /// "Want a quick look around?" (1.0): once, for a profile made a moment
+  /// ago (`offerTour`), after What's new, once unlocked, and only while
+  /// nothing is over the shell (Connect to Google, a sheet). Called again
+  /// when any of those changes.
+  void maybeAskTour() {
+    if (askingTour || !session.offerTour || !whatsNewChecked || !mounted) {
+      return;
+    }
+    if (session.tourSeen(tourAskedMark)) {
+      session.offerTour = false;
+      return;
+    }
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    askingTour = true;
+    AppLock.instance.whenUnlocked(() => unawaited(askTour()));
+  }
+
+  Future<void> askTour() async {
+    final route = ModalRoute.of(context);
+    if (!mounted || !session.offerTour || !(route?.isCurrent ?? true)) {
+      askingTour = false;
+      return;
+    }
+    // Asked is asked, whatever the answer, so it never comes back.
+    session.offerTour = false;
+    session.markTourSeen(tourAskedMark);
+    final show = await askForTour(context);
+    askingTour = false;
+    if (show && mounted) await startAppTour();
   }
 
   /// A shortcut, an invite link or a tapped reminder opened something at
@@ -263,6 +309,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     placeSections();
+    // Whatever was over the shell has closed: the question may be due (1.0).
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => maybeAskTour());
+    }
   }
 
   final scrolls = [for (final _ in AppDestination.values) ScrollController()];
@@ -325,6 +375,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     updates?.dispose();
     LaunchActions.instance.removeListener(launchArrived);
     AppLock.instance.removeListener(lockChanged);
+    session.removeListener(maybeAskTour);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -533,6 +584,42 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   LocalSession? get local =>
       session is LocalSession ? session as LocalSession : null;
 
+  /// The app tour (1.0) on the section on screen, in the steps this
+  /// platform and width have. Marked seen in the profile when it ends.
+  Future<TourEnd> startAppTour() {
+    final desktop = isDesktop(context);
+    final rail = desktop && WidthClass.of(context) != WidthClass.compact;
+    final off = sectionsOff(session);
+    return startTour(
+      navigation.navigatorKey.currentContext ?? context,
+      appTour(
+        desktop: desktop,
+        sheetProfile: !rail,
+        shown: navigation.shown,
+        groupsOnly: off.containsAll(const {
+          AppDestination.money,
+          AppDestination.debts,
+          AppDestination.life,
+        }),
+      ),
+      marks: session,
+    );
+  }
+
+  /// Help's "Take the tour again": the pages close (Settings, a phone's
+  /// Settings rows and Help), and once they've gone the app tour starts on
+  /// the section under them. A page that refuses to close keeps me there.
+  Future<void> replayTour() async {
+    final closing = [
+      for (final route in navigation.pageRoutes)
+        if (route is TransitionRoute) route.completed,
+    ];
+    if (!await navigation.closePages()) return;
+    await Future.wait(closing);
+    if (!mounted) return;
+    await startAppTour();
+  }
+
   /// Settings' doors at the end of the profile sheet (Android and Windows
   /// below 600). On Windows the sidebar footer has Settings and Help, and Go
   /// to has them all. The demo has no Backup & Recovery row, as before.
@@ -621,9 +708,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                 children: [for (final link in profileLinks) row(link)],
               ),
               const SectionRule(),
-              ListGroup(
-                leading: true,
-                children: [for (final link in settingsLinks) row(link)],
+              // The app tour's Settings and Help step (1.0).
+              TourTarget(
+                id: AppTourTargets.settings,
+                child: ListGroup(
+                  leading: true,
+                  children: [for (final link in settingsLinks) row(link)],
+                ),
               ),
               const SizedBox(height: Space.md),
               Text(
@@ -1423,42 +1514,46 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
           final hasMore =
               short.expand((g) => g.items).length <
               all.expand((g) => g.items).length;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!money || short.isEmpty)
-                ...grouped(all)
-              else ...[
-                ...grouped(more ? all : short),
-                if (hasMore)
-                  ListGroup(
-                    leading: true,
-                    children: [
-                      ListRow(
-                        key: const ValueKey('new-more'),
-                        title: more ? 'Fewer' : 'More',
-                        leading: more ? Icons.expand_less : Icons.expand_more,
-                        // It opens in place, not a page (0.9, 9.7).
-                        chevron: false,
-                        onTap: () => setSheet(() => more = !more),
-                      ),
-                    ],
-                  ),
-              ],
-              const _NewGroupLine(),
-              const _NewHeading('Utilities'),
-              ListGroup(
-                leading: true,
-                children: [
-                  ListRow(
-                    key: const ValueKey('new-calculator'),
-                    title: calculator.$2,
-                    leading: calculator.$3,
-                    onTap: () => Navigator.pop(context, calculator),
-                  ),
+          // The app tour's What's in New step points at the whole list (1.0).
+          return TourTarget(
+            id: AppTourTargets.newList,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!money || short.isEmpty)
+                  ...grouped(all)
+                else ...[
+                  ...grouped(more ? all : short),
+                  if (hasMore)
+                    ListGroup(
+                      leading: true,
+                      children: [
+                        ListRow(
+                          key: const ValueKey('new-more'),
+                          title: more ? 'Fewer' : 'More',
+                          leading: more ? Icons.expand_less : Icons.expand_more,
+                          // It opens in place, not a page (0.9, 9.7).
+                          chevron: false,
+                          onTap: () => setSheet(() => more = !more),
+                        ),
+                      ],
+                    ),
                 ],
-              ),
-            ],
+                const _NewGroupLine(),
+                const _NewHeading('Utilities'),
+                ListGroup(
+                  leading: true,
+                  children: [
+                    ListRow(
+                      key: const ValueKey('new-calculator'),
+                      title: calculator.$2,
+                      leading: calculator.$3,
+                      onTap: () => Navigator.pop(context, calculator),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -1682,43 +1777,57 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     },
     // Sections with a heading and a divider between them; the arrow keys
     // pass over the headings, which aren't focusable.
+    // The app tour's What's in New step points at the whole menu (1.0).
     menuChildren: [
-      for (final (g, group) in newGroups.indexed) ...[
-        if (g > 0) const Divider(height: Space.sm),
-        if (newGroups.length > 1 && group.heading != null)
-          _NewHeading(
-            group.heading!,
-            padding: const EdgeInsets.fromLTRB(
-              Space.md,
-              Space.sm,
-              Space.md,
-              Space.xs,
-            ),
-          ),
-        for (final (i, item) in group.items.indexed)
-          MenuItemButton(
-            focusNode: g == 0 && i == 0 ? newFirstItem : null,
-            leadingIcon: Icon(item.$3),
-            onPressed: () => runNew(item),
-            child: Text(item.$2),
-          ),
-      ],
+      TourTarget(
+        id: AppTourTargets.newList,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (g, group) in newGroups.indexed) ...[
+              if (g > 0) const Divider(height: Space.sm),
+              if (newGroups.length > 1 && group.heading != null)
+                _NewHeading(
+                  group.heading!,
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.md,
+                    Space.sm,
+                    Space.md,
+                    Space.xs,
+                  ),
+                ),
+              for (final (i, item) in group.items.indexed)
+                MenuItemButton(
+                  focusNode: g == 0 && i == 0 ? newFirstItem : null,
+                  leadingIcon: Icon(item.$3),
+                  onPressed: () => runNew(item),
+                  child: Text(item.$2),
+                ),
+            ],
+          ],
+        ),
+      ),
     ],
     builder: (context, controller, _) {
       void toggle() => controller.isOpen ? controller.close() : openNewMenu();
-      return compact
-          ? AppIconButton(
-              key: const ValueKey('shell-new'),
-              icon: Icons.add,
-              tooltip: 'New',
-              onPressed: toggle,
-            )
-          : AppBarButton(
-              'New',
-              key: const ValueKey('shell-new'),
-              icon: Icons.add,
-              onTap: toggle,
-            );
+      return TourTarget(
+        id: AppTourTargets.newButton,
+        onActivate: openNewMenu,
+        child: compact
+            ? AppIconButton(
+                key: const ValueKey('shell-new'),
+                icon: Icons.add,
+                tooltip: 'New',
+                onPressed: toggle,
+              )
+            : AppBarButton(
+                'New',
+                key: const ValueKey('shell-new'),
+                icon: Icons.add,
+                onTap: toggle,
+              ),
+      );
     },
   );
 
@@ -1763,18 +1872,20 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             ),
             const SizedBox(width: Space.md),
             if (!titleBar) ...[
-              if (width == WidthClass.medium)
-                AppIconButton(
-                  key: const ValueKey('shell-goto'),
-                  icon: Icons.search,
-                  tooltip: 'Go to (Ctrl+K)',
-                  onPressed: goTo,
-                )
-              else
-                SizedBox(
-                  width: Space.sidebarWidth,
-                  child: GoToField(onTap: goTo),
-                ),
+              TourTarget(
+                id: AppTourTargets.goTo,
+                child: width == WidthClass.medium
+                    ? AppIconButton(
+                        key: const ValueKey('shell-goto'),
+                        icon: Icons.search,
+                        tooltip: 'Go to (Ctrl+K)',
+                        onPressed: goTo,
+                      )
+                    : SizedBox(
+                        width: Space.sidebarWidth,
+                        child: GoToField(onTap: goTo),
+                      ),
+              ),
               const SizedBox(width: Space.sm),
             ],
             newButton(false),
@@ -1782,25 +1893,30 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ),
       );
     }
-    final profile = Tooltip(
-      message: 'Profile and settings',
-      excludeFromSemantics: true,
-      child: Semantics(
-        container: true,
-        button: true,
-        label: 'Profile and settings',
-        onTap: profileSheet,
-        excludeSemantics: true,
-        child: SizedBox.square(
-          dimension: hitTarget(context),
-          child: Pressable(
-            key: const ValueKey('shell-profile'),
-            onTap: profileSheet,
-            radius: Radii.pill,
-            child: Center(
-              child: ProfileInitial(
-                name: session.profile.name,
-                picture: session.profile.picture,
+    // The app tour taps through to its sheet (1.0).
+    final profile = TourTarget(
+      id: AppTourTargets.profile,
+      onActivate: profileSheet,
+      child: Tooltip(
+        message: 'Profile and settings',
+        excludeFromSemantics: true,
+        child: Semantics(
+          container: true,
+          button: true,
+          label: 'Profile and settings',
+          onTap: profileSheet,
+          excludeSemantics: true,
+          child: SizedBox.square(
+            dimension: hitTarget(context),
+            child: Pressable(
+              key: const ValueKey('shell-profile'),
+              onTap: profileSheet,
+              radius: Radii.pill,
+              child: Center(
+                child: ProfileInitial(
+                  name: session.profile.name,
+                  picture: session.profile.picture,
+                ),
               ),
             ),
           ),
@@ -1819,34 +1935,46 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         const SizedBox(width: Space.sm),
       ],
       if (!desktop)
-        AppIconButton(
-          key: const ValueKey('shell-goto'),
-          icon: Icons.search,
-          tooltip: 'Go to',
-          onPressed: goTo,
+        TourTarget(
+          id: AppTourTargets.goTo,
+          child: AppIconButton(
+            key: const ValueKey('shell-goto'),
+            icon: Icons.search,
+            tooltip: 'Go to',
+            onPressed: goTo,
+          ),
         ),
       if (!(desktop && titleBar))
-        NotificationsButton(
-          notices: notices,
-          coming: coming,
-          onSeeAll: openCalendar,
-          onSettings: () => openSettings('Notifications'),
+        TourTarget(
+          id: AppTourTargets.bell,
+          child: NotificationsButton(
+            notices: notices,
+            coming: coming,
+            onSeeAll: openCalendar,
+            onSettings: () => openSettings('Notifications'),
+          ),
         ),
       if (!statusRow && !(desktop && titleBar))
-        HideAmountsButton(
-          hidden: session.hideAmounts,
-          onPressed: session.togglePrivacy,
+        TourTarget(
+          id: AppTourTargets.hide,
+          child: HideAmountsButton(
+            hidden: session.hideAmounts,
+            onPressed: session.togglePrivacy,
+          ),
         ),
       profile,
     ];
     final bar = desktop
         ? Row(
             children: [
-              AppIconButton(
-                key: const ValueKey('shell-destinations'),
-                icon: Icons.menu,
-                tooltip: 'Go to (Ctrl+K)',
-                onPressed: goTo,
+              TourTarget(
+                id: AppTourTargets.goTo,
+                child: AppIconButton(
+                  key: const ValueKey('shell-destinations'),
+                  icon: Icons.menu,
+                  tooltip: 'Go to (Ctrl+K)',
+                  onPressed: goTo,
+                ),
               ),
               const SizedBox(width: Space.sm),
               Expanded(
@@ -1924,9 +2052,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                     ),
                   ),
                   const SizedBox(width: Space.sm),
-                  HideAmountsButton(
-                    hidden: session.hideAmounts,
-                    onPressed: session.togglePrivacy,
+                  TourTarget(
+                    id: AppTourTargets.hide,
+                    child: HideAmountsButton(
+                      hidden: session.hideAmounts,
+                      onPressed: session.togglePrivacy,
+                    ),
                   ),
                 ],
               ),
@@ -2051,7 +2182,12 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   @override
   Widget build(BuildContext context) => UpdateScope(
     updates: updates,
-    child: Builder(builder: shell),
+    // The sections' tour buttons and Help's "Take the tour again" (1.0).
+    child: AppTourScope(
+      startFor: (_) => unawaited(startAppTour()),
+      replay: replayTour,
+      child: Builder(builder: shell),
+    ),
   );
 
   /// The shell itself, under [UpdateScope].

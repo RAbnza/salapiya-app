@@ -19,6 +19,7 @@ import '../shared/shared_pages.dart' show SharedFlows;
 import '../shared/group_tools.dart' show groupTasksShown;
 import '../shared/shared_hub.dart';
 import 'getting_started.dart';
+import 'app_tour.dart' show SectionTourButton;
 import 'history_page.dart' show HistoryFeed, HistoryRecentCard;
 import 'overview_cards.dart';
 import 'overview_controls.dart';
@@ -320,12 +321,21 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     // row, dues pill and calendar sheet went with it.
     final header = LayoutBuilder(
       builder: (context, box) {
+        // The tour button ends the title row (1.0).
+        final tour = SectionTourButton.after(context, AppDestination.overview);
         final title = PageHeader('Overview', caption: overviewLongDate(today));
         final quick = QuickActions(
           key: const ValueKey('overview-quick-actions'),
           actions: widget.actions,
         );
-        if (widget.actions.isEmpty) return title;
+        if (widget.actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              ...tour,
+            ],
+          );
+        }
         // Beside the title when wide, ending at the content's right
         // edge (the cards' edge), wrapping from the end if needed.
         return box.maxWidth >= DashboardGrid.four
@@ -344,12 +354,18 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
                   quick,
                 ],

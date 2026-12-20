@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'app_lock.dart' show AppLock;
+import 'app_tour.dart' show AppTourTargets;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import 'shell_navigation.dart';
@@ -388,12 +389,15 @@ class _TitleBarState extends State<TitleBar> {
                             ),
                             if (width == WidthClass.medium) ...[
                               const SizedBox(width: Space.sm),
-                              AppIconButton(
-                                key: const ValueKey('shell-goto'),
-                                icon: Icons.search,
-                                tooltip: 'Go to (Ctrl+K)',
-                                onPressed: () =>
-                                    widget.controller.items?.onGoTo(),
+                              TourTarget(
+                                id: AppTourTargets.goTo,
+                                child: AppIconButton(
+                                  key: const ValueKey('shell-goto'),
+                                  icon: Icons.search,
+                                  tooltip: 'Go to (Ctrl+K)',
+                                  onPressed: () =>
+                                      widget.controller.items?.onGoTo(),
+                                ),
                               ),
                             ],
                           ],
@@ -407,8 +411,12 @@ class _TitleBarState extends State<TitleBar> {
                     child: app(
                       KeyedSubtree(
                         key: center,
-                        child: GoToField(
-                          onTap: () => widget.controller.items?.onGoTo(),
+                        // The app tour's Go to step (1.0).
+                        child: TourTarget(
+                          id: AppTourTargets.goTo,
+                          child: GoToField(
+                            onTap: () => widget.controller.items?.onGoTo(),
+                          ),
                         ),
                       ),
                     ),
@@ -424,11 +432,14 @@ class _TitleBarState extends State<TitleBar> {
                             key: tools,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              NotificationsButton(
-                                notices: items.notices,
-                                coming: items.coming,
-                                onSeeAll: items.onCalendar,
-                                onSettings: items.onNotificationSettings,
+                              TourTarget(
+                                id: AppTourTargets.bell,
+                                child: NotificationsButton(
+                                  notices: items.notices,
+                                  coming: items.coming,
+                                  onSeeAll: items.onCalendar,
+                                  onSettings: items.onNotificationSettings,
+                                ),
                               ),
                               const SizedBox(width: Space.xs),
                               // Below 600 the calculator gives way to drag space.
@@ -436,10 +447,13 @@ class _TitleBarState extends State<TitleBar> {
                                 const CalculatorButton(),
                                 const SizedBox(width: Space.xs),
                               ],
-                              HideAmountsButton(
-                                hidden: items.hideAmounts,
-                                onPressed: () =>
-                                    widget.controller.items?.onHideAmounts(),
+                              TourTarget(
+                                id: AppTourTargets.hide,
+                                child: HideAmountsButton(
+                                  hidden: items.hideAmounts,
+                                  onPressed: () =>
+                                      widget.controller.items?.onHideAmounts(),
+                                ),
                               ),
                             ],
                           ),

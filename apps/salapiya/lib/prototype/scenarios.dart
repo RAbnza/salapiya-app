@@ -171,6 +171,18 @@ class PrototypeSession extends ChangeNotifier implements TourMarks {
     notifyListeners();
   }
 
+  /// A profile made a moment ago on this device (1.0): the shell asks
+  /// "Want a quick look around?" once. In memory only, so a restored or
+  /// downloaded profile, whose preferences came with it, is never asked.
+  bool offerTour = false;
+
+  /// Create profile has finished, Connect to Google included.
+  void askAboutTour() {
+    if (offerTour) return;
+    offerTour = true;
+    notifyListeners();
+  }
+
   /// What to show: the Money tabs and topics turned on (`Planning`, `Cards`,
   /// `Reports`, `Import`, `Files`, `debts`, `groups`). Null when nothing was
   /// ever chosen, as on a profile from before this, and then everything
