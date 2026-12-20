@@ -207,6 +207,7 @@ extension LifeLocalStore on LocalStore {
     bool interrupt = false,
     Future<void> Function()? beforeCommit,
   }) async {
+    TourGate.check('a Life record');
     await db.writeTransaction((tx) async {
       if (c.owner != owner) lifeReject('Wrong private profile.');
       final old = await tx.getAll(

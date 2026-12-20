@@ -32,4 +32,6 @@ export 'status.dart';
 export 'surfaces.dart';
 export 'swipe_tabs.dart';
 export 'tabs.dart';
+export 'tour.dart';
+export 'tour_view.dart' show TourCard;
 export 'wide_table.dart';

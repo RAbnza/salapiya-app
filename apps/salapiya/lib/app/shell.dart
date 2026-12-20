@@ -86,6 +86,9 @@ class SalapiyaShell extends StatefulWidget {
 }
 
 class _SalapiyaShellState extends State<SalapiyaShell> {
+  /// Closes a page or form pushed in the content while a guided tour runs.
+  final tourGuard = TourRouteGuard();
+
   @override
   void initState() {
     super.initState();
@@ -2249,6 +2252,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                                                 key: navigation.navigatorKey,
                                                 observers: [
                                                   navigation.observer,
+                                                  tourGuard,
                                                 ],
                                                 pages: [
                                                   MaterialPage<void>(

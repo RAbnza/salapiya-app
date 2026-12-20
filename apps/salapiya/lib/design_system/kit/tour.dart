@@ -1,0 +1,837 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+
+import '../theme.dart';
+import 'menus.dart';
+import 'tour_gate.dart';
+import 'tour_view.dart';
+
+export 'tour_gate.dart';
+
+/// A guided tour (1.0, the tour kit): a few steps, each pointing at one
+/// part of the screen. docs/DESIGN_SYSTEM.md §5 "Guided tour" has the rules.
+class GuidedTour {
+  const GuidedTour({required this.id, required this.steps});
+
+  /// What its seen mark is saved as (`app`, `money`).
+  final String id;
+  final List<TourStep> steps;
+}
+
+/// One step: the [TourTarget] it spotlights and what the card says.
+class TourStep {
+  /// A step that only shows and tells: Back, Next and Skip move on.
+  const TourStep({
+    required this.target,
+    required this.title,
+    required this.body,
+  }) : action = null,
+       opens = false;
+
+  /// A step that asks for a tap on the real thing (open a tab, open New).
+  /// The card's main button is named [action] ("Open Debts") and does the
+  /// same as the tap, through the target's `onActivate`. With [opens], the
+  /// tap opens a menu or sheet that the following steps point into; it
+  /// closes when a step points elsewhere, the tour goes back to this step,
+  /// or the tour ends.
+  const TourStep.tapThrough({
+    required this.target,
+    required this.title,
+    required this.body,
+    required String this.action,
+    this.opens = false,
+  });
+
+  final String target, title, body;
+  final String? action;
+  final bool opens;
+  bool get tapThrough => action != null;
+}
+
+/// How a tour ended.
+enum TourEnd {
+  /// Done on the last step.
+  finished,
+
+  /// Skip, Esc or Back.
+  skipped,
+
+  /// Stopped from outside (App lock, the host going away). Not marked seen.
+  interrupted,
+
+  /// None of its targets was on screen, so nothing showed. Not marked seen.
+  empty,
+}
+
+/// Starts [tour] in the nearest [TourHost], with its card in [context]'s
+/// theme. Marks it seen in [marks] when it finishes or is skipped. A tour
+/// already running, or no host, gives [TourEnd.empty].
+Future<TourEnd> startTour(
+  BuildContext context,
+  GuidedTour tour, {
+  TourMarks? marks,
+}) {
+  final host = context.getInheritedWidgetOfExactType<_TourScope>()?.host;
+  if (host == null || host._tour != null) return Future.value(TourEnd.empty);
+  return host._start(context, tour, marks);
+}
+
+/// Marks a part of a screen a tour can point at. It changes nothing about
+/// the layout. [onActivate] does what a tap on it does, for a tap-through
+/// step's card button (keyboard and screen readers).
+class TourTarget extends StatefulWidget {
+  const TourTarget({
+    super.key,
+    required this.id,
+    this.onActivate,
+    required this.child,
+  });
+  final String id;
+  final VoidCallback? onActivate;
+  final Widget child;
+  @override
+  State<TourTarget> createState() => _TourTargetState();
+}
+
+class _TourTargetState extends State<TourTarget> {
+  _TourHostState? _host;
+
+  /// False under a hidden tab or a covered page, where tickers stop.
+  bool _ticking = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ticking = TickerMode.valuesOf(context).enabled;
+    final host = context.getInheritedWidgetOfExactType<_TourScope>()?.host;
+    if (host != _host) {
+      _host?._unregister(this);
+      _host = host?.._register(this);
+    } else {
+      _host?._settleSoon();
+    }
+  }
+
+  @override
+  void didUpdateWidget(TourTarget old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) {
+      _host?._unregister(this, id: old.id);
+      _host?._register(this);
+    }
+  }
+
+  @override
+  void dispose() {
+    _host?._unregister(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Watches a navigator while a tour runs: a route the step didn't ask for
+/// (a form, a page, a dialog) is closed as soon as it's pushed, and a menu
+/// or sheet the step opened is followed. One per navigator.
+class TourRouteGuard extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _TourHostState._active?._routePushed(route, navigator);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _TourHostState._active?._routeGone(route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _TourHostState._active?._routeGone(route);
+}
+
+/// Holds the tour layer above the app's navigator, so menus, sheets and
+/// dialogs a step opens stay under the dim. Wrap `MaterialApp.builder`'s
+/// child in it.
+class TourHost extends StatefulWidget {
+  const TourHost({super.key, required this.child});
+  final Widget child;
+
+  /// Stops the running tour without marking it seen (App lock).
+  static void interrupt() => _TourHostState._active?._end(TourEnd.interrupted);
+
+  @override
+  State<TourHost> createState() => _TourHostState();
+}
+
+class _TourScope extends InheritedWidget {
+  const _TourScope({required this.host, required super.child});
+  final _TourHostState host;
+  @override
+  bool updateShouldNotify(_TourScope old) => false;
+}
+
+class _TourHostState extends State<TourHost>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
+  static _TourHostState? _active;
+
+  final _targets = <String, List<_TourTargetState>>{};
+
+  GuidedTour? _tour;
+  TourMarks? _marks;
+  Completer<TourEnd>? _done;
+  ThemeData? _theme;
+  NavigatorState? _navigator;
+  _TourRoute? _route;
+  FocusNode? _before;
+
+  /// The step showing, as an index into the tour's steps.
+  int _index = -1;
+
+  /// The steps on screen now: this one's place among them, and how many.
+  int _position = 0, _count = 0;
+  bool _canGoBack = false;
+
+  /// The target's own rect, in this host's coordinates.
+  Rect? _target;
+
+  /// The cut-out moves from [_from] to [_to].
+  Rect _from = Rect.zero, _to = Rect.zero;
+  late final AnimationController _move = AnimationController(vsync: this);
+  late final AnimationController _appear = AnimationController(vsync: this);
+  late final AnimationController _card = AnimationController(vsync: this);
+  late final Animation<double> _moveCurve = CurvedAnimation(
+    parent: _move,
+    curve: Motion.move,
+  );
+
+  /// Measures every frame for a short while after anything that could move
+  /// a target: a step change, a scroll, a resize, a target appearing.
+  late final Ticker _settle = createTicker(_tick);
+  Duration _settleUntil = Duration.zero, _elapsed = Duration.zero;
+  static final _settleSpan = Motion.long * 2;
+
+  /// Menus and sheets the tour let a step open, and which step opened them.
+  final _popups = <Route<dynamic>>[];
+  int? _opener;
+  bool _expectPopup = false, _closing = false, _advancing = false;
+  bool _disposing = false;
+
+  Offset? _down;
+  int? _pointer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    _disposing = true;
+    if (_tour != null) _end(TourEnd.interrupted);
+    WidgetsBinding.instance.removeObserver(this);
+    _settle.dispose();
+    _move.dispose();
+    _appear.dispose();
+    _card.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() => _settleSoon();
+
+  @override
+  void didChangeTextScaleFactor() => _settleSoon();
+
+  // Targets.
+
+  void _register(_TourTargetState t) {
+    (_targets[t.widget.id] ??= []).add(t);
+    _settleSoon();
+  }
+
+  void _unregister(_TourTargetState t, {String? id}) {
+    final key = id ?? t.widget.id;
+    _targets[key]?.remove(t);
+    if (_targets[key]?.isEmpty ?? false) _targets.remove(key);
+    _settleSoon();
+  }
+
+  RenderBox? get _box {
+    final box = context.findRenderObject();
+    return box is RenderBox && box.hasSize ? box : null;
+  }
+
+  /// Where [t] is, or null when it isn't showing: not laid out, under a
+  /// hidden tab or a covered page, offstage, see-through, or off screen
+  /// with no scroll view to bring it in.
+  Rect? _rectOf(_TourTargetState t) {
+    final host = _box;
+    if (!t.mounted || !t._ticking || host == null) return null;
+    final box = t.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    if (box.size.isEmpty) return null;
+    RenderObject? o = box.parent;
+    for (; o != null && o != host; o = o.parent) {
+      if (o is RenderOffstage && o.offstage) return null;
+      if (o is RenderOpacity && o.opacity == 0) return null;
+      if (o is RenderAnimatedOpacity && o.opacity.value == 0) return null;
+    }
+    if (o == null) return null;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(host),
+      Offset.zero & box.size,
+    );
+    if (!rect.overlaps(Offset.zero & host.size) &&
+        Scrollable.maybeOf(t.context) == null) {
+      return null;
+    }
+    return rect;
+  }
+
+  _TourTargetState? _stateFor(int i) {
+    final tour = _tour;
+    if (tour == null || i < 0 || i >= tour.steps.length) return null;
+    for (final t in _targets[tour.steps[i].target] ?? const []) {
+      if (_rectOf(t) != null) return t;
+    }
+    return null;
+  }
+
+  Rect? _rectFor(int i) {
+    final t = _stateFor(i);
+    return t == null ? null : _rectOf(t);
+  }
+
+  int? _nextShown(int from, int direction) {
+    final steps = _tour?.steps.length ?? 0;
+    for (var i = from + direction; i >= 0 && i < steps; i += direction) {
+      if (_rectFor(i) != null) return i;
+    }
+    return null;
+  }
+
+  /// Recounts the steps on screen: a narrow window can leave some out.
+  bool _recount() {
+    final tour = _tour;
+    if (tour == null) return false;
+    var position = 0, count = 0;
+    for (var i = 0; i < tour.steps.length; i++) {
+      if (i == _index || _counted(i)) {
+        count++;
+        if (i <= _index) position++;
+      }
+    }
+    final back = _nextShown(_index, -1) != null;
+    final changed =
+        position != _position || count != _count || back != _canGoBack;
+    _position = position;
+    _count = count;
+    _canGoBack = back;
+    return changed;
+  }
+
+  /// Whether step [i] counts toward "2 of 6": its target is on screen, or
+  /// it points into a menu or sheet that an earlier step on screen opens,
+  /// so the count doesn't change as that opens and closes.
+  bool _counted(int i) {
+    if (_rectFor(i) != null) return true;
+    final steps = _tour!.steps;
+    for (var j = i - 1; j >= 0; j--) {
+      if (steps[j].opens) return j == _index || _rectFor(j) != null;
+      final t = _stateFor(j);
+      if (t != null && !_inPopup(t)) return false;
+    }
+    return false;
+  }
+
+  bool _inPopup(_TourTargetState t) =>
+      _popups.contains(ModalRoute.of(t.context)) ||
+      AppMenuAnchor.contains(t.context);
+
+  // Measuring.
+
+  void _settleSoon() {
+    if (_tour == null || !mounted) return;
+    if (_settle.isActive) {
+      _settleUntil = _elapsed + _settleSpan;
+    } else {
+      _elapsed = Duration.zero;
+      _settleUntil = _settleSpan;
+      _settle.start();
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    _elapsed = elapsed;
+    _measure();
+    if (elapsed >= _settleUntil) _settle.stop();
+  }
+
+  void _measure() {
+    if (_tour == null || _advancing) return;
+    final rect = _rectFor(_index);
+    if (rect == null) {
+      _lost();
+      return;
+    }
+    final counted = _recount();
+    if (rect == _target && !counted) return;
+    setState(() {
+      _target = rect;
+      if (_move.isAnimating) {
+        _to = rect;
+      } else {
+        _from = _to = rect;
+      }
+    });
+  }
+
+  /// The step's target went (a resize, a rotation): on to the next step on
+  /// screen, or back, or the tour ends.
+  void _lost() {
+    final next = _nextShown(_index, 1) ?? _nextShown(_index, -1);
+    if (next == null) {
+      _end(TourEnd.empty);
+    } else {
+      _enter(next);
+    }
+  }
+
+  // Steps.
+
+  Future<TourEnd> _start(BuildContext from, GuidedTour tour, TourMarks? marks) {
+    _theme = Theme.of(from);
+    _navigator = Navigator.maybeOf(from, rootNavigator: true);
+    _tour = tour;
+    _marks = marks;
+    _index = -1;
+    final done = _done = Completer<TourEnd>();
+    final first = _nextShown(-1, 1);
+    if (first == null) {
+      _tour = null;
+      _done = null;
+      return Future.value(TourEnd.empty);
+    }
+    AppMenuAnchor.closeAll();
+    _before = FocusManager.instance.primaryFocus;
+    _active = this;
+    TourGate.set(true);
+    // Back and Esc reach the tour through a route of its own on top.
+    final route = _route = _TourRoute(() => _end(TourEnd.skipped));
+    _navigator?.push(route);
+    _appear.duration = Motion.of(context, Motion.short);
+    _appear.forward(from: 0);
+    final rect = _rectFor(first)!;
+    _from = _to = rect;
+    _enter(first, move: false);
+    return done.future;
+  }
+
+  void _enter(int i, {bool move = true}) {
+    final t = _stateFor(i);
+    if (t == null) return;
+    setState(() => _index = i);
+    _keepOrClosePopups(t, i);
+    final rect = _rectOf(t);
+    if (rect != null) {
+      final now = Rect.lerp(_from, _to, _moveCurve.value) ?? rect;
+      setState(() {
+        _target = rect;
+        _from = move ? now : rect;
+        _to = rect;
+      });
+    }
+    _recount();
+    _move.duration = Motion.of(context, Motion.medium);
+    _move.forward(from: move ? 0 : 1);
+    _card.duration = Motion.of(context, Motion.short);
+    _card.forward(from: 0);
+    unawaited(_reveal(t));
+    _announce();
+    _settleSoon();
+  }
+
+  /// Scrolls the target into view when part of it is hidden.
+  Future<void> _reveal(_TourTargetState t) async {
+    final scrollable = Scrollable.maybeOf(t.context);
+    final host = _box;
+    if (scrollable == null || host == null) return;
+    final view = scrollable.context.findRenderObject();
+    final rect = _rectOf(t);
+    if (view is! RenderBox || !view.hasSize || rect == null) return;
+    final area = MatrixUtils.transformRect(
+      view.getTransformTo(host),
+      Offset.zero & view.size,
+    ).intersect(Offset.zero & host.size);
+    const slack = 0.5;
+    if (rect.left >= area.left - slack &&
+        rect.top >= area.top - slack &&
+        rect.right <= area.right + slack &&
+        rect.bottom <= area.bottom + slack) {
+      return;
+    }
+    await Scrollable.ensureVisible(
+      t.context,
+      alignment: .5,
+      duration: Motion.of(context, Motion.medium),
+      curve: Motion.move,
+    );
+    _settleSoon();
+  }
+
+  void _announce() {
+    final step = _tour?.steps[_index];
+    if (step == null || !mounted) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        'Step $_position of $_count. ${step.title}. ${step.body}',
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  void _next() {
+    final tour = _tour;
+    if (tour == null || _advancing) return;
+    final step = tour.steps[_index];
+    if (step.tapThrough) {
+      _expectPopup = step.opens;
+      _stateFor(_index)?.widget.onActivate?.call();
+      unawaited(_afterTap());
+      return;
+    }
+    final next = _nextShown(_index, 1);
+    if (next == null) {
+      _end(TourEnd.finished);
+    } else {
+      _enter(next);
+    }
+  }
+
+  void _back() {
+    if (_tour == null || _advancing) return;
+    final previous = _nextShown(_index, -1);
+    if (previous != null) _enter(previous);
+  }
+
+  /// A tap-through step's target was tapped (or its button pressed): let
+  /// what it does build, then carry on.
+  Future<void> _afterTap() async {
+    final tour = _tour;
+    if (tour == null || _advancing) return;
+    final index = _index;
+    _advancing = true;
+    for (var i = 0; i < 2; i++) {
+      SchedulerBinding.instance.scheduleFrame();
+      await SchedulerBinding.instance.endOfFrame;
+    }
+    _advancing = false;
+    if (_tour != tour || _index != index) {
+      _expectPopup = false;
+      return;
+    }
+    final next = _nextShown(index, 1);
+    if (next == null) {
+      _end(TourEnd.finished);
+    } else {
+      _enter(next);
+    }
+    _expectPopup = false;
+  }
+
+  Future<void> _end(TourEnd how) async {
+    final tour = _tour;
+    if (tour == null) return;
+    // Going away with the app: its navigator is going too.
+    if (!_disposing) _closePopups();
+    // Still under the gate, so the marks are all that's saved.
+    if (how == TourEnd.finished || how == TourEnd.skipped) {
+      _marks?.markTourSeen(tour.id);
+    }
+    final route = _route;
+    final navigator = _navigator;
+    if (!_disposing && route != null && route.isActive) {
+      navigator?.removeRoute(route);
+    }
+    _route = null;
+    _navigator = null;
+    _tour = null;
+    _marks = null;
+    _index = -1;
+    _target = null;
+    _advancing = _expectPopup = false;
+    _settle.stop();
+    if (_active == this) _active = null;
+    TourGate.set(false);
+    final before = _before;
+    _before = null;
+    if (mounted && !_disposing) {
+      setState(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (before != null &&
+            before.context != null &&
+            before.canRequestFocus) {
+          before.requestFocus();
+        }
+      });
+    }
+    final done = _done;
+    _done = null;
+    done?.complete(how);
+  }
+
+  // Menus, sheets and other routes.
+
+  void _routePushed(Route<dynamic> route, NavigatorState? navigator) {
+    if (_tour == null || route == _route) return;
+    if (_expectPopup && route is PopupRoute && navigator == _navigator) {
+      _popups.add(route);
+      _opener ??= _index;
+      return;
+    }
+    // Not this step's: a form or page never opens during a tour.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  void _routeGone(Route<dynamic> route) {
+    if (_closing || !_popups.remove(route) || _popups.isNotEmpty) return;
+    // Closed by Back while its steps showed: back to the step that opened it.
+    final opener = _opener;
+    _opener = null;
+    if (opener == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_tour != null && mounted) _enter(opener);
+    });
+  }
+
+  void _keepOrClosePopups(_TourTargetState t, int i) {
+    final opener = _opener;
+    if (opener == null && _popups.isEmpty) return;
+    final inside = _inPopup(t);
+    if (opener == null || i <= opener || !inside) _closePopups();
+  }
+
+  void _closePopups() {
+    _closing = true;
+    final route = _route;
+    if (_popups.isNotEmpty && route != null && route.isActive) {
+      _navigator?.popUntil((r) => r == route);
+    }
+    _popups.clear();
+    _opener = null;
+    AppMenuAnchor.closeAll();
+    _closing = false;
+  }
+
+  // Input.
+
+  Offset? _local(Offset global) => _box?.globalToLocal(global);
+
+  bool _tapThroughAt(Offset global) {
+    final tour = _tour;
+    final target = _target;
+    final local = _local(global);
+    return tour != null &&
+        !_advancing &&
+        tour.steps[_index].tapThrough &&
+        target != null &&
+        local != null &&
+        target.contains(local);
+  }
+
+  void _pointerDown(PointerDownEvent e) {
+    final hit = _tapThroughAt(e.position);
+    _down = hit ? e.position : null;
+    _pointer = hit ? e.pointer : null;
+    // The target's own tap runs before the tour hears of it, so a menu or
+    // sheet it opens is expected from the press.
+    if (hit) _expectPopup = _tour!.steps[_index].opens;
+  }
+
+  void _pointerUp(PointerUpEvent e) {
+    final down = _down;
+    _down = null;
+    if (down == null || e.pointer != _pointer) return;
+    if ((e.position - down).distance > kTouchSlop ||
+        !_tapThroughAt(e.position)) {
+      _expectPopup = false;
+      return;
+    }
+    // After the target's own tap has run.
+    scheduleMicrotask(() => unawaited(_afterTap()));
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    if (key == LogicalKeyboardKey.escape) {
+      _end(TourEnd.skipped);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      rtl ? _back() : _next();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      rtl ? _next() : _back();
+      return KeyEventResult.handled;
+    }
+    // Tab moves between the card's buttons, Enter and Space press them;
+    // nothing else (Ctrl+N, Ctrl+K, Alt+←) reaches the app behind.
+    final passes =
+        key == LogicalKeyboardKey.tab ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space;
+    return passes ? KeyEventResult.ignored : KeyEventResult.handled;
+  }
+
+  // Build.
+
+  @override
+  Widget build(BuildContext context) {
+    final tour = _tour;
+    final running = tour != null && _index >= 0;
+    return _TourScope(
+      host: this,
+      child: Listener(
+        onPointerDown: _tour == null ? null : _pointerDown,
+        onPointerUp: _tour == null ? null : _pointerUp,
+        onPointerCancel: (_) {
+          _down = null;
+          if (!_advancing) _expectPopup = false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (_) {
+            _settleSoon();
+            return false;
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExcludeFocus(
+                excluding: running,
+                child: ExcludeSemantics(
+                  excluding: running,
+                  child: widget.child,
+                ),
+              ),
+              if (running)
+                Positioned.fill(
+                  child: Theme(
+                    data: _theme ?? Theme.of(context),
+                    child: FadeTransition(
+                      opacity: _appear,
+                      child: FocusScope(
+                        autofocus: true,
+                        onKeyEvent: _key,
+                        // Its own overlay: the card's tooltips sit above
+                        // the app's navigator.
+                        child: Overlay.wrap(child: _layer(tour.steps[_index])),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _layer(TourStep step) => Builder(
+    builder: (context) {
+      final c = CraftTheme.of(context);
+      final lit = Space.sm;
+      final radius = Radii.controlOf(context) + lit;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _moveCurve,
+              builder: (context, _) {
+                final hole = Rect.lerp(_from, _to, _moveCurve.value);
+                return CustomPaint(
+                  painter: TourDimPainter(
+                    hole: hole == null
+                        ? null
+                        : RRect.fromRectAndRadius(
+                            hole.inflate(lit),
+                            Radius.circular(radius),
+                          ),
+                    scrim: c.modalScrim,
+                    ring: c.highContrast ? c.text : c.focus,
+                    ringWidth: Space.xxs,
+                  ),
+                );
+              },
+            ),
+          ),
+          TourBarrier(passThrough: step.tapThrough ? _target : null),
+          CustomSingleChildLayout(
+            delegate: TourPlacement(
+              lit: _to.inflate(lit),
+              margin:
+                  MediaQuery.paddingOf(context) +
+                  EdgeInsets.all(Space.pageGutter(WidthClass.of(context))),
+              gap: Space.md,
+              maxWidth: Space.popoverMaxWidth,
+              desktop: Density.of(context),
+            ),
+            child: FadeTransition(
+              opacity: _card,
+              child: TourCard(
+                key: ValueKey(_index),
+                step: step,
+                position: _position,
+                count: _count,
+                canGoBack: _canGoBack,
+                onNext: _next,
+                onBack: _back,
+                onSkip: () => _end(TourEnd.skipped),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// The tour's own route, on top of the root navigator while it runs: Back
+/// and the app's Esc ask it to pop, which ends the tour. It draws nothing
+/// and takes no focus: its one overlay entry is empty, so taps pass it.
+class _TourRoute extends OverlayRoute<void> {
+  _TourRoute(this.onBack)
+    : super(
+        requestFocus: false,
+        settings: const RouteSettings(name: 'guided-tour'),
+      );
+  final VoidCallback onBack;
+
+  @override
+  Iterable<OverlayEntry> createOverlayEntries() => [
+    OverlayEntry(builder: (_) => const SizedBox.shrink()),
+  ];
+
+  @override
+  RoutePopDisposition get popDisposition => RoutePopDisposition.doNotPop;
+
+  @override
+  void onPopInvokedWithResult(bool didPop, void result) {
+    super.onPopInvokedWithResult(didPop, result);
+    if (!didPop) onBack();
+  }
+}
