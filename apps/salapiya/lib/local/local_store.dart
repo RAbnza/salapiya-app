@@ -10,6 +10,7 @@ import 'package:sqlite_async/sqlite_async.dart';
 // Never release_notes.dart: it loads Flutter, and this store also runs in
 // plain Dart processes (the crash tests' workers).
 import '../app/release_identity.dart';
+import '../design_system/kit/tour_gate.dart';
 import '../p0/exact_money.dart';
 import 'finance_domain.dart';
 import '../connected/financial_contract.dart';
@@ -320,6 +321,8 @@ class LocalStore {
     String? recordedAt,
     Future<void> Function()? afterRevision,
   }) async {
+    // Nothing is saved while a guided tour runs (1.0).
+    TourGate.check('a record');
     final id = await db.writeTransaction((tx) async {
       if ((await connectionIn(tx)) != null) {
         return queueConnected(tx, command, interrupt: interrupt);
@@ -632,6 +635,7 @@ class LocalStore {
     String commandId,
     Map<String, String> values,
   ) async {
+    TourGate.check('a draft');
     if (operation.length > 200 ||
         values.length > (operation.startsWith('cash-import:') ? 560 : 512) ||
         values.values.any(

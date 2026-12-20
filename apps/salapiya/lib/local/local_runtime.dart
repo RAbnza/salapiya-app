@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../app/app_lock.dart' show AppLock;
+import '../design_system/kit/tour_gate.dart';
 import '../connected/connected_runtime.dart';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,10 @@ class LocalRuntime extends ChangeNotifier {
   late final connected = ConnectedRuntime(this);
   String? preferenceError;
   Future<void> _preferences = Future.value();
+
+  /// What the last preference save wrote: while a guided tour runs, saves
+  /// repeat it and change only the tour marks (1.0).
+  Map<String, String> _saved = {};
   bool _disposed = false;
   static Future<LocalRuntime> open(GallerySettings settings) async {
     final support = await getApplicationSupportDirectory();
@@ -85,6 +90,7 @@ class LocalRuntime extends ChangeNotifier {
     settings.removeListener(_persist);
     final previousSession = session;
     final preferences = await store.preferences();
+    _saved = preferences;
     settings.themeMode =
         ThemeMode.values
             .where((m) => m.name == preferences['theme'])
@@ -153,6 +159,11 @@ class LocalRuntime extends ChangeNotifier {
     session!.groceryNext = preferences['groceryNext'];
     session!.started = preferences['started'];
     session!.startedSkip = preferences['startedSkip'] == 'true';
+    // Guided tours seen on this device (1.0).
+    session!.toursSeen = {
+      for (final id in (preferences['tours'] ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
     // Cook days remind under Meals (off until turned on); the source
     // exists from the start only when Meals is chosen.
     life.extraAgenda = (from, through) => [
@@ -180,7 +191,7 @@ class LocalRuntime extends ChangeNotifier {
   void _persist() {
     final s = session;
     if (s == null || _disposed) return;
-    final values = {
+    var values = {
       'theme': settings.themeMode.name,
       'effects': '${settings.effects}',
       'reduceMotion': '${settings.reduceMotion}',
@@ -211,7 +222,15 @@ class LocalRuntime extends ChangeNotifier {
       // The profile picture (0.8). 0.7 drops these at its next save.
       'picture': ?s.profile.picture.preference,
       if (s.profile.sharePicture) 'pictureShare': 'true',
+      // Guided tours seen (1.0). Older builds drop it at their next save.
+      'tours': ?(s.toursSeen.isEmpty ? null : s.toursSeen.join(',')),
     };
+    // While a guided tour runs, only its seen marks change (1.0).
+    if (TourGate.running) {
+      values = {..._saved}..remove('tours');
+      if (s.toursSeen.isNotEmpty) values['tours'] = s.toursSeen.join(',');
+    }
+    _saved = values;
     final name = s.profile.name;
     _preferences = _preferences
         .then((_) => s.localFinance.store.savePreferences(name, values))
@@ -480,6 +499,13 @@ class LocalSession extends PrototypeSession {
   @override
   void setGroceryNext(String? id) {
     super.setGroceryNext(id);
+    runtime._persist();
+  }
+
+  @override
+  void markTourSeen(String tour) {
+    if (toursSeen.contains(tour)) return;
+    super.markTourSeen(tour);
     runtime._persist();
   }
 

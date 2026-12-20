@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'fixtures.dart';
+import '../design_system/kit/tour_gate.dart';
 import '../features/finance/application/financial_controller.dart';
 import '../features/planning/application/planning_controller.dart';
 import '../features/life/application/life_controller.dart';
@@ -35,7 +36,7 @@ enum OverviewScenario {
 
 /// One memory-only scenario controller; no persistence or network adapters.
 /// Coverage, transport and receipt state stay separate from display scenarios.
-class PrototypeSession extends ChangeNotifier {
+class PrototypeSession extends ChangeNotifier implements TourMarks {
   PrototypeSession({
     FinancialController? financial,
     LifeController? lifeController,
@@ -156,6 +157,19 @@ class PrototypeSession extends ChangeNotifier {
 
   /// Getting started's third step, "Add what you owe", was skipped.
   bool startedSkip = false;
+
+  /// The guided tours this profile has seen (1.0): finished or skipped.
+  /// In memory in the demo; a real profile keeps them in its preferences.
+  Set<String> toursSeen = {};
+
+  @override
+  bool tourSeen(String tour) => toursSeen.contains(tour);
+
+  @override
+  void markTourSeen(String tour) {
+    if (!toursSeen.add(tour)) return;
+    notifyListeners();
+  }
 
   /// What to show: the Money tabs and topics turned on (`Planning`, `Cards`,
   /// `Reports`, `Import`, `Files`, `debts`, `groups`). Null when nothing was

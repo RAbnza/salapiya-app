@@ -51,6 +51,15 @@ class AppMenuAnchor extends StatefulWidget {
     return true;
   }
 
+  /// Closes every open menu (a guided tour's step ending, 1.0).
+  static void closeAll() {
+    while (closeNewest()) {}
+  }
+
+  /// Whether [context] is inside an open menu's items.
+  static bool contains(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_InMenu>() != null;
+
   @override
   State<AppMenuAnchor> createState() => _AppMenuAnchorState();
 }
@@ -121,7 +130,9 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
           AppMenuAnchor._open.remove(controller);
           widget.onClose?.call();
         },
-        menuChildren: [for (final child in widget.menuChildren) own(child)],
+        menuChildren: [
+          for (final child in widget.menuChildren) _InMenu(child: own(child)),
+        ],
         builder: builder == null
             ? null
             : (context, controller, child) => KeyedSubtree(
@@ -137,4 +148,11 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
       ),
     );
   }
+}
+
+/// Marks a menu's items, so a guided tour knows a target is inside one.
+class _InMenu extends InheritedWidget {
+  const _InMenu({required super.child});
+  @override
+  bool updateShouldNotify(_InMenu old) => false;
 }
