@@ -96,6 +96,7 @@ At text scale ≥ 150%, drop one column class.
     - Without the custom frame (an older runner, or tests that don't turn it on), the app bar keeps the original shell layout: the Go to field (224 wide; a search icon at Medium width) before New, and the sync line in the profile card.
   - **Android, and Windows below 600:** the app bar, then the status row ([Android parity](#android-parity-with-the-windows-title-bar)). Windows below 600 keeps its menu button for Go to and New, and the title bar has the bell, Hide amounts and the sync state, so the header adds neither the bell nor the status row; without the title bar it shows both.
   - A 12 bottom gap keeps the header clear of content scrolling under it.
+  - The tour button (since 1.0) isn't in the shell header: it ends each section's own header row ([Cards and headers](#cards-and-headers-surfacecard-metrictile-sectionheader)), and Settings › Help has "Take the tour again" ([Guided tour](#guided-tour-tourhost-tourtarget-guidedtour-since-10)).
 - **Windows sidebar** (`ShellSidebar`), modelled on my reference images:
   - **Panel:** `surface` on the canvas, flush with the window's left, top and bottom edges. It has square corners and a hairline (`divider`, or `text` in high contrast) along its right edge. I deferred Mica when I built the title bar, so the panel stays solid.
   - **Collapse:** a panel icon button beside the logo; on the rail it sits under the logo mark. The glyph has two states: a panel outline whose chevron points in ("Collapse sidebar") or out ("Expand sidebar").
@@ -1005,8 +1006,8 @@ I approved this standard on 2026-10-30. The Overview (above) is the reference fo
 - **A phone's order** (since 0.8, Phone-first sections): written from the section's own question, not from the Windows grid. The one accent tile, with what the other tiles said as a line in it and its footnote behind ⓘ; then the list the tab is named for, as two-line rows; what needs me, when there's something; the card of rows; and the charts last, folded under **Charts** (`FoldCard`). A page puts its accent, then its lists, then About folded under **Details**. The `stacked:` list is also a narrow Windows window's column, so each phone order sits behind `!isDesktop` and Windows keeps its own.
 - **Start from the user's question.** Write down the section's five-second question, e.g. "what do I owe and what's next?" for Debts. The first tab, or the top of the screen, answers it. Detail goes in the other tabs.
 - **Page anatomy.**
-  - **Windows:** a `PageHeader` (title, plus a caption with context such as the date or period). Page-level actions sit at the right end of the title row, ending at the content's edge, never floating mid-row.
-  - **Android:** no page title, because the app bar has it. The context row is one compact row, 48 tall, with an optional status pill at its end, and sits 4 above the tabs. No action buttons that repeat the + button above the dock. One exception since 0.9: Debts' Summary puts Log a payment and Add a debt under What you owe, because those two are what the tab is for.
+  - **Windows:** a `PageHeader` (title, plus a caption with context such as the date or period). Page-level actions sit at the right end of the title row, ending at the content's edge, never floating mid-row. Since 1.0 the tour button is the row's last item.
+  - **Android:** no page title, because the app bar has it. The context row is one compact row, 48 tall, with an optional status pill at its end, and sits 4 above the tabs. Since 1.0 the tour button ends it, after the pill. No action buttons that repeat the + button above the dock. One exception since 0.9: Debts' Summary puts Log a payment and Add a debt under What you owe, because those two are what the tab is for.
   - **Tabs** (`AppTabs`): used when a section has two or more views. Labels capitalize each main word ("Debts & Dues").
   - **Notices:** under the tabs, only when they apply.
 - **Grid** (`DashboardGrid`, 12 columns; one column on Android, in the phone's order above):
@@ -1535,6 +1536,7 @@ Checkboxes are the stock widget, themed. Switches are `AppSwitch`: 20 tall on Wi
 - **`MetricTile`:** a card with one focal value. It shows a muted label (`labelLarge`), the value 8 below, a context line 4 below that, and an optional trend or status.
 - **`SectionHeader`:** a `titleLarge` header with an optional caption 4 below and a trailing action centered on it. The parent owns the gap after it (`headerGap`).
 - **`PageHeader`**: a `headlineMedium` page title, an optional `bodyMedium` caption 4 below, and actions centered on the title. The parent owns the gap after it (`headerGap`).
+- **The tour button** (since 1.0, `SectionTourButton`): the last item of a section's header row, `Space.sm` after what comes before it. On Windows it ends the `PageHeader` row, after the quick actions; when they wrap under the title, it stays on the title's row. On a phone it ends the context row: after the date on Money, after the pill on Debts and Life, after the search field on History, and on Groups' "Choose a group" row or beside the centred group switcher (with the same width held at the start so the switcher stays centred); with no group yet, the row holds only the button. It never goes in the Android app bar, which has no room for a fifth button at 360 wide. [Guided tour](#guided-tour-tourhost-tourtarget-guidedtour-since-10) has the rest.
 - **Accent:** `SurfaceCard(accent: true)` and `MetricTile(accent: true)` use the `selection` fill. Use it for the one tinted focal card on a screen, never more.
 
 ### Tabs (`AppTabs`)
@@ -1838,7 +1840,7 @@ A screen's main actions on a phone, where a row of small buttons would read as m
 
 `lib/design_system/kit/tour.dart` (the host, targets and steps), `tour_view.dart` (the dim, the barrier, the card and where it goes) and `tour_gate.dart` (the write gate and the seen marks). I built it in 1.0's tour kit milestone; it's tested in `test/guided_tour_test.dart` and shown in the component gallery. No package: showcaseview and the like put their layer in the navigator's overlay, under any sheet a step opens, and have no save rule, route closing or high contrast.
 
-- **Declaring a tour.** `GuidedTour(id:, steps:)`, 4 to 8 steps. `TourStep(target:, title:, body:)` shows and tells. `TourStep.tapThrough(..., action: 'Open Debts', opens:)` asks for a tap on the real thing; `opens` says the tap opens a menu or sheet the next steps point into.
+- **Declaring a tour.** `GuidedTour(id:, steps:)`, 4 to 8 steps (the app tour has 9, its exception, below). `TourStep(target:, title:, body:)` shows and tells. `TourStep.tapThrough(..., action: 'Open Debts', opens:)` asks for a tap on the real thing; `opens` says the tap opens a menu or sheet the next steps point into.
   - A screen marks what a tour can point at with `TourTarget(id:, onActivate:, child:)`. It doesn't change the layout. `onActivate` does what a tap does, for the card's button.
   - `startTour(context, tour, marks: session)` runs it in the nearest `TourHost`, with the card in `context`'s theme, and gives back how it ended: `finished`, `skipped`, `interrupted` or `empty` (nothing on screen, so nothing showed).
 - **Where it sits.** `TourHost` wraps `MaterialApp.builder`'s child, around `WindowChrome`, so the dim covers the title bar too, and the menus, sheets and dialogs a step opens stay under it. An entry in the navigator's overlay would have been covered by them. The gallery has its own host.
@@ -1860,7 +1862,44 @@ A screen's main actions on a phone, where a row of small buttons would read as m
 - **Back.** The tour puts a route of its own on top that draws nothing and takes no focus. Back on Android, and the app's Esc, ask it to pop, which skips the tour. With a step's sheet open, Back closes the sheet first and the tour goes back to the step that opened it.
 - **Screen readers.** The app behind is hidden from them while a tour runs. Each step is announced ("Step 2 of 6. ‹title›. ‹words›.") and the card is one container labelled "Step 2 of 6: ‹title›", with its title as a header.
 - **App lock.** Locking interrupts the tour without marking it seen, so it never shows over the lock screen.
-- **Still to come.** The tour button, "Want a quick look around?" and the app and section tours are 1.0's milestones 2 to 4.
+- **The tour button** (1.0 milestone 2, picked 21 Dec): `SectionTourButton` in `lib/app/app_tour.dart`, a compass (`Icons.explore_outlined`) icon button with the tooltip and screen-reader label "Take a tour", compact (32) on Windows and a 48 touch target on a phone, at the end of each section's header row ([Cards and headers](#cards-and-headers-surfacecard-metrictile-sectionheader)). It's a `TourTarget` (`tour-button`), so the app tour's last step points at it. Until a section has its own tour (milestones 3 and 4) it starts the app tour. The shell provides `AppTourScope`; outside the shell (the gallery, tests of a screen alone) the button isn't built.
+- **The app tour** (`appTour`, id `app`, 1.0 milestone 2; words approved 21 Dec). Nine steps, one over the 4-to-8 rule: the app tour's one exception, so New can be opened and shown from the inside. Section tours stay at 4 to 8. Step 1's sentence names only the sections on show (What to show), and Groups-only (Money, Debts and Life all off) gets its own sentence and New words. A step whose target isn't there is left out as usual.
+
+  Windows:
+
+  | # | Points at | Title | Words |
+  | --- | --- | --- | --- |
+  | 1 | The sidebar's or rail's destinations | Your sections | "Overview sums up where things stand. Money has your accounts and spending, Debts what you owe and when, Groups bills you share, Life your tasks, dates and lists, and History everything you've logged." Groups-only: "Overview sums up where things stand, Groups has bills you share, and History everything you've logged." |
+  | 2 | Go to | Go to | "Jump to any section, tab or form, or search what you've logged. Ctrl+K opens it from anywhere." |
+  | 3 | The bell | Notifications | "What needs you, like a payment to confirm, and what's coming up in the next few days." |
+  | 4 | New, tap-through: **Open New** | New | "Log an expense or income, or add a debt or a task, from any screen. Ctrl+N opens it." Groups-only: "Split a bill or add a shared expense, from any screen. Ctrl+N opens it." |
+  | 5 | Inside New's menu | What's in New | "Each line opens its form: Log for money you spent, earned or moved, then this section's own, like a debt, a budget or a task. During the tour they stay closed." Groups-only: "Split a bill, add a shared expense or log a payment between members. During the tour they stay closed." |
+  | 6 | The profile card | Your profile | "Your name and picture, connecting to Google, and the devices you use." |
+  | 7 | Hide amounts | Hide amounts | "Hides every amount, for when someone can see your screen. Ctrl+H turns it on and off." |
+  | 8 | The sidebar footer's Settings and Help | Settings and Help | "Settings is how the app looks and behaves on this device, and your backups. Help answers common questions and has this tour." |
+  | 9 | The section's tour button | Take a tour any time | "This button is on every section. Use it whenever you want a look around." |
+
+  Android:
+
+  | # | Points at | Title | Words, where they differ from Windows |
+  | --- | --- | --- | --- |
+  | 1 | The dock's destinations | Your sections | Without the Overview sentence: "Money has your accounts and spending, …". Groups-only: "Groups has bills you share, and History everything you've logged." |
+  | 2 | The dock's New, tap-through: **Open New** | New | "… from any section." with no shortcut |
+  | 3 | Inside New's sheet | What's in New | Adds "The calculator is at the end." |
+  | 4 | Search | Search | "Jump to any section, tab or form, or find something you've logged." |
+  | 5 | The bell | Notifications | The same |
+  | 6 | Hide amounts, in the app bar or the status row | Hide amounts | "Hides every amount, for when someone can see your screen." |
+  | 7 | The profile button, tap-through: **Open profile** | Your profile | The same |
+  | 8 | Inside the profile sheet: Settings, Backup & Recovery, Help | Settings and Help | Without "on this device" |
+  | 9 | The section's tour button | Take a tour any time | "Tap it" for "Use it" |
+
+  - **Tap-through** (picked 21 Dec): New on both platforms opens only its own menu or sheet; the next step points at the whole list, its items do nothing under the dim, and it closes when the tour moves on. The profile button taps through on a phone and on Windows below 600, where Settings and Help are inside its sheet; there Hide amounts comes before the profile so the sheet's step follows its button. Windows below 600 has no sidebar, so step 1 is left out. Hide amounts and everything that saves stay show-only.
+  - The targets (`AppTourTargets`) keep their layout: the dock's destinations sit in one `Expanded` with the slots' flex, and the menu's and sheet's items in one column.
+- **"Want a quick look around?"** (1.0 milestone 2, picked 21 Dec): a confirmation dialog on both platforms (`askForTour`), "A short tour shows what each part of Salapiya is for.", with **Show me** (primary) and **Not now**. Esc, Back and the scrim are Not now. Picked over a card above Getting started, which a new profile shows in the same place, and over a sheet on a phone.
+  - **When:** once, right after Create profile opens the new profile, after Connect to Google's step on a build that can connect (`LocalBootstrap.connectNext` sets `PrototypeSession.offerTour`, in memory). Never for a restored, downloaded or reopened profile, and not when Connect to Google switched to the account's own profile. The shell waits for What's new, for App lock to be unlocked and until nothing is over it.
+  - **Asked** is the `ask` entry in `tours`, saved as the dialog shows, whatever the answer, so it never comes back. Show me starts the app tour on the section on screen.
+- **Help's "Take the tour again"** (1.0 milestone 2, picked 21 Dec): a card first on Settings › Help, above Search help, with "A short look at the sections, New, search, the bell and your profile." and a secondary **Take the tour** button (full width on a phone). It closes the pages open (Settings, and a phone's Settings rows and Help page), waits for them to finish closing, then starts the app tour on the section under them.
+- **Still to come.** The section tours, each offered the first time its section opens, are 1.0's milestones 3 and 4.
 
 ### Not built
 
@@ -2846,3 +2885,6 @@ This inventory covers what the Overview can show without new domain logic. **Rea
 | 2026-12-20 | The tour's look: a rounded cut-out `Space.sm` outside the target with a 2 px `focus` ring (`text` in high contrast), the dim fading in over `short` and the cut-out gliding over `medium`, instant with Reduce motion; the step card with "2 of 6" and Skip on top and Back and Next under the words, right-aligned on Windows and equal halves on a phone (picked over one footer row and over a phone card docked at the bottom). | Picked 20 December 2026; built 21 Dec |
 | 2026-12-20 | Tap-through steps: taps outside the cut-out do nothing (picked over Next on read-only steps), and the card's main button is named for the action and does what the tap does (picked over no main button). | Picked 20 December 2026; built 21 Dec |
 | 2026-12-20 | A tour saves nothing: input blocking plus a write gate that the stores and the preference save check, and a route guard that closes any form or page (picked over input blocking alone). Seen marks are the `tours` profile preference (picked over `life_device` and over syncing). The demo build gets the host only; the gallery shows the sample tour. | Picked 20 December 2026; built 21 Dec |
+| 2026-12-21 | The tour button (1.0 milestone 2): a compass icon button, "Take a tour", at the end of each section's header row: after the quick actions on Windows, at the end of the context row on a phone (picked over beside the title, which pushes a phone's title onto its own line, and over the end of the tab row). Until a section has its own tour it starts the app tour (picked over hiding it until then). | Picked 21 December 2026; built 21 Dec |
+| 2026-12-21 | The app tour (1.0 milestone 2): the step words in §5, approved as written; New taps through on both platforms and one step inside its menu or sheet says what's in it, and a phone's profile taps through to its sheet for Settings and Help (picked over profile only, and over none). Nine steps, the app tour's exception to 4 to 8 (picked over dropping Hide amounts). | Picked 21 December 2026; built 21 Dec |
+| 2026-12-21 | "Want a quick look around?" is a centred dialog with Show me and Not now (picked over a card above Getting started and over a sheet on a phone), asked once right after Create profile; asked is the `ask` entry in `tours` (picked over a preference of its own and over keeping nothing). Help's "Take the tour again" is a card first on the page with a secondary button (picked over a button in About Salapiya and over a Help question). | Picked 21 December 2026; built 21 Dec |

@@ -1016,7 +1016,15 @@ First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboardi
 - **Logging before there's an account** opens Add account first and then carries on to the form.
 - **Turning modules on later** is Settings › General › What to show. A tab shows when it's on or has something in it, so nothing with records is hidden.
 - **Empty states** show the next useful thing: a new profile sees one card with one action, not tiles of ₱0.00.
-- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the replayable tour.
+- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the section tours (1.0's milestones 3 and 4).
+
+#### What 1.0 builds of this
+
+1.0 is a guided tour, for people who know their way around but not what each part is for. DESIGN_SYSTEM §5 "Guided tour" has the detail.
+
+- **The app tour** (milestone 2): nine steps over the frame: the sections, Go to or search, the bell, New and what's in it, the profile, Hide amounts, Settings and Help, and last the tour button. The screen dims, one part is lit, and a card says what it does. New and a phone's profile button open for real so the tour can point inside them; nothing in them opens, and a tour saves nothing but its own seen marks.
+- **"Want a quick look around?"** once, right after Create profile opens a new profile (after Connect to Google on a build that can connect). Restored, downloaded and reopened profiles aren't asked.
+- **Replaying:** a tour button at the end of each section's header, and Settings › Help's "Take the tour again". Until a section has its own tour, its button starts the app tour. This is the "tour you can replay" above, and replaying it never creates data (acceptance scenario 8).
 
 #### Suggested routine
 

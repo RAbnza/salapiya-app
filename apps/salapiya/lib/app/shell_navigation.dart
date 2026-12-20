@@ -11,6 +11,7 @@ import '../design_system/theme.dart';
 import '../profile/picture_data.dart';
 import '../profile/picture_view.dart';
 import '../prototype/scenarios.dart';
+import 'app_tour.dart' show AppTourTargets;
 
 IconData destinationIcon(AppDestination destination) => switch (destination) {
   AppDestination.overview => Icons.grid_view_rounded,
@@ -154,6 +155,10 @@ class ShellNavigation extends ChangeNotifier {
       ShellPage(route.settings.name ?? '', pageTitle(route.settings)),
   ];
   bool get hasPages => _routes.isNotEmpty;
+
+  /// The pages' routes, bottom first: a guided tour waits for them to finish
+  /// closing (1.0).
+  List<Route<dynamic>> get pageRoutes => List.unmodifiable(_routes);
   bool get canGoBack => hasPages || _back.isNotEmpty;
 
   bool get canGoForward => !hasPages && _forward.isNotEmpty;
@@ -541,18 +546,31 @@ class _ShellSidebarState extends State<ShellSidebar> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _ProfileCard(
-                              name: widget.profileName,
-                              picture: widget.profilePicture,
-                              status: widget.status,
-                              links: widget.profileLinks,
-                              compact: !wide,
+                            // The app tour points at the profile card and
+                            // the sections (1.0).
+                            TourTarget(
+                              id: AppTourTargets.profile,
+                              child: _ProfileCard(
+                                name: widget.profileName,
+                                picture: widget.profilePicture,
+                                status: widget.status,
+                                links: widget.profileLinks,
+                                compact: !wide,
+                              ),
                             ),
                             const SizedBox(height: Space.lg),
                             // The sections on show (R19): Overview, Groups
                             // and History in a groups-only setup.
-                            for (final destination in navigation.shown)
-                              ...entries(context, destination),
+                            TourTarget(
+                              id: AppTourTargets.sections,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final destination in navigation.shown)
+                                    ...entries(context, destination),
+                                ],
+                              ),
+                            ),
                             if (wide && !widget.titleBar) ...notices(context),
                           ],
                         ),
@@ -795,21 +813,34 @@ class _ShellSidebarState extends State<ShellSidebar> {
     if (!wide) {
       return [
         if (!widget.titleBar)
-          _RailButton(
-            key: const ValueKey('shell-hide-amounts'),
-            icon: hideIcon,
-            tooltip: hideLabel,
-            onTap: widget.onHideAmounts,
+          TourTarget(
+            id: AppTourTargets.hide,
+            child: _RailButton(
+              key: const ValueKey('shell-hide-amounts'),
+              icon: hideIcon,
+              tooltip: hideLabel,
+              onTap: widget.onHideAmounts,
+            ),
           ),
-        _RailButton(
-          icon: Icons.settings_outlined,
-          tooltip: 'Settings',
-          onTap: widget.onSettings,
-        ),
-        _RailButton(
-          icon: Icons.help_outline,
-          tooltip: 'Help',
-          onTap: widget.onHelp,
+        // The app tour's Settings and Help step (1.0).
+        TourTarget(
+          id: AppTourTargets.settings,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _RailButton(
+                icon: Icons.settings_outlined,
+                tooltip: 'Settings',
+                onTap: widget.onSettings,
+              ),
+              _RailButton(
+                icon: Icons.help_outline,
+                tooltip: 'Help',
+                onTap: widget.onHelp,
+              ),
+            ],
+          ),
         ),
         _RailButton(
           key: ValueKey('theme-${dark ? 'light' : 'dark'}'),
@@ -822,36 +853,49 @@ class _ShellSidebarState extends State<ShellSidebar> {
     }
     return [
       if (!widget.titleBar)
-        _UtilityRow(
-          key: const ValueKey('shell-hide-amounts'),
-          icon: hideIcon,
-          label: 'Hide amounts',
-          toggled: widget.hideAmounts,
-          onTap: widget.onHideAmounts,
-          trailing: ExcludeFocus(
-            child: ExcludeSemantics(
-              child: SizedBox(
-                height: Space.xl - Space.xs,
-                child: FittedBox(
-                  child: Switch(
-                    value: widget.hideAmounts,
-                    onChanged: (_) => widget.onHideAmounts(),
+        TourTarget(
+          id: AppTourTargets.hide,
+          child: _UtilityRow(
+            key: const ValueKey('shell-hide-amounts'),
+            icon: hideIcon,
+            label: 'Hide amounts',
+            toggled: widget.hideAmounts,
+            onTap: widget.onHideAmounts,
+            trailing: ExcludeFocus(
+              child: ExcludeSemantics(
+                child: SizedBox(
+                  height: Space.xl - Space.xs,
+                  child: FittedBox(
+                    child: Switch(
+                      value: widget.hideAmounts,
+                      onChanged: (_) => widget.onHideAmounts(),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-      _UtilityRow(
-        key: const ValueKey('shell-settings'),
-        icon: Icons.settings_outlined,
-        label: 'Settings',
-        onTap: widget.onSettings,
-      ),
-      _UtilityRow(
-        icon: Icons.help_outline,
-        label: 'Help',
-        onTap: widget.onHelp,
+      // The app tour's Settings and Help step (1.0).
+      TourTarget(
+        id: AppTourTargets.settings,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _UtilityRow(
+              key: const ValueKey('shell-settings'),
+              icon: Icons.settings_outlined,
+              label: 'Settings',
+              onTap: widget.onSettings,
+            ),
+            _UtilityRow(
+              icon: Icons.help_outline,
+              label: 'Help',
+              onTap: widget.onHelp,
+            ),
+          ],
+        ),
       ),
       const SizedBox(height: Space.sm),
       _ThemeSwitch(dark: dark, onChanged: widget.onThemeMode),
@@ -2245,30 +2289,46 @@ class ShellBottomBar extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(Space.xs),
+                    // The app tour points at the destinations, then New
+                    // (1.0); the slots keep their equal widths.
                     child: Row(
                       children: [
-                        for (final destination in destinations)
-                          Expanded(
-                            child: _DockItem(
-                              key: ValueKey('nav-${destination.name}'),
-                              icon: destinationIcon(destination),
-                              name: destination.label,
-                              shown: dockLabel(destination),
-                              selected: selected == destination,
-                              label: labels,
-                              onPressed: () => select(destination),
+                        Expanded(
+                          flex: destinations.length,
+                          child: TourTarget(
+                            id: AppTourTargets.sections,
+                            child: Row(
+                              children: [
+                                for (final destination in destinations)
+                                  Expanded(
+                                    child: _DockItem(
+                                      key: ValueKey('nav-${destination.name}'),
+                                      icon: destinationIcon(destination),
+                                      name: destination.label,
+                                      shown: dockLabel(destination),
+                                      selected: selected == destination,
+                                      label: labels,
+                                      onPressed: () => select(destination),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
+                        ),
                         Expanded(
-                          child: _DockItem(
-                            key: const ValueKey('shell-new'),
-                            icon: Icons.add_circle_outline,
-                            name: 'New',
-                            shown: 'New',
-                            selected: false,
-                            selectable: false,
-                            label: labels,
-                            onPressed: onNew,
+                          child: TourTarget(
+                            id: AppTourTargets.newButton,
+                            onActivate: onNew,
+                            child: _DockItem(
+                              key: const ValueKey('shell-new'),
+                              icon: Icons.add_circle_outline,
+                              name: 'New',
+                              shown: 'New',
+                              selected: false,
+                              selectable: false,
+                              label: labels,
+                              onPressed: onNew,
+                            ),
                           ),
                         ),
                       ],

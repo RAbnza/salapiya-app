@@ -1549,7 +1549,9 @@ The tour kit (1.0 milestone 1) keeps which tours a profile has seen in the profi
 
 | Where | What 1.0 adds | Notes |
 | --- | --- | --- |
-| The profile's preferences JSON | `tours`, the ids of the tours this profile finished or skipped on this device, comma-separated (`app,money`) | Per profile, on this device, in a backup, not synced. A 0.9 build drops it at its next preference save, so the tours are offered again there. |
+| The profile's preferences JSON | `tours`, the ids of the tours this profile finished or skipped on this device, comma-separated (`app,money`), and since milestone 2 `ask` once "Want a quick look around?" has been answered | Per profile, on this device, in a backup, not synced. A 0.9 build drops it at its next preference save, so the tours are offered again there. |
+
+What decides that a profile is asked isn't stored: Create profile sets a flag on the open session, in memory. A restored or downloaded profile brings its preferences with it, so a stored "ask me" would have come back with it.
 
 While a tour runs nothing else is written: `LocalStore.commit`, `saveDraft`, Life's `commitLife`, a group change (`saveSharedIntent`) and my own list changes refuse with `TourRefusal`, and a preference save repeats the last one with only `tours` changed (DESIGN_SYSTEM §5, Guided tour).
 

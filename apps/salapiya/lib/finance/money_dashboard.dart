@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/app_tour.dart' show SectionTourButton;
 import '../app/history_data.dart' show HistoryPart, HistoryScope;
 import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
@@ -49,17 +50,27 @@ class MoneyHeader extends StatelessWidget {
             Expanded(
               child: Text(date, style: Theme.of(context).textTheme.titleSmall),
             ),
+            // The tour button ends the context row (1.0).
+            ...SectionTourButton.after(context, AppDestination.money),
           ],
         ),
       );
     }
+    final tour = SectionTourButton.after(context, AppDestination.money);
     final title = PageHeader(
       'Money',
       caption: caption == null ? 'As of $date' : 'As of $date · $caption',
     );
     return LayoutBuilder(
       builder: (context, box) {
-        if (actions.isEmpty) return title;
+        if (actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              ...tour,
+            ],
+          );
+        }
         // Beside the title when wide, ending at the content's right edge.
         return box.maxWidth >= DashboardGrid.four
             ? Row(
@@ -77,12 +88,18 @@ class MoneyHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
                   QuickActions(
                     key: const ValueKey('money-quick-actions'),

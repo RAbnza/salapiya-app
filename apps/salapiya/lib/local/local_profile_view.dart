@@ -138,17 +138,22 @@ class _LocalBootstrapState extends State<LocalBootstrap>
 
   /// Create profile has made the profile: its pages close and, on a build
   /// that can connect, its last step opens over the new profile (0.9, 9.5).
-  void connectNext() {
+  /// Then the new profile is asked "Want a quick look around?" (1.0), unless
+  /// Connect to Google swapped it for the account's own profile.
+  Future<void> connectNext() async {
     if (!mounted) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
     final r = runtime;
     final session = r?.session;
-    if (r == null || session == null || !r.connected.configured) return;
-    openDemoPage<void>(
-      context,
-      ConnectStepPage(session: session, settings: widget.settings),
-      'profile/connect',
-    );
+    if (r == null || session == null) return;
+    if (r.connected.configured) {
+      await openDemoPage<void>(
+        context,
+        ConnectStepPage(session: session, settings: widget.settings),
+        'profile/connect',
+      );
+    }
+    if (r.session == session) session.askAboutTour();
   }
 
   @override
@@ -189,7 +194,10 @@ class _LocalBootstrapState extends State<LocalBootstrap>
           actions: actions,
           onStart: () => openDemoPage<void>(
             context,
-            ProfileSetupPage(actions: actions, onDone: connectNext),
+            ProfileSetupPage(
+              actions: actions,
+              onDone: () => unawaited(connectNext()),
+            ),
             'profile/create',
           ),
           onGoogle: () => openDemoPage<void>(

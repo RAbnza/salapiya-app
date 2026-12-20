@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show SectionTourButton;
 import '../app/demo_routes.dart';
 import '../app/getting_started.dart';
 import '../app/history_data.dart' show HistoryPart;
@@ -387,13 +388,22 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
               ),
             ),
           );
+    // The tour button ends the header row on both platforms (1.0).
+    final tour = SectionTourButton.after(context, AppDestination.debts);
     final header = android
         ? LayoutBuilder(
             // The pill drops under the date when large text can't hold both.
             builder: (context, box) => narrowAt(context, box.maxWidth)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [dateLine, ?pillButton],
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [dateLine, ?pillButton],
+                        ),
+                      ),
+                      ...tour,
+                    ],
                   )
                 : Row(
                     children: [
@@ -407,12 +417,20 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                         const SizedBox(width: Space.sm),
                         pillButton,
                       ],
+                      ...tour,
                     ],
                   ),
           )
         : LayoutBuilder(
             builder: (context, box) {
-              if (widget.actions.isEmpty) return title;
+              if (widget.actions.isEmpty) {
+                return Row(
+                  children: [
+                    Expanded(child: title),
+                    ...tour,
+                  ],
+                );
+              }
               // Beside the title when wide, ending at the content's right
               // edge (the cards' edge), wrapping from the end if needed.
               return box.maxWidth >= DashboardGrid.four
@@ -431,12 +449,18 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                             ),
                           ),
                         ),
+                        ...tour,
                       ],
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        title,
+                        Row(
+                          children: [
+                            Expanded(child: title),
+                            ...tour,
+                          ],
+                        ),
                         const SizedBox(height: Space.md),
                         QuickActions(
                           key: const ValueKey('debts-quick-actions'),

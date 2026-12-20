@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show SectionTourButton;
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../prototype/scenarios.dart' show AppDestination;
 import 'life_data.dart';
 
 /// Life's header. Windows: the title, the date and quick actions. Android: one
@@ -27,6 +29,8 @@ class LifeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = overviewLongDate(today);
+    // The tour button ends the header row on both platforms (1.0).
+    final tour = SectionTourButton.after(context, AppDestination.life);
     final chips = QuickActions(
       key: const ValueKey('life-quick-actions'),
       actions: actions,
@@ -73,9 +77,16 @@ class LifeHeader extends StatelessWidget {
           LayoutBuilder(
             // The pill drops under the date when large text can't hold both.
             builder: (context, box) => narrowAt(context, box.maxWidth)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [line, ?badge],
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [line, ?badge],
+                        ),
+                      ),
+                      ...tour,
+                    ],
                   )
                 : Row(
                     children: [
@@ -89,6 +100,7 @@ class LifeHeader extends StatelessWidget {
                         const SizedBox(width: Space.sm),
                         badge,
                       ],
+                      ...tour,
                     ],
                   ),
           ),
@@ -101,7 +113,14 @@ class LifeHeader extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, box) {
-        if (actions.isEmpty) return title;
+        if (actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              ...tour,
+            ],
+          );
+        }
         // Beside the title when wide, ending at the content's right edge.
         return box.maxWidth >= DashboardGrid.four
             ? Row(
@@ -119,12 +138,18 @@ class LifeHeader extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
                   chips,
                 ],
