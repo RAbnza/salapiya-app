@@ -1495,7 +1495,7 @@ Each option is a `PickerOption` with a short noun-phrase label and an optional o
 | Radio list | Up to 5 options that differ in effect | Always visible under each label. The whole row is the target. |
 | Dropdown | 6 or more options, or long lists such as accounts and categories | Two-line menu items, visible in the open menu before choosing. The selected option's description becomes the helper text. |
 
-- **Width** (since 0.9): a form's segmented control fills the field width on both platforms, with equal segments. A dropdown's menu is exactly the field's width; the chosen item has a check at its end, and item text starts where the field's text does.
+- **Width** (since 0.9): a form's segmented control fills the field width on both platforms, with equal segments. A dropdown's menu is exactly the field's width; the chosen item has a check at its end, and item text starts where the field's text does. A field narrower than the check's room gives its items no width to wrap in rather than less than none (1.0: a group's Tasks add form at Windows below 600 threw).
 
 Checkboxes are the stock widget, themed. Switches are `AppSwitch`: 20 tall on Windows and 24 on Android, in step with compact fields, with a 48 hit area on Android. `SwitchRow` is a label and its switch, read as one control and kept to a row's height. A switch for a whole card goes in `OverviewCard`'s `toggle`, level with the title: on Android its target lies over the card's padding, so it never pushes the content down. A switch with help goes inside a `HelpField`. Older screens keep the stock size until their chats.
 
@@ -1834,6 +1834,7 @@ A screen's main actions on a phone, where a row of small buttons would read as m
 - **Painted months** (third look). The month area is one `CustomPaint` in a `RepaintBoundary`, not a widget per cell: each figure is laid out once per look (theme, text scale, direction) and shared by every table (`_Figures`), each row keeps its laid-out cells while it shows the same, and the painter draws the tint, the hairlines and each value at its column's end, with a note's icon and words under it. Screen readers get a node per row with its months and values. Profiled on Windows in profile mode, a 64-row × 25-month table: a fold was 81–148 ms a frame with widgets and is 4–10 ms painted; reopening was 54–74 ms and is 15–17 ms; drawing was 15–20 ms and is 4–8 ms. The first open lays out its figures once, about 50 ms.
 - **Speed** (my review). Widths come from measuring only the few longest values of each style (figures are tabular), and from folded rows passed as `measure`, so opening one doesn't move the columns. Each row's widgets are kept while what it shows is the same, so a fold builds only the rows it adds. A plain value is one aligned `Text`.
 - **Few months.** The months take only the width they need, so the last figure follows the last month; past that they scroll.
+- **Narrow windows** (1.0 milestone 4). When the label, the first figure, the last figure and one month don't fit, the label column gives up width first, its labels ending in an ellipsis, down to 96 × the text scale. Narrower than that, the whole table scrolls sideways in one scroll view, its labels whole again, and This month is still scrolled into view. A table that doesn't scroll (`scroll: false`, a phone's wide view) keeps its full width.
 - **Depth** (16.7). A row's `depth` sets how far in its label sits, a step of 16 each (a child is one step unless it says otherwise), so Credit & Installments' report can fold an account to its terms and a term to its items.
 - **Rows.** Section headings (`labelMedium`, `secondary`, a hairline above), rows that fold open to their children (a chevron, a button for screen readers with its expanded state), indented children (`bodySmall`, `secondary`), totals (`titleSmall`, a hairline above) and quiet rows. A cell can carry a short note under its value in the error tone with an icon. A tinted column (`selection`) marks this month, and it's scrolled into view first.
 
@@ -1841,7 +1842,8 @@ A screen's main actions on a phone, where a row of small buttons would read as m
 
 `lib/design_system/kit/tour.dart` (the host, targets and steps), `tour_view.dart` (the dim, the barrier, the card and where it goes) and `tour_gate.dart` (the write gate and the seen marks). I built it in 1.0's tour kit milestone; it's tested in `test/guided_tour_test.dart` and shown in the component gallery. No package: showcaseview and the like put their layer in the navigator's overlay, under any sheet a step opens, and have no save rule, route closing or high contrast.
 
-- **Declaring a tour.** `GuidedTour(id:, steps:, label:)`. The app tour keeps to about 4 to 8 steps (it has 9, below); a section tour is as long as its cards, split into chapters (since 1.0 milestone 3, revised). `TourStep(target:, title:, body:, chapter:)` shows and tells. `TourStep.tapThrough(..., action: 'Open Debts', opens:)` asks for a tap on the real thing; `opens` says the tap opens a menu or sheet the next steps point into.
+- **Declaring a tour.** `GuidedTour(id:, steps:, label:)`. The app tour keeps to about 4 to 8 steps (it has 9, below); a section tour is as long as its cards, split into chapters (since 1.0 milestone 3, revised). `TourStep(target:, title:, body:, chapter:)` shows and tells. `TourStep.tapThrough(..., action: 'Open Debts', opens:)` asks for a tap on the real thing; `opens` says the tap opens a menu, a sheet or (since milestone 4) a page the next steps point into.
+  - `TourStep.lead(target:, title:, body:, action: 'Show me', onAction:)` (milestone 4, picked 21 Dec) is a first step on the app as it is, before the tour changes it. Its main button runs `onAction`, and the tour moves on once the next step is on screen. It has no count and no tag, and once past it can't be gone back to. When its target isn't on screen, `onAction` runs before the tour starts and the step is left out.
   - `chapter` names the part of a long tour a step is in, a section's tab ("Planning"). `label` is a tag on every step card, "Sample data" on the section tours.
   - A screen marks what a tour can point at with `TourTarget(id:, onActivate:, child:)`. It doesn't change the layout. `onActivate` does what a tap does, for the card's button.
   - `startTour(context, tour, marks: session)` runs it in the nearest `TourHost`, with the card in `context`'s theme, and gives back how it ended: `finished`, `skipped`, `interrupted` or `empty` (nothing on screen, so nothing showed).
@@ -1853,20 +1855,21 @@ A screen's main actions on a phone, where a row of small buttons would read as m
   - It goes below the lit part, else above it, else (Windows) beside it, else on the half of the screen away from it, inside the safe area and the gutter.
 - **Steps on screen.** A step whose target isn't showing is left out: not built (a tab off in What to show, a narrow window with no sidebar), under a hidden tab or a covered page (its tickers are off), offstage, or see-through.
   - "2 of 6" counts the steps on screen. A step pointing into a menu, sheet or tab that an earlier tap-through step opens counts while that step's target shows, so the count doesn't change as it opens and closes (tabs since 1.0 milestone 3). A tap-through counts only when what it taps is there, and the steps counted when it was tapped keep counting after a tab change hides them.
-  - In a chapter, only its own steps count. On a chapter's first step, when it taps through to a tab, the rest of the chapter counts, even past a step that's on screen before the tab opens (the header's actions); once the tab is open, what shows counts.
+  - In a chapter, only its own steps count. On a chapter's first step, when it taps through to a tab, the rest of the chapter counts, even past a step that's on screen before the tab opens (the header's actions); once the tab is open, what shows counts. A step inside a page or menu that an earlier counted tap-through opens counts too, a tap-through among them (a plan's Monthly report button before the plan is open; 22 Dec). Past the last step inside the pages a tour opened, they close and it goes on with the next step under them, so a chapter can follow a plan's report; the card says Next there, not Done.
   - Back doesn't undo a tap-through: a step on a tab the tour has moved away from is left out on the way back.
   - A target in a scroll view is scrolled into view, centred, over `medium`.
   - After a step change, a scroll, a resize, a rotation or a text-size change the host measures every frame for a short while (2 × `long`), so the cut-out follows. If the target went, the tour moves on to the next step on screen, or back, or ends.
 - **Tap-through** (picked 20 Dec). Taps outside the cut-out do nothing, on every step: no tap, scroll or hover reaches the app (`TourBarrier`). On a tap-through step the target's own rect takes the tap, the real thing does what it does, and the tour carries on once that has built. The card's main button is named for the action and calls `onActivate`, so the keyboard and screen readers aren't stuck.
 - **Nothing is saved** (picked 20 Dec). It's the kit's job, not each tour's:
   - `TourGate` is on while a tour runs. `LocalStore.commit`, `saveDraft`, Life's `commitLife`, a group change (`saveSharedIntent`) and my own list changes check it and refuse with `TourRefusal`. A preference save during a tour repeats the last one with only `tours` changed (`LocalRuntime._persist`).
-  - `TourRouteGuard`, on the root navigator and the shell's content navigator, closes any route pushed during a tour at once (a form, a page, a dialog), except the menu or sheet a step with `opens` opens. That stays while the following steps point into it, and closes when a step points elsewhere, the tour goes back to the step that opened it, or the tour ends. `AppMenuAnchor` menus close the same way (`closeAll`, `contains`).
+  - `TourRouteGuard`, on the root navigator and the shell's content navigator, closes any route pushed during a tour at once (a form, a page, a dialog), except the menu or sheet a step with `opens` opens, or since milestone 4 a page in the sections (a plan, its monthly report). That stays while the following steps point into it, and closes when a step points elsewhere, the tour goes back to the step that opened it, or the tour ends. Each one keeps the step that opened it, so a page opened from a page closes on its own. After a tap-through opens a page, the tour waits up to 5 seconds for a step inside it to draw (a phone's monthly report draws once the page has opened). `AppMenuAnchor` menus close the same way (`closeAll`, `contains`).
   - **Seen marks** (`TourMarks`): a real profile keeps them in the `tours` preference (per profile, on this device, in a backup, not synced; picked 20 Dec), and the demo build, the gallery and tests keep them in memory. A tour is marked when it finishes or is skipped, still under the gate, so the mark is all that's saved.
 - **Keyboard.** Focus moves to the card's Next, Tab stays inside the card, and Enter and Space press. Esc skips; → and ← step (swapped right to left), and → on a tap-through step does its action. Nothing else reaches the app behind (Ctrl+N, Ctrl+K, Alt+←).
-- **Back.** The tour puts a route of its own on top that draws nothing and takes no focus. Back on Android, and the app's Esc, ask it to pop, which skips the tour. With a step's sheet open, Back closes the sheet first and the tour goes back to the step that opened it.
+- **Back.** The tour puts a route of its own on top that draws nothing and takes no focus. Back on Android, and the app's Esc, ask it to pop, which skips the tour. With a step's sheet open, Back closes the sheet first and the tour goes back to the step that opened it. On the first step inside a page a step opened, the card's Back and Android's Back close the page and go back to that step (milestone 4).
 - **Screen readers.** The app behind is hidden from them while a tour runs. Each step is announced ("Step 2 of 6. ‹title›. ‹words›.") and the card is one container labelled "Step 2 of 6: ‹title›", with its title as a header. The tag and the chapter come first when there are any ("Sample data. Planning. Step 3 of 11: ‹title›").
 - **App lock.** Locking interrupts the tour without marking it seen, so it never shows over the lock screen.
-- **The tour button** (1.0 milestone 2, picked 21 Dec): `SectionTourButton` in `lib/app/app_tour.dart`, a compass (`Icons.explore_outlined`) icon button with the tooltip and screen-reader label "Take a tour", compact (32) on Windows and a 48 touch target on a phone, at the end of each section's header row ([Cards and headers](#cards-and-headers-surfacecard-metrictile-sectionheader)). It's a `TourTarget` (`tour-button`), so the app tour's last step points at it. Since milestone 3 it starts the section's own tour on the Overview, Money, Debts and History; Groups and Life keep the app tour until milestone 4. The shell provides `AppTourScope`; outside the shell (the gallery, tests of a screen alone) the button isn't built.
+- **The tour button** (1.0 milestone 2, picked 21 Dec): `SectionTourButton` in `lib/app/app_tour.dart`, a compass (`Icons.explore_outlined`) icon button with the tooltip and screen-reader label "Take a tour", compact (32) on Windows and a 48 touch target on a phone, at the end of each section's header row ([Cards and headers](#cards-and-headers-surfacecard-metrictile-sectionheader)). It's a `TourTarget` (`tour-button`), so the app tour's last step points at it. It starts the section's own tour: the Overview, Money, Debts and History since milestone 3, and Groups and Life since milestone 4 (they had the app tour until then). The app tour is Help's "Take the tour again".
+  - **This tab or all of it** (milestone 4, picked 22 Dec). Until the section's tour has been seen (its mark: finished, skipped or offered), the button starts the whole tour. After that it opens a menu (`AppMenuAnchor`) with **Tour this tab: Planning** (`tour-menu-tab`, the compass icon) and **Tour all of Money** (`tour-menu-all`, "all of the Overview" there). A tab's tour is that tab's chapter alone, from the tab I'm on (`tabTour`): a first step that would open the tab only points at it, and so does a last step that would open something with nothing after it; it counts within its chapter as before. Groups' own list of groups is the "Your groups" chapter, and a profile with no group has only the whole tour. A section whose tour has no chapters (History) has no menu. Picked over a dialog and over a second button. The shell provides `AppTourScope`; outside the shell (the gallery, tests of a screen alone) the button isn't built.
 - **The app tour** (`appTour`, id `app`, 1.0 milestone 2; words approved 21 Dec). Nine steps, one over 4 to 8, so New can be opened and shown from the inside. It shows the profile's own screens, not the sample. Step 1's sentence names only the sections on show (What to show), and Groups-only (Money, Debts and Life all off) gets its own sentence and New words. A step whose target isn't there is left out as usual.
 
   Windows:
@@ -1903,12 +1906,29 @@ A screen's main actions on a phone, where a row of small buttons would read as m
   - **When:** once, right after Create profile opens the new profile, after Connect to Google's step on a build that can connect (`LocalBootstrap.connectNext` sets `PrototypeSession.offerTour`, in memory). Never for a restored, downloaded or reopened profile, and not when Connect to Google switched to the account's own profile. The shell waits for What's new, for App lock to be unlocked and until nothing is over it.
   - **Asked** is the `ask` entry in `tours`, saved as the dialog shows, whatever the answer, so it never comes back. Show me starts the app tour on the section on screen.
 - **Help's "Take the tour again"** (1.0 milestone 2, picked 21 Dec): a card first on Settings › Help, above Search help, with "A short look at the sections, New, search, the bell and your profile." and a secondary **Take the tour** button (full width on a phone). It closes the pages open (Settings, and a phone's Settings rows and Help page), waits for them to finish closing, then starts the app tour on the section under them.
-- **The section tours** (`lib/app/section_tours.dart`, 1.0 milestone 3; words approved 21 Dec, revised the same day to cover every card): Money (`money`), Debts (`debts`), the Overview (`overview`, Windows only) and History (`history`). Each walks through every tab in turn and every card on it, one tour per section; the card names the tab and counts within it ("PLANNING · 3 OF 11"), and Skip ends the whole tour. The tour button starts one from the section's first tab at the top (`toStart`; the Overview is built anew to get back to Summary) and goes back there when it ends. Tab steps tap through to the real tab (`AppTabs(tourIds:)`); switching tabs is UI state, so nothing is saved, and quick actions and add buttons under the dim open nothing.
+- **The section tours** (`lib/app/section_tours.dart`, 1.0 milestone 3; words approved 21 Dec, revised the same day to cover every card): Money (`money`), Debts (`debts`), the Overview (`overview`, Windows only) and History (`history`); Groups (`groups`) and Life (`life`) since milestone 4 (words approved 21 Dec). Each walks through every tab in turn and every card on it, one tour per section; the card names the tab and counts within it ("PLANNING · 3 OF 11"), and Skip ends the whole tour. The tour button starts one from the section's first tab at the top (the Overview is built anew to get back to Summary) and, since 22 Dec, ends on the tab I started from (the Overview built anew on it, `Overview(startTab:)`); it used to end on the first tab. A group I have open stays open: the tours show the sample's groups themselves, so they no longer go through Groups' own start, which closed it. Tab steps tap through to the real tab (`AppTabs(tourIds:)`); switching tabs is UI state, so nothing is saved, and quick actions and add buttons under the dim open nothing.
   - **On sample data** (picked 21 Dec): while a section tour runs, its section shows the demo build's sample profile instead of the profile's own records, so every card has something in it, whether the profile is new or full. `TourSample` in `lib/app/tour_sample.dart` is an in-memory switch the shell turns on before the tour and off however it ends; Money (`moneySourceOf`), Debts (`DebtsScreen`), the Overview and History's index read the sample while it's on (`sampleMoneySource`, `sampleDebtsSource`, `sampleOverviewSource`). The sample is `demoOverviewSnapshot` built in memory through the real rules, cached per day, never the demo build's own book. It's complete, with nothing waiting or to review, follows Hide amounts and the amount format, and every action it offers does nothing.
     - Every step card carries a "Sample data" tag, and the first step adds "These are sample records so you can see each card; yours come back when the tour ends." Picked over a strip over the screen, and over saying it on the first step only.
     - Nothing the sample shows feeds anything that saves: Getting started, What you chose, a phone's Needs you row and the drafts count are left out while it shows, so the sample's accounts never mark Getting started done. The write gate and `TourRouteGuard` still stop every save and every page.
-    - Life and Groups have no sample yet (milestone 4): while it shows, the Overview leaves out its Life and Groups tabs and Summary's Today, Groups and At home cards, and History its Life and Groups parts. With Money off, a groups-only Overview tours its own cards, with no sample.
+    - **Life and Groups** (milestone 4). Life's sample is the demo build's Life (`demoLife`: tasks, events, learning, books, applications, reminders) over the sample's own money dues, with its groceries and meals in memory (`MemoryGroceries.sample`, `seedMealsSample`); `lifeSource`, `groceriesOf` and `mealsOf` read it while it's on (`sampleLifeSource`, `sampleGroceries`, `sampleMeals`). Its writer refuses every change, and its actions and reminder buttons do nothing. Groups' sample is the demo build's five groups, opened on the Household (all five tools on, Amihan its main admin), with the group's tools and files in memory (`demoGroupTools`, `demoAttachments`), so nothing reaches Supabase; `SharedHub.source()`, `group()`, `toolsFor()` and `files` read it while it's on (`sampleSharedSource`). `TourSample.prepare()` loads Groceries, Meals and the tools before the write gate turns on.
+    - Only the section and its tour see the sample. The shell's own readers (`SharedHub.own()`: the sidebar's group tree, the tab headings, the notices, New's group items and the unopened count) keep the profile's own groups, so nothing outside the section changes under the dim, and no chooser is left open after it.
+    - Every profile tours the sample, whatever groups it has (picked 21 Dec). It opens on the sample's groups, as a profile with several groups does, and the tour opens the Household from there (picked 21 Dec, revised: it used to start inside the Household). While the sample shows its groups, `SharedHub.sampleChoosing` holds that, so the profile's own chosen group and chooser stay as they were.
+  - **The lead** (milestone 4, picked 21 Dec, revised: the no-group sentences on Groups' first step are gone). A section with nothing in it yet starts its tour on its own screen: one step on its empty card says where to start and that the sample is what the section looks like after. **Show me** turns the sample on and the tour goes on from the first sample step. A section with records has no empty card, so its tour starts on the sample as before. The empty card is the target (`money-lead`, `debts-lead`, `life-lead`, `overview-lead`, `history-lead`, `groups-lead`); the shell adds the step to every section tour (`sectionLead`, `withLead`).
+
+    | Section | Points at | Title | Words |
+    | --- | --- | --- | --- |
+    | Money | No accounts yet, or Getting started (a phone) | Nothing in Money yet | "Start here with where your money is, then what you spend. Once you have, Money looks like this tour's sample." |
+    | Debts | No debts yet | No debts yet | "Add a loan or an installment here. Once you have, Debts looks like this tour's sample." |
+    | Life | Calendar's Nothing planned yet | Nothing in Life yet | "Add a task or an event here. Once you have, Life looks like this tour's sample." |
+    | Overview | Getting started, or No accounts yet | Nothing to sum up yet | "Start here with an account, then what you spend. Once you have, the Overview looks like this tour's sample." |
+    | History | Nothing here yet | Nothing logged yet | "What you log and change in every section shows here. Once you've logged something, History looks like this tour's sample." |
+    | Groups, not connected | Groups need a Google sign-in | Groups need a Google sign-in | "Other people are in a group, so Salapiya has to know who's who. Set it up here. Once you're in a group, Groups looks like this tour's sample." |
+    | Groups, no group | No groups yet | No groups yet | "Create a group here, or join one with a code someone sent you. Once you're in one, Groups looks like this tour's sample." |
+
+    - The Overview and History show the Life and Groups sample too: the Overview's Life and Groups tabs and Summary's Today, Groups and At home cards, and History's Life and Groups parts, each by its usual rules. With Money off, a groups-only Overview tours the sample's groups too (picked 21 Dec).
   - **What's shown decides the steps.** The tab sentences name only the tabs on show (What to show). A tab that's off isn't built, so its chapter drops out. A phone has no quick actions or header actions, no Overview, no Debts › Payments, and fewer cards (its own layout: one tile on Accounts and Debts' Summary, the pages card and Charts instead of the charts). A card the sample doesn't draw is left out.
+    - A tab that isn't open yet can't be measured, and its tap-through step counts the rest of its chapter. So since milestone 4 a tab's chapter lists only the cards it will draw, and "2 of 10" holds from the tab's step on: by platform; by the window's width (`DashboardGrid`'s grid or its stacked column, a step down at 150% text; Polls & Questions and Notes beside their list or not), which the shell measures from the content area; by the Life tabs chosen, for the Overview's Life tab; and by what the sample holds. The Groups sample has no finished plans or lists, no taken places, no open invite codes and nothing waiting or refused, so Done and finished, Took a place, Open invite codes and Waiting or refused aren't in its tour.
+    - A tile a tour points at keeps its place: `DashboardGrid` looks through a `TourTarget` when it pairs a phone's tiles and measures a set's labels (a `KeyedSubtree` still keeps one alone). Milestone 3's Money and Credit tiles had lost both.
   - Money: Windows 65 steps, a phone 58.
 
     | Chapter | Points at | Title | Words |
@@ -2008,12 +2028,12 @@ A screen's main actions on a phone, where a row of small buttons would read as m
     | Payments | Payments to break down | Break it down later | "A payment logged without saying how much was interest or fees waits here. Break it down when you know." |
     | Payments | Payments you logged | Payments you logged | "Every debt payment you've logged, newest first." |
 
-  - The Overview (Windows only): 21.
+  - The Overview (Windows only): 41 with everything on; 38 on a profile with Groceries and Meals off.
 
     | Chapter | Points at | Title | Words |
     | --- | --- | --- | --- |
-    | Overview | The tab row | Overview's tabs | "Summary is where things stand at a glance. Spending is where money went this month, Debts & Dues what's due and what you owe, and Accounts & Activity each balance and what's new." Each only while its tab shows; Life and Groups are left out while the sample shows (milestone 4). Then the sample sentence. |
-    | Overview | The quick actions | Log from here | "Log an expense, income, a transfer or a debt payment. Each opens the same form as New." |
+    | Overview | The tab row | Overview's tabs | "Summary is where things stand at a glance. Spending is where money went this month, Debts & Dues what's due and what you owe, and Accounts & Activity each balance and what's new. Life and Groups sum up those sections." Each only while its tab shows. Then the sample sentence. |
+    | Overview | The quick actions | Log from here | "Log an expense, income, a transfer or a debt payment. Each opens the same form as New." With Money off: "Split a bill, add a shared expense, or log a payment between members. Each opens the same form as New.", and the sample sentence when there's no tab row. |
     | Summary | Available money | Available money | "Your cash and bank together; card credit isn't counted. Each tile opens how its number is worked out." |
     | Summary | Spent this month | Spent this month | "This month's spending, refunds taken off, beside last month." |
     | Summary | Income this month | Income this month | "What you earned or received this month." |
@@ -2022,6 +2042,9 @@ A screen's main actions on a phone, where a row of small buttons would read as m
     | Summary | Due and overdue | Due and overdue | "What's due across debts, cards and bills, overdue first. Step through the months from its header." |
     | Summary | At a glance (when shown) | At a glance | "A few notes on this month's money." |
     | Summary | Recent | Recent | "The latest things you did. See all opens History." |
+    | Summary | Today (when shown) | Today | "What's on today and what's late: tasks, events and cook days. Money dues are in Due and overdue." |
+    | Summary | Groups (when shown) | Groups | "Your groups at a glance: payments to confirm, changes to check, your tasks and plans." |
+    | Summary | At home (when shown) | At home | "Food today and your next grocery trip." |
     | Spending | The tab, tap-through: **Open Spending** | Spending | "Where your money went this month, refunds subtracted." |
     | Spending | By category | By category | "This month's spending by category, beside your budgets and the largest expenses." |
     | Spending | Budgets | Budgets | "Each budget this month and how much is used." |
@@ -2033,21 +2056,186 @@ A screen's main actions on a phone, where a row of small buttons would read as m
     | Accounts & Activity | The tab, tap-through: **Open Accounts & Activity** | Accounts & Activity | "Each balance and what's new." |
     | Accounts & Activity | The first account | Your accounts | "Each account's balance. Open one to see its records." |
     | Accounts & Activity | Activity | Activity | "The latest records you logged." |
+    | Life | The tab, tap-through: **Open Life** | Life | "Your days, tasks, lists and what you're working on, from Life." |
+    | Life | Today, This week, Overdue and Next up (Calendar chosen) | Today, This week, Overdue, Next up | "What's on today in Life. Open it for today on the Calendar." / "What's left from today to Sunday." / "Things past their date that aren't done." / "The next thing coming up." |
+    | Life | This week (Calendar chosen) | This week | "Your week day by day. Pick a day to see it in Life's Calendar." |
+    | Life | Tasks to do (Tasks chosen) | Tasks to do | "Your open tasks, soonest first." |
+    | Life | Groceries (Groceries chosen) | Groceries | "Your open grocery lists and about what they'll cost." |
+    | Life | Meals this week (Meals chosen) | Meals this week | "What's planned to cook this week." |
+    | Life | Learning and books (either chosen) | Learning and books | "What you're learning and reading, and how far along." |
+    | Life | Career: next steps (Career chosen) | Career: next steps | "The next steps on your job applications." |
+    | Life | Coming reminders | Coming reminders | "Reminders coming up on this device, nearest first." |
+    | Groups | The tab, tap-through: **Open Groups** | Groups | "Your groups side by side: where you stand, what needs you and how plans are going." |
+    | Groups | Your groups | Your groups | "Each group with where you stand. Open one to go to it." |
+    | Groups | Needs you | Needs you | "Payments to confirm and changes to check, across your groups." |
+    | Groups | Plan progress | Plan progress | "How each group plan is going against its target." |
+    | Groups | Group tasks and lists | Group tasks and lists | "Open group tasks and lists, across your groups." |
 
-  - History: 4 on both platforms, show-only, on the sample's Money and Debts.
+  - History: 4 on both platforms, show-only, on the sample's Money, Debts, Groups and Life.
 
     | # | Points at | Title | Words |
     | --- | --- | --- | --- |
     | 1 | The search field | Search | "Find what you did by its title or what it was about. Amounts aren't searched." Then the sample sentence. |
-    | 2 | The part chips | Parts | "All shows everything. Money and Debts show only theirs." Only the chips shown (Life and Groups wait for milestone 4); a phone adds "Swipe the list to move between them." |
+    | 2 | The part chips | Parts | "All shows everything. Money, Debts, Groups and Life show only theirs." Only the chips shown; a phone adds "Swipe the list to move between them." |
     | 3 | The layout button | By day or by part | "By day lists everything newest first. By part gives each part its own card with its latest." |
     | 4 | The list | What you did | "Everything you log, change or delete, newest first. Open a row to go to it." |
 
-- **Offered the first time** (1.0 milestone 3, picked 21 Dec): `SectionTourOffer`, an `InlineNotice` in the information tone with **Show me** (primary) and **Not now** (secondary), the update notice's shape. Money, Debts and the Overview show it first among the notices under their tabs (under the header when the Overview has one tab), History under its search and chips. Picked over a dialog like the first-run question, over starting the tour at once, and over a callout at the tour button.
-  - Words: "New to Money?", "New to Debts?", "New to the Overview?", each with "A tour with sample records shows what each tab and card is for." ("A short tour shows what's on it." for a groups-only Overview with one tab, which has no sample); "New to History?" with "A tour with sample records shows how to find what you did." Revised with the sample on 21 Dec.
+  - Groups (1.0 milestone 4): the sample's groups, then its Household, 60 steps on Windows, 56 below 600 and 58 on a phone (48, 44 and 42 before its Plans chapter took in the plan's own steps on 22 Dec). Every tab taps through but Home, which the Household opens on.
+
+    | Chapter | Points at | Title | Words |
+    | --- | --- | --- | --- |
+    | Your groups | Create and join (the header's actions on Windows, the first card on a phone) | Create or join | "Start a group and add people, or join one with a code someone sent you." Then the sample sentence. |
+    | Your groups | Archived or left | Archived or left | "Groups you archived or left. Their records stay here." |
+    | Your groups | The first group's card, tap-through: **Open Household** | Open a group | "Each group says where you stand in it; its ⋯ makes it the one that opens first. Open one for its tabs." |
+    | Groups | The tab row | Groups' tabs | "Home has where you stand and the group's expenses, Payments the payments between members, Plans what the group plans to spend on, Tasks who's doing what, Polls & Questions what the group is deciding, Notes the pages it keeps, History everything that happened, My Records how it matches your own records, and Manage Group its people and tools." |
+    | Groups | The group switcher | Your group | "The group on screen. Open it to see what the group is about, switch groups, see them all, create one or join one with a code." |
+    | Groups | The quick actions (Windows) | Log from here | "Add a shared expense, or log a payment between members. Each opens the same form as New." |
+    | Home | Where you stand | Where you stand | "Overall, whether you owe or are owed in this group, and with each person. The ⓘ shows how it's worked out." A phone adds "Needs you, at its foot, lists what's waiting for you." |
+    | Home | Needs you (Windows, when shown) | Needs you | "Payments to confirm, tasks due, repeating bills ready to add and polls to vote on, most pressing first." |
+    | Home | Shared expenses | Shared expenses | "What the group bought, newest first, with your part after refunds. Open one for who paid and whose part." |
+    | Home | Everyone | Everyone | "What each pair owes now, or where each person stands. Open a row to see how it adds up." |
+    | Home | Tools and repeating bills | Tools and repeating bills | "Plans, Tasks, Polls & Questions, Notes and Repeating bills at a glance. Each row opens its tab." |
+    | Home | Shared over time (Windows) | Shared over time | "What the group spent each month, refunds subtracted." |
+    | Home | Charts (a phone) | Charts | "Open Charts for what the group spent each month." |
+    | Payments | The tab, tap-through: **Open Payments** | Payments | "Payments between members, made elsewhere and logged here: what's waiting for you, what's waiting for others, and every one." |
+    | Payments | Waiting for you | Waiting for you | "Payments someone logged to you. Confirm you received it; it counts once you do." |
+    | Payments | Waiting for others | Waiting for others | "Logged, and not confirmed yet by the person who got it." |
+    | Payments | Payments | Payments | "Every payment between members, newest first. Its menu opens it as a page." |
+    | Plans | The tab, tap-through: **Open Plans** | Plans | "What the group plans to spend on, with its lists, planned spending and shares, and lists outside a plan." |
+    | Plans | The first plan | Your plans | "Each plan with its target and how far along it is. Open one for its lists, planned spending and who keeps the money." |
+    | Plans | New plan (first on a phone) | New plan | "Start a plan for something the group wants to spend on." |
+    | Plans | Lists | Lists | "Things to buy and shopping lists that aren't part of a plan. Open one to see what's left." |
+    | Plans | House renovation, its page and its monthly report | | The plan's own steps, in the Plan tour's table below, from **Open House renovation** on. |
+    | Tasks | The tab, tap-through: **Open Tasks** | Tasks | "Who's doing what for the group, and by when." |
+    | Tasks | Add tasks | Add tasks | "Type a task, then who's doing it, its priority and a date. Everyone in the group sees it." |
+    | Tasks | This week (Windows) | This week | "What's late, what's due this week, and how many are yours." |
+    | Tasks | Tasks | Tasks | "Every open task, by who's doing it. Done ones fold away at the end." |
+    | Polls & Questions | The tab, tap-through: **Open Polls & Questions** | Polls & Questions | "Ask the group something, or let everyone vote." |
+    | Polls & Questions | Ask the group | Ask the group | "Type what you want to know, then ask it as a question or make it a poll." |
+    | Polls & Questions | Threads | Threads | "Open polls and questions first; closed and answered ones fold away." |
+    | Polls & Questions | The open thread (Windows, when beside the list) | The open thread | "The poll or question you pick opens here, with its answers or votes." |
+    | Notes | The tab, tap-through: **Open Notes** | Notes | "Pages the group keeps: quotes, numbers and links." |
+    | Notes | Pages | Pages | "Every page, pinned ones first. Search them or start a new one." |
+    | Notes | The open page (Windows, when beside the list) | The open page | "The page you pick opens here. It saves as you type." |
+    | History | The tab, tap-through: **Open History** | History | "Everything that happened in this group, newest first." |
+    | History | What happened | What happened | "Expenses, payments, changes and tool updates, on the day they happened. Filter by kind; its menu opens it as a page or copies the group's history." |
+    | My Records | The tab, tap-through: **Open My Records** | My Records | "How this group's expenses and payments match your own records in Money. Only you can see it." |
+    | My Records | This group and me | This group and me | "Your balance in this group beside what your own records count." |
+    | My Records | Needs a look | Needs a look | "Expenses and payments that changed since you added them, or aren't in your records yet." |
+    | My Records | Check against my records | Check against my records | "Each of the group's expenses and payments, and whether your records have it. Nothing here goes to the group." |
+    | My Records | Earlier checks | Earlier checks | "Checks from before you restored a backup. Look again if they still matter." |
+    | Manage Group | The tab, tap-through: **Open Manage Group** | Manage Group | "The group's people, admins and tools, and what you can change." |
+    | Manage Group | Invite someone (Windows, in the grid) | Invite someone | "Make an invite code and link, or send an email invitation. Anyone signed in with a code joins at once, for 7 days." |
+    | Manage Group | Add a person (Windows, in the grid) | Add a person | "Someone who isn't registered. You log and answer payments for them, and they can take their place later." |
+    | Manage Group | Invite someone and Add a person (a phone) | Invite or add | "Invite someone with a code and a link, or add a person who isn't registered." |
+    | Manage Group | Everyone in this group | Everyone in this group | "Everyone in the group and their role. Open someone for what's between you." |
+    | Manage Group | This group | This group | "The group's name and picture. Leaving or archiving never erases records or clears balances." |
+    | Manage Group | Admins | Admins | "Who runs the group with the main admin." |
+    | Manage Group | What each role can do | What each role can do | "What the main admin, admins, members and people who aren't registered can each do." |
+    | Manage Group | Tools | Tools | "What this group keeps besides its bills: Lists, Tasks, Plan, Notes and Polls & Questions. Admins turn them on and off." |
+    | Manage Group | What you can do | What you can do | "Rename the group, remove someone, archive it, leave it, or make someone else the main admin. Each needs a connection." |
+    | Manage Group | Email invitations | Email invitations | "Invitations sent to one Google account in the last seven days." |
+
+    Manage Group follows its layout: in the grid, the invite cards, Everyone, This group and Admins, the roles, Tools, What you can do, then the invitations; stacked (a phone, or Windows below the grid), Everyone, the roles, the invitations, This group, Admins, Tools and What you can do. Home stacked on Windows puts Everyone above the expenses.
+
+  - **The Plan tour** (`planSteps`, `planTour`, id `plan`, milestone 4, picked 21 Dec, revised 22 Dec): a group plan is the part of Groups with the most in it, so its steps go through the sample Household's House renovation card by card, a plan paid over months with accounts, a loan and the monthly report, which opens as a page (`TourStep.tapThrough(opens: true)`). They're one set of steps in two places, so the Plans tab and a plan never tour differently (picked 22 Dec, after starting from a plan sent me back to the list of plans):
+    - **The Plans tab:** the Groups tour's Plans chapter, and Tour this tab: Plans, show the tab's cards, then open House renovation and go on with its steps. **Tour a sample plan** on the No plan yet card and the offer on the Plans tab start this tab's tour.
+    - **Inside a plan:** a plan page's compass (`PlanTourButton`, after Monthly report and Edit plan) and the offer on a plan's page close my plan and open the sample's House renovation where it was, so the tour starts on the plan's page: 11 steps on Windows and 15 on a phone, with no step back out to the list. When it ends my plan opens again (`TourReopen`), and I'm on the section and tab I started from, my group still open.
+    - Every step is in the Plans chapter ("PLANS · 3 OF 16"). Picked over only the Plans tab having it, and over touring my own plan with the cards it lacks left out.
+
+    | Chapter | Points at | Title | Words |
+    | --- | --- | --- | --- |
+    | Plans | The plan's card, tap-through to its page: **Open House renovation** (the Plans tab only) | A plan paid over months | "Its purchases go on cards, pay later and a loan, and everyone puts in their share month by month. Open it." |
+    | Plans | Progress | Progress | "How far along it is: what's spent and still planned against the target, and what members have put in. The ⓘ shows how it's worked out." |
+    | Plans | Planned shares | Planned shares | "Each person's planned share, and what's recorded from them so far." |
+    | Plans | Payment accounts | Payment accounts | "Cash, and each card, pay later and loan its purchases go on, with what each comes to this month. A month is ticked Paid once it's paid." |
+    | Plans | Who keeps the money | Who keeps the money | "The plan's cash, by keeper: what members gave them, their own and the loan, less what they spent on it. The plan itself holds nothing." |
+    | Plans | Budgets | Budgets | "What can go on each account, or each person's items, what's spent at the chosen items' prices, and what's left." |
+    | Plans | Its lists | Its lists | "The plan's lists of things to buy. What's still to buy counts as still planned." |
+    | Plans | Planned spending (after the table when stacked) | Planned spending | "The big costs the plan expects, against its target." |
+    | Plans | Everything in this plan | Everything in this plan | "What's still to buy, at its estimates, and the expenses tagged to the plan. Only tagged expenses count as spent." |
+    | Plans | Edit plan (admins) | Edit plan | "Admins change its target, shares, keepers and months here." |
+    | Plans | Monthly report, tap-through to the report: **Open the report** | Monthly report | "The plan month by month, the way a spreadsheet lays it out." |
+    | Plans | The report (Windows) | Month by month | "A column a month, this one tinted: spending by how it's paid, Money in and each member's part, what's left each month, then the running balance. A month below zero shows the keeper covering it." |
+    | Plans | The month switcher (a phone) | One month at a time | "Move between months, come back to this one, or see the whole plan." |
+    | Plans | Wide view (a phone) | Wide view | "The Windows table, to pinch and move around." |
+    | Plans | Spending by how it's paid (a phone) | Spending by how it's paid | "Cash, each account and the loan that month, then the total. Open one for its items." |
+    | Plans | Money in (a phone) | Money in | "What members put in that month, and each one's part." |
+    | Plans | Remaining balance (a phone) | Remaining balance | "What's left that month, in all and per member, then the running balance. Below zero, the keeper covers it." |
+
+  - Life (1.0 milestone 4): every tab on show, 55 steps on Windows and 47 on a phone with all seven tabs; 44 and 39 with Groceries and Meals off. The first tab on show has no tab step, since the tour starts on it.
+
+    | Chapter | Points at | Title | Words |
+    | --- | --- | --- | --- |
+    | Life | The tab row | Life's tabs | "Calendar has your days at a glance, Tasks what you need to do, Groceries your shopping lists, Meals what you eat and cook, Learning what you're learning, Books what you're reading, and Career your job applications." Only the tabs on show, the first with "has"; then the sample sentence. |
+    | Life | The pill (a phone, when shown) | Overdue or today | "How many things on this tab are overdue, or due today." |
+    | Calendar | The quick actions (Windows) | Add from here | "Add a task or an event, or anything else Life keeps. Each opens the same form as New." |
+    | Calendar | Today | Today | Windows: "What's on today. Open it to go to today on the calendar." A phone: "What's on today, then what's overdue, this week and next, in a line." |
+    | Calendar | This week (Windows) | This week | "Everything left from today to Sunday. Open it for the list." |
+    | Calendar | Overdue (tile, Windows) | Overdue | "Things past their date that aren't done." |
+    | Calendar | Next up (Windows) | Next up | "The next thing coming up. Open it to see it." |
+    | Calendar | The month | The month | "Days with something on them are marked; pick one to see it. Step through months from its header. Its menu shows one kind only, or opens the list, past and cancelled, reminders and Life's preferences." |
+    | Calendar | The day | The day | "Everything on the day you picked: events, tasks and what's due." |
+    | Calendar | Overdue (card, when shown) | Overdue | "Things past their date. Money that's overdue opens Debts." Stacked on Windows it comes before the month. |
+    | Calendar | Coming up | Coming up | "The next seven days, soonest first." |
+    | Calendar | The agenda (instead of the month) | Agenda | "Everything ahead as one list, day by day." |
+    | Calendar | The pages card (a phone) | Life's pages | "This week, past and cancelled, and reminders." |
+    | Tasks | The tab, tap-through: **Open Tasks** | Tasks | "Things you need to do, with dates and priorities." |
+    | Tasks | The quick actions (Windows, Calendar off) | Add from here | As the Calendar's. |
+    | Tasks | To do | To do | "Every task left to do, and how many are high priority." |
+    | Tasks | Overdue | Overdue | "Tasks past their date, and how long the oldest has waited." |
+    | Tasks | Today | Today | "Tasks due today." |
+    | Tasks | This week | This week | "Tasks due from today to Sunday." |
+    | Tasks | Next up | Next up | "What to do next: overdue first, then by date." |
+    | Tasks | By priority | By priority | "Your open tasks split by priority." |
+    | Tasks | Your tasks | Your tasks | "Every task, with a filter and search. Its menu opens it as a page." |
+    | Groceries | The tab, tap-through: **Open Groceries** | Groceries | "Your shopping lists and the things you buy every time." |
+    | Groceries | Add to groceries (Windows) | Add to groceries | "Put something on a list for your next trip." |
+    | Groceries | Next trip (Windows) | Next trip | "Your next list: what's left to get, what's in the cart and about what it'll cost." |
+    | Groceries | Usual items (Windows) | Usual items | "What you buy every time, ready to add to a list." |
+    | Groceries | Your lists (Windows) | Your lists | "Every open list. Edit them or start a new one from its header." |
+    | Groceries | The pages card (a phone) | Groceries' pages | "Start a new list, or open your usual items." |
+    | Groceries | The first list (a phone) | A list | "Each open list with how much is in the cart. Open it to tick things off." |
+    | Groceries | Done and archived (a phone) | Done and archived | "Lists you finished or put away." |
+    | Meals | The tab, tap-through: **Open Meals** | Meals | "What you eat, what you plan to cook, and your recipes." |
+    | Meals | Log what you ate (Windows) | Log what you ate | "Log a meal or a snack." |
+    | Meals | What I ate today | What I ate today | "Today's meals, their calories and macros, against your daily target." |
+    | Meals | This week | This week | "What you ate each day this week, and the average." |
+    | Meals | Meal prep (Windows) | Meal prep | "Dishes you plan to cook, and for which days." |
+    | Meals | Recipes (Windows) | Recipes | "Your recipes and their ingredients." |
+    | Meals | The pages card (a phone) | Meals' pages | "Meal prep, recipes and your ingredients." |
+    | Learning | The tab, tap-through: **Open Learning** | Learning | "Courses and skills you're learning, and how far along you are." |
+    | Learning | Add a learning goal (Windows) | Add a learning goal | "Add something you want to learn." |
+    | Learning | In progress | In progress | "What you're learning now." |
+    | Learning | Next date | Next date | "The next date you set for something you're learning." |
+    | Learning | Not started | Not started | "What's lined up and not begun yet." |
+    | Learning | Finished | Finished | "Everything you've finished." |
+    | Learning | Now learning (after What's next when stacked) | Now learning | "How far along you are with each." |
+    | Learning | What's next | What's next | "What's lined up, by date." |
+    | Learning | All learning | All learning | "Everything you're learning or finished, with a filter and search." |
+    | Books | The tab, tap-through: **Open Books** | Books | "Books you're reading and want to read." |
+    | Books | Add a book (Windows) | Add a book | "Add a book you're reading or want to read." |
+    | Books | Reading | Reading | "Books open right now." |
+    | Books | On your list | On your list | "Books you haven't started yet." |
+    | Books | Finished | Finished | "Books you've finished, this year and all time." |
+    | Books | Reading now | Reading now | "How far along you are in each book." |
+    | Books | Up next | Up next | "What you plan to read next." |
+    | Books | Your books | Your books | "Every book, with a filter and search." |
+    | Career | The tab, tap-through: **Open Career** | Career | "Job applications: where each stands and what's next." |
+    | Career | Add an application (Windows) | Add an application | "Add a job you're applying for or saved." |
+    | Career | Active | Active | "Applications still open, and how many are saved but not sent." |
+    | Career | Interviewing | Interviewing | "Applications at an interview or assessment." |
+    | Career | Next step | Next step | "The next step on any application." |
+    | Career | Follow-ups due | Follow-ups due | "Follow-ups past their date." |
+    | Career | Where they stand (after Next steps when stacked) | Where they stand | "Your applications by stage." |
+    | Career | Next steps | Next steps | "Interviews, deadlines and follow-ups coming up." |
+    | Career | Your applications | Your applications | "Every application, with a filter, its stage and search." |
+
+- **Offered the first time** (1.0 milestone 3, picked 21 Dec): `SectionTourOffer`, an `InlineNotice` in the information tone with **Show me** (primary) and **Not now** (secondary), the update notice's shape. Money, Debts, the Overview, Groups and Life show it first among the notices under their tabs (under the header when the Overview has one tab, and when Groups has no group open), History under its search and chips. Picked over a dialog like the first-run question, over starting the tour at once, and over a callout at the tour button.
+  - Words: "New to Money?", "New to Debts?", "New to the Overview?", "New to Groups?", "New to Life?", each with "A tour with sample records shows what each tab and card is for." ("A tour with sample records shows what each card is for." for a groups-only Overview with one tab); "New to History?" with "A tour with sample records shows how to find what you did." Revised with the sample on 21 Dec; Groups', Life's and the one-tab Overview's words approved 21 Dec in milestone 4.
   - **When:** the first time the section opens, only on a profile made on 1.0 (`ask` in `tours`). A profile updated from 0.9, a downloaded one (`tours` doesn't sync) or a restored 0.9 backup is never offered; its buttons still work. Never during a tour, while the first-run question is due or open, before What's new has been looked at, while locked, or with a page over the shell; it shows once they've gone. A new profile gets it on the section on screen as soon as the app tour ends or after Not now.
   - **Offered** is the tour's own id in `tours`, saved as the notice shows, whatever the answer. Taking the tour from its button marks it too. The notice stays for that visit and goes when I leave the section. Show me starts the tour; Not now hides it.
-- **Still to come.** The Groups and Life tours, 1.0's milestone 4.
+  - **The Plan tour** (milestone 4): `PlanTourOffer`, the same notice, "New to plans?" with "A tour with a sample plan shows each card and its monthly report.", first on the Plans tab and on a plan's page, the first time either opens, under the same rules. Show me starts from where I am: the Plans tab's tour on the tab, the plan's own steps on a plan's page (22 Dec). Its mark is `plan`, saved as it shows; it stays until it's answered or I leave Groups.
 
 ### Not built
 
@@ -3040,3 +3228,11 @@ This inventory covers what the Overview can show without new domain logic. **Rea
 | 2026-12-21 | A section's first-time offer is a notice under its tabs with Show me and Not now (picked over a dialog, over starting the tour at once, and over a callout at the tour button), right after the app tour for a new profile (picked over only after Show me, and over from the next section), only on profiles made on 1.0 with `ask` in their marks (picked over this session only, and over every profile), and offered is the tour's id in `tours`, saved as it shows (picked over saved when answered, and over separate offer marks). | Picked 21 December 2026; built 21 Dec |
 | 2026-12-21 | The section tours go through every tab and every card on it, one tour per section, with the card naming the tab and counting within it (picked over a tour per tab, and over a Next tab button), however long that makes them; the app tour stays at 9. Replaces "each tour stays at 4 to 8 steps" for section tours. | Picked 21 December 2026; built 21 Dec |
 | 2026-12-21 | A section tour always shows sample data, the demo build's sample profile in memory, whatever the profile holds (picked over only when it's empty, and over real and sample mixed per card), with a "Sample data" tag on every step card and a sentence on the first (picked over a strip over the screen, and over the first step only). Replaces "steps point at a tab and its empty state". Life and Groups are left out of the Overview and History while it shows until milestone 4 builds their sample (picked over building it now, and over showing the real ones beside the sample). | Picked 21 December 2026; built 21 Dec |
+| 2026-12-21 | The Groups and Life tours (1.0 milestone 4): the step words in §5 approved as written, every tab and card on the sample, offered the first time with "New to Groups?" and "New to Life?" and the Money tours' sentence; their tour buttons start them. Every profile tours the sample's Household, with a sentence on starting its own when it has no group (picked over touring its own groups, and over no tour without a group). A groups-only Overview tours the sample too, with its own "Log from here" and offer words (picked over keeping its own cards). Life and Groups come back into the Overview's and History's sample. | Picked 21 December 2026; built 21 Dec |
+| 2026-12-21 | Every section tour on a section with nothing in it yet starts with a lead on its own empty card, saying where to start and that the sample is what the section looks like after, with Show me turning the sample on (picked over rewording the first sample step). Replaces Groups' no-group sentences. Asked for after milestone 4's first build: the sample showed with no word that it's what a section looks like once something's in it. | Picked 21 December 2026; built 22 Dec |
+| 2026-12-21 | The Groups tour opens on the sample's groups for every profile and opens the Household from there (picked over only for a profile with no group). | Picked 21 December 2026; built 22 Dec |
+| 2026-12-21 | A group plan has its own tour, House renovation's page card by card and its monthly report (picked over a longer Plans chapter in the Groups tour), from a plan page's compass, the Plans tab's No plan yet card and an offer the first time Plans or a plan opens. The tour kit's tap-through opens pages for it, and Back on a page's first step closes the page. | Picked 21 December 2026; built 22 Dec |
+| 2026-12-21 | A tab's tour steps are only the cards it will draw, by platform, the window's width and what the sample holds, since a tab not yet open can't be measured and its step counts the rest of its chapter (found building milestone 4: "1 of 12" became "2 of 10"). Groups' Done and finished, Took a place, Open invite codes and Waiting or refused aren't in its tour: the sample never draws them. `DashboardGrid` looks through a tour target, so a tile a tour points at still pairs and still measures its set's labels (milestone 3's Money and Credit tiles too). | Built 21 Dec; approved 22 Dec |
+| 2026-12-22 | The wide table fits a narrow window: the labels shrink first while a month still shows, then the whole table scrolls (found by the Plan tour's walk on Windows below 600, where a plan's monthly report overflowed by 120 px). | Built 22 Dec |
+| 2026-12-22 | Once a section's tour has been seen, its tour button opens a menu, Tour this tab or Tour all of the section (picked over a dialog and over a second button); seen is the mark already saved, finished, skipped or offered (picked over a new finished-only mark). Every tour, a tab's, a section's and the Plan tour, ends where it started, a plan page opening again (picked over only the tab tours). | Picked 22 December 2026; built 22 Dec |
+| 2026-12-22 | One set of plan steps: the Groups tour's Plans chapter and the Plans tab's own tour open House renovation and walk its page and monthly report, and a plan's compass starts on the sample plan's page with the same steps, ending back on my plan (picked over only the Plans tab having it and over touring my own plan). The offer stays on the Plans tab and a plan's page, starting from where I am. The tour kit counts a step inside a page an earlier counted step opens. | Picked 22 December 2026; built 22 Dec |

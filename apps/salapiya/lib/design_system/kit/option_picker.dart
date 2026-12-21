@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'menus.dart';
@@ -285,9 +287,13 @@ class _DropdownState<T> extends State<_Dropdown<T>> {
                   ? Icon(Icons.check, color: c.primary)
                   : null,
               child: ConstrainedBox(
-                // Room for the check at the end, so long labels wrap.
+                // Room for the check at the end, so long labels wrap; never
+                // below nothing, for a field narrower than that room.
                 constraints: BoxConstraints(
-                  maxWidth: box.maxWidth - textInset.horizontal - Space.xxxl,
+                  maxWidth: math.max(
+                    0,
+                    box.maxWidth - textInset.horizontal - Space.xxxl,
+                  ),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: Space.sm),

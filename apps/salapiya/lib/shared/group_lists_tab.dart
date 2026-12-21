@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show PlanTourButton, PlanTourOffer;
 import '../app/demo_routes.dart' show openDemoPage;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
@@ -35,6 +36,17 @@ void openThingsList(
   'shared/list',
   title: l.name,
 );
+
+/// [g]'s first open plan paid over months, the one with a monthly report:
+/// the plan the Plan tour opens (1.0).
+GroupPlan? planOverMonths(SharedHub hub, SharedGroup g) {
+  final tools = hub.toolsFor(g);
+  for (final d in tools.docs('groupPlan', archived: true)) {
+    final p = GroupPlan(d, tools.items(d.id));
+    if (!p.archived && (d.fields['start'] ?? '').isNotEmpty) return p;
+  }
+  return null;
+}
 
 /// A plan's own page.
 void openPlanPage(
@@ -383,10 +395,30 @@ class GroupPlansTab extends StatelessWidget {
 
     // Windows puts New plan in the grid's next slot; a phone puts it first,
     // so it's never below a long run of plans (review 6).
-    final shown = [for (final p in openPlans) planCard(p)];
+    // The Groups tour's steps (1.0): the first plan stands for them all.
+    // The Plan tour opens the first one paid over months, which has a
+    // monthly report.
+    final months = openPlans
+        .where((p) => (p.doc.fields['start'] ?? '').isNotEmpty)
+        .firstOrNull;
+    Widget lit(GroupPlan p) => p == months
+        ? TourTarget(
+            id: 'group-plan-months',
+            onActivate: () => openPlanPage(context, hub, group, p),
+            child: planCard(p),
+          )
+        : planCard(p);
+    final shown = [
+      for (final (i, p) in openPlans.indexed)
+        i == 0 ? TourTarget(id: 'group-plan', child: lit(p)) : lit(p),
+    ];
+    final adding = newPlan == null
+        ? null
+        : TourTarget(id: 'group-new-plan', child: newPlan);
     final planCards = isDesktop(context)
-        ? [...shown, ?newPlan]
-        : [?newPlan, ...shown];
+        ? [...shown, ?adding]
+        : [?adding, ...shown];
+    final tour = PlanTourButton.start(context);
     final noPlans = planOn && planCards.isEmpty
         ? SurfaceCard(
             key: const ValueKey('plan-empty'),
@@ -396,12 +428,23 @@ class GroupPlansTab extends StatelessWidget {
               message: rights.admin
                   ? 'A plan is what the group wants to spend on: its lists, planned spending and each person’s share. A target can come later.'
                   : 'An admin can start one. It shows here once there is.',
+              // No plan to open yet: the Plan tour from here (1.0).
+              action: tour == null
+                  ? null
+                  : AppButton.secondary(
+                      'Tour a sample plan',
+                      key: const ValueKey('plan-empty-tour'),
+                      icon: Icons.explore_outlined,
+                      onPressed: tour,
+                    ),
             ),
           )
         : null;
+    final offer = planOn ? PlanTourOffer.of(context) : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (offer != null) ...[offer, gap],
         if (planOn) ...[
           if (noPlans != null)
             noPlans
@@ -415,8 +458,11 @@ class GroupPlansTab extends StatelessWidget {
             ),
           gap,
         ],
-        ?listsCard,
-        if (doneFold != null) ...[gap, doneFold],
+        if (listsCard != null) TourTarget(id: 'group-lists', child: listsCard),
+        if (doneFold != null) ...[
+          gap,
+          TourTarget(id: 'group-finished', child: doneFold),
+        ],
       ],
     );
   }

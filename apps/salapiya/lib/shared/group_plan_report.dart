@@ -479,26 +479,30 @@ class _PlanReportPageState extends State<PlanReportPage> {
         ),
       );
     }
-    return OverviewCard(
-      key: const ValueKey('plan-report'),
-      title: 'Monthly report',
-      info: _info(context, r, now >= 0 ? now : r.columns.length - 1),
-      caption: r.covering.isEmpty
-          ? 'Everything is paid for as planned'
-          : 'The keeper covers ${r.covering.length} ${r.covering.length == 1 ? 'month' : 'months'} below zero',
-      child: WideTable(
-        key: const ValueKey('plan-report-table'),
-        columns: [
-          for (final (i, c) in r.columns.indexed)
-            WideColumn(c.label, sub: monthNumber(c, r.start), tint: i == now),
-        ],
-        rows: rows,
-        // Every fold's rows, so opening one doesn't move the columns.
-        measure: [
-          for (final x in every)
-            if (!rows.any((y) => y.id == x.id)) x,
-        ],
-        scrollTo: now >= 0 ? now : null,
+    // The Plan tour's step (1.0, milestone 4).
+    return TourTarget(
+      id: 'plan-report',
+      child: OverviewCard(
+        key: const ValueKey('plan-report'),
+        title: 'Monthly report',
+        info: _info(context, r, now >= 0 ? now : r.columns.length - 1),
+        caption: r.covering.isEmpty
+            ? 'Everything is paid for as planned'
+            : 'The keeper covers ${r.covering.length} ${r.covering.length == 1 ? 'month' : 'months'} below zero',
+        child: WideTable(
+          key: const ValueKey('plan-report-table'),
+          columns: [
+            for (final (i, c) in r.columns.indexed)
+              WideColumn(c.label, sub: monthNumber(c, r.start), tint: i == now),
+          ],
+          rows: rows,
+          // Every fold's rows, so opening one doesn't move the columns.
+          measure: [
+            for (final x in every)
+              if (!rows.any((y) => y.id == x.id)) x,
+          ],
+          scrollTo: now >= 0 ? now : null,
+        ),
       ),
     );
   }
@@ -595,30 +599,39 @@ class _PlanReportPageState extends State<PlanReportPage> {
       secondary: const ModalAction.cancel(label: 'Close'),
     );
     final covering = i != null && r.running.at(i).isNegative;
-    OverviewCard part(String title, List<Widget> rows, {VoidCallback? info}) =>
-        OverviewCard(
-          title: title,
-          info: info,
-          child: ListGroup(children: rows),
-        );
+    // The Plan tour's steps (1.0, milestone 4): the switcher, Wide view and
+    // each part.
+    Widget part(
+      String id,
+      String title,
+      List<Widget> rows, {
+      VoidCallback? info,
+    }) => TourTarget(
+      id: id,
+      child: OverviewCard(
+        title: title,
+        info: info,
+        child: ListGroup(children: rows),
+      ),
+    );
     // A swipe changes the month (16.5 review), as Due and overdue's does:
     // by how far, not only how fast, the month sliding, stopping at the ends.
     final cards = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        part('Spending by how it’s paid', [
+        part('report-spending', 'Spending by how it’s paid', [
           for (final x in r.spending)
             line(x, onTap: x.children.isEmpty ? null : () => items(x)),
           line(r.totalExpense),
           if (r.lessLoan != null) line(r.lessLoan!),
         ]),
         SizedBox(height: Space.cardGapOf(context)),
-        part('Money in', [
+        part('report-money-in', 'Money in', [
           line(r.moneyIn, onTap: () => items(r.moneyIn)),
           for (final x in r.parts) line(x),
         ]),
         SizedBox(height: Space.cardGapOf(context)),
-        part('Remaining balance', [
+        part('report-remaining', 'Remaining balance', [
           line(r.remaining),
           for (final x in r.remainingEach) line(x),
           if (i != null)
@@ -629,19 +642,22 @@ class _PlanReportPageState extends State<PlanReportPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        switcher,
+        TourTarget(id: 'report-switcher', child: switcher),
         const SizedBox(height: Space.sm),
         // The Windows table, zoomed and moved by hand (16.5 review).
-        AppButton.secondary(
-          'Wide view',
-          key: const ValueKey('report-wide'),
-          icon: Icons.open_in_full,
-          expand: true,
-          onPressed: () => openPlanReportWide(
-            context,
-            widget.hub,
-            widget.group,
-            widget.plan,
+        TourTarget(
+          id: 'report-wide',
+          child: AppButton.secondary(
+            'Wide view',
+            key: const ValueKey('report-wide'),
+            icon: Icons.open_in_full,
+            expand: true,
+            onPressed: () => openPlanReportWide(
+              context,
+              widget.hub,
+              widget.group,
+              widget.plan,
+            ),
           ),
         ),
         SizedBox(height: Space.cardGapOf(context)),

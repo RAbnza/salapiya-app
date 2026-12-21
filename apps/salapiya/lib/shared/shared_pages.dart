@@ -48,11 +48,13 @@ abstract class SharedPrivateActions {
 }
 
 /// Payments someone else confirmed for me that I haven't opened or answered,
-/// across every group, newest confirmation first. The bell lists them.
+/// across every group, newest confirmation first. The bell lists them from
+/// my [own] groups, whatever a tour's sample shows (1.0).
 List<(SharedGroup g, String payment, OnBehalf behalf)> unopenedForMe(
-  SharedHub hub,
-) {
-  final source = hub.source();
+  SharedHub hub, {
+  bool own = false,
+}) {
+  final source = own ? hub.own() : hub.source();
   final seen = hub.session.sharedSeenOnBehalf;
   final rows = [
     for (final g in source.groups)

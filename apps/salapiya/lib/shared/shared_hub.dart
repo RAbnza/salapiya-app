@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
+import '../app/tour_sample.dart';
 import '../local/finance_domain.dart' show civilToday, newLocalId, reject;
 import '../local/local_runtime.dart';
 import '../profile/picture_data.dart';
@@ -22,6 +23,8 @@ import 'shared_screen.dart' show SharedNativeForms;
 /// tab change: the repository would reload and the chosen group reset.
 class SharedHub extends ChangeNotifier {
   SharedHub(this.session) {
+    // A section tour's sample (1.0) comes and goes.
+    TourSample.listenable.addListener(_sampleChanged);
     final session = this.session;
     if (session is LocalSession) {
       final repo = SharedRepository(
@@ -47,14 +50,26 @@ class SharedHub extends ChangeNotifier {
   /// The user asked to see every group, even if one would open by itself.
   bool choosing = false;
 
+  /// The Groups tour's sample opens on its groups (1.0, picked 21 Dec), and
+  /// the tour opens the Household from there. The profile's own [selected]
+  /// and [choosing] stay as they were.
+  bool sampleChoosing = false;
+
+  void _sampleChanged() {
+    if (!TourSample.on) sampleChoosing = false;
+    notifyListeners();
+  }
+
   /// Opens Profile › Connection; the shell sets this.
   VoidCallback? openConnection;
 
   final _tools = <String, GroupToolsSource>{};
 
   /// Group attachments (R14): the private bucket once connected, kept per
-  /// profile on this device; the demo's are in memory.
-  late final AttachmentStore files = () {
+  /// profile on this device; the demo's are in memory, and so are the tour
+  /// sample's, so a tour never reaches the network.
+  AttachmentStore get files => TourSample.on ? sampleGroupFiles : _files;
+  late final AttachmentStore _files = () {
     final s = session;
     if (s is LocalSession && repo != null) {
       return SupabaseAttachments(
@@ -67,8 +82,12 @@ class SharedHub extends ChangeNotifier {
   final _groceries = <String, GroupGroceries>{};
 
   /// A group's lists, tasks, notes, plans and repeating bills (0.8), read
-  /// once a session and kept, so a change of tab doesn't reload them.
-  GroupToolsSource toolsFor(SharedGroup g) => _tools[g.id] ??= () {
+  /// once a session and kept, so a change of tab doesn't reload them. A
+  /// tour sample's group has the sample's own, in memory.
+  GroupToolsSource toolsFor(SharedGroup g) =>
+      isSampleGroup(g.id) ? sampleGroupTools(g.id) : _ownTools(g);
+
+  GroupToolsSource _ownTools(SharedGroup g) => _tools[g.id] ??= () {
     final s = session;
     final GroupToolsSource tools = s is LocalSession && repo != null
         ? LocalGroupTools(s.localFinance.store, g.id)
@@ -152,6 +171,11 @@ class SharedHub extends ChangeNotifier {
   }
 
   void choose(String id) {
+    if (TourSample.on) {
+      sampleChoosing = false;
+      notifyListeners();
+      return;
+    }
     if (selected == id && !choosing) return;
     selected = id;
     choosing = false;
@@ -159,6 +183,11 @@ class SharedHub extends ChangeNotifier {
   }
 
   void showChooser() {
+    if (TourSample.on) {
+      sampleChoosing = true;
+      notifyListeners();
+      return;
+    }
     selected = null;
     choosing = true;
     notifyListeners();
@@ -194,7 +223,13 @@ class SharedHub extends ChangeNotifier {
   /// The group to show, or null when the user should choose one. What was
   /// chosen this session comes first, then the default if it can still be
   /// used. An only group opens by itself: archived and left ones don't count.
+  /// A section tour's sample shows its Household, or its groups while
+  /// [sampleChoosing]; the profile's own groups ([own]) go on as before
+  /// under it.
   SharedGroup? group(SharedSource s) {
+    if (TourSample.on && sampleChoosing) return null;
+    final sample = TourSample.on ? sampleGroup(s) : null;
+    if (sample != null) return sample;
     if (choosing) return null;
     SharedGroup? byId(String? id) =>
         s.groups.where((g) => g.id == id).firstOrNull;
@@ -232,7 +267,14 @@ class SharedHub extends ChangeNotifier {
     // Nothing to confirm: a default or an only group still opens as usual.
   }
 
-  SharedSource source() {
+  /// What Groups shows: the profile's own groups, or a section tour's
+  /// sample while it shows (1.0, milestone 4).
+  SharedSource source() => TourSample.on ? sampleSharedSource(session) : own();
+
+  /// The profile's own groups, whatever a tour shows. The shell's own
+  /// counts and lists read these, so nothing outside the section changes
+  /// under a tour's dim.
+  SharedSource own() {
     final repo = this.repo;
     if (repo == null) {
       return demoSharedSource(session, pictureOf: groupPicture);
@@ -273,6 +315,7 @@ class SharedHub extends ChangeNotifier {
 
   @override
   void dispose() {
+    TourSample.listenable.removeListener(_sampleChanged);
     for (final g in _groceries.values) {
       g.dispose();
     }

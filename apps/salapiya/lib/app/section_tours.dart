@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import '../design_system/kit/kit.dart';
 import '../prototype/scenarios.dart' show AppDestination;
 import 'history_data.dart' show HistoryPart;
@@ -14,15 +16,21 @@ abstract final class SectionTours {
   static const debts = 'debts';
   static const overview = 'overview';
   static const history = 'history';
+  static const groups = 'groups';
+  static const life = 'life';
 
-  /// The tour id of [section], or null while it has none (Groups and Life
-  /// until milestone 4).
+  /// A group plan's page and its monthly report (milestone 4).
+  static const plan = 'plan';
+
+  /// The tour id of [section] (Groups and Life since milestone 4). Every
+  /// section has one now; null is kept for callers that ask.
   static String? of(AppDestination section) => switch (section) {
     AppDestination.money => money,
     AppDestination.debts => debts,
     AppDestination.overview => overview,
     AppDestination.history => history,
-    _ => null,
+    AppDestination.shared => groups,
+    AppDestination.life => life,
   };
 }
 
@@ -61,6 +69,95 @@ abstract final class SectionTourTargets {
 
 /// The tag on every section tour's step card.
 const sampleLabel = 'Sample data';
+
+/// A section tour's first step on the section as it is, when it has
+/// nothing in it yet (milestone 4, picked 21 Dec): it points at where to
+/// start and says the sample is what the section looks like after. Its Show
+/// me turns the sample on ([onShow]). The section's empty card is its target
+/// (`money-lead`), so a section with records leaves it out.
+TourStep sectionLead(
+  AppDestination section, {
+  GroupsStart start = GroupsStart.none,
+  required VoidCallback onShow,
+}) {
+  final (title, body) = switch (section) {
+    AppDestination.money => (
+      'Nothing in Money yet',
+      'Start here with where your money is, then what you spend. Once you '
+          'have, Money looks like this tour’s sample.',
+    ),
+    AppDestination.debts => (
+      'No debts yet',
+      'Add a loan or an installment here. Once you have, Debts looks like '
+          'this tour’s sample.',
+    ),
+    AppDestination.life => (
+      'Nothing in Life yet',
+      'Add a task or an event here. Once you have, Life looks like this '
+          'tour’s sample.',
+    ),
+    AppDestination.overview => (
+      'Nothing to sum up yet',
+      'Start here with an account, then what you spend. Once you have, the '
+          'Overview looks like this tour’s sample.',
+    ),
+    AppDestination.history => (
+      'Nothing logged yet',
+      'What you log and change in every section shows here. Once you’ve '
+          'logged something, History looks like this tour’s sample.',
+    ),
+    AppDestination.shared => switch (start) {
+      GroupsStart.signIn => (
+        'Groups need a Google sign-in',
+        'Other people are in a group, so Salapiya has to know who’s who. Set '
+            'it up here. Once you’re in a group, Groups looks like this '
+            'tour’s sample.',
+      ),
+      _ => (
+        'No groups yet',
+        'Create a group here, or join one with a code someone sent you. Once '
+            'you’re in one, Groups looks like this tour’s sample.',
+      ),
+    },
+  };
+  return TourStep.lead(
+    target: '${SectionTours.of(section)}-lead',
+    title: title,
+    body: body,
+    action: 'Show me',
+    onAction: onShow,
+  );
+}
+
+/// [tour]'s steps for one tab, [chapter] (picked 22 Dec). It starts on
+/// that tab, so a first step that opens the tab only points at it, and so
+/// does a last step that would open something with nothing after it.
+GuidedTour tabTour(GuidedTour tour, String chapter) {
+  final steps = [
+    for (final s in tour.steps)
+      if (s.chapter == chapter) s,
+  ];
+  TourStep point(TourStep s) => TourStep(
+    target: s.target,
+    title: s.title,
+    body: s.body,
+    chapter: s.chapter,
+  );
+  return GuidedTour(
+    id: tour.id,
+    label: tour.label,
+    steps: [
+      for (final (i, s) in steps.indexed)
+        s.tapThrough && ((i == 0 && !s.opens) || i == steps.length - 1)
+            ? point(s)
+            : s,
+    ],
+  );
+}
+
+/// [tour] with [lead] before its first step.
+GuidedTour withLead(GuidedTour tour, TourStep lead) =>
+    GuidedTour(id: tour.id, label: tour.label, steps: [lead, ...tour.steps]);
 
 /// What the first step adds about the sample.
 const sampleSentence =
@@ -732,12 +829,29 @@ String overviewTabsSentence(List<String> shown) {
   ].join(' ');
 }
 
-/// The Overview's tour (Windows only): every tab and its cards, about 20
-/// steps. [shown] is its tabs on show, by label; while the sample shows,
-/// Life and Groups aren't among them (milestone 4 adds them).
-GuidedTour overviewTour({required List<String> shown}) {
+/// The Overview's tour (Windows only): every tab and its cards, about 41
+/// steps with everything on. [shown] is its tabs on show, by label, and
+/// [life] the Life tabs chosen, whose cards its Life tab shows: a step only
+/// for a card that will be there, so "2 of 10" holds from the tab's step on.
+/// With Money off ([moneyOff]) its quick actions are the groups' own, and a
+/// groups-only Overview with one tab, which has no tab row, says it's the
+/// sample on its first step instead.
+GuidedTour overviewTour({
+  required List<String> shown,
+  Set<String> life = const {
+    'Calendar',
+    'Tasks',
+    'Groceries',
+    'Meals',
+    'Learning',
+    'Books',
+    'Career',
+  },
+  bool moneyOff = false,
+}) {
   const s = 'Summary', sp = 'Spending', d = 'Debts & Dues';
-  const a = 'Accounts & Activity';
+  const a = 'Accounts & Activity', l = 'Life', g = 'Groups';
+  final single = shown.length == 1;
   return GuidedTour(
     id: SectionTours.overview,
     label: sampleLabel,
@@ -752,8 +866,14 @@ GuidedTour overviewTour({required List<String> shown}) {
         'Overview',
         SectionTourTargets.overviewActions,
         'Log from here',
-        'Log an expense, income, a transfer or a debt payment. Each opens the '
-            'same form as New.',
+        [
+          moneyOff
+              ? 'Split a bill, add a shared expense, or log a payment between '
+                    'members. Each opens the same form as New.'
+              : 'Log an expense, income, a transfer or a debt payment. Each '
+                    'opens the same form as New.',
+          if (single) sampleSentence,
+        ].join(' '),
       ),
       _step(
         s,
@@ -804,6 +924,26 @@ GuidedTour overviewTour({required List<String> shown}) {
         'overview-recent',
         'Recent',
         'The latest things you did. See all opens History.',
+      ),
+      _step(
+        s,
+        'overview-today',
+        'Today',
+        'What’s on today and what’s late: tasks, events and cook days. Money '
+            'dues are in Due and overdue.',
+      ),
+      _step(
+        s,
+        'overview-groups',
+        'Groups',
+        'Your groups at a glance: payments to confirm, changes to check, your '
+            'tasks and plans.',
+      ),
+      _step(
+        s,
+        'overview-home',
+        'At home',
+        'Food today and your next grocery trip.',
       ),
       _open(
         sp,
@@ -872,6 +1012,111 @@ GuidedTour overviewTour({required List<String> shown}) {
         'Activity',
         'The latest records you logged.',
       ),
+      _open(
+        l,
+        SectionTourTargets.overviewTab('Life'),
+        'Life',
+        'Your days, tasks, lists and what you’re working on, from Life.',
+      ),
+      if (life.contains('Calendar')) ...[
+        _step(
+          l,
+          'overview-life-today',
+          'Today',
+          'What’s on today in Life. Open it for today on the Calendar.',
+        ),
+        _step(
+          l,
+          'overview-life-this-week',
+          'This week',
+          'What’s left from today to Sunday.',
+        ),
+        _step(
+          l,
+          'overview-life-overdue',
+          'Overdue',
+          'Things past their date that aren’t done.',
+        ),
+        _step(l, 'overview-life-next', 'Next up', 'The next thing coming up.'),
+        _step(
+          l,
+          'overview-life-week',
+          'This week',
+          'Your week day by day. Pick a day to see it in Life’s Calendar.',
+        ),
+      ],
+      if (life.contains('Tasks'))
+        _step(
+          l,
+          'overview-life-tasks',
+          'Tasks to do',
+          'Your open tasks, soonest first.',
+        ),
+      if (life.contains('Groceries'))
+        _step(
+          l,
+          'overview-life-groceries',
+          'Groceries',
+          'Your open grocery lists and about what they’ll cost.',
+        ),
+      if (life.contains('Meals'))
+        _step(
+          l,
+          'overview-life-meals',
+          'Meals this week',
+          'What’s planned to cook this week.',
+        ),
+      if (life.contains('Learning') || life.contains('Books'))
+        _step(
+          l,
+          'overview-life-progress',
+          'Learning and books',
+          'What you’re learning and reading, and how far along.',
+        ),
+      if (life.contains('Career'))
+        _step(
+          l,
+          'overview-life-career',
+          'Career: next steps',
+          'The next steps on your job applications.',
+        ),
+      _step(
+        l,
+        'overview-life-reminders',
+        'Coming reminders',
+        'Reminders coming up on this device, nearest first.',
+      ),
+      _open(
+        g,
+        SectionTourTargets.overviewTab('Groups'),
+        'Groups',
+        'Your groups side by side: where you stand, what needs you and how '
+            'plans are going.',
+      ),
+      _step(
+        g,
+        'overview-groups-list',
+        'Your groups',
+        'Each group with where you stand. Open one to go to it.',
+      ),
+      _step(
+        g,
+        'overview-groups-needs',
+        'Needs you',
+        'Payments to confirm and changes to check, across your groups.',
+      ),
+      _step(
+        g,
+        'overview-groups-plans',
+        'Plan progress',
+        'How each group plan is going against its target.',
+      ),
+      _step(
+        g,
+        'overview-groups-things',
+        'Group tasks and lists',
+        'Open group tasks and lists, across your groups.',
+      ),
     ],
   );
 }
@@ -889,7 +1134,7 @@ String historyPartsSentence(List<HistoryPart> parts, {required bool desktop}) {
 }
 
 /// History's tour: 4 steps on both platforms, show-only, on the sample's
-/// Money and Debts.
+/// Money, Debts, Groups and Life.
 GuidedTour historyTour({
   required bool desktop,
   required List<HistoryPart> parts,
@@ -924,4 +1169,955 @@ GuidedTour historyTour({
           'go to it.',
     ),
   ],
+);
+
+/// Life's tab sentence, from the tabs on show: the first with its verb.
+String lifeTabsSentence(List<String> shown) {
+  const words = {
+    'Calendar': 'your days at a glance',
+    'Tasks': 'what you need to do',
+    'Groceries': 'your shopping lists',
+    'Meals': 'what you eat and cook',
+    'Learning': 'what you’re learning',
+    'Books': 'what you’re reading',
+    'Career': 'your job applications',
+  };
+  final parts = [
+    for (final (i, t) in shown.where(words.containsKey).indexed)
+      i == 0 ? '$t has ${words[t]}' : '$t ${words[t]}',
+  ];
+  return parts.isEmpty ? '' : '${_list(parts)}.';
+}
+
+/// Life's tour: every tab on show and its cards, about 56 steps on Windows
+/// and 47 on a phone. [shown] is its tabs on show, in order; the first has
+/// no step of its own, since the tour starts on it. [grid] is a Windows
+/// window wide enough for the cards' grid; narrower, they stack in a phone's
+/// order. A tab's steps are only the cards it will draw, since a tab not open
+/// yet can't be measured: its step counts the rest of its chapter.
+GuidedTour lifeTour({
+  required bool desktop,
+  required List<String> shown,
+  bool grid = true,
+}) {
+  final wide = desktop && grid;
+  List<TourStep> tab(String t, String body, List<TourStep> steps) => [
+    if (shown.contains(t)) ...[
+      if (shown.first != t) _open(t, 'life-tab-$t', t, body),
+      ...steps,
+    ],
+  ];
+  // A phone's header has no quick actions.
+  List<TourStep> add(String t, String title, String body) => [
+    if (desktop) _step(t, 'life-actions', title, body),
+  ];
+  const addHere =
+      'Add a task or an event, or anything else Life keeps. Each opens the '
+      'same form as New.';
+  final overdueCard = _step(
+    'Calendar',
+    'life-overdue-card',
+    'Overdue',
+    'Things past their date. Money that’s overdue opens Debts.',
+  );
+  const c = 'Calendar', tk = 'Tasks', g = 'Groceries', m = 'Meals';
+  const l = 'Learning', b = 'Books', cr = 'Career';
+  return GuidedTour(
+    id: SectionTours.life,
+    label: sampleLabel,
+    steps: [
+      _step(
+        'Life',
+        'life-tabs',
+        'Life’s tabs',
+        '${lifeTabsSentence(shown)} $sampleSentence',
+      ),
+      _step(
+        'Life',
+        'life-pill',
+        'Overdue or today',
+        'How many things on this tab are overdue, or due today.',
+      ),
+      ...tab(c, '', [
+        ...add(c, 'Add from here', addHere),
+        _step(
+          c,
+          'life-today',
+          'Today',
+          desktop
+              ? 'What’s on today. Open it to go to today on the calendar.'
+              : 'What’s on today, then what’s overdue, this week and next, in '
+                    'a line.',
+        ),
+        _step(
+          c,
+          'life-week',
+          'This week',
+          'Everything left from today to Sunday. Open it for the list.',
+        ),
+        _step(
+          c,
+          'life-overdue',
+          'Overdue',
+          'Things past their date that aren’t done.',
+        ),
+        _step(
+          c,
+          'life-next',
+          'Next up',
+          'The next thing coming up. Open it to see it.',
+        ),
+        // A stacked Windows window puts what's overdue under the tiles.
+        if (desktop && !wide) overdueCard,
+        _step(
+          c,
+          'life-month',
+          'The month',
+          'Days with something on them are marked; pick one to see it. Step '
+              'through months from its header. Its menu shows one kind only, '
+              'or opens the list, past and cancelled, reminders and Life’s '
+              'preferences.',
+        ),
+        _step(
+          c,
+          'life-day',
+          'The day',
+          'Everything on the day you picked: events, tasks and what’s due.',
+        ),
+        if (!desktop || wide) overdueCard,
+        _step(
+          c,
+          'life-coming',
+          'Coming up',
+          'The next seven days, soonest first.',
+        ),
+        _step(
+          c,
+          'life-agenda',
+          'Agenda',
+          'Everything ahead as one list, day by day.',
+        ),
+        _step(
+          c,
+          'life-places',
+          'Life’s pages',
+          'This week, past and cancelled, and reminders.',
+        ),
+      ]),
+      ...tab(tk, 'Things you need to do, with dates and priorities.', [
+        // The Calendar's quick actions are the same; they're shown once.
+        if (!shown.contains(c)) ...add(tk, 'Add from here', addHere),
+        _step(
+          tk,
+          'life-tasks-todo',
+          'To do',
+          'Every task left to do, and how many are high priority.',
+        ),
+        _step(
+          tk,
+          'life-tasks-overdue',
+          'Overdue',
+          'Tasks past their date, and how long the oldest has waited.',
+        ),
+        _step(tk, 'life-tasks-today', 'Today', 'Tasks due today.'),
+        _step(
+          tk,
+          'life-tasks-week',
+          'This week',
+          'Tasks due from today to Sunday.',
+        ),
+        _step(
+          tk,
+          'life-tasks-next',
+          'Next up',
+          'What to do next: overdue first, then by date.',
+        ),
+        _step(
+          tk,
+          'life-tasks-priority',
+          'By priority',
+          'Your open tasks split by priority.',
+        ),
+        _step(
+          tk,
+          'life-tasks-list',
+          'Your tasks',
+          'Every task, with a filter and search. Its menu opens it as a page.',
+        ),
+      ]),
+      ...tab(g, 'Your shopping lists and the things you buy every time.', [
+        ...add(
+          g,
+          'Add to groceries',
+          'Put something on a list for your next trip.',
+        ),
+        if (desktop) ...[
+          _step(
+            g,
+            'grocery-next-trip',
+            'Next trip',
+            'Your next list: what’s left to get, what’s in the cart and about '
+                'what it’ll cost.',
+          ),
+          _step(
+            g,
+            'grocery-usual',
+            'Usual items',
+            'What you buy every time, ready to add to a list.',
+          ),
+          _step(
+            g,
+            'grocery-your-lists',
+            'Your lists',
+            'Every open list. Edit them or start a new one from its header.',
+          ),
+        ] else ...[
+          _step(
+            g,
+            'grocery-places',
+            'Groceries’ pages',
+            'Start a new list, or open your usual items.',
+          ),
+          _step(
+            g,
+            'grocery-list',
+            'A list',
+            'Each open list with how much is in the cart. Open it to tick '
+                'things off.',
+          ),
+          // The sample has a list done and one archived.
+          _step(
+            g,
+            'grocery-closed-lists',
+            'Done and archived',
+            'Lists you finished or put away.',
+          ),
+        ],
+      ]),
+      ...tab(m, 'What you eat, what you plan to cook, and your recipes.', [
+        ...add(m, 'Log what you ate', 'Log a meal or a snack.'),
+        _step(
+          m,
+          'meals-today',
+          'What I ate today',
+          'Today’s meals, their calories and macros, against your daily '
+              'target.',
+        ),
+        _step(
+          m,
+          'meals-week',
+          'This week',
+          'What you ate each day this week, and the average.',
+        ),
+        if (desktop) ...[
+          _step(
+            m,
+            'meals-prep',
+            'Meal prep',
+            'Dishes you plan to cook, and for which days.',
+          ),
+          _step(
+            m,
+            'meals-dishes',
+            'Recipes',
+            'Your recipes and their ingredients.',
+          ),
+        ] else
+          _step(
+            m,
+            'meals-places',
+            'Meals’ pages',
+            'Meal prep, recipes and your ingredients.',
+          ),
+      ]),
+      ...tab(
+        l,
+        'Courses and skills you’re learning, and how far along you are.',
+        () {
+          final now = _step(
+            l,
+            'life-learning-now',
+            'Now learning',
+            'How far along you are with each.',
+          );
+          final next = _step(
+            l,
+            'life-learning-up-next',
+            'What’s next',
+            'What’s lined up, by date.',
+          );
+          return [
+            ...add(
+              l,
+              'Add a learning goal',
+              'Add something you want to learn.',
+            ),
+            _step(
+              l,
+              'life-learning-doing',
+              'In progress',
+              'What you’re learning now.',
+            ),
+            _step(
+              l,
+              'life-learning-next',
+              'Next date',
+              'The next date you set for something you’re learning.',
+            ),
+            _step(
+              l,
+              'life-learning-waiting',
+              'Not started',
+              'What’s lined up and not begun yet.',
+            ),
+            _step(
+              l,
+              'life-learning-finished',
+              'Finished',
+              'Everything you’ve finished.',
+            ),
+            // Stacked, what's next comes first.
+            if (wide) ...[now, next] else ...[next, now],
+            _step(
+              l,
+              'life-learning-list',
+              'All learning',
+              'Everything you’re learning or finished, with a filter and '
+                  'search.',
+            ),
+          ];
+        }(),
+      ),
+      ...tab(b, 'Books you’re reading and want to read.', [
+        ...add(b, 'Add a book', 'Add a book you’re reading or want to read.'),
+        _step(b, 'life-books-doing', 'Reading', 'Books open right now.'),
+        _step(
+          b,
+          'life-books-waiting',
+          'On your list',
+          'Books you haven’t started yet.',
+        ),
+        _step(
+          b,
+          'life-books-finished',
+          'Finished',
+          'Books you’ve finished, this year and all time.',
+        ),
+        _step(
+          b,
+          'life-books-now',
+          'Reading now',
+          'How far along you are in each book.',
+        ),
+        _step(
+          b,
+          'life-books-up-next',
+          'Up next',
+          'What you plan to read next.',
+        ),
+        _step(
+          b,
+          'life-books-list',
+          'Your books',
+          'Every book, with a filter and search.',
+        ),
+      ]),
+      ...tab(cr, 'Job applications: where each stands and what’s next.', () {
+        final stands = _step(
+          cr,
+          'life-career-stands',
+          'Where they stand',
+          'Your applications by stage.',
+        );
+        final steps = _step(
+          cr,
+          'life-career-steps',
+          'Next steps',
+          'Interviews, deadlines and follow-ups coming up.',
+        );
+        return [
+          ...add(
+            cr,
+            'Add an application',
+            'Add a job you’re applying for or saved.',
+          ),
+          _step(
+            cr,
+            'life-career-active',
+            'Active',
+            'Applications still open, and how many are saved but not sent.',
+          ),
+          _step(
+            cr,
+            'life-career-interviewing',
+            'Interviewing',
+            'Applications at an interview or assessment.',
+          ),
+          _step(
+            cr,
+            'life-career-next',
+            'Next step',
+            'The next step on any application.',
+          ),
+          _step(
+            cr,
+            'life-career-followups',
+            'Follow-ups due',
+            'Follow-ups past their date.',
+          ),
+          // Stacked, the next steps come first.
+          if (wide) ...[stands, steps] else ...[steps, stands],
+          _step(
+            cr,
+            'life-career-list',
+            'Your applications',
+            'Every application, with a filter, its stage and search.',
+          ),
+        ];
+      }()),
+    ],
+  );
+}
+
+/// Where the profile stands with Groups, for the Groups tour's lead: it has
+/// a group of its own (no lead), it's connected with none yet, or it isn't
+/// connected.
+enum GroupsStart { own, none, signIn }
+
+/// Groups' tour: the sample's groups, then every tab of its Household and
+/// its cards, about 44 steps on Windows and 40 on a phone. Every profile
+/// tours the sample; a profile with no group starts on its lead
+/// ([sectionLead]). It opens on the groups and opens the Household from
+/// there, as a profile with several groups does (picked 21 Dec). [grid] is a
+/// Windows window
+/// wide enough for the cards' grid, and [split] one wide enough for Polls &
+/// Questions and Notes to open beside their list. A tab's steps are only the
+/// cards the sample draws there, since a tab not open yet can't be measured:
+/// its step counts the rest of its chapter. The sample has no finished
+/// plans, taken places, open codes or changes waiting, so those cards aren't
+/// in it.
+GuidedTour groupsTour({
+  required bool desktop,
+  bool grid = true,
+  bool split = true,
+}) {
+  final wide = desktop && grid;
+  const yg = 'Your groups';
+  const gr = 'Groups', h = 'Home', pay = 'Payments', pl = 'Plans';
+  const tk = 'Tasks', po = 'Polls & Questions', n = 'Notes', hi = 'History';
+  const r = 'My Records', mg = 'Manage Group';
+  TourStep open(String t, String body) => _open(t, 'groups-tab-$t', t, body);
+  final plan = _step(
+    pl,
+    'group-plan',
+    'Your plans',
+    'Each plan with its target and how far along it is. Open one for its '
+        'lists, planned spending and who keeps the money.',
+  );
+  final expenses = _step(
+    h,
+    'group-expenses',
+    'Shared expenses',
+    'What the group bought, newest first, with your part after refunds. Open '
+        'one for who paid and whose part.',
+  );
+  final everyone = _step(
+    h,
+    'group-everyone',
+    'Everyone',
+    'What each pair owes now, or where each person stands. Open a row to see '
+        'how it adds up.',
+  );
+  final newPlan = _step(
+    pl,
+    'group-new-plan',
+    'New plan',
+    'Start a plan for something the group wants to spend on.',
+  );
+  final people = _step(
+    mg,
+    'group-people',
+    'Everyone in this group',
+    'Everyone in the group and their role. Open someone for what’s between '
+        'you.',
+  );
+  final about = _step(
+    mg,
+    'group-about',
+    'This group',
+    'The group’s name and picture. Leaving or archiving never erases records '
+        'or clears balances.',
+  );
+  final admins = _step(
+    mg,
+    'group-admins',
+    'Admins',
+    'Who runs the group with the main admin.',
+  );
+  final roles = _step(
+    mg,
+    'group-roles',
+    'What each role can do',
+    'What the main admin, admins, members and people who aren’t registered '
+        'can each do.',
+  );
+  final invitations = _step(
+    mg,
+    'group-invitations',
+    'Email invitations',
+    'Invitations sent to one Google account in the last seven days.',
+  );
+  final tools = _step(
+    mg,
+    'group-tools-card',
+    'Tools',
+    'What this group keeps besides its bills: Lists, Tasks, Plan, Notes and '
+        'Polls & Questions. Admins turn them on and off.',
+  );
+  final can = _step(
+    mg,
+    'group-can',
+    'What you can do',
+    'Rename the group, remove someone, archive it, leave it, or make someone '
+        'else the main admin. Each needs a connection.',
+  );
+  return GuidedTour(
+    id: SectionTours.groups,
+    label: sampleLabel,
+    steps: [
+      _step(
+        yg,
+        'groups-start',
+        'Create or join',
+        'Start a group and add people, or join one with a code someone sent '
+            'you. $sampleSentence',
+      ),
+      _step(
+        yg,
+        'groups-earlier',
+        'Archived or left',
+        'Groups you archived or left. Their records stay here.',
+      ),
+      TourStep.tapThrough(
+        chapter: yg,
+        target: 'groups-open',
+        title: 'Open a group',
+        body:
+            'Each group says where you stand in it; its ⋯ makes it the one '
+            'that opens first. Open one for its tabs.',
+        action: 'Open Household',
+      ),
+      _step(
+        gr,
+        'groups-tabs',
+        'Groups’ tabs',
+        'Home has where you stand and the group’s expenses, Payments the '
+            'payments between members, Plans what the group plans to spend '
+            'on, Tasks who’s doing what, Polls & Questions what the group is '
+            'deciding, Notes the pages it keeps, History everything that '
+            'happened, My Records how it matches your own records, and Manage '
+            'Group its people and tools.',
+      ),
+      _step(
+        gr,
+        'groups-switcher',
+        'Your group',
+        'The group on screen. Open it to see what the group is about, switch '
+            'groups, see them all, create one or join one with a code.',
+      ),
+      _step(
+        gr,
+        'groups-actions',
+        'Log from here',
+        'Add a shared expense, or log a payment between members. Each opens '
+            'the same form as New.',
+      ),
+      _step(
+        h,
+        'group-standing',
+        'Where you stand',
+        'Overall, whether you owe or are owed in this group, and with each '
+            'person. The ⓘ shows how it’s worked out.'
+            '${desktop ? '' : ' Needs you, at its foot, lists what’s waiting for you.'}',
+      ),
+      _step(
+        h,
+        'group-needs',
+        'Needs you',
+        'Payments to confirm, tasks due, repeating bills ready to add and polls '
+            'to vote on, most pressing first.',
+      ),
+      // A stacked Windows window puts Everyone above the expenses.
+      if (wide || !desktop) ...[
+        expenses,
+        everyone,
+      ] else ...[
+        everyone,
+        expenses,
+      ],
+      _step(
+        h,
+        'group-tools',
+        'Tools and repeating bills',
+        'Plans, Tasks, Polls & Questions, Notes and Repeating bills at a '
+            'glance. Each row opens its tab.',
+      ),
+      _step(
+        h,
+        'group-over-time',
+        'Shared over time',
+        'What the group spent each month, refunds subtracted.',
+      ),
+      _step(
+        h,
+        'group-charts',
+        'Charts',
+        'Open Charts for what the group spent each month.',
+      ),
+      open(
+        pay,
+        'Payments between members, made elsewhere and logged here: what’s '
+        'waiting for you, what’s waiting for others, and every one.',
+      ),
+      _step(
+        pay,
+        'group-waiting',
+        'Waiting for you',
+        'Payments someone logged to you. Confirm you received it; it counts '
+            'once you do.',
+      ),
+      _step(
+        pay,
+        'group-waiting-others',
+        'Waiting for others',
+        'Logged, and not confirmed yet by the person who got it.',
+      ),
+      _step(
+        pay,
+        'group-payments',
+        'Payments',
+        'Every payment between members, newest first. Its menu opens it as a '
+            'page.',
+      ),
+      open(
+        pl,
+        'What the group plans to spend on, with its lists, planned spending '
+        'and shares, and lists outside a plan.',
+      ),
+      // A phone puts New plan first.
+      if (desktop) ...[plan, newPlan] else ...[newPlan, plan],
+      _step(
+        pl,
+        'group-lists',
+        'Lists',
+        'Things to buy and shopping lists that aren’t part of a plan. Open one '
+            'to see what’s left.',
+      ),
+      ...planSteps(desktop: desktop, grid: grid),
+      open(tk, 'Who’s doing what for the group, and by when.'),
+      _step(
+        tk,
+        'group-tasks-add',
+        'Add tasks',
+        'Type a task, then who’s doing it, its priority and a date. Everyone '
+            'in the group sees it.',
+      ),
+      // A phone has no week's counts.
+      if (desktop)
+        _step(
+          tk,
+          'group-tasks-week',
+          'This week',
+          'What’s late, what’s due this week, and how many are yours.',
+        ),
+      _step(
+        tk,
+        'group-tasks',
+        'Tasks',
+        'Every open task, by who’s doing it. Done ones fold away at the end.',
+      ),
+      open(po, 'Ask the group something, or let everyone vote.'),
+      _step(
+        po,
+        'group-ask',
+        'Ask the group',
+        'Type what you want to know, then ask it as a question or make it a '
+            'poll.',
+      ),
+      _step(
+        po,
+        'group-threads',
+        'Threads',
+        'Open polls and questions first; closed and answered ones fold away.',
+      ),
+      if (desktop && split)
+        _step(
+          po,
+          'group-thread',
+          'The open thread',
+          'The poll or question you pick opens here, with its answers or '
+              'votes.',
+        ),
+      open(n, 'Pages the group keeps: quotes, numbers and links.'),
+      _step(
+        n,
+        'group-pages',
+        'Pages',
+        'Every page, pinned ones first. Search them or start a new one.',
+      ),
+      if (desktop && split)
+        _step(
+          n,
+          'group-page',
+          'The open page',
+          'The page you pick opens here. It saves as you type.',
+        ),
+      open(hi, 'Everything that happened in this group, newest first.'),
+      _step(
+        hi,
+        'group-history',
+        'What happened',
+        'Expenses, payments, changes and tool updates, on the day they '
+            'happened. Filter by kind; its menu opens it as a page or copies '
+            'the group’s history.',
+      ),
+      open(
+        r,
+        'How this group’s expenses and payments match your own records in '
+        'Money. Only you can see it.',
+      ),
+      _step(
+        r,
+        'group-compare',
+        'This group and me',
+        'Your balance in this group beside what your own records count.',
+      ),
+      _step(
+        r,
+        'group-look',
+        'Needs a look',
+        'Expenses and payments that changed since you added them, or aren’t in '
+            'your records yet.',
+      ),
+      _step(
+        r,
+        'group-records',
+        'Check against my records',
+        'Each of the group’s expenses and payments, and whether your records '
+            'have it. Nothing here goes to the group.',
+      ),
+      _step(
+        r,
+        'group-earlier',
+        'Earlier checks',
+        'Checks from before you restored a backup. Look again if they still '
+            'matter.',
+      ),
+      open(
+        mg,
+        'The group’s people, admins and tools, and what you can change.',
+      ),
+      if (wide) ...[
+        _step(
+          mg,
+          'group-invite',
+          'Invite someone',
+          'Make an invite code and link, or send an email invitation. Anyone '
+              'signed in with a code joins at once, for 7 days.',
+        ),
+        _step(
+          mg,
+          'group-add-person',
+          'Add a person',
+          'Someone who isn’t registered. You log and answer payments for them, '
+              'and they can take their place later.',
+        ),
+        people,
+        about,
+        admins,
+        roles,
+        tools,
+        can,
+        invitations,
+      ] else ...[
+        // A stacked window has no invite cards without open codes; a phone
+        // has its two buttons instead.
+        if (!desktop)
+          _step(
+            mg,
+            'group-invite-add',
+            'Invite or add',
+            'Invite someone with a code and a link, or add a person who isn’t '
+                'registered.',
+          ),
+        people,
+        roles,
+        invitations,
+        about,
+        admins,
+        tools,
+        can,
+      ],
+    ],
+  );
+}
+
+/// A plan's own steps (milestone 4, revised 22 Dec): House renovation's
+/// page, paid over months, card by card, then its monthly report, in
+/// [chapter]. The Groups tour's Plans chapter opens the page with
+/// [opening] first; a plan's compass starts on the page already
+/// ([planTour]). The report opens as a page, so Back on its first step
+/// closes it. [grid] is a Windows window wide enough for the page's grid.
+List<TourStep> planSteps({
+  required bool desktop,
+  bool grid = true,
+  String chapter = 'Plans',
+  bool opening = true,
+  String firstWords = '',
+}) {
+  final p = chapter, r = chapter;
+  final table = _step(
+    p,
+    'plan-table',
+    'Everything in this plan',
+    'What’s still to buy, at its estimates, and the expenses tagged to the '
+        'plan. Only tagged expenses count as spent.',
+  );
+  final spending = _step(
+    p,
+    'plan-lines',
+    'Planned spending',
+    'The big costs the plan expects, against its target.',
+  );
+  return [
+    if (opening)
+      TourStep.tapThrough(
+        chapter: p,
+        target: 'group-plan-months',
+        title: 'A plan paid over months',
+        body:
+            'Its purchases go on cards, pay later and a loan, and everyone puts '
+            'in their share month by month. Open it.',
+        action: 'Open House renovation',
+        opens: true,
+      ),
+    _step(
+      p,
+      'plan-progress',
+      'Progress',
+      'How far along it is: what’s spent and still planned against the '
+          'target, and what members have put in. The ⓘ shows how it’s '
+          'worked out.$firstWords',
+    ),
+    _step(
+      p,
+      'plan-shares',
+      'Planned shares',
+      'Each person’s planned share, and what’s recorded from them so far.',
+    ),
+    _step(
+      p,
+      'plan-accounts',
+      'Payment accounts',
+      'Cash, and each card, pay later and loan its purchases go on, with '
+          'what each comes to this month. A month is ticked Paid once it’s '
+          'paid.',
+    ),
+    _step(
+      p,
+      'plan-keepers',
+      'Who keeps the money',
+      'The plan’s cash, by keeper: what members gave them, their own and the '
+          'loan, less what they spent on it. The plan itself holds nothing.',
+    ),
+    _step(
+      p,
+      'plan-budgets',
+      'Budgets',
+      'What can go on each account, or each person’s items, what’s spent at '
+          'the chosen items’ prices, and what’s left.',
+    ),
+    _step(
+      p,
+      'plan-lists',
+      'Its lists',
+      'The plan’s lists of things to buy. What’s still to buy counts as '
+          'still planned.',
+    ),
+    // Stacked, the table comes before Planned spending.
+    if (desktop && grid) ...[spending, table] else ...[table, spending],
+    _step(
+      p,
+      'plan-edit',
+      'Edit plan',
+      'Admins change its target, shares, keepers and months here.',
+    ),
+    TourStep.tapThrough(
+      chapter: r,
+      target: 'plan-report-open',
+      title: 'Monthly report',
+      body: 'The plan month by month, the way a spreadsheet lays it out.',
+      action: 'Open the report',
+      opens: true,
+    ),
+    if (desktop)
+      _step(
+        r,
+        'plan-report',
+        'Month by month',
+        'A column a month, this one tinted: spending by how it’s paid, Money '
+            'in and each member’s part, what’s left each month, then the '
+            'running balance. A month below zero shows the keeper covering '
+            'it.',
+      )
+    else ...[
+      _step(
+        r,
+        'report-switcher',
+        'One month at a time',
+        'Move between months, come back to this one, or see the whole plan.',
+      ),
+      _step(
+        r,
+        'report-wide',
+        'Wide view',
+        'The Windows table, to pinch and move around.',
+      ),
+      _step(
+        r,
+        'report-spending',
+        'Spending by how it’s paid',
+        'Cash, each account and the loan that month, then the total. Open '
+            'one for its items.',
+      ),
+      _step(
+        r,
+        'report-money-in',
+        'Money in',
+        'What members put in that month, and each one’s part.',
+      ),
+      _step(
+        r,
+        'report-remaining',
+        'Remaining balance',
+        'What’s left that month, in all and per member, then the running '
+            'balance. Below zero, the keeper covers it.',
+      ),
+    ],
+  ];
+}
+
+/// The tour a plan's compass starts (id `plan`, revised 22 Dec): the sample's
+/// House renovation, opened where my plan was, and the same steps as the
+/// Groups tour's Plans chapter from there on: 11 on Windows and 15 on a
+/// phone.
+GuidedTour planTour({required bool desktop, bool grid = true}) => GuidedTour(
+  id: SectionTours.plan,
+  label: sampleLabel,
+  steps: planSteps(
+    desktop: desktop,
+    grid: grid,
+    opening: false,
+    firstWords: ' This is a sample plan; yours comes back when the tour ends.',
+  ),
 );

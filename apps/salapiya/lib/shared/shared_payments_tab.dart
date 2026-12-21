@@ -95,12 +95,18 @@ class SharedPaymentsTab extends StatelessWidget {
       onOpen: onOpen,
       onPage: onPage,
     );
+    // The Groups tour's steps (1.0).
+    final cards = [
+      TourTarget(id: 'group-waiting', child: waitingForYou),
+      TourTarget(id: 'group-waiting-others', child: waitingForOthers),
+      TourTarget(id: 'group-payments', child: all),
+    ];
     return DashboardGrid(
       key: const ValueKey('shared-payments-grid'),
       cards: android
           ? null
-          : [(waitingForYou, 8, 12), (waitingForOthers, 4, 12), (all, 12, 12)],
-      stacked: [waitingForYou, waitingForOthers, all],
+          : [(cards[0], 8, 12), (cards[1], 4, 12), (cards[2], 12, 12)],
+      stacked: cards,
     );
   }
 }

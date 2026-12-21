@@ -110,10 +110,14 @@ class SharedHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('shared-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      // Create and join, for the Groups tour (1.0).
+                      child: TourTarget(
+                        id: 'groups-start',
+                        child: QuickActions(
+                          key: const ValueKey('shared-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
@@ -130,23 +134,31 @@ class SharedHeader extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.md),
-                  QuickActions(
-                    key: const ValueKey('shared-quick-actions'),
-                    actions: actions,
+                  TourTarget(
+                    id: 'groups-start',
+                    child: QuickActions(
+                      key: const ValueKey('shared-quick-actions'),
+                      actions: actions,
+                    ),
                   ),
                 ],
               ),
       );
     }
-    final switcher = _GroupSwitcher(
-      source: source,
-      group: g,
-      onChoose: onChoose,
-      onCreate: onCreate,
-      onJoin: onJoin,
-      onAll: onAll,
-      onAbout: onAbout,
-      onPicture: onPicture,
+    // The Groups tour's steps (1.0): the group on screen and its quick
+    // actions.
+    final switcher = TourTarget(
+      id: 'groups-switcher',
+      child: _GroupSwitcher(
+        source: source,
+        group: g,
+        onChoose: onChoose,
+        onCreate: onCreate,
+        onJoin: onJoin,
+        onAll: onAll,
+        onAbout: onAbout,
+        onPicture: onPicture,
+      ),
     );
     if (android) {
       // Centred like the profile sheet, kept compact (my pick, 26 November,
@@ -197,10 +209,13 @@ class SharedHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('shared-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: 'groups-actions',
+                        child: QuickActions(
+                          key: const ValueKey('shared-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
@@ -217,9 +232,12 @@ class SharedHeader extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Space.md),
-                  QuickActions(
-                    key: const ValueKey('shared-quick-actions'),
-                    actions: actions,
+                  TourTarget(
+                    id: 'groups-actions',
+                    child: QuickActions(
+                      key: const ValueKey('shared-quick-actions'),
+                      actions: actions,
+                    ),
                   ),
                 ],
               );

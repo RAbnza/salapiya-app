@@ -260,12 +260,28 @@ class SharedLifecycleTab extends StatelessWidget {
             ],
           )
         : null;
-    final side = SideStack(top: about, rest: admins);
+    // The Groups tour's steps (1.0). A phone's invite card is its open
+    // codes; Windows' makes them.
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    Widget? maybe(String id, Widget? card) =>
+        card == null ? null : target(id, card);
+    final tookCard = maybe('group-took', took);
+    final workCard = maybe('group-waiting-refused', work);
+    final invite = maybe(android ? 'group-codes' : 'group-invite', inviteCard);
+    final add = maybe('group-add-person', addCard);
+    final everyone = target('group-people', people);
+    final aboutCard = target('group-about', about);
+    final adminsCard = target('group-admins', admins);
+    final rolesCard = target('group-roles', roles);
+    final tool = maybe('group-tools-card', toolsCard);
+    final canCard = target('group-can', can);
+    final invited = maybe('group-invitations', invitations);
+    final side = SideStack(top: aboutCard, rest: adminsCard);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (buttons != null) ...[
-          IntrinsicHeight(child: buttons),
+          target('group-invite-add', IntrinsicHeight(child: buttons)),
           SizedBox(height: Space.cardGapOf(context)),
         ],
         DashboardGrid(
@@ -273,33 +289,33 @@ class SharedLifecycleTab extends StatelessWidget {
           cards: android
               ? null
               : [
-                  ?(took == null ? null : (took, 12, 12)),
-                  ?(work == null ? null : (work, 12, 12)),
-                  if (inviteCard != null && addCard != null) ...[
-                    (inviteCard, 7, 12),
-                    (addCard, 5, 12),
+                  ?(tookCard == null ? null : (tookCard, 12, 12)),
+                  ?(workCard == null ? null : (workCard, 12, 12)),
+                  if (invite != null && add != null) ...[
+                    (invite, 7, 12),
+                    (add, 5, 12),
                   ],
-                  (people, 8, 12),
+                  (everyone, 8, 12),
                   (side, 4, 12),
-                  (roles, 12, 12),
-                  if (toolsCard != null) ...[
-                    (toolsCard, 6, 12),
-                    (can, 6, 12),
+                  (rolesCard, 12, 12),
+                  if (tool != null) ...[
+                    (tool, 6, 12),
+                    (canCard, 6, 12),
                   ] else
-                    (can, 12, 12),
-                  ?(invitations == null ? null : (invitations, 12, 12)),
+                    (canCard, 12, 12),
+                  ?(invited == null ? null : (invited, 12, 12)),
                 ],
           stacked: [
-            ?took,
-            ?work,
-            if (codes.isNotEmpty) ?inviteCard,
-            people,
-            roles,
-            ?invitations,
-            about,
-            admins,
-            ?toolsCard,
-            can,
+            ?tookCard,
+            ?workCard,
+            if (codes.isNotEmpty) ?invite,
+            everyone,
+            rolesCard,
+            ?invited,
+            aboutCard,
+            adminsCard,
+            ?tool,
+            canCard,
           ],
         ),
       ],

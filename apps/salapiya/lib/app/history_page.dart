@@ -31,17 +31,16 @@ import 'tour_sample.dart';
 /// The parts History offers a chip for (What to show): Money and Life
 /// always, Debts and Groups while they're on. Rows of every part still list
 /// under All, since a part that holds records is on (R11). A section tour's
-/// sample (1.0) has no Groups or Life yet (milestone 4).
+/// sample (1.0) follows the same rules.
 List<HistoryPart> historyParts(PrototypeSession session) {
   // A section that's off holds nothing, so its chip goes too (R19).
   final off = sectionsOff(session);
-  final sample = TourSample.on;
   return [
     if (!off.contains(AppDestination.money)) HistoryPart.money,
     if (debtsShown(session) && !off.contains(AppDestination.debts))
       HistoryPart.debts,
-    if (groupsShown(session) && !sample) HistoryPart.groups,
-    if (!off.contains(AppDestination.life) && !sample) HistoryPart.life,
+    if (groupsShown(session)) HistoryPart.groups,
+    if (!off.contains(AppDestination.life)) HistoryPart.life,
   ];
 }
 
@@ -111,17 +110,13 @@ class HistoryFeed extends ChangeNotifier {
   bool get complete => _complete;
 
   HistoryIndex index(BuildContext context) {
-    // A section tour's sample (1.0): Money and Debts from the sample, and
-    // no Life, groceries or Groups (milestone 4 adds their sample).
-    final sample = TourSample.on;
+    // A section tour's sample (1.0) comes from each part's own source.
     final money = moneySourceOf(context, session);
-    final life = sample ? null : lifeSource(context, session);
+    final life = lifeSource(context, session);
     final shared = hub.source();
-    final groups = shared.complete && !sample
-        ? shared.groups
-        : const <SharedGroup>[];
+    final groups = shared.complete ? shared.groups : const <SharedGroup>[];
     final hidden = session.hideAmounts;
-    final groceries = groceriesShown(session) && !sample
+    final groceries = groceriesShown(session)
         ? groceriesOf(session).lists
         : const <GroceryList>[];
     // Bought items, finished tasks and plans in groups with tools (0.8),
@@ -140,7 +135,7 @@ class HistoryFeed extends ChangeNotifier {
     final toolsKey = tools.map((x) => '${x.$2.id}:${x.$2.at}').join(',');
     final same =
         identical(_money, money.snapshot) &&
-        identical(_life, life?.log) &&
+        identical(_life, life.log) &&
         identical(_groceries, groceries) &&
         _tools == toolsKey &&
         _hidden == hidden &&
@@ -148,7 +143,7 @@ class HistoryFeed extends ChangeNotifier {
         _sameGroups(groups);
     if (same && _index != null) return _index!;
     _money = money.snapshot;
-    _life = life?.log;
+    _life = life.log;
     _groceries = groceries;
     _tools = toolsKey;
     _hidden = hidden;
@@ -164,8 +159,7 @@ class HistoryFeed extends ChangeNotifier {
           hidden: hidden,
           categoryName: money.categoryName,
         ),
-      if (life != null)
-        ...lifeHistory(life.log, exists: life.records.containsKey),
+      ...lifeHistory(life.log, exists: life.records.containsKey),
       ...groceryHistory(
         groceries,
         logged: (l) {
@@ -513,14 +507,20 @@ class _HistoryPageState extends State<HistoryPage> {
             ? 'Newest first'
             : '${rows.length} ${rows.length == 1 ? 'match' : 'matches'}',
         child: rows.isEmpty
-            ? EmptyState(
-                icon: query.trim().isEmpty ? Icons.history : Icons.search,
-                title: query.trim().isEmpty
-                    ? 'Nothing here yet'
-                    : 'Nothing matches "${query.trim()}"',
-                message: query.trim().isEmpty
-                    ? 'What you log and change shows here, newest first.'
-                    : 'Search looks through what you did and what it was about, not amounts.',
+            ? TourTarget(
+                // A section tour's first step points here with nothing
+                // logged yet (1.0, milestone 4); a search finding nothing
+                // isn't that.
+                id: query.trim().isEmpty ? 'history-lead' : 'history-none',
+                child: EmptyState(
+                  icon: query.trim().isEmpty ? Icons.history : Icons.search,
+                  title: query.trim().isEmpty
+                      ? 'Nothing here yet'
+                      : 'Nothing matches "${query.trim()}"',
+                  message: query.trim().isEmpty
+                      ? 'What you log and change shows here, newest first.'
+                      : 'Search looks through what you did and what it was about, not amounts.',
+                ),
               )
             : HistoryTable(
                 key: ValueKey(('history-table', part, scope, query)),

@@ -189,9 +189,14 @@ class OverviewDashboard extends StatefulWidget {
     this.history,
     this.onHistory,
     this.groups,
+    this.startTab,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
+
+  /// The tab it opens on, by label (Summary when null): a tour ends where
+  /// it started (1.0).
+  final String? startTab;
 
   /// Quick actions in the header: the shell's first New items.
   final List<QuickAction> actions;
@@ -215,7 +220,10 @@ class OverviewDashboard extends StatefulWidget {
 }
 
 class _OverviewDashboardState extends State<OverviewDashboard> {
-  OverviewTab tab = OverviewTab.summary;
+  late OverviewTab tab = OverviewTab.values.firstWhere(
+    (t) => t.label == widget.startTab,
+    orElse: () => OverviewTab.summary,
+  );
 
   // A section tour's sample (1.0) comes and goes.
   void _sample() => setState(() {});
@@ -265,7 +273,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
   Widget build(BuildContext context) {
     final session = widget.session;
     // While a section tour shows its sample (1.0): the sample, without
-    // Getting started, Life or Groups (milestone 4 adds their sample).
+    // Getting started; Life and Groups show theirs (milestone 4).
     final sample = TourSample.on;
     final source = sample
         ? sampleOverviewSource(session)
@@ -720,9 +728,14 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           );
     // Three share the row; two take half each; one takes it all. A medium
     // window puts two side by side and the third under them.
-    final home = sample
-        ? const <Widget>[]
-        : [?todayCard, ?groupsCard, ?homeCard];
+    // Each a step of the Overview tour (1.0), named as its key is.
+    Widget? target(String id, Widget? card) =>
+        card == null ? null : TourTarget(id: id, child: card);
+    final home = [
+      ?target('overview-today', todayCard),
+      ?target('overview-groups', groupsCard),
+      ?target('overview-home', homeCard),
+    ];
     final homeRow = <GridCard>[
       for (final (i, card) in home.indexed)
         (
@@ -1042,12 +1055,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         ((session.show?.contains('groups') ?? false) ||
             glance!.groups.isNotEmpty);
     final lifeApplies = lifeView.any && !off.contains(AppDestination.life);
-    final shownTabs = sample
-        ? [
-            for (final t in OverviewTab.values)
-              if (t != OverviewTab.life && t != OverviewTab.groups) t,
-          ]
-        : moneyOff && groupsView != null
+    final shownTabs = moneyOff && groupsView != null
         ? [
             if (lifeApplies) OverviewTab.life,
             if (groupsApply || !lifeApplies) OverviewTab.groups,
@@ -1064,9 +1072,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     final showing = shownTabs.contains(tab) ? tab : shownTabs.first;
     // The Overview tour names only the tabs on show (1.0), and the
     // first-time offer heads the notices.
-    AppTourScope.maybeOf(context)?.shownTabs?[AppDestination.overview] = [
+    final tours = AppTourScope.maybeOf(context);
+    tours?.shownTabs?[AppDestination.overview] = [
       for (final t in shownTabs) t.label,
     ];
+    // The tab on show, for its own tour and for where a tour ends.
+    tours?.currentTabs?[AppDestination.overview] = showing.label;
     final offer = SectionTourOffer.of(
       context,
       AppDestination.overview,
@@ -1077,11 +1088,16 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
     // medium, in reading order. Phones and narrow windows stack [stacked]
     // in priority order instead (§2).
     final (List<GridCard> wide, List<Widget> stacked) = switch (showing) {
+      // No account yet: a section tour's first step points at Getting
+      // started (1.0, milestone 4).
       OverviewTab.summary when bare => (
         startCard == null
-            ? [(noAccounts, 12, 12)]
-            : [(startCard, 8, 12), (chose, 4, 12)],
-        [startCard ?? noAccounts],
+            ? [(TourTarget(id: 'overview-lead', child: noAccounts), 12, 12)]
+            : [
+                (TourTarget(id: 'overview-lead', child: startCard), 8, 12),
+                (chose, 4, 12),
+              ],
+        [TourTarget(id: 'overview-lead', child: startCard ?? noAccounts)],
       ),
       OverviewTab.summary => (
         [

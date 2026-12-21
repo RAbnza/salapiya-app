@@ -25,23 +25,46 @@ abstract final class AppTourTargets {
   static const tourButton = 'tour-button';
 }
 
+/// Opens again the page a tour started from, once the tour has closed it
+/// (a plan's page, for the Plan tour).
+typedef TourReopen = void Function(BuildContext context);
+
 /// The shell's tours, for the sections' tour buttons, their first-time
 /// offers and Help.
 class AppTourScope extends InheritedWidget {
   const AppTourScope({
     super.key,
     required this.startFor,
+    this.tabTour,
+    this.startTab,
+    this.currentTabs,
     required this.replay,
     this.offering,
     this.answerOffer,
     this.shownTabs,
+    this.startPlan,
+    this.planOfferDue,
+    this.planOffered,
+    this.answerPlanOffer,
     required super.child,
   });
 
   /// The tour button on [AppDestination]: the section's own tour (Money,
-  /// Debts, the Overview and History since milestone 3), or the app tour
-  /// until it has one (Groups and Life, milestone 4).
+  /// Debts, the Overview and History since milestone 3; Groups and Life
+  /// since milestone 4).
   final void Function(AppDestination section) startFor;
+
+  /// The tab [section]'s tour button can tour on its own now, by its
+  /// chapter's name: null before the section's tour has been seen, and
+  /// where the tab has no chapter (picked 22 Dec).
+  final String? Function(AppDestination section)? tabTour;
+
+  /// [section]'s tour of one tab, [chapter], from where I am.
+  final void Function(AppDestination section, String chapter)? startTab;
+
+  /// The tab each section that keeps its own shows, by label (the
+  /// Overview's), for its tab's tour and for where a tour ends.
+  final Map<AppDestination, String>? currentTabs;
 
   /// Help's "Take the tour again": closes the pages open, then the app tour.
   final Future<void> Function() replay;
@@ -57,6 +80,21 @@ class AppTourScope extends InheritedWidget {
   /// Written by the section as it builds; read when its tour starts.
   final Map<AppDestination, List<String>>? shownTabs;
 
+  /// The Plan tour (1.0, milestone 4, picked 21 Dec): a plan's page and its
+  /// monthly report on the sample, from a plan's tour button, the Plans tab
+  /// with no plan, or its first-time offer.
+  final void Function([TourReopen? reopen])? startPlan;
+
+  /// Whether the Plan tour's offer shows now: the first time the Plans tab
+  /// or a plan opens, until it's answered or I leave Groups.
+  final bool Function()? planOfferDue;
+
+  /// The offer showed: its mark is saved, so it isn't offered again.
+  final VoidCallback? planOffered;
+
+  /// The offer's buttons: true for Show me, false for Not now.
+  final void Function(bool show, [TourReopen? reopen])? answerPlanOffer;
+
   static AppTourScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppTourScope>();
 
@@ -65,8 +103,10 @@ class AppTourScope extends InheritedWidget {
 }
 
 /// The tour button at the end of a section's header row, Windows and phone
-/// alike: a compass, "Take a tour". Nothing outside the shell.
-class SectionTourButton extends StatelessWidget {
+/// alike: a compass, "Take a tour". Nothing outside the shell. The first
+/// time it tours the whole section; once that's been seen, it opens a menu
+/// with this tab's tour and the whole section's (picked 22 Dec).
+class SectionTourButton extends StatefulWidget {
   const SectionTourButton({super.key, required this.section});
   final AppDestination section;
 
@@ -82,20 +122,150 @@ class SectionTourButton extends StatelessWidget {
       ? const []
       : [SizedBox(width: gap), SectionTourButton(section: section)];
 
+  /// The menu's second row: "Tour all of Money".
+  static String allOf(AppDestination section) =>
+      'Tour all of ${section == AppDestination.overview ? 'the Overview' : section.label}';
+
+  @override
+  State<SectionTourButton> createState() => _SectionTourButtonState();
+}
+
+class _SectionTourButtonState extends State<SectionTourButton> {
+  /// The tab the open menu offers, read as it opens.
+  String? chapter;
+
   @override
   Widget build(BuildContext context) {
     final scope = AppTourScope.maybeOf(context);
     if (scope == null) return const SizedBox.shrink();
-    return TourTarget(
-      id: AppTourTargets.tourButton,
-      child: AppIconButton(
-        key: ValueKey('tour-button-${section.name}'),
-        icon: Icons.explore_outlined,
-        tooltip: label,
-        onPressed: () => scope.startFor(section),
+    final section = widget.section;
+    return AppMenuAnchor(
+      alignmentOffset: const Offset(0, Space.xs),
+      useRootOverlay: true,
+      menuChildren: [
+        if (chapter case final tab?)
+          MenuItemButton(
+            key: const ValueKey('tour-menu-tab'),
+            leadingIcon: const Icon(Icons.explore_outlined),
+            onPressed: () => scope.startTab?.call(section, tab),
+            child: Text('Tour this tab: $tab'),
+          ),
+        MenuItemButton(
+          key: const ValueKey('tour-menu-all'),
+          leadingIcon: const Icon(Icons.replay),
+          onPressed: () => scope.startFor(section),
+          child: Text(SectionTourButton.allOf(section)),
+        ),
+      ],
+      builder: (context, controller, _) => TourTarget(
+        id: AppTourTargets.tourButton,
+        child: AppIconButton(
+          key: ValueKey('tour-button-${section.name}'),
+          icon: Icons.explore_outlined,
+          tooltip: SectionTourButton.label,
+          onPressed: () {
+            if (controller.isOpen) return controller.close();
+            final tab = scope.tabTour?.call(section);
+            if (tab == null) return scope.startFor(section);
+            setState(() => chapter = tab);
+            controller.open();
+          },
+        ),
       ),
     );
   }
+}
+
+/// The Plan tour's button (1.0, milestone 4): a compass among a plan's
+/// page actions, and "Tour a sample plan" on the Plans tab with no plan.
+/// Nothing outside the shell.
+abstract final class PlanTourButton {
+  /// What starts the Plan tour, or null outside the shell. [reopen] opens
+  /// again the page it's on once the tour ends.
+  static VoidCallback? start(BuildContext context, {TourReopen? reopen}) {
+    final start = AppTourScope.maybeOf(context)?.startPlan;
+    return start == null ? null : () => start(reopen);
+  }
+
+  /// The compass for a page's actions, or nothing outside the shell.
+  static List<Widget> of(BuildContext context, {TourReopen? reopen}) {
+    final start = PlanTourButton.start(context, reopen: reopen);
+    return start == null
+        ? const []
+        : [
+            AppIconButton(
+              key: const ValueKey('tour-button-plan'),
+              icon: Icons.explore_outlined,
+              tooltip: SectionTourButton.label,
+              onPressed: start,
+            ),
+          ];
+  }
+}
+
+/// The Plan tour's first-time offer (1.0, milestone 4): the section offer's
+/// notice, on the Plans tab and on a plan's page. Its mark is saved once it
+/// shows.
+class PlanTourOffer extends StatefulWidget {
+  const PlanTourOffer._(this.scope, this.reopen);
+  final AppTourScope scope;
+  final TourReopen? reopen;
+
+  static const title = 'New to plans?';
+  static const body =
+      'A tour with a sample plan shows each card and its monthly report.';
+
+  /// The notice, or null when it isn't due. [reopen] as [PlanTourButton].
+  static Widget? of(BuildContext context, {TourReopen? reopen}) {
+    final scope = AppTourScope.maybeOf(context);
+    if (scope == null || !(scope.planOfferDue?.call() ?? false)) return null;
+    return PlanTourOffer._(scope, reopen);
+  }
+
+  @override
+  State<PlanTourOffer> createState() => _PlanTourOfferState();
+}
+
+class _PlanTourOfferState extends State<PlanTourOffer> {
+  bool answered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.scope.planOffered?.call();
+    });
+  }
+
+  void answer(bool show) {
+    setState(() => answered = true);
+    widget.scope.answerPlanOffer?.call(show, widget.reopen);
+  }
+
+  @override
+  Widget build(BuildContext context) => answered
+      ? const SizedBox.shrink()
+      : InlineNotice(
+          PlanTourOffer.body,
+          key: const ValueKey('tour-offer-plan'),
+          title: PlanTourOffer.title,
+          action: Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              AppButton(
+                'Show me',
+                key: const ValueKey('tour-offer-show-plan'),
+                onPressed: () => answer(true),
+              ),
+              AppButton.secondary(
+                'Not now',
+                key: const ValueKey('tour-offer-not-now-plan'),
+                onPressed: () => answer(false),
+              ),
+            ],
+          ),
+        );
 }
 
 /// A section's first-time offer of its tour (1.0, milestone 3; picked 21
@@ -132,9 +302,10 @@ class SectionTourOffer extends StatelessWidget {
       switch (section) {
         AppDestination.history =>
           'A tour with sample records shows how to find what you did.',
-        // A one-tab Overview is a groups-only one, which tours its own
-        // cards, not the sample.
-        _ when single => 'A short tour shows what’s on it.',
+        // A one-tab Overview is a groups-only one (milestone 4: it tours
+        // the sample too).
+        _ when single =>
+          'A tour with sample records shows what each card is for.',
         _ => 'A tour with sample records shows what each tab and card is for.',
       };
 

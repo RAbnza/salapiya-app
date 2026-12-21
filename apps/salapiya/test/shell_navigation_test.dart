@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
+import 'package:salapiya/design_system/kit/kit.dart' show TourCard, TourGate;
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/features/life/presentation/life_screen.dart'
@@ -16,6 +17,7 @@ import 'package:salapiya/features/finance/presentation/financial_widgets.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/shared_demo.dart' show demoHouseholdId;
 
+import 'app_tour_test.dart' show pumpApp;
 import 'shell_journey.dart';
 
 final windows = TargetPlatformVariant.only(TargetPlatform.windows);
@@ -549,6 +551,86 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.offset, lessThanOrEqualTo(start + 1), reason: section);
     }
+    expect(tester.takeException(), isNull);
+  }, variant: android);
+
+  // 0.9 left Life's tab row: the picked tab off the row's edge on a phone
+  // (1.0 plan §3). I couldn't make it happen; this keeps each way in to a
+  // tab honest.
+  testWidgets('Life\'s tab row keeps the picked tab in view: a link, a '
+      'swipe, a tab cut by the edge, and a tour\'s tap', (tester) async {
+    // The whole app, so the tour has its host.
+    final session = await pumpApp(
+      tester,
+      session: PrototypeSession()
+        ..show = {'Cards', 'debts', 'groups', 'groceries', 'meals'},
+    );
+    final shell = shellOf(tester);
+    final row = find.byKey(const ValueKey('life-tabs'));
+    Finder pill(String tab) =>
+        find.descendant(of: row, matching: find.byKey(ValueKey(tab)));
+    void inView(String tab) {
+      final edge = tester.getRect(row), p = tester.getRect(pill(tab));
+      expect(p.left, greaterThanOrEqualTo(edge.left - 1), reason: tab);
+      expect(p.right, lessThanOrEqualTo(edge.right + 1), reason: tab);
+    }
+
+    await shell.select(AppDestination.life, tab: 'Career');
+    await tester.pumpAndSettle();
+    expect(shell.tab, 'Career');
+    inView('Career');
+    await shell.select(AppDestination.life, tab: 'Calendar');
+    await tester.pumpAndSettle();
+    inView('Calendar');
+    // A swipe under the row, through every tab.
+    final tabs = lifeShownTabs(lifeHubOf(session));
+    expect(tabs.length, 7);
+    for (final next in tabs.skip(1)) {
+      final edge = tester.getRect(row);
+      await tester.flingFrom(
+        Offset(edge.center.dx, edge.bottom + Space.md),
+        const Offset(-Space.xxxl * 2, 0),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(shell.tab, next);
+      inView(next);
+    }
+    // Back to the start, then a tab the row's right edge cuts.
+    await shell.select(AppDestination.life, tab: 'Calendar');
+    await tester.pumpAndSettle();
+    final edge = tester.getRect(row);
+    final cut = tabs.firstWhere(
+      (t) => tester.getRect(pill(t)).right > edge.right,
+    );
+    await tester.tapAt(
+      Offset(edge.right - Space.sm, tester.getRect(pill(cut)).center.dy),
+    );
+    await tester.pumpAndSettle();
+    expect(shell.tab, cut);
+    inView(cut);
+    // A tour's tap-through to a tab off the row's end.
+    await shell.select(AppDestination.life, tab: 'Calendar');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tour-button-life')));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 80; i++) {
+      final card = tester.widget<TourCard>(find.byType(TourCard));
+      final label =
+          card.step.action ??
+          ((card.last ?? card.position == card.count) ? 'Done' : 'Next');
+      final career = card.step.target == 'life-tab-Career';
+      await tester.tap(
+        find.descendant(of: find.byType(TourCard), matching: find.text(label)),
+      );
+      await tester.pumpAndSettle();
+      if (career) break;
+    }
+    expect(shell.tab, 'Career');
+    inView('Career');
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(TourGate.running, isFalse);
     expect(tester.takeException(), isNull);
   }, variant: android);
 

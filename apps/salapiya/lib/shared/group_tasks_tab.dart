@@ -408,15 +408,18 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
         child: list,
       ),
     );
+    // The Groups tour's steps (1.0).
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    final tasks = target('group-tasks', card);
     if (!windows) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (adding != null) ...[
-            adding,
+            target('group-tasks-add', adding),
             SizedBox(height: Space.cardGapOf(context)),
           ],
-          card,
+          tasks,
         ],
       );
     }
@@ -469,25 +472,33 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
         ],
       ),
     );
+    final counts = target('group-tasks-week', week0);
     return DashboardGrid(
       key: const ValueKey('group-tasks-grid'),
       cards: [
         if (adding != null)
           (
-            OverviewCard(
-              key: const ValueKey('tasks-add-card'),
-              title: 'Add tasks',
-              accent: true,
-              middle: true,
-              child: adding,
+            target(
+              'group-tasks-add',
+              OverviewCard(
+                key: const ValueKey('tasks-add-card'),
+                title: 'Add tasks',
+                accent: true,
+                middle: true,
+                child: adding,
+              ),
             ),
             8,
             12,
           ),
-        (week0, adding == null ? 12 : 4, 12),
-        (card, 12, 12),
+        (counts, adding == null ? 12 : 4, 12),
+        (tasks, 12, 12),
       ],
-      stacked: [?adding, week0, card],
+      stacked: [
+        if (adding != null) target('group-tasks-add', adding),
+        counts,
+        tasks,
+      ],
     );
   }
 }
