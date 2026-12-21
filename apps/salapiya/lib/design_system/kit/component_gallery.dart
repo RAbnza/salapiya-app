@@ -1787,6 +1787,7 @@ class _TourSampleState extends State<_TourSample> {
 
   GuidedTour get tour => GuidedTour(
     id: 'sample',
+    label: 'Sample data',
     steps: [
       TourStep(
         target: id('title'),
@@ -1817,11 +1818,13 @@ class _TourSampleState extends State<_TourSample> {
             'Tap New to see the list.',
         action: 'Open New',
         opens: true,
+        chapter: 'New',
       ),
       TourStep(
         target: id('inside'),
         title: 'Everything you can log',
         body: 'Each one opens its form. Nothing is saved until you save it.',
+        chapter: 'New',
       ),
     ],
   );

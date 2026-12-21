@@ -16,11 +16,15 @@ export 'tour_gate.dart';
 /// A guided tour (1.0, the tour kit): a few steps, each pointing at one
 /// part of the screen. docs/DESIGN_SYSTEM.md §5 "Guided tour" has the rules.
 class GuidedTour {
-  const GuidedTour({required this.id, required this.steps});
+  const GuidedTour({required this.id, required this.steps, this.label});
 
   /// What its seen mark is saved as (`app`, `money`).
   final String id;
   final List<TourStep> steps;
+
+  /// A tag on every step card: "Sample data" while a section tour shows
+  /// the sample (1.0).
+  final String? label;
 }
 
 /// One step: the [TourTarget] it spotlights and what the card says.
@@ -30,6 +34,7 @@ class TourStep {
     required this.target,
     required this.title,
     required this.body,
+    this.chapter,
   }) : action = null,
        opens = false;
 
@@ -45,9 +50,14 @@ class TourStep {
     required this.body,
     required String this.action,
     this.opens = false,
+    this.chapter,
   });
 
   final String target, title, body;
+
+  /// The part of a long tour the step is in, a section's tab ("Planning"):
+  /// the card reads "Planning · 3 of 11", counting only that part's steps.
+  final String? chapter;
   final String? action;
   final bool opens;
   bool get tapThrough => action != null;
@@ -193,6 +203,7 @@ class _TourHostState extends State<TourHost>
 
   /// The steps on screen now: this one's place among them, and how many.
   int _position = 0, _count = 0;
+  bool _last = false;
   bool _canGoBack = false;
 
   /// The target's own rect, in this host's coordinates.
@@ -213,6 +224,11 @@ class _TourHostState extends State<TourHost>
   late final Ticker _settle = createTicker(_tick);
   Duration _settleUntil = Duration.zero, _elapsed = Duration.zero;
   static final _settleSpan = Motion.long * 2;
+
+  /// Steps counted when a tap-through step was tapped: a tab it opens hides
+  /// the steps before it, which still count toward "2 of 6" (1.0,
+  /// milestone 3).
+  final _carried = <int>{};
 
   /// Menus and sheets the tour let a step open, and which step opened them.
   final _popups = <Route<dynamic>>[];
@@ -320,29 +336,51 @@ class _TourHostState extends State<TourHost>
     final tour = _tour;
     if (tour == null) return false;
     var position = 0, count = 0;
+    // A step counts among its own chapter's steps only; a tour with no
+    // chapters counts them all.
+    final chapter = tour.steps[_index].chapter;
     for (var i = 0; i < tour.steps.length; i++) {
+      if (tour.steps[i].chapter != chapter) continue;
       if (i == _index || _counted(i)) {
         count++;
         if (i <= _index) position++;
       }
     }
     final back = _nextShown(_index, -1) != null;
+    // Done on the tour's last step, not a chapter's.
+    final last = _nextShown(_index, 1) == null;
     final changed =
-        position != _position || count != _count || back != _canGoBack;
+        position != _position ||
+        count != _count ||
+        back != _canGoBack ||
+        last != _last;
+    _last = last;
     _position = position;
     _count = count;
     _canGoBack = back;
     return changed;
   }
 
-  /// Whether step [i] counts toward "2 of 6": its target is on screen, or
-  /// it points into a menu or sheet that an earlier step on screen opens,
-  /// so the count doesn't change as that opens and closes.
+  /// Whether step [i] counts toward "2 of 6": its target is on screen; or
+  /// it points into a menu, sheet or tab that an earlier tap-through step on
+  /// screen opens; or it counted before a tap-through hid it. So the count
+  /// doesn't change as a menu opens and closes or a tab changes.
   bool _counted(int i) {
-    if (_rectFor(i) != null) return true;
+    if (_rectFor(i) != null || _carried.contains(i)) return true;
     final steps = _tour!.steps;
+    // A tap-through counts only when what it taps is there (a phone's
+    // Debts has no Payments tab).
+    if (steps[i].tapThrough) return false;
+    // A chapter that opens with a tap-through (a section's tab): on that
+    // step, the rest of the chapter counts, even past a step on screen
+    // before it opens (the header's actions); once it's open, what shows.
+    final chapter = steps[i].chapter;
+    if (chapter != null) {
+      final first = steps.indexWhere((s) => s.chapter == chapter);
+      if (first < i && steps[first].tapThrough) return first == _index;
+    }
     for (var j = i - 1; j >= 0; j--) {
-      if (steps[j].opens) return j == _index || _rectFor(j) != null;
+      if (steps[j].tapThrough) return j == _index || _rectFor(j) != null;
       final t = _stateFor(j);
       if (t != null && !_inPopup(t)) return false;
     }
@@ -410,6 +448,7 @@ class _TourHostState extends State<TourHost>
     _tour = tour;
     _marks = marks;
     _index = -1;
+    _carried.clear();
     final done = _done = Completer<TourEnd>();
     final first = _nextShown(-1, 1);
     if (first == null) {
@@ -490,10 +529,23 @@ class _TourHostState extends State<TourHost>
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
-        'Step $_position of $_count. ${step.title}. ${step.body}',
+        [
+          ?_tour?.label,
+          ?step.chapter,
+          'Step $_position of $_count. ${step.title}. ${step.body}',
+        ].join('. '),
         Directionality.of(context),
       ),
     );
+  }
+
+  /// Before a tap-through's tap: what counts now keeps counting.
+  void _carry() {
+    final tour = _tour;
+    if (tour == null) return;
+    for (var i = 0; i <= _index && i < tour.steps.length; i++) {
+      if (i == _index || _counted(i)) _carried.add(i);
+    }
   }
 
   void _next() {
@@ -501,6 +553,7 @@ class _TourHostState extends State<TourHost>
     if (tour == null || _advancing) return;
     final step = tour.steps[_index];
     if (step.tapThrough) {
+      _carry();
       _expectPopup = step.opens;
       _stateFor(_index)?.widget.onActivate?.call();
       unawaited(_afterTap());
@@ -564,6 +617,7 @@ class _TourHostState extends State<TourHost>
     _tour = null;
     _marks = null;
     _index = -1;
+    _carried.clear();
     _target = null;
     _advancing = _expectPopup = false;
     _settle.stop();
@@ -653,7 +707,10 @@ class _TourHostState extends State<TourHost>
     _pointer = hit ? e.pointer : null;
     // The target's own tap runs before the tour hears of it, so a menu or
     // sheet it opens is expected from the press.
-    if (hit) _expectPopup = _tour!.steps[_index].opens;
+    if (hit) {
+      _carry();
+      _expectPopup = _tour!.steps[_index].opens;
+    }
   }
 
   void _pointerUp(PointerUpEvent e) {
@@ -795,8 +852,10 @@ class _TourHostState extends State<TourHost>
               child: TourCard(
                 key: ValueKey(_index),
                 step: step,
+                label: _tour?.label,
                 position: _position,
                 count: _count,
+                last: _last,
                 canGoBack: _canGoBack,
                 onNext: _next,
                 onBack: _back,

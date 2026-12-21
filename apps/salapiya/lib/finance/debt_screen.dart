@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../app/app_tour.dart' show SectionTourButton;
+import '../app/app_tour.dart' show SectionTourButton, SectionTourOffer;
 import '../app/demo_routes.dart';
 import '../app/getting_started.dart';
 import '../app/history_data.dart' show HistoryPart;
@@ -8,6 +8,7 @@ import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../app/overview_data.dart';
+import '../app/section_tours.dart' show SectionTourTargets;
 import '../app/shell_navigation.dart';
 import '../connected/connection_view.dart';
 import '../design_system/kit/kit.dart';
@@ -442,10 +443,13 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                           flex: 3,
                           child: Align(
                             alignment: AlignmentDirectional.centerEnd,
-                            child: QuickActions(
-                              key: const ValueKey('debts-quick-actions'),
-                              actions: widget.actions,
-                              alignment: WrapAlignment.end,
+                            child: TourTarget(
+                              id: SectionTourTargets.debtsActions,
+                              child: QuickActions(
+                                key: const ValueKey('debts-quick-actions'),
+                                actions: widget.actions,
+                                alignment: WrapAlignment.end,
+                              ),
                             ),
                           ),
                         ),
@@ -462,9 +466,12 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                           ],
                         ),
                         const SizedBox(height: Space.md),
-                        QuickActions(
-                          key: const ValueKey('debts-quick-actions'),
-                          actions: widget.actions,
+                        TourTarget(
+                          id: SectionTourTargets.debtsActions,
+                          child: QuickActions(
+                            key: const ValueKey('debts-quick-actions'),
+                            actions: widget.actions,
+                          ),
                         ),
                       ],
                     );
@@ -472,6 +479,8 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           );
 
     final notices = [
+      // The tour's first-time offer (1.0) heads the notices.
+      ?SectionTourOffer.of(context, AppDestination.debts),
       if (!complete)
         const InlineNotice(
           'Debt totals show once all your records have downloaded.',
@@ -573,148 +582,168 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         ),
         onTap: android ? () => select(DebtsTab.schedule) : null,
       ),
-      KpiTile(
-        key: const ValueKey('debts-overdue'),
-        labels: tileLabels,
-        icon: Icons.error_outline,
-        label: 'Overdue',
-        value: MoneyAmount(
-          known(overdueTotal),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
+      TourTarget(
+        id: 'debts-overdue',
+        child: KpiTile(
+          key: const ValueKey('debts-overdue'),
+          labels: tileLabels,
+          icon: Icons.error_outline,
+          label: 'Overdue',
+          value: MoneyAmount(
+            known(overdueTotal),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
+          ),
+          caption: !complete
+              ? null
+              : overdueCount == 0
+              ? 'Nothing overdue'
+              : '$overdueCount ${overdueCount == 1 ? 'payment' : 'payments'} · oldest ${oldestDays(summary, credit)} ${oldestDays(summary, credit) == 1 ? 'day' : 'days'}',
+          formulas: () => explain(
+            'Overdue',
+            overdueFormulas(amount, [
+              ...lefts(overdue),
+              for (final d in credit.overdue) d.left,
+            ]),
+            seeAll: openList,
+          ),
+          onTap: () => select(DebtsTab.schedule),
         ),
-        caption: !complete
-            ? null
-            : overdueCount == 0
-            ? 'Nothing overdue'
-            : '$overdueCount ${overdueCount == 1 ? 'payment' : 'payments'} · oldest ${oldestDays(summary, credit)} ${oldestDays(summary, credit) == 1 ? 'day' : 'days'}',
-        formulas: () => explain(
-          'Overdue',
-          overdueFormulas(amount, [
-            ...lefts(overdue),
-            for (final d in credit.overdue) d.left,
-          ]),
-          seeAll: openList,
-        ),
-        onTap: () => select(DebtsTab.schedule),
       ),
-      KpiTile(
-        key: const ValueKey('debts-next'),
-        labels: tileLabels,
-        icon: Icons.event_outlined,
-        label: 'Next payment',
-        // With nothing scheduled there is no next payment, not one of ₱0.00.
-        value: MoneyAmount(
-          complete && nextDate == null ? 'None' : known(nextTotal),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
+      TourTarget(
+        id: 'debts-next',
+        child: KpiTile(
+          key: const ValueKey('debts-next'),
+          labels: tileLabels,
+          icon: Icons.event_outlined,
+          label: 'Next payment',
+          // With nothing scheduled there is no next payment, not one of ₱0.00.
+          value: MoneyAmount(
+            complete && nextDate == null ? 'None' : known(nextTotal),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
+          ),
+          caption: !complete
+              ? null
+              : nextDate == null
+              ? 'No upcoming payments'
+              : [
+                  nextCount == 1
+                      ? (nextDebts.isNotEmpty
+                            ? nextDebts.single.debt.debt.title
+                            : nextCredit.single.name)
+                      : '$nextCount payments',
+                  civilLabel(nextDate),
+                  dueWhen(civilDaysBetween(today, nextDate)),
+                ].join(' · '),
+          // "None" isn't worked out.
+          formulas: complete && nextDate == null
+              ? null
+              : () => explain(
+                  'Next payment',
+                  nextFormulas(amount, [
+                    ...lefts(nextDebts),
+                    for (final d in nextCredit) d.left,
+                  ], nextDate == null ? 'the next date' : civilLabel(nextDate)),
+                  seeAll: openList,
+                ),
+          onTap: () => select(DebtsTab.schedule),
         ),
-        caption: !complete
-            ? null
-            : nextDate == null
-            ? 'No upcoming payments'
-            : [
-                nextCount == 1
-                    ? (nextDebts.isNotEmpty
-                          ? nextDebts.single.debt.debt.title
-                          : nextCredit.single.name)
-                    : '$nextCount payments',
-                civilLabel(nextDate),
-                dueWhen(civilDaysBetween(today, nextDate)),
-              ].join(' · '),
-        // "None" isn't worked out.
-        formulas: complete && nextDate == null
-            ? null
-            : () => explain(
-                'Next payment',
-                nextFormulas(amount, [
-                  ...lefts(nextDebts),
-                  for (final d in nextCredit) d.left,
-                ], nextDate == null ? 'the next date' : civilLabel(nextDate)),
-                seeAll: openList,
-              ),
-        onTap: () => select(DebtsTab.schedule),
       ),
-      KpiTile(
-        key: const ValueKey('debts-month'),
-        labels: tileLabels,
-        icon: Icons.date_range_outlined,
-        label: 'Due this month',
-        value: MoneyAmount(
-          known(monthTotal),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
+      TourTarget(
+        id: 'debts-month',
+        child: KpiTile(
+          key: const ValueKey('debts-month'),
+          labels: tileLabels,
+          icon: Icons.date_range_outlined,
+          label: 'Due this month',
+          value: MoneyAmount(
+            known(monthTotal),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
+          ),
+          caption: !complete
+              ? null
+              : monthCount == 0
+              ? 'Nothing left this month'
+              : '$monthCount ${monthCount == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
+          formulas: () => explain(
+            'Due this month',
+            thisMonthFormulas(amount, [
+              ...lefts(summary.thisMonth),
+              for (final d in credit.thisMonth) d.left,
+            ]),
+            seeAll: openList,
+          ),
+          onTap: () => select(DebtsTab.schedule),
         ),
-        caption: !complete
-            ? null
-            : monthCount == 0
-            ? 'Nothing left this month'
-            : '$monthCount ${monthCount == 1 ? 'payment' : 'payments'} · ${overviewSpan(monthStart(today), monthEnd(today))}',
-        formulas: () => explain(
-          'Due this month',
-          thisMonthFormulas(amount, [
-            ...lefts(summary.thisMonth),
-            for (final d in credit.thisMonth) d.left,
-          ]),
-          seeAll: openList,
-        ),
-        onTap: () => select(DebtsTab.schedule),
       ),
     ];
+    // The Debts tour's Summary step once there's a debt (1.0).
+    tiles[0] = TourTarget(id: SectionTourTargets.debtsOwed, child: tiles[0]);
 
-    Widget yourDebts() => YourDebtsCard(
-      key: const ValueKey('debts-yours'),
-      debts: debts,
-      credit: credit.rows,
-      onOpenCredit: actions.openCredit,
-      onPayCredit: actions.payCredit,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      onOpen: actions.openDebt,
-      onLog: (d) => actions.logPayment(d, null),
-      onAdd: actions.addDebt,
-      // Debts' History tab became History › Debts (0.8). A phone has it in
-      // the card of rows.
-      corner: android
-          ? null
-          : CardMenu(
-              key: const ValueKey('debts-menu'),
-              tooltip: 'More',
-              items: [
-                MenuItemButton(
-                  key: const ValueKey('debts-history'),
-                  leadingIcon: const Icon(Icons.history),
-                  onPressed: () =>
-                      showHistory(context, part: HistoryPart.debts),
-                  child: const Text('History'),
-                ),
-              ],
-            ),
+    Widget yourDebts() => TourTarget(
+      id: 'debts-yours',
+      child: YourDebtsCard(
+        key: const ValueKey('debts-yours'),
+        debts: debts,
+        credit: credit.rows,
+        onOpenCredit: actions.openCredit,
+        onPayCredit: actions.payCredit,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        onOpen: actions.openDebt,
+        onLog: (d) => actions.logPayment(d, null),
+        onAdd: actions.addDebt,
+        // Debts' History tab became History › Debts (0.8). A phone has it in
+        // the card of rows.
+        corner: android
+            ? null
+            : CardMenu(
+                key: const ValueKey('debts-menu'),
+                tooltip: 'More',
+                items: [
+                  MenuItemButton(
+                    key: const ValueKey('debts-history'),
+                    leadingIcon: const Icon(Icons.history),
+                    onPressed: () =>
+                        showHistory(context, part: HistoryPart.debts),
+                    child: const Text('History'),
+                  ),
+                ],
+              ),
+      ),
     );
-    Widget dueNext() => DueNextCard(
-      key: const ValueKey('debts-due-next'),
-      summary: summary,
-      credit: credit,
-      onPayCredit: actions.payCredit,
-      amount: amount,
-      available: complete,
-      onLog: (p) => actions.logPayment(p.debt, p),
-      onSchedule: () => select(DebtsTab.schedule),
+    Widget dueNext() => TourTarget(
+      id: 'debts-due-next',
+      child: DueNextCard(
+        key: const ValueKey('debts-due-next'),
+        summary: summary,
+        credit: credit,
+        onPayCredit: actions.payCredit,
+        amount: amount,
+        available: complete,
+        onLog: (p) => actions.logPayment(p.debt, p),
+        onSchedule: () => select(DebtsTab.schedule),
+      ),
     );
-    Widget owedOverTime() => OwedCard(
-      key: const ValueKey('debts-owed-trend'),
-      owed: owed,
-      debts: debts,
-      amount: amount,
-      monthLabel: (date) => date == today ? 'Today' : civilMonth(date),
-      openings: openings,
-      openingsCount: openingsCount,
-      available: complete,
-      hidden: hidden,
+    Widget owedOverTime() => TourTarget(
+      id: 'debts-owed-trend',
+      child: OwedCard(
+        key: const ValueKey('debts-owed-trend'),
+        owed: owed,
+        debts: debts,
+        amount: amount,
+        monthLabel: (date) => date == today ? 'Today' : civilMonth(date),
+        openings: openings,
+        openingsCount: openingsCount,
+        available: complete,
+        hidden: hidden,
+      ),
     );
 
     // Summary's medium order, set by summaryTab (null on other tabs).
@@ -745,10 +774,13 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       final tasks = debtTasks(debts);
       final needs = tasks.isEmpty
           ? null
-          : NeedsInputCard(
-              key: const ValueKey('debts-needs'),
-              tasks: tasks,
-              actions: actions,
+          : TourTarget(
+              id: 'debts-needs',
+              child: NeedsInputCard(
+                key: const ValueKey('debts-needs'),
+                tasks: tasks,
+                actions: actions,
+              ),
             );
       // A phone's two main actions, once there's a debt (0.9, §7; picked 12
       // December): real buttons right under the accent, Log a payment first.
@@ -758,30 +790,33 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       final phoneActions =
           !android || (debts.isEmpty && credit.accounts.isEmpty)
           ? null
-          : Row(
-              key: const ValueKey('debts-actions'),
-              children: [
-                if (open) ...[
+          : TourTarget(
+              id: 'debts-actions',
+              child: Row(
+                key: const ValueKey('debts-actions'),
+                children: [
+                  if (open) ...[
+                    Expanded(
+                      child: AppButton(
+                        'Log a payment',
+                        key: const ValueKey('debts-log-payment'),
+                        expand: true,
+                        onPressed: () => actions.logPayment(null, null),
+                      ),
+                    ),
+                    const SizedBox(width: Space.sm),
+                  ],
                   Expanded(
-                    child: AppButton(
-                      'Log a payment',
-                      key: const ValueKey('debts-log-payment'),
+                    child: AppButton.secondary(
+                      'Add a debt',
+                      key: const ValueKey('debts-add-debt'),
+                      icon: Icons.add,
                       expand: true,
-                      onPressed: () => actions.logPayment(null, null),
+                      onPressed: actions.addDebt,
                     ),
                   ),
-                  const SizedBox(width: Space.sm),
                 ],
-                Expanded(
-                  child: AppButton.secondary(
-                    'Add a debt',
-                    key: const ValueKey('debts-add-debt'),
-                    icon: Icons.add,
-                    expand: true,
-                    onPressed: actions.addDebt,
-                  ),
-                ),
-              ],
+              ),
             );
       // Medium: what needs input first after the tiles, full width; wide
       // keeps it beside the chart (0.9, §7; picked 12 December).
@@ -821,47 +856,53 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
                 ?phoneActions,
                 yourDebts(),
                 ?needs,
-                PlacesCard(
-                  key: const ValueKey('debts-places'),
-                  places: [
-                    (
-                      key: const ValueKey('debts-payments-link'),
-                      icon: Icons.receipt_long_outlined,
-                      title: 'Payments you logged',
-                      line: switch (complete
-                          ? debtPaymentRows(s).length
-                          : null) {
-                        null => 'Shows once your records are complete',
-                        0 => 'No payments yet',
-                        1 => '1 payment',
-                        final n => '$n payments',
-                      },
-                      onTap: () => openDemoPage<void>(
-                        context,
-                        DebtPaymentsPage(
-                          listenable: widget.listenable,
-                          source: widget.source,
-                        ),
-                        'debts/payments',
+                TourTarget(
+                  id: 'debts-places',
+                  child: PlacesCard(
+                    key: const ValueKey('debts-places'),
+                    places: [
+                      (
+                        key: const ValueKey('debts-payments-link'),
+                        icon: Icons.receipt_long_outlined,
                         title: 'Payments you logged',
+                        line: switch (complete
+                            ? debtPaymentRows(s).length
+                            : null) {
+                          null => 'Shows once your records are complete',
+                          0 => 'No payments yet',
+                          1 => '1 payment',
+                          final n => '$n payments',
+                        },
+                        onTap: () => openDemoPage<void>(
+                          context,
+                          DebtPaymentsPage(
+                            listenable: widget.listenable,
+                            source: widget.source,
+                          ),
+                          'debts/payments',
+                          title: 'Payments you logged',
+                        ),
                       ),
-                    ),
-                    (
-                      key: const ValueKey('debts-history'),
-                      icon: Icons.history,
-                      title: 'History',
-                      line: 'What you did in Debts',
-                      onTap: () =>
-                          showHistory(context, part: HistoryPart.debts),
-                    ),
-                  ],
+                      (
+                        key: const ValueKey('debts-history'),
+                        icon: Icons.history,
+                        title: 'History',
+                        line: 'What you did in Debts',
+                        onTap: () =>
+                            showHistory(context, part: HistoryPart.debts),
+                      ),
+                    ],
+                  ),
                 ),
-                FoldCard(
-                  key: const ValueKey('debts-charts'),
-                  icon: Icons.show_chart,
-                  title: 'Charts',
-                  summary: 'What you owe over time',
-                  children: [owedOverTime()],
+                TourTarget(
+                  id: 'debts-charts',
+                  child: FoldCard(
+                    key: const ValueKey('debts-charts'),
+                    icon: Icons.show_chart,
+                    title: 'Charts',
+                    summary: 'What you owe over time',
+                    children: [owedOverTime()],
+                  ),
                 ),
               ],
       );
@@ -933,38 +974,42 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
           ),
         ],
       );
-      final upcoming = MonthBarsCard(
-        key: const ValueKey('debts-by-month'),
-        title: 'Upcoming by month',
-        caption: 'This month and the next five · overdue is separate',
-        summary: 'Due',
-        months: months,
-        amount: amount,
-        available: complete,
-        hidden: hidden,
-        emptyTitle: 'Nothing scheduled',
-        emptyMessage: 'Payments due in the next six months show here.',
-        formulas: monthBarsFormulas(
-          amount,
+      final upcoming = TourTarget(
+        id: 'debts-by-month',
+        child: MonthBarsCard(
+          key: const ValueKey('debts-by-month'),
+          title: 'Upcoming by month',
+          caption: 'This month and the next five · overdue is separate',
+          summary: 'Due',
           months: months,
-          what: 'what’s due',
-          totalName: 'Next six months',
-          monthName: civilMonth,
-        ),
-        seeAll: openList,
-        stats: [
-          (label: 'Next six months', value: amount(total), detail: null),
-          (
-            label: 'Busiest month',
-            value: amount(busiest.$2),
-            detail: civilMonth(busiest.$1),
+          amount: amount,
+          available: complete,
+          hidden: hidden,
+          emptyTitle: 'Nothing scheduled',
+          emptyMessage: 'Payments due in the next six months show here.',
+          formulas: monthBarsFormulas(
+            amount,
+            months: months,
+            what: 'what’s due',
+            totalName: 'Next six months',
+            monthName: civilMonth,
           ),
-        ],
+          seeAll: openList,
+          stats: [
+            (label: 'Next six months', value: amount(total), detail: null),
+            (
+              label: 'Busiest month',
+              value: amount(busiest.$2),
+              detail: civilMonth(busiest.$1),
+            ),
+          ],
+        ),
       );
       final list = view == DuesView.list;
+      final lit = TourTarget(id: SectionTourTargets.debtsDues, child: dues);
       return (
-        [(dues, list ? 12 : 7, 12), (upcoming, list ? 12 : 5, 12)],
-        [dues, upcoming],
+        [(lit, list ? 12 : 7, 12), (upcoming, list ? 12 : 5, 12)],
+        [lit, upcoming],
       );
     }
 
@@ -984,11 +1029,15 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
         SizedBox(height: android ? Space.xs : Space.lg),
         PinnedTabs(
           key: _tabs,
-          tabs: AppTabs<DebtsTab>(
-            key: const ValueKey('debts-tabs'),
-            tabs: [for (final t in tabs) (t, t.label)],
-            selected: tab,
-            onSelected: select,
+          tabs: TourTarget(
+            id: SectionTourTargets.debtsTabs,
+            child: AppTabs<DebtsTab>(
+              key: const ValueKey('debts-tabs'),
+              tabs: [for (final t in tabs) (t, t.label)],
+              selected: tab,
+              onSelected: select,
+              tourIds: (t) => SectionTourTargets.debtsTab(t.label),
+            ),
           ),
           gap: Space.cardGapOf(context) + Space.xs,
           child: SwipeTabs<DebtsTab>(
@@ -1038,32 +1087,35 @@ List<DebtsTab> debtsTabsShown({required bool android}) =>
   final paidDown = complete
       ? paidDownBetween(s, monthStart(today), today)
       : BigInt.zero;
-  final over = MonthBarsCard(
-    key: const ValueKey('debts-paid'),
-    title: 'Paid over time',
-    caption: 'Payments you logged, by month',
-    summary: 'Paid',
-    months: months,
-    amount: amount,
-    available: complete,
-    hidden: hidden,
-    emptyTitle: 'No payments yet',
-    emptyMessage: 'What you log on your debts each month shows here.',
-    formulas: paidFormulas(
-      amount,
-      month: paid,
-      last: before,
-      paidDown: paidDown,
-    ),
-    stats: [
-      (label: 'This month', value: amount(paid), detail: null),
-      (label: 'Last month', value: amount(before), detail: null),
-      (
-        label: 'Paid down this month',
-        value: amount(paidDown),
-        detail: 'Off what you owe',
+  final over = TourTarget(
+    id: 'debts-paid',
+    child: MonthBarsCard(
+      key: const ValueKey('debts-paid'),
+      title: 'Paid over time',
+      caption: 'Payments you logged, by month',
+      summary: 'Paid',
+      months: months,
+      amount: amount,
+      available: complete,
+      hidden: hidden,
+      emptyTitle: 'No payments yet',
+      emptyMessage: 'What you log on your debts each month shows here.',
+      formulas: paidFormulas(
+        amount,
+        month: paid,
+        last: before,
+        paidDown: paidDown,
       ),
-    ],
+      stats: [
+        (label: 'This month', value: amount(paid), detail: null),
+        (label: 'Last month', value: amount(before), detail: null),
+        (
+          label: 'Paid down this month',
+          value: amount(paidDown),
+          detail: 'Off what you owe',
+        ),
+      ],
+    ),
   );
   final breakdowns = BreakdownsCard(
     key: const ValueKey('debts-breakdowns'),
@@ -1074,16 +1126,24 @@ List<DebtsTab> debtsTabsShown({required bool android}) =>
     hidden: hidden,
     onBreakDown: (d, id) => actions.breakDown(d, id),
   );
-  final history = PaymentHistoryCard(
-    key: const ValueKey('debts-payments'),
-    rows: rows,
-    amount: amount,
-    available: complete,
-    onOpen: actions.openRecord,
+  final history = TourTarget(
+    id: 'debts-payments',
+    child: PaymentHistoryCard(
+      key: const ValueKey('debts-payments'),
+      rows: rows,
+      amount: amount,
+      available: complete,
+      onOpen: actions.openRecord,
+    ),
+  );
+  // The Debts tour's last step on Windows (1.0).
+  final lit = TourTarget(
+    id: SectionTourTargets.debtsBreakdown,
+    child: breakdowns,
   );
   return (
-    [(over, 7, 12), (breakdowns, 5, 12), (history, 12, 12)],
-    [breakdowns, over, history],
+    [(over, 7, 12), (lit, 5, 12), (history, 12, 12)],
+    [lit, over, history],
   );
 }
 

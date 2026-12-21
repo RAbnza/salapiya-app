@@ -25,6 +25,8 @@ import 'profile_utilities.dart';
 import 'release_identity.dart' show salapiyaReleaseVersion;
 import 'release_notes.dart' show ReleaseNotes;
 import 'release_notes_views.dart';
+import 'section_tours.dart';
+import 'tour_sample.dart';
 import 'shell_navigation.dart';
 import 'shell_tools.dart';
 import 'title_bar.dart';
@@ -130,6 +132,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       });
     }
     AppLock.instance.addListener(lockChanged);
+    // A section's first-time tour offer (1.0) waits on all of these.
+    AppLock.instance.addListener(scheduleOffer);
+    TourGate.listenable.addListener(scheduleOffer);
+    navigation.addListener(scheduleOffer);
+    session.addListener(scheduleOffer);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       LaunchActions.instance.addListener(launchArrived);
@@ -167,6 +174,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
             if (!mounted) return;
             whatsNewChecked = true;
             maybeAskTour();
+            scheduleOffer();
           });
         }),
       );
@@ -206,7 +214,64 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     session.markTourSeen(tourAskedMark);
     final show = await askForTour(context);
     askingTour = false;
-    if (show && mounted) await startAppTour();
+    if (show && mounted) {
+      await startAppTour();
+    } else {
+      scheduleOffer();
+    }
+  }
+
+  /// The section showing its first-time tour offer on this visit (1.0,
+  /// milestone 3). Its mark was saved as it showed, so it isn't offered
+  /// again; leaving the section takes the notice away.
+  AppDestination? offering;
+  bool offerQueued = false;
+
+  void scheduleOffer() {
+    if (offerQueued || !mounted) return;
+    offerQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      offerQueued = false;
+      checkOffer();
+    });
+  }
+
+  /// Offers the section on screen its tour, the first time it opens: only a
+  /// profile made on 1.0 (`ask` in its marks; a restored, downloaded or
+  /// updated one has none), never during a tour, the first-run question,
+  /// What's new, the lock screen or under a page.
+  void checkOffer() {
+    if (!mounted) return;
+    final here = navigation.destination;
+    if (offering == here) return;
+    // Left the section: its notice goes, and the next may be due.
+    if (offering != null) setState(() => offering = null);
+    final id = SectionTours.of(here);
+    if (id == null ||
+        !session.tourSeen(tourAskedMark) ||
+        session.tourSeen(id) ||
+        TourGate.running ||
+        startingTour ||
+        session.offerTour ||
+        askingTour ||
+        !whatsNewChecked ||
+        AppLock.instance.locked ||
+        navigation.hasPages ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return;
+    }
+    // Offered is offered, whatever the answer (picked 21 Dec).
+    session.markTourSeen(id);
+    setState(() => offering = here);
+  }
+
+  /// The offer's Show me or Not now.
+  void answerOffer(AppDestination section, bool show) {
+    setState(() => offering = null);
+    if (!show) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(startSectionTour(section));
+    });
   }
 
   /// A shortcut, an invite link or a tapped reminder opened something at
@@ -312,6 +377,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     // Whatever was over the shell has closed: the question may be due (1.0).
     if (ModalRoute.of(context)?.isCurrent ?? false) {
       WidgetsBinding.instance.addPostFrameCallback((_) => maybeAskTour());
+      scheduleOffer();
     }
   }
 
@@ -376,6 +442,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     LaunchActions.instance.removeListener(launchArrived);
     AppLock.instance.removeListener(lockChanged);
     session.removeListener(maybeAskTour);
+    session.removeListener(scheduleOffer);
+    AppLock.instance.removeListener(scheduleOffer);
+    TourGate.listenable.removeListener(scheduleOffer);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {
@@ -587,6 +656,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// The app tour (1.0) on the section on screen, in the steps this
   /// platform and width have. Marked seen in the profile when it ends.
   Future<TourEnd> startAppTour() {
+    if (offering != null) setState(() => offering = null);
     final desktop = isDesktop(context);
     final rail = desktop && WidthClass.of(context) != WidthClass.compact;
     final off = sectionsOff(session);
@@ -604,6 +674,85 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ),
       marks: session,
     );
+  }
+
+  /// The Overview keeps its tab itself, so a section tour brings it back to
+  /// Summary by building it anew.
+  int overviewStart = 0;
+
+  /// The tabs a section reports it shows, for its tour's words (the
+  /// Overview's).
+  final shownTabs = <AppDestination, List<String>>{};
+
+  /// [section]'s tour button (1.0): its own tour on Money, Debts, the
+  /// Overview and History, from its first tab at the top and back there when
+  /// it ends; the app tour on Groups and Life until they have theirs. While
+  /// it runs the section shows the sample (`TourSample`), unless Money is
+  /// off: a groups-only Overview keeps its own cards.
+  Future<void> startSectionTour(AppDestination section) async {
+    if (SectionTours.of(section) == null) {
+      await startAppTour();
+      return;
+    }
+    if (TourGate.running || startingTour) return;
+    if (offering != null) setState(() => offering = null);
+    // No offer pops in while the section moves to its start.
+    startingTour = true;
+    if (!sectionsOff(session).contains(AppDestination.money)) {
+      TourSample.show();
+    }
+    final TourEnd end;
+    try {
+      if (!await toSectionStart(section)) return;
+      end = await startTour(
+        navigation.navigatorKey.currentContext ?? context,
+        sectionTour(section),
+        marks: session,
+      );
+    } finally {
+      startingTour = false;
+      // However the tour ended, the profile's own records come back.
+      TourSample.hide();
+    }
+    if (mounted && end != TourEnd.empty) await toSectionStart(section);
+  }
+
+  bool startingTour = false;
+
+  /// [section]'s first tab, at the top, with the pages closed, built and
+  /// laid out. False when a page refused to close or I went elsewhere.
+  Future<bool> toSectionStart(AppDestination section) async {
+    final closing = [
+      for (final route in navigation.pageRoutes)
+        if (route is TransitionRoute) route.completed,
+    ];
+    if (!await navigation.closePages()) return false;
+    await Future.wait(closing);
+    if (!mounted) return false;
+    if (section == AppDestination.overview) setState(() => overviewStart++);
+    await toStart(section);
+    for (var i = 0; i < 2; i++) {
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    return mounted && navigation.destination == section;
+  }
+
+  /// The tour of [section] in the steps this platform and What to show
+  /// leave.
+  GuidedTour sectionTour(AppDestination section) {
+    final desktop = isDesktop(context);
+    return switch (section) {
+      AppDestination.money => moneyTour(
+        desktop: desktop,
+        shown: moneyShownTabs(session),
+      ),
+      AppDestination.debts => debtsTour(desktop: desktop),
+      AppDestination.overview => overviewTour(
+        shown: shownTabs[AppDestination.overview] ?? const [],
+      ),
+      _ => historyTour(desktop: desktop, parts: historyParts(session)),
+    };
   }
 
   /// Help's "Take the tour again": the pages close (Settings, a phone's
@@ -2069,6 +2218,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
 
   Widget section(AppDestination destination) => switch (destination) {
     AppDestination.overview => Overview(
+      key: ValueKey(overviewStart),
       session: session,
       open: source,
       actions: [
@@ -2184,8 +2334,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     updates: updates,
     // The sections' tour buttons and Help's "Take the tour again" (1.0).
     child: AppTourScope(
-      startFor: (_) => unawaited(startAppTour()),
+      startFor: (section) => unawaited(startSectionTour(section)),
       replay: replayTour,
+      offering: offering,
+      answerOffer: answerOffer,
+      shownTabs: shownTabs,
       child: Builder(builder: shell),
     ),
   );

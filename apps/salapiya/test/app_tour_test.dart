@@ -77,7 +77,8 @@ TourCard? card(WidgetTester tester) {
 /// Presses the card's main button: Next, Done, or a tap-through's action.
 Future<void> next(WidgetTester tester) async {
   final c = card(tester)!;
-  final label = c.step.action ?? (c.position == c.count ? 'Done' : 'Next');
+  final done = c.last ?? c.position == c.count;
+  final label = c.step.action ?? (done ? 'Done' : 'Next');
   await tester.tap(
     find.descendant(of: find.byType(TourCard), matching: find.text(label)),
   );
@@ -98,6 +99,19 @@ Future<List<(String, String)>> walk(
     await next(tester);
   }
   return seen;
+}
+
+/// The app tour from a tour button: Life's, or Groups' when Life is off,
+/// which keep it until milestone 4 (the other sections have their own).
+Future<void> startAppTourFromButton(WidgetTester tester) async {
+  final nav = shellOf(tester);
+  final section = nav.shown.contains(AppDestination.life)
+      ? AppDestination.life
+      : AppDestination.shared;
+  await nav.select(section);
+  await tester.pumpAndSettle();
+  await tester.tap(key('tour-button-${section.name}'));
+  await tester.pumpAndSettle();
 }
 
 List<String> titles(List<(String, String)> steps) => [
@@ -143,9 +157,8 @@ void main() {
             findsOneWidget,
           );
         }
-        // Before a section has a tour of its own, it starts the app tour.
-        await tester.tap(key('tour-button-${nav.destination.name}'));
-        await tester.pumpAndSettle();
+        // Groups and Life keep the app tour until they have their own.
+        await startAppTourFromButton(tester);
         expect(card(tester)!.step.title, 'Your sections');
         await tester.tap(find.text('Skip'));
         await tester.pumpAndSettle();
@@ -172,8 +185,7 @@ void main() {
         size: const Size(1440, 900),
         frame: true,
       );
-      await tester.tap(key('tour-button-overview'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       final steps = await walk(
         tester,
         at: (step) async {
@@ -211,8 +223,7 @@ void main() {
 
     windowsTest('the rail keeps every step', (tester) async {
       await pumpApp(tester, size: const Size(800, 800), frame: true);
-      await tester.tap(key('tour-button-overview'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       expect((await walk(tester)).length, 9);
     });
 
@@ -220,8 +231,7 @@ void main() {
         'its sheet for Settings and Help', (tester) async {
       await pumpApp(tester, size: const Size(560, 800), frame: true);
       expect(find.byType(TitleBar), findsOneWidget);
-      await tester.tap(key('tour-button-overview'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       final steps = await walk(
         tester,
         at: (step) async {
@@ -247,8 +257,7 @@ void main() {
         'close, and nothing is saved', (tester) async {
       final session = await pumpApp(tester);
       final hidden = session.hideAmounts;
-      await tester.tap(key('tour-button-money'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       expect(TourGate.running, isTrue);
       final steps = await walk(
         tester,
@@ -297,8 +306,7 @@ void main() {
       await pumpApp(tester, session: session);
       final nav = shellOf(tester);
       expect(nav.shown, isNot(contains(AppDestination.debts)));
-      await tester.tap(key('tour-button-${nav.destination.name}'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       final body = card(tester)!.step.body;
       expect(body, isNot(contains('Debts')));
       expect(body, startsWith('Money has your accounts and spending'));
@@ -314,8 +322,7 @@ void main() {
         frame: true,
         session: session,
       );
-      await tester.tap(key('tour-button-overview'));
-      await tester.pumpAndSettle();
+      await startAppTourFromButton(tester);
       final bodies = <String, String>{};
       await walk(tester, at: (step) async => bodies[step.title] = step.body);
       expect(
@@ -344,11 +351,13 @@ void main() {
       expect(card(tester)!.step.title, 'Your sections');
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
+      // Money offers its own tour as the app tour ends (milestone 3).
+      expect(find.text('New to Money?'), findsOneWidget);
       // Never again.
       session.askAboutTour();
       await tester.pumpAndSettle();
       expect(find.text('Want a quick look around?'), findsNothing);
-      expect(session.toursSeen, {tourAskedMark, appTourId});
+      expect(session.toursSeen, {tourAskedMark, appTourId, 'money'});
     });
 
     windowsTest('Not now doesn\'t ask again or start anything', (tester) async {
@@ -362,7 +371,9 @@ void main() {
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();
       expect(card(tester), isNull);
-      expect(session.toursSeen, {tourAskedMark});
+      // The Overview offers its own tour instead (milestone 3).
+      expect(find.text('New to the Overview?'), findsOneWidget);
+      expect(session.toursSeen, {tourAskedMark, 'overview'});
       expect(session.offerTour, isFalse);
     });
 

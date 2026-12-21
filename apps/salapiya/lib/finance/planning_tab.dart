@@ -5,6 +5,7 @@ import '../app/history_data.dart' show HistoryPart, HistoryScope;
 import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart' show civilLabel;
 import '../app/overview_data.dart';
+import '../app/section_tours.dart' show SectionTourTargets;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
@@ -103,113 +104,125 @@ class PlanningTab extends StatelessWidget {
                 ),
               ]),
       ),
-      KpiTile(
-        key: const ValueKey('planning-aside'),
-        labels: labels,
-        icon: Icons.savings_outlined,
-        label: 'Set aside',
-        value: MoneyAmount(
-          known(aside),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
+      TourTarget(
+        id: 'planning-aside',
+        child: KpiTile(
+          key: const ValueKey('planning-aside'),
+          labels: labels,
+          icon: Icons.savings_outlined,
+          label: 'Set aside',
+          value: MoneyAmount(
+            known(aside),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+          ),
+          caption: !complete
+              ? null
+              : 'Still part of your balance · ${summary.activeGoals.length} ${summary.activeGoals.length == 1 ? 'goal' : 'goals'}',
+          formulas: () => explain('Set aside', [
+            asideFormula(amount, aside, summary.activeGoals.length),
+          ]),
         ),
-        caption: !complete
-            ? null
-            : 'Still part of your balance · ${summary.activeGoals.length} ${summary.activeGoals.length == 1 ? 'goal' : 'goals'}',
-        formulas: () => explain('Set aside', [
-          asideFormula(amount, aside, summary.activeGoals.length),
-        ]),
       ),
-      KpiTile(
-        key: const ValueKey('planning-upcoming'),
-        labels: labels,
-        icon: Icons.event_outlined,
-        label: 'Coming up',
-        value: !complete
-            ? MoneyAmount(
-                null,
-                size: MoneySize.tile,
-                textAlign: TextAlign.start,
-              )
-            : words('${upcoming.length}'),
-        caption: !complete
-            ? null
-            : next == null
-            ? 'Nothing in the next 30 days'
-            : 'In 30 days · next ${next.title}, ${civilLabel(next.date)}',
-      ),
-      KpiTile(
-        key: const ValueKey('planning-forecast'),
-        labels: labels,
-        icon: Icons.insights_outlined,
-        label: 'Forecast',
-        value: MoneyAmount(
-          complete && forecast != null && forecast.daily.isNotEmpty
-              ? amount(forecast.daily.values.last)
-              : null,
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
+      TourTarget(
+        id: 'planning-upcoming',
+        child: KpiTile(
+          key: const ValueKey('planning-upcoming'),
+          labels: labels,
+          icon: Icons.event_outlined,
+          label: 'Coming up',
+          value: !complete
+              ? MoneyAmount(
+                  null,
+                  size: MoneySize.tile,
+                  textAlign: TextAlign.start,
+                )
+              : words('${upcoming.length}'),
+          caption: !complete
+              ? null
+              : next == null
+              ? 'Nothing in the next 30 days'
+              : 'In 30 days · next ${next.title}, ${civilLabel(next.date)}',
         ),
-        caption: !complete
-            ? null
-            : low == null || hidden
-            ? 'Estimate, not money you have'
-            : 'In 30 days · an estimate · lowest ${amount(low.$2)}',
-        onTap: actions.openForecast,
-        formulas: complete && (forecast == null || forecast.daily.isEmpty)
-            ? null
-            : () => explain(
-                'Cash forecast',
-                forecast == null
-                    ? const []
-                    : forecastFormulas(
-                        amount,
-                        forecast: forecast,
-                        day: civilLabel,
-                      ),
-                seeAll: actions.openForecast,
-              ),
+      ),
+      TourTarget(
+        id: 'planning-forecast',
+        child: KpiTile(
+          key: const ValueKey('planning-forecast'),
+          labels: labels,
+          icon: Icons.insights_outlined,
+          label: 'Forecast',
+          value: MoneyAmount(
+            complete && forecast != null && forecast.daily.isNotEmpty
+                ? amount(forecast.daily.values.last)
+                : null,
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+          ),
+          caption: !complete
+              ? null
+              : low == null || hidden
+              ? 'Estimate, not money you have'
+              : 'In 30 days · an estimate · lowest ${amount(low.$2)}',
+          onTap: actions.openForecast,
+          formulas: complete && (forecast == null || forecast.daily.isEmpty)
+              ? null
+              : () => explain(
+                  'Cash forecast',
+                  forecast == null
+                      ? const []
+                      : forecastFormulas(
+                          amount,
+                          forecast: forecast,
+                          day: civilLabel,
+                        ),
+                  seeAll: actions.openForecast,
+                ),
+        ),
       ),
     ];
 
-    final budgets = BudgetsCard(
-      key: const ValueKey('planning-budgets-card'),
-      budgets: current,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      onOpen: () {},
-      onBudget: (b) => actions.openItem(b.actionId),
-      emptyAction: AppButton.secondary(
-        'Add a budget',
-        onPressed: () => open('budget'),
-      ),
-      // Empty, the card's own button is the one way to add: not two.
-      action: complete && current.isNotEmpty
-          ? CardLink(
-              'Add a budget',
-              key: const ValueKey('budgets-add'),
-              icon: Icons.add,
-              onPressed: () => open('budget'),
-            )
-          : null,
-      corner: all.length > current.length
-          ? CardMenu(
-              key: const ValueKey('budgets-menu'),
-              tooltip: 'Other budgets',
-              items: [
-                for (final (period, b) in all)
-                  if (period != BudgetWhen.current)
-                    MenuItemButton(
-                      key: ValueKey('budget-other-${b.budget.actionId}'),
-                      onPressed: () => actions.openItem(b.budget.actionId),
-                      child: Text(
-                        '${b.budget.title} · ${period.label} · ${progressPeriodLabel(b)}',
+    final budgets = TourTarget(
+      id: 'planning-budgets-card',
+      child: BudgetsCard(
+        key: const ValueKey('planning-budgets-card'),
+        budgets: current,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        onOpen: () {},
+        onBudget: (b) => actions.openItem(b.actionId),
+        emptyAction: AppButton.secondary(
+          'Add a budget',
+          onPressed: () => open('budget'),
+        ),
+        // Empty, the card's own button is the one way to add: not two.
+        action: complete && current.isNotEmpty
+            ? CardLink(
+                'Add a budget',
+                key: const ValueKey('budgets-add'),
+                icon: Icons.add,
+                onPressed: () => open('budget'),
+              )
+            : null,
+        corner: all.length > current.length
+            ? CardMenu(
+                key: const ValueKey('budgets-menu'),
+                tooltip: 'Other budgets',
+                items: [
+                  for (final (period, b) in all)
+                    if (period != BudgetWhen.current)
+                      MenuItemButton(
+                        key: ValueKey('budget-other-${b.budget.actionId}'),
+                        onPressed: () => actions.openItem(b.budget.actionId),
+                        child: Text(
+                          '${b.budget.title} · ${period.label} · ${progressPeriodLabel(b)}',
+                        ),
                       ),
-                    ),
-              ],
-            )
-          : null,
+                ],
+              )
+            : null,
+      ),
     );
     void allUpcoming() => openDemoPage<void>(
       context,
@@ -223,96 +236,113 @@ class PlanningTab extends StatelessWidget {
       'money/upcoming',
       title: 'Coming up',
     );
-    final coming = UpcomingCard(
-      key: const ValueKey('planning-upcoming-card'),
-      rows: upcoming,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      onOpen: (r) => actions.openItem(r.source),
-      onAll: allUpcoming,
-      corner: upcoming.isEmpty
-          ? null
-          : CardMenu(
-              key: const ValueKey('upcoming-menu'),
-              tooltip: 'More',
-              items: [
-                MenuItemButton(
-                  key: const ValueKey('upcoming-open-page'),
-                  leadingIcon: const Icon(Icons.open_in_full),
-                  onPressed: allUpcoming,
-                  child: const Text('Open as a page'),
-                ),
-              ],
-            ),
+    final coming = TourTarget(
+      id: 'planning-upcoming-card',
+      child: UpcomingCard(
+        key: const ValueKey('planning-upcoming-card'),
+        rows: upcoming,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        onOpen: (r) => actions.openItem(r.source),
+        onAll: allUpcoming,
+        corner: upcoming.isEmpty
+            ? null
+            : CardMenu(
+                key: const ValueKey('upcoming-menu'),
+                tooltip: 'More',
+                items: [
+                  MenuItemButton(
+                    key: const ValueKey('upcoming-open-page'),
+                    leadingIcon: const Icon(Icons.open_in_full),
+                    onPressed: allUpcoming,
+                    child: const Text('Open as a page'),
+                  ),
+                ],
+              ),
+      ),
     );
-    final savings = GoalsCard(
-      key: const ValueKey('planning-goals-card'),
-      goals: summary.activeGoals,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      corner: goals.length > summary.activeGoals.length
-          ? CardMenu(
-              key: const ValueKey('goals-menu'),
-              tooltip: 'Other goals',
-              items: [
-                for (final g in goals)
-                  if (g.status != 'active')
-                    MenuItemButton(
-                      key: ValueKey('goal-other-${g.id}'),
-                      onPressed: () => actions.openItem(g.id),
-                      child: Text(
-                        '${g.goal.title} · ${g.status == 'completed' ? 'Completed' : 'Archived'}',
+    final savings = TourTarget(
+      id: 'planning-goals-card',
+      child: GoalsCard(
+        key: const ValueKey('planning-goals-card'),
+        goals: summary.activeGoals,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        corner: goals.length > summary.activeGoals.length
+            ? CardMenu(
+                key: const ValueKey('goals-menu'),
+                tooltip: 'Other goals',
+                items: [
+                  for (final g in goals)
+                    if (g.status != 'active')
+                      MenuItemButton(
+                        key: ValueKey('goal-other-${g.id}'),
+                        onPressed: () => actions.openItem(g.id),
+                        child: Text(
+                          '${g.goal.title} · ${g.status == 'completed' ? 'Completed' : 'Archived'}',
+                        ),
                       ),
-                    ),
-              ],
-            )
-          : null,
-      onOpen: (g) => actions.openItem(g.id),
-      onSetAside: (g) => actions.form(
-        'reservation',
-        formTitles['reservation']!,
-        initial: {'goal': g.goal.id},
+                ],
+              )
+            : null,
+        onOpen: (g) => actions.openItem(g.id),
+        onSetAside: (g) => actions.form(
+          'reservation',
+          formTitles['reservation']!,
+          initial: {'goal': g.goal.id},
+        ),
+        onAdd: () => open('savingsGoal'),
       ),
-      onAdd: () => open('savingsGoal'),
     );
-    final chart = ForecastCard(
-      key: const ValueKey('planning-forecast-card'),
-      forecast: forecast,
-      today: today,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      onOpen: actions.openForecast,
-      debtDue: forecast == null || forecast.daily.isEmpty
-          ? null
-          : debtDueThrough(s, forecast.daily.keys.last, today: today),
+    final chart = TourTarget(
+      id: 'planning-forecast-card',
+      child: ForecastCard(
+        key: const ValueKey('planning-forecast-card'),
+        forecast: forecast,
+        today: today,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        onOpen: actions.openForecast,
+        debtDue: forecast == null || forecast.daily.isEmpty
+            ? null
+            : debtDueThrough(s, forecast.daily.keys.last, today: today),
+      ),
     );
-    final items = _RecurringCard(
-      key: const ValueKey('planning-recurring-card'),
-      rows: recurring,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      onOpen: (r) => actions.openItem(r.rule.actionId),
-      onAdd: () => open('recurrence'),
-      corner: CardMenu(
-        key: const ValueKey('planning-menu'),
-        tooltip: 'More',
-        items: [
-          MenuItemButton(
-            key: const ValueKey('planning-history'),
-            leadingIcon: const Icon(Icons.history),
-            onPressed: () => showHistory(
-              context,
-              part: HistoryPart.money,
-              scope: HistoryScope.planning,
+    final items = TourTarget(
+      id: 'planning-recurring-card',
+      child: _RecurringCard(
+        key: const ValueKey('planning-recurring-card'),
+        rows: recurring,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        onOpen: (r) => actions.openItem(r.rule.actionId),
+        onAdd: () => open('recurrence'),
+        corner: CardMenu(
+          key: const ValueKey('planning-menu'),
+          tooltip: 'More',
+          items: [
+            MenuItemButton(
+              key: const ValueKey('planning-history'),
+              leadingIcon: const Icon(Icons.history),
+              onPressed: () => showHistory(
+                context,
+                part: HistoryPart.money,
+                scope: HistoryScope.planning,
+              ),
+              child: const Text('History'),
             ),
-            child: const Text('History'),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+    // The Money tour's Planning step (1.0).
+    tiles[0] = TourTarget(
+      id: SectionTourTargets.moneyPlanning,
+      child: tiles[0],
     );
     return DashboardGrid(
       key: const ValueKey('planning-grid'),

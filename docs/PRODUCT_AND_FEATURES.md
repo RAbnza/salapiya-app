@@ -1016,7 +1016,7 @@ First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboardi
 - **Logging before there's an account** opens Add account first and then carries on to the form.
 - **Turning modules on later** is Settings › General › What to show. A tab shows when it's on or has something in it, so nothing with records is hidden.
 - **Empty states** show the next useful thing: a new profile sees one card with one action, not tiles of ₱0.00.
-- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the section tours (1.0's milestones 3 and 4).
+- **Not built:** the preference step (2), the card, job application, agenda, reminder and report steps (6 to 10), the short example in each empty state, and the Groups and Life tours (1.0's milestone 4).
 
 #### What 1.0 builds of this
 
@@ -1024,7 +1024,10 @@ First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboardi
 
 - **The app tour** (milestone 2): nine steps over the frame: the sections, Go to or search, the bell, New and what's in it, the profile, Hide amounts, Settings and Help, and last the tour button. The screen dims, one part is lit, and a card says what it does. New and a phone's profile button open for real so the tour can point inside them; nothing in them opens, and a tour saves nothing but its own seen marks.
 - **"Want a quick look around?"** once, right after Create profile opens a new profile (after Connect to Google on a build that can connect). Restored, downloaded and reopened profiles aren't asked.
-- **Replaying:** a tour button at the end of each section's header, and Settings › Help's "Take the tour again". Until a section has its own tour, its button starts the app tour. This is the "tour you can replay" above, and replaying it never creates data (acceptance scenario 8).
+- **The section tours** (milestone 3): Money, Debts, History and, on Windows, the Overview each have a tour through every tab and every card on it, tapping through to each tab; the card names the tab and counts within it ("Planning · 3 of 11"). Money's is the longest, 65 steps on Windows and 58 on a phone. A tab turned off in What to show is left out. A tour starts on the section's first tab and goes back there when it ends.
+- **On sample data:** while a section tour runs, its section shows sample records, the demo build's sample profile built in memory, so every card has something in it even on a new profile. Every step card says "Sample data", and the profile's own records come back when the tour ends. The sample is never saved and never marks Getting started done. Life and Groups have no sample yet, so the Overview and History leave them out while it shows (milestone 4).
+- **Offered the first time:** the first time one of those sections opens, a notice under its tabs asks "New to Money?" with Show me and Not now, once. Only profiles made on 1.0 get it, so a profile updated from 0.9, downloaded or restored from a 0.9 backup doesn't; a new profile gets it as soon as the app tour ends or after Not now.
+- **Replaying:** a tour button at the end of each section's header, and Settings › Help's "Take the tour again". Money, Debts, History and the Overview's buttons start their own tour; Groups and Life's start the app tour until milestone 4. This is the "tour you can replay" above, and replaying it never creates data (acceptance scenario 8).
 
 #### Suggested routine
 

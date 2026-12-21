@@ -436,6 +436,60 @@ void main() {
     expect(find.text('1 OF 2'), findsOneWidget);
   });
 
+  testWidgets('chapters count on their own, and the tag shows and is read', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_app());
+    _start(
+      tester,
+      const GuidedTour(
+        id: 'chapters',
+        label: 'Sample data',
+        steps: [
+          TourStep(
+            target: 'title',
+            title: 'The title',
+            body: 'Where you are.',
+            chapter: 'Top',
+          ),
+          TourStep(
+            target: 'list',
+            title: 'The list',
+            body: 'What is here.',
+            chapter: 'Top',
+          ),
+          TourStep(
+            target: 'outside',
+            title: 'A button',
+            body: 'Something to do.',
+            chapter: 'Bottom',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TOP · 1 OF 2'), findsOneWidget);
+    expect(find.text('Sample data'), findsOneWidget);
+    expect(
+      find.semantics.byLabel('Sample data. Top. Step 1 of 2: The title'),
+      findsOne,
+    );
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('TOP · 2 OF 2'), findsOneWidget);
+    // A chapter's last step isn't the tour's.
+    expect(find.text('Done'), findsNothing);
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('BOTTOM · 1 OF 1'), findsOneWidget);
+    expect(find.text('Done'), findsOneWidget);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('TOP · 2 OF 2'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('screen readers get each step and nothing behind it', (
     tester,
   ) async {
@@ -532,7 +586,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(start);
       await tester.pumpAndSettle();
-      expect(find.text('1 OF $steps'), findsOneWidget);
+      // The last two steps are New's chapter, counted on their own.
+      expect(find.text('1 OF ${steps - 2}'), findsOneWidget);
+      expect(find.text('Sample data'), findsOneWidget);
       // On through the read-only steps to Tabs, which taps through.
       while (find.text('Open Activity').evaluate().isEmpty) {
         await tester.tap(find.text('Next'));
@@ -546,7 +602,7 @@ void main() {
       await tester.tap(find.text('Open New'));
       await tester.pumpAndSettle();
       expect(find.text('Everything you can log'), findsOneWidget);
-      expect(find.text('$steps OF $steps'), findsOneWidget);
+      expect(find.text('NEW · 2 OF 2'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.byType(TourCard), findsNothing);

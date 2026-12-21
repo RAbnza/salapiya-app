@@ -1549,9 +1549,13 @@ The tour kit (1.0 milestone 1) keeps which tours a profile has seen in the profi
 
 | Where | What 1.0 adds | Notes |
 | --- | --- | --- |
-| The profile's preferences JSON | `tours`, the ids of the tours this profile finished or skipped on this device, comma-separated (`app,money`), and since milestone 2 `ask` once "Want a quick look around?" has been answered | Per profile, on this device, in a backup, not synced. A 0.9 build drops it at its next preference save, so the tours are offered again there. |
+| The profile's preferences JSON | `tours`, the ids of the tours this profile finished or skipped on this device, comma-separated (`app,money`), and since milestone 2 `ask` once "Want a quick look around?" has been answered. Since milestone 3 a section tour's id (`money`, `debts`, `overview`, `history`) is also saved when its first-time offer shows, whatever the answer, so it means seen or offered | Per profile, on this device, in a backup, not synced. A 0.9 build drops it at its next preference save, so the tours are offered again there. |
 
 What decides that a profile is asked isn't stored: Create profile sets a flag on the open session, in memory. A restored or downloaded profile brings its preferences with it, so a stored "ask me" would have come back with it.
+
+The sections' first-time offers (milestone 3) go only to a profile with `ask` in `tours`, one made on 1.0. No new entry: a profile updated from 0.9 has no `ask`, and a downloaded one has no `tours` at all because it doesn't sync. A restored backup of a 1.0 profile brings its marks, so only the sections it was never offered come up.
+
+A section tour's sample records (milestone 3) are built in memory from the demo build's sample and never stored: no row, no preference, nothing in a backup.
 
 While a tour runs nothing else is written: `LocalStore.commit`, `saveDraft`, Life's `commitLife`, a group change (`saveSharedIntent`) and my own list changes refuse with `TourRefusal`, and a preference save repeats the last one with only `tours` changed (DESIGN_SYSTEM §5, Guided tour).
 
