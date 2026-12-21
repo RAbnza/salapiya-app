@@ -1220,7 +1220,7 @@ SharedSource demoSharedSource(
         for (final g in groups) g.id: ?pictureOf(g),
     },
     current: current,
-    reviews: empty ? const [] : _demoReviews(today, current),
+    reviews: empty ? const [] : demoSharedReviews(today, current),
     accountName: (id) =>
         sample.accounts.where((a) => a.id == id).firstOrNull?.name,
     loaded: true,
@@ -1408,7 +1408,9 @@ Map<String, String> demoPrivatePayment(String today, String amount) {
 
 /// The checks the user made in the sample: one that still holds, and one
 /// that came back from a backup.
-List<SharedJson> _demoReviews(String today, List<LocalRevision> current) {
+/// The demo's checks against my records: one now, one from before a
+/// backup was restored. The tour's sample uses them too (1.0).
+List<SharedJson> demoSharedReviews(String today, List<LocalRevision> current) {
   final g = demoSharedGroups(today).first;
   String bill(String name) =>
       g.bills.keys.firstWhere((b) => g.revision(b)['name'] == name);

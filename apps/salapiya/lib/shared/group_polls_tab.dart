@@ -279,15 +279,20 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
               ],
             ),
     );
+    // The Groups tour's steps (1.0).
+    final asking = composer == null
+        ? null
+        : TourTarget(id: 'group-ask', child: composer);
+    final list = TourTarget(id: 'group-threads', child: threads);
     if (!wide) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (composer != null) ...[
-            composer,
+          if (asking != null) ...[
+            asking,
             SizedBox(height: Space.cardGapOf(context)),
           ],
-          threads,
+          list,
         ],
       );
     }
@@ -313,9 +318,7 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
           (
             ConstrainedBox(
               constraints: BoxConstraints(minHeight: h),
-              child: composer == null
-                  ? threads
-                  : SideStack(top: composer, rest: threads),
+              child: asking == null ? list : SideStack(top: asking, rest: list),
             ),
             4,
             12,
@@ -323,13 +326,17 @@ class _GroupPollsTabState extends State<GroupPollsTab> {
           (
             ConstrainedBox(
               constraints: BoxConstraints(minHeight: h),
-              child: thread,
+              child: TourTarget(id: 'group-thread', child: thread),
             ),
             8,
             12,
           ),
         ],
-        stacked: [?composer, threads, thread],
+        stacked: [
+          ?asking,
+          list,
+          TourTarget(id: 'group-thread', child: thread),
+        ],
       ),
     );
   }

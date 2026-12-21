@@ -1306,9 +1306,13 @@ class _WindowsGroceries extends StatelessWidget {
           ? GroceryListsEditTable(source: g, lists: g.open)
           : YourListsTable(session: session, source: g),
     );
+    // The Life tour's steps (1.0), each named as its card's key is.
+    Widget target(Widget card) =>
+        TourTarget(id: (card.key! as ValueKey<String>).value, child: card);
+    final cards = [target(next), target(usual), target(lists)];
     return DashboardGrid(
-      cards: [(next, 8, 12), (usual, 4, 12), (lists, 12, 12)],
-      stacked: [next, usual, lists],
+      cards: [(cards[0], 8, 12), (cards[1], 4, 12), (cards[2], 12, 12)],
+      stacked: cards,
     );
   }
 }
@@ -1576,7 +1580,9 @@ class _PhoneGroceries extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        places,
+        // The Life tour's steps (1.0): Groceries' pages, the first list and
+        // Done and archived.
+        TourTarget(id: 'grocery-places', child: places),
         gap,
         if (g.open.isEmpty) ...[
           SurfaceCard(
@@ -1599,16 +1605,29 @@ class _PhoneGroceries extends StatelessWidget {
         ] else ...[
           for (final (n, l) in g.open.indexed) ...[
             if (n > 0) gap,
-            GroceryListCard(session: session, source: g, list: l),
+            if (n == 0)
+              TourTarget(
+                id: 'grocery-list',
+                child: GroceryListCard(session: session, source: g, list: l),
+              )
+            else
+              GroceryListCard(session: session, source: g, list: l),
           ],
         ],
         if (closed > 0) ...[
           gap,
-          OverviewCard(
-            key: const ValueKey('grocery-closed-lists'),
-            title: 'Done and archived',
-            caption: '$closed ${closed == 1 ? 'list' : 'lists'}',
-            child: YourListsTable(session: session, source: g, showOpen: false),
+          TourTarget(
+            id: 'grocery-closed-lists',
+            child: OverviewCard(
+              key: const ValueKey('grocery-closed-lists'),
+              title: 'Done and archived',
+              caption: '$closed ${closed == 1 ? 'list' : 'lists'}',
+              child: YourListsTable(
+                session: session,
+                source: g,
+                showOpen: false,
+              ),
+            ),
           ),
         ],
       ],

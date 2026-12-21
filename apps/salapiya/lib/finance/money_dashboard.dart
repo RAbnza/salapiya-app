@@ -173,18 +173,25 @@ class AccountsTab extends StatelessWidget {
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
     if (complete && s.accounts.isEmpty) {
-      if (start case final start?) return start;
-      return SurfaceCard(
-        key: const ValueKey('money-empty'),
-        child: EmptyState(
-          icon: Icons.account_balance_wallet_outlined,
-          title: 'No accounts yet',
-          message: 'Add a cash wallet or bank account and what it holds today.',
-          action: AppButton(
-            'Add account',
-            key: const ValueKey('money-add-account'),
-            icon: Icons.add,
-            onPressed: actions.addAccount,
+      // A section tour's first step points here (1.0, milestone 4).
+      if (start case final start?) {
+        return TourTarget(id: 'money-lead', child: start);
+      }
+      return TourTarget(
+        id: 'money-lead',
+        child: SurfaceCard(
+          key: const ValueKey('money-empty'),
+          child: EmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'No accounts yet',
+            message:
+                'Add a cash wallet or bank account and what it holds today.',
+            action: AppButton(
+              'Add account',
+              key: const ValueKey('money-add-account'),
+              icon: Icons.add,
+              onPressed: actions.addAccount,
+            ),
           ),
         ),
       );

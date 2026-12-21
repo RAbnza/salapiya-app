@@ -279,15 +279,20 @@ class LifeTasksTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = taskRows(source.records, source.today);
     final counts = TaskCounts(rows);
-    final t = tiles(counts);
-    final next = nextCard(counts);
-    final priority = priorityCard(context, counts);
-    final list = LifeTaskList(
-      key: const ValueKey('life-tasks-list'),
-      source: source,
-      hub: hub,
-      rows: rows,
-      onPage: openList,
+    // The Life tour's steps (1.0), each named as its card's key is.
+    Widget target(Widget card) =>
+        TourTarget(id: (card.key! as ValueKey<String>).value, child: card);
+    final t = [for (final tile in tiles(counts)) target(tile)];
+    final next = target(nextCard(counts));
+    final priority = target(priorityCard(context, counts));
+    final list = target(
+      LifeTaskList(
+        key: const ValueKey('life-tasks-list'),
+        source: source,
+        hub: hub,
+        rows: rows,
+        onPage: openList,
+      ),
     );
     return DashboardGrid(
       key: const ValueKey('life-tasks'),

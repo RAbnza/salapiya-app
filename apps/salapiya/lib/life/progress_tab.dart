@@ -385,16 +385,33 @@ class LifeProgressTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = progressRows(source.records, type, source.today);
     final counts = ProgressCounts(rows);
-    final t = book ? bookTiles(counts) : learningTiles(context, counts);
-    final now = nowCard(counts);
-    final next = nextCard(counts);
-    final list = LifeProgressList(
-      key: ValueKey('life-progress-list-${type.name}'),
-      type: type,
-      source: source,
-      hub: hub,
-      rows: rows,
-      onPage: openList,
+    // The Life tour's steps (1.0): named as the cards' keys are, Learning's
+    // and Books' apart (life-learning-doing, life-books-now).
+    final tab = book ? 'books' : 'learning';
+    Widget target(Widget card) => TourTarget(
+      id: (card.key! as ValueKey<String>).value.replaceFirst(
+        'life-progress',
+        'life-$tab',
+      ),
+      child: card,
+    );
+    final t = [
+      for (final tile
+          in book ? bookTiles(counts) : learningTiles(context, counts))
+        target(tile),
+    ];
+    final now = target(nowCard(counts));
+    final next = target(nextCard(counts));
+    final list = TourTarget(
+      id: 'life-$tab-list',
+      child: LifeProgressList(
+        key: ValueKey('life-progress-list-${type.name}'),
+        type: type,
+        source: source,
+        hub: hub,
+        rows: rows,
+        onPage: openList,
+      ),
     );
     return DashboardGrid(
       key: ValueKey('life-progress-${type.name}'),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/tour_sample.dart' show TourSample, sampleLifeSource;
 import '../app/shell_navigation.dart' show ShellNavigation;
 import '../shared/group_tools.dart' show groupTasksOnCalendar;
 import '../shared/shared_hub.dart' show SharedScope;
@@ -230,9 +231,12 @@ final _hubs = Expando<LifeHub>();
 LifeHub lifeHubOf(PrototypeSession session) =>
     _hubs[session] ??= LifeHub(session);
 
-/// What Life reads on this build.
+/// What Life reads on this build, or a section tour's sample while it
+/// shows (1.0, milestone 4).
 LifeSource lifeSource(BuildContext context, PrototypeSession session) =>
-    session is LocalSession
+    TourSample.on
+    ? sampleLifeSource(session)
+    : session is LocalSession
     ? localLifeSource(context, session)
     : demoLifeSource(context, session);
 

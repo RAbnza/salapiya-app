@@ -101,8 +101,10 @@ Future<List<(String, String)>> walk(
   return seen;
 }
 
-/// The app tour from a tour button: Life's, or Groups' when Life is off,
-/// which keep it until milestone 4 (the other sections have their own).
+/// The app tour from Help's "Take the tour again", over Life, or Groups
+/// when Life is off. Every section's button has its own tour since 1.0's
+/// milestone 4. Help is in the sidebar's footer on a wide window, the rail's
+/// on a medium one, and in the profile sheet otherwise.
 Future<void> startAppTourFromButton(WidgetTester tester) async {
   final nav = shellOf(tester);
   final section = nav.shown.contains(AppDestination.life)
@@ -110,7 +112,18 @@ Future<void> startAppTourFromButton(WidgetTester tester) async {
       : AppDestination.shared;
   await nav.select(section);
   await tester.pumpAndSettle();
-  await tester.tap(key('tour-button-${section.name}'));
+  final help = find.text('Help'), rail = find.byTooltip('Help');
+  if (help.evaluate().isNotEmpty) {
+    await tester.tap(help.last);
+  } else if (rail.evaluate().isNotEmpty) {
+    await tester.tap(rail.last);
+  } else {
+    await tester.tap(key('shell-profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('profile-menu-Help'));
+  }
+  await tester.pumpAndSettle();
+  await tester.tap(key('help-take-tour'));
   await tester.pumpAndSettle();
 }
 
@@ -125,7 +138,7 @@ void main() {
     for (final android in [true, false]) {
       final test = android ? androidTest : windowsTest;
       test('ends every section\'s header on ${android ? 'a phone' : 'Windows'}'
-          ', and starts the app tour', (tester) async {
+          ', and starts the section\'s own tour', (tester) async {
         final session = await pumpApp(
           tester,
           size: android ? const Size(360, 780) : const Size(1440, 900),
@@ -157,7 +170,13 @@ void main() {
             findsOneWidget,
           );
         }
-        // Groups and Life keep the app tour until they have their own.
+        // Since milestone 4 every section's button starts its own tour.
+        await tester.tap(key('tour-button-${nav.destination.name}'));
+        await tester.pumpAndSettle();
+        expect(card(tester)!.step.title, isNot('Your sections'));
+        await tester.tap(find.text('Skip'));
+        await tester.pumpAndSettle();
+        expect(session.tourSeen(appTourId), isFalse);
         await startAppTourFromButton(tester);
         expect(card(tester)!.step.title, 'Your sections');
         await tester.tap(find.text('Skip'));

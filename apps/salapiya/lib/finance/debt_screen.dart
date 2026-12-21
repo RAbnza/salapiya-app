@@ -753,19 +753,23 @@ class _DebtsDashboardState extends State<DebtsDashboard> {
       // No debts: one card and its one action, not four ₱0.00 tiles and a
       // column of empty cards.
       if (complete && debts.isEmpty && credit.accounts.isEmpty) {
-        final empty = SurfaceCard(
-          key: const ValueKey('debts-empty'),
-          child: EmptyState(
-            icon: Icons.account_balance_outlined,
-            title: 'No debts yet',
-            message:
-                'Add a loan or an installment to see what you owe and '
-                'what’s due.',
-            action: AppButton(
-              'Add a debt',
-              key: const ValueKey('debts-add-first'),
-              icon: Icons.add,
-              onPressed: actions.addDebt,
+        // A section tour's first step points here (1.0, milestone 4).
+        final empty = TourTarget(
+          id: 'debts-lead',
+          child: SurfaceCard(
+            key: const ValueKey('debts-empty'),
+            child: EmptyState(
+              icon: Icons.account_balance_outlined,
+              title: 'No debts yet',
+              message:
+                  'Add a loan or an installment to see what you owe and '
+                  'what’s due.',
+              action: AppButton(
+                'Add a debt',
+                key: const ValueKey('debts-add-first'),
+                icon: Icons.add,
+                onPressed: actions.addDebt,
+              ),
             ),
           ),
         );

@@ -1908,6 +1908,59 @@ void main() {
     expect(offset('in-set', 2), offset('alone', 1));
   });
 
+  testWidgets('a tile a guided tour points at still pairs on a phone and '
+      'still measures its set\'s labels; a KeyedSubtree keeps one alone', (
+    tester,
+  ) async {
+    // 1.0: section tours wrap tiles in a TourTarget, which the grid looks
+    // through.
+    const labels = ['Due next', 'Still due later', 'Paid'];
+    Widget tile(String label) => TourTarget(
+      id: 'tile-$label',
+      child: KpiTile(
+        key: ValueKey(label),
+        icon: Icons.event_outlined,
+        label: label,
+        labels: labels,
+        value: Text('₱1.00', key: ValueKey('value-$label')),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SalapiyaTheme.build(
+          Brightness.light,
+          platform: TargetPlatform.android,
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              child: DashboardGrid(
+                cards: null,
+                stacked: [
+                  KeyedSubtree(child: tile('Paid')),
+                  tile('Due next'),
+                  tile('Still due later'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Rect at(String label) => tester.getRect(find.byKey(ValueKey(label)));
+    expect(at('Paid').width, 400);
+    expect(at('Due next').top, at('Still due later').top);
+    expect(at('Due next').width, lessThan(200));
+    expect(at('Due next').top, greaterThan(at('Paid').bottom));
+    // The pair's labels share one height, the longest's: the values line up.
+    double offset(String label) =>
+        tester.getTopLeft(find.byKey(ValueKey('value-$label'))).dy -
+        at(label).top;
+    expect(offset('Due next'), offset('Still due later'));
+  });
+
   testWidgets('a two-line row centres its amount on the row, beside the '
       'chevron, and its text wraps in its own column', (tester) async {
     await tester.pumpWidget(

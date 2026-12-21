@@ -80,27 +80,64 @@ class OverviewLife {
   (String, String) get week => duePeriodRange(today, DuePeriod.week);
 
   /// The grid, in reading order, and the stacked column.
+  /// The Life tab's tiles as the Overview tour points at them: Today, This
+  /// week, Overdue and Next up.
+  static const overviewLifeTiles = [
+    'overview-life-today',
+    'overview-life-this-week',
+    'overview-life-overdue',
+    'overview-life-next',
+  ];
+
   (List<GridCard>, List<Widget>) cards() {
     final rows = source.rowsThrough(week.$2);
     final all = LifeCalendar(rows, today, monthStart(today), today);
     final calendar = chosen('Calendar');
+    // The Overview tour's steps (1.0): a card's target is named as its
+    // key is; the tiles as Life's Calendar names its own.
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
     final tiles = calendar
-        ? LifeCalendarTab(
-            source: source,
-            hub: hub,
-            listenable: session,
-            live: (c) => lifeSource(c, session),
-          ).tiles(context, all, openList, onToday: () => openCalendar(today))
+        ? [
+            for (final (i, t)
+                in LifeCalendarTab(
+                      source: source,
+                      hub: hub,
+                      listenable: session,
+                      live: (c) => lifeSource(c, session),
+                    )
+                    .tiles(
+                      context,
+                      all,
+                      openList,
+                      onToday: () => openCalendar(today),
+                    )
+                    .indexed)
+              i < overviewLifeTiles.length
+                  ? target(overviewLifeTiles[i], t)
+                  : t,
+          ]
         : const <Widget>[];
-    final strip = calendar ? weekCard(rows) : null;
-    final tasks = chosen('Tasks') ? tasksCard() : null;
-    final groceries = chosen('Groceries') ? groceriesCard() : null;
-    final meals = chosen('Meals') ? mealsCard() : null;
-    final progress = chosen('Learning') || chosen('Books')
-        ? progressCard()
+    final strip = calendar
+        ? target('overview-life-week', weekCard(rows))
         : null;
-    final career = chosen('Career') ? careerCard() : null;
-    final reminders = _reminders.isEmpty ? null : remindersCard();
+    final tasks = chosen('Tasks')
+        ? target('overview-life-tasks', tasksCard())
+        : null;
+    final groceries = chosen('Groceries')
+        ? target('overview-life-groceries', groceriesCard())
+        : null;
+    final meals = chosen('Meals')
+        ? target('overview-life-meals', mealsCard())
+        : null;
+    final progress = chosen('Learning') || chosen('Books')
+        ? target('overview-life-progress', progressCard())
+        : null;
+    final career = chosen('Career')
+        ? target('overview-life-career', careerCard())
+        : null;
+    final reminders = _reminders.isEmpty
+        ? null
+        : target('overview-life-reminders', remindersCard());
 
     List<GridCard> row(List<Widget?> cards, List<int> spans) {
       final present = [

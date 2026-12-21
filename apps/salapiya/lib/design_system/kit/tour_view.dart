@@ -222,10 +222,11 @@ class TourCard extends StatelessWidget {
       explicitChildNodes: true,
       scopesRoute: true,
       namesRoute: true,
+      // A lead isn't counted: no "1 of 1" (1.0).
       label: [
         ?label,
         ?step.chapter,
-        'Step $position of $count: ${step.title}',
+        step.lead ? step.title : 'Step $position of $count: ${step.title}',
       ].join('. '),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -248,7 +249,7 @@ class TourCard extends StatelessWidget {
                         child: Text(
                           [
                             ?step.chapter,
-                            '$position of $count',
+                            if (!step.lead) '$position of $count',
                           ].join(' · ').toUpperCase(),
                           style: text.labelSmall?.copyWith(color: c.secondary),
                         ),

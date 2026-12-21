@@ -228,15 +228,20 @@ class LifeCareerTab extends StatelessWidget {
       rows,
       nextSteps(careerRows(source.records, today, zone)),
     );
-    final t = tiles(context, counts);
-    final stands = standsCard(context, counts);
-    final next = nextCard(context, counts);
-    final list = LifeApplicationList(
-      key: const ValueKey('life-career-list'),
-      source: source,
-      hub: hub,
-      rows: rows,
-      onPage: openList,
+    // The Life tour's steps (1.0), each named as its card's key is.
+    Widget target(Widget card) =>
+        TourTarget(id: (card.key! as ValueKey<String>).value, child: card);
+    final t = [for (final tile in tiles(context, counts)) target(tile)];
+    final stands = target(standsCard(context, counts));
+    final next = target(nextCard(context, counts));
+    final list = target(
+      LifeApplicationList(
+        key: const ValueKey('life-career-list'),
+        source: source,
+        hub: hub,
+        rows: rows,
+        onPage: openList,
+      ),
     );
     return DashboardGrid(
       key: const ValueKey('life-career'),

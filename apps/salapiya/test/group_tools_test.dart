@@ -14,6 +14,7 @@ import 'package:salapiya/shared/group_plan_accounts.dart' show PlanMoney;
 import 'package:salapiya/shared/group_plan_data.dart' show GroupPlan;
 import 'package:salapiya/shared/group_plan_money.dart'
     show PlanAccount, PlanMonth, accountBase, accountFields;
+import 'package:salapiya/shared/group_plan_report.dart' show openPlanReport;
 import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
 import 'package:salapiya/shared/group_tool_forms.dart' show GroupToolFlows;
 import 'package:salapiya/shared/group_polls_data.dart';
@@ -1392,6 +1393,42 @@ void main() {
       // Month 0 to the loan's last payment: Nov 2026 to Nov 2028.
       expect(find.text('Month 24'), findsOneWidget);
     });
+
+    // 1.0 review: below 600 on Windows the table's fixed columns ran 120 px
+    // past the page. The labels give up width first, while a month still
+    // shows; narrower than that, the whole table scrolls.
+    for (final width in [720.0, 560.0]) {
+      testWidgets('the monthly report fits a ${width.round()} px Windows '
+          'window', (tester) async {
+        final (hub, tools) = await pumpScreen(
+          tester,
+          platform: TargetPlatform.windows,
+          width: width,
+        );
+        final ids = await overTime(tools);
+        final doc = tools.doc(ids.plan)!;
+        openPlanReport(
+          tester.element(find.byType(SharedScreen)),
+          hub,
+          hub.g,
+          GroupPlan(doc, tools.items(doc.id)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('wide-table')), findsWidgets);
+        expect(tester.takeException(), isNull);
+        final table = tester.getRect(
+          find.byKey(const ValueKey('wide-table')).first,
+        );
+        final months = find.byKey(const ValueKey('wide-months')).first;
+        if (width == 720) {
+          // A month still shows between the labels and Total.
+          expect(table.right, lessThanOrEqualTo(width));
+          expect(tester.getSize(months).width, greaterThan(0));
+        } else {
+          expect(table.width, greaterThan(width));
+        }
+      });
+    }
 
     testWidgets('Merge (16.7): two per-term accounts that look like one are '
         'suggested; merging keeps each item\'s months and its ticked month, and '

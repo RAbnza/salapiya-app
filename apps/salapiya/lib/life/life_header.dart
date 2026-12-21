@@ -31,9 +31,13 @@ class LifeHeader extends StatelessWidget {
     final date = overviewLongDate(today);
     // The tour button ends the header row on both platforms (1.0).
     final tour = SectionTourButton.after(context, AppDestination.life);
-    final chips = QuickActions(
-      key: const ValueKey('life-quick-actions'),
-      actions: actions,
+    // The Life tour's steps (1.0): the tab's quick actions and the pill.
+    final chips = TourTarget(
+      id: 'life-actions',
+      child: QuickActions(
+        key: const ValueKey('life-quick-actions'),
+        actions: actions,
+      ),
     );
     if (!isDesktop(context)) {
       final line = ConstrainedBox(
@@ -53,7 +57,7 @@ class LifeHeader extends StatelessWidget {
           ],
         ),
       );
-      final Widget? badge = pill == null || onPill == null
+      final Widget? tapped = pill == null || onPill == null
           ? pill
           : Semantics(
               container: true,
@@ -71,6 +75,9 @@ class LifeHeader extends StatelessWidget {
                 ),
               ),
             );
+      final badge = tapped == null
+          ? null
+          : TourTarget(id: 'life-pill', child: tapped);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -131,10 +138,13 @@ class LifeHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('life-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: 'life-actions',
+                        child: QuickActions(
+                          key: const ValueKey('life-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),

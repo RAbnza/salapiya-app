@@ -36,14 +36,16 @@ class TourStep {
     required this.body,
     this.chapter,
   }) : action = null,
+       onAction = null,
        opens = false;
 
   /// A step that asks for a tap on the real thing (open a tab, open New).
   /// The card's main button is named [action] ("Open Debts") and does the
   /// same as the tap, through the target's `onActivate`. With [opens], the
-  /// tap opens a menu or sheet that the following steps point into; it
-  /// closes when a step points elsewhere, the tour goes back to this step,
-  /// or the tour ends.
+  /// tap opens a menu, a sheet or a page that the following steps point
+  /// into; it closes when a step points elsewhere, the tour goes back to
+  /// this step, or the tour ends. Back on the first step inside a page
+  /// closes it.
   const TourStep.tapThrough({
     required this.target,
     required this.title,
@@ -51,7 +53,23 @@ class TourStep {
     required String this.action,
     this.opens = false,
     this.chapter,
-  });
+  }) : onAction = null;
+
+  /// A first step on the app as it is, before the tour changes it (1.0,
+  /// picked 21 Dec): a section with nothing in it yet, before the sample
+  /// shows. Its main button [action] ("Show me") runs [onAction], then the
+  /// tour moves on. It isn't counted and carries no tag; once past, it
+  /// can't be gone back to. When its target isn't on screen (the section
+  /// has records), [onAction] runs before the tour starts and the step is
+  /// left out.
+  const TourStep.lead({
+    required this.target,
+    required this.title,
+    required this.body,
+    required String this.action,
+    required VoidCallback this.onAction,
+  }) : chapter = null,
+       opens = false;
 
   final String target, title, body;
 
@@ -59,8 +77,10 @@ class TourStep {
   /// the card reads "Planning · 3 of 11", counting only that part's steps.
   final String? chapter;
   final String? action;
+  final VoidCallback? onAction;
   final bool opens;
-  bool get tapThrough => action != null;
+  bool get tapThrough => action != null && onAction == null;
+  bool get lead => onAction != null;
 }
 
 /// How a tour ended.
@@ -230,9 +250,10 @@ class _TourHostState extends State<TourHost>
   /// milestone 3).
   final _carried = <int>{};
 
-  /// Menus and sheets the tour let a step open, and which step opened them.
+  /// Menus, sheets and pages the tour let a step open, in the order they
+  /// opened, and the step that opened each.
   final _popups = <Route<dynamic>>[];
-  int? _opener;
+  final _openers = <Route<dynamic>, int>{};
   bool _expectPopup = false, _closing = false, _advancing = false;
   bool _disposing = false;
 
@@ -346,9 +367,13 @@ class _TourHostState extends State<TourHost>
         if (i <= _index) position++;
       }
     }
-    final back = _nextShown(_index, -1) != null;
-    // Done on the tour's last step, not a chapter's.
-    final last = _nextShown(_index, 1) == null;
+    // On the first step inside a page, Back closes it.
+    final back = _nextShown(_index, -1) != null || _popups.isNotEmpty;
+    // Done on the tour's last step, not a chapter's. Steps under the pages
+    // it opened come after them (a chapter after a plan's report).
+    final last =
+        _nextShown(_index, 1) == null &&
+        (_popups.isEmpty || _index == tour.steps.length - 1);
     final changed =
         position != _position ||
         count != _count ||
@@ -368,19 +393,45 @@ class _TourHostState extends State<TourHost>
   bool _counted(int i) {
     if (_rectFor(i) != null || _carried.contains(i)) return true;
     final steps = _tour!.steps;
-    // A tap-through counts only when what it taps is there (a phone's
-    // Debts has no Payments tab).
-    if (steps[i].tapThrough) return false;
     // A chapter that opens with a tap-through (a section's tab): on that
     // step, the rest of the chapter counts, even past a step on screen
     // before it opens (the header's actions); once it's open, what shows.
     final chapter = steps[i].chapter;
-    if (chapter != null) {
-      final first = steps.indexWhere((s) => s.chapter == chapter);
-      if (first < i && steps[first].tapThrough) return first == _index;
+    final first = chapter == null
+        ? -1
+        : steps.indexWhere((s) => s.chapter == chapter);
+    final opening = first >= 0 && first < i && steps[first].tapThrough;
+    // A tap-through counts only when what it taps is there (a phone's
+    // Debts has no Payments tab), or when it's in a page or menu an earlier
+    // counted step opens (a plan's report button, before the plan opens).
+    if (steps[i].tapThrough) {
+      return (opening && first == _index) || _inOpened(i);
     }
+    if (opening && first == _index) return true;
+    // Otherwise the nearest tap-through before it decides: one on screen
+    // that opens what it's in (a plan's card, before its page opens). The
+    // chapter's own tab doesn't: once it's open, what shows counts.
     for (var j = i - 1; j >= 0; j--) {
-      if (steps[j].tapThrough) return j == _index || _rectFor(j) != null;
+      if (steps[j].tapThrough) {
+        if (opening && j == first) return false;
+        return j == _index ||
+            _rectFor(j) != null ||
+            (steps[j].opens && _inOpened(j));
+      }
+      final t = _stateFor(j);
+      if (t != null && !_inPopup(t)) return false;
+    }
+    return false;
+  }
+
+  /// Whether step [i] is inside what an earlier tap-through with `opens`
+  /// opens, and that step counts.
+  bool _inOpened(int i) {
+    final steps = _tour!.steps;
+    for (var j = i - 1; j >= 0; j--) {
+      if (steps[j].tapThrough) {
+        return steps[j].opens && (j == _index || _counted(j));
+      }
       final t = _stateFor(j);
       if (t != null && !_inPopup(t)) return false;
     }
@@ -442,7 +493,11 @@ class _TourHostState extends State<TourHost>
 
   // Steps.
 
-  Future<TourEnd> _start(BuildContext from, GuidedTour tour, TourMarks? marks) {
+  Future<TourEnd> _start(
+    BuildContext from,
+    GuidedTour tour,
+    TourMarks? marks,
+  ) async {
     _theme = Theme.of(from);
     _navigator = Navigator.maybeOf(from, rootNavigator: true);
     _tour = tour;
@@ -450,18 +505,32 @@ class _TourHostState extends State<TourHost>
     _index = -1;
     _carried.clear();
     final done = _done = Completer<TourEnd>();
+    // A lead whose target isn't there (the section has records): what it
+    // does happens first, and the tour starts after it.
+    final lead = tour.steps.firstOrNull;
+    if (lead != null && lead.lead && _rectFor(0) == null) {
+      _advancing = true;
+      lead.onAction!();
+      await _frames();
+      await _until(tour, () => _nextShown(0, 1) != null);
+      _advancing = false;
+      if (_tour != tour || !mounted) return done.future;
+    }
     final first = _nextShown(-1, 1);
     if (first == null) {
       _tour = null;
       _done = null;
-      return Future.value(TourEnd.empty);
+      return TourEnd.empty;
     }
     AppMenuAnchor.closeAll();
     _before = FocusManager.instance.primaryFocus;
     _active = this;
     TourGate.set(true);
-    // Back and Esc reach the tour through a route of its own on top.
-    final route = _route = _TourRoute(() => _end(TourEnd.skipped));
+    // Back and Esc reach the tour through a route of its own on top. Back
+    // on the first step inside a page closes the page instead.
+    final route = _route = _TourRoute(() {
+      if (!_leavePage()) _end(TourEnd.skipped);
+    });
     _navigator?.push(route);
     _appear.duration = Motion.of(context, Motion.short);
     _appear.forward(from: 0);
@@ -530,9 +599,11 @@ class _TourHostState extends State<TourHost>
       SemanticsService.sendAnnouncement(
         View.of(context),
         [
-          ?_tour?.label,
+          if (!step.lead) ?_tour?.label,
           ?step.chapter,
-          'Step $_position of $_count. ${step.title}. ${step.body}',
+          step.lead
+              ? '${step.title}. ${step.body}'
+              : 'Step $_position of $_count. ${step.title}. ${step.body}',
         ].join('. '),
         Directionality.of(context),
       ),
@@ -552,6 +623,10 @@ class _TourHostState extends State<TourHost>
     final tour = _tour;
     if (tour == null || _advancing) return;
     final step = tour.steps[_index];
+    if (step.lead) {
+      unawaited(_leadOn());
+      return;
+    }
     if (step.tapThrough) {
       _carry();
       _expectPopup = step.opens;
@@ -560,6 +635,28 @@ class _TourHostState extends State<TourHost>
       return;
     }
     final next = _nextShown(_index, 1);
+    if (next != null) {
+      _enter(next);
+    } else if (_popups.isNotEmpty && _index < tour.steps.length - 1) {
+      unawaited(_pastPages());
+    } else {
+      _end(TourEnd.finished);
+    }
+  }
+
+  /// Past the last step inside the pages the tour opened: they close, and
+  /// the tour goes on with the next step under them, or ends.
+  Future<void> _pastPages() async {
+    final tour = _tour;
+    if (tour == null || _advancing) return;
+    final index = _index;
+    _advancing = true;
+    _closePopups();
+    await _frames();
+    await _until(tour, () => _nextShown(index, 1) != null);
+    _advancing = false;
+    if (_tour != tour || _index != index) return;
+    final next = _nextShown(index, 1);
     if (next == null) {
       _end(TourEnd.finished);
     } else {
@@ -570,7 +667,54 @@ class _TourHostState extends State<TourHost>
   void _back() {
     if (_tour == null || _advancing) return;
     final previous = _nextShown(_index, -1);
-    if (previous != null) _enter(previous);
+    if (previous != null) {
+      _enter(previous);
+    } else {
+      _leavePage();
+    }
+  }
+
+  /// A few frames, for what a tap or a lead changed to build.
+  Future<void> _frames([int count = 2]) async {
+    for (var i = 0; i < count; i++) {
+      SchedulerBinding.instance.scheduleFrame();
+      await SchedulerBinding.instance.endOfFrame;
+    }
+  }
+
+  /// How long a page a step opened may take to draw what the next step
+  /// points at (a phone's monthly report draws once it has opened).
+  static const _waitSpan = Duration(seconds: 5);
+
+  /// Frames until [done], [tour] ends, or [_waitSpan] passes.
+  Future<void> _until(GuidedTour tour, bool Function() done) async {
+    Duration? from;
+    while (_tour == tour && mounted && !done()) {
+      await _frames(1);
+      final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+      from ??= now;
+      if (now - from > _waitSpan) return;
+    }
+  }
+
+  /// The lead's button: what it does, then the first step after it once
+  /// that's on screen.
+  Future<void> _leadOn() async {
+    final tour = _tour;
+    if (tour == null || _advancing) return;
+    final index = _index;
+    _advancing = true;
+    tour.steps[index].onAction!();
+    await _frames();
+    await _until(tour, () => _nextShown(index, 1) != null);
+    _advancing = false;
+    if (_tour != tour || _index != index) return;
+    final next = _nextShown(index, 1);
+    if (next == null) {
+      _end(TourEnd.empty);
+    } else {
+      _enter(next);
+    }
   }
 
   /// A tap-through step's target was tapped (or its button pressed): let
@@ -580,9 +724,13 @@ class _TourHostState extends State<TourHost>
     if (tour == null || _advancing) return;
     final index = _index;
     _advancing = true;
-    for (var i = 0; i < 2; i++) {
-      SchedulerBinding.instance.scheduleFrame();
-      await SchedulerBinding.instance.endOfFrame;
+    await _frames();
+    // A page takes a moment to open and draw: wait for a step inside it.
+    if (_popups.isNotEmpty) {
+      await _until(tour, () {
+        final next = _nextShown(index, 1);
+        return next != null && _inPopup(_stateFor(next)!);
+      });
     }
     _advancing = false;
     if (_tour != tour || _index != index) {
@@ -644,9 +792,14 @@ class _TourHostState extends State<TourHost>
 
   void _routePushed(Route<dynamic> route, NavigatorState? navigator) {
     if (_tour == null || route == _route) return;
-    if (_expectPopup && route is PopupRoute && navigator == _navigator) {
+    // A menu or sheet over the app, or a page in its sections (a plan, its
+    // monthly report: 1.0, milestone 4), that the step opens.
+    final asked = route is PopupRoute
+        ? navigator == _navigator
+        : route is PageRoute;
+    if (_expectPopup && asked) {
       _popups.add(route);
-      _opener ??= _index;
+      _openers[route] = _index;
       return;
     }
     // Not this step's: a form or page never opens during a tour.
@@ -656,32 +809,66 @@ class _TourHostState extends State<TourHost>
   }
 
   void _routeGone(Route<dynamic> route) {
-    if (_closing || !_popups.remove(route) || _popups.isNotEmpty) return;
-    // Closed by Back while its steps showed: back to the step that opened it.
-    final opener = _opener;
-    _opener = null;
-    if (opener == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_tour != null && mounted) _enter(opener);
-    });
+    if (_closing || !_popups.remove(route)) return;
+    // Closed by Back while its steps showed: back to the step that opened
+    // it, once it shows again.
+    final opener = _openers.remove(route);
+    if (opener != null) unawaited(_returnTo(opener));
   }
 
-  void _keepOrClosePopups(_TourTargetState t, int i) {
-    final opener = _opener;
-    if (opener == null && _popups.isEmpty) return;
-    final inside = _inPopup(t);
-    if (opener == null || i <= opener || !inside) _closePopups();
+  /// Back on the first step inside a page a step opened: the page closes
+  /// and the step that opened it shows again. False with none open.
+  bool _leavePage() {
+    if (_popups.isEmpty || _advancing) return false;
+    final opener = _openers[_popups.last]!;
+    _closePopups(from: _popups.length - 1);
+    unawaited(_returnTo(opener));
+    return true;
   }
 
-  void _closePopups() {
-    _closing = true;
-    final route = _route;
-    if (_popups.isNotEmpty && route != null && route.isActive) {
-      _navigator?.popUntil((r) => r == route);
+  Future<void> _returnTo(int opener) async {
+    final tour = _tour;
+    if (tour == null) return;
+    _advancing = true;
+    await _until(tour, () => _stateFor(opener) != null);
+    _advancing = false;
+    if (_tour == tour && mounted && _stateFor(opener) != null) {
+      _enter(opener);
     }
-    _popups.clear();
-    _opener = null;
-    AppMenuAnchor.closeAll();
+  }
+
+  /// Closes what's open past the step's target: the routes above the one
+  /// it's in, and those its own step or a later one opened.
+  void _keepOrClosePopups(_TourTargetState t, int i) {
+    if (_popups.isEmpty) return;
+    final own = ModalRoute.of(t.context);
+    var inside = own == null ? -1 : _popups.indexOf(own);
+    if (inside < 0 && AppMenuAnchor.contains(t.context)) {
+      inside = _popups.length - 1;
+    }
+    var keep = 0;
+    while (keep < _popups.length &&
+        keep <= inside &&
+        _openers[_popups[keep]]! < i) {
+      keep++;
+    }
+    if (keep < _popups.length) _closePopups(from: keep);
+  }
+
+  /// Closes the routes from [from] up, the top first.
+  void _closePopups({int from = 0}) {
+    _closing = true;
+    final closing = _popups.sublist(from).reversed.toList();
+    _popups.removeRange(from, _popups.length);
+    for (final route in closing) {
+      _openers.remove(route);
+      if (route.isCurrent) {
+        route.navigator?.pop();
+      } else if (route.isActive) {
+        route.navigator?.removeRoute(route);
+      }
+    }
+    if (from == 0) AppMenuAnchor.closeAll();
     _closing = false;
   }
 
@@ -695,6 +882,7 @@ class _TourHostState extends State<TourHost>
     final local = _local(global);
     return tour != null &&
         !_advancing &&
+        _index >= 0 &&
         tour.steps[_index].tapThrough &&
         target != null &&
         local != null &&
@@ -852,7 +1040,7 @@ class _TourHostState extends State<TourHost>
               child: TourCard(
                 key: ValueKey(_index),
                 step: step,
-                label: _tour?.label,
+                label: step.lead ? null : _tour?.label,
                 position: _position,
                 count: _count,
                 last: _last,

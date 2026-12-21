@@ -253,46 +253,60 @@ class GroupHomeTab extends StatelessWidget {
       hidden: source.hidden,
     );
 
+    // The Groups tour's steps (1.0), on the cards in this order.
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    final standing = target('group-standing', summary);
+    final needing = needsCard == null ? null : target('group-needs', needsCard);
+    final spent = target('group-expenses', expenses);
+    final people = target('group-everyone', everyone);
+    final toolsTarget = toolsCard == null
+        ? null
+        : target('group-tools', toolsCard);
+    final overTime = target('group-over-time', chart);
+
     return DashboardGrid(
       key: const ValueKey('group-home-grid'),
       cards: android
           ? null
           : [
-              (summary, 8, 12),
-              (needsCard ?? everyone, 4, 12),
-              (expenses, 12, 12),
+              (standing, 8, 12),
+              (needing ?? people, 4, 12),
+              (spent, 12, 12),
               if (!everyoneBeside) ...[
-                if (toolsCard != null) ...[
-                  (everyone, 8, 12),
-                  (toolsCard, 4, 12),
-                  (chart, 12, 12),
+                if (toolsTarget != null) ...[
+                  (people, 8, 12),
+                  (toolsTarget, 4, 12),
+                  (overTime, 12, 12),
                 ] else ...[
-                  (everyone, 7, 12),
-                  (chart, 5, 12),
+                  (people, 7, 12),
+                  (overTime, 5, 12),
                 ],
-              ] else if (toolsCard != null) ...[
-                (chart, 8, 12),
-                (toolsCard, 4, 12),
+              ] else if (toolsTarget != null) ...[
+                (overTime, 8, 12),
+                (toolsTarget, 4, 12),
               ] else
-                (chart, 12, 12),
+                (overTime, 12, 12),
             ],
       // A phone's order, from its question (picked 25 November). A narrow
       // Windows window keeps its own column.
       stacked: android
           ? [
-              KeyedSubtree(child: summary),
-              expenses,
-              everyone,
-              ?toolsCard,
-              FoldCard(
-                key: const ValueKey('bills-charts'),
-                icon: Icons.show_chart,
-                title: 'Charts',
-                summary: 'Shared over time',
-                children: [chart],
+              KeyedSubtree(child: standing),
+              spent,
+              people,
+              ?toolsTarget,
+              target(
+                'group-charts',
+                FoldCard(
+                  key: const ValueKey('bills-charts'),
+                  icon: Icons.show_chart,
+                  title: 'Charts',
+                  summary: 'Shared over time',
+                  children: [chart],
+                ),
               ),
             ]
-          : [summary, ?needsCard, everyone, expenses, ?toolsCard, chart],
+          : [standing, ?needing, people, spent, ?toolsTarget, overTime],
     );
   }
 

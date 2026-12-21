@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:io' show Platform;
 
 import 'package:flutter/gestures.dart';
@@ -20,6 +20,7 @@ import 'history_data.dart';
 import 'history_page.dart';
 import 'launch_actions.dart';
 import 'overview.dart';
+import 'overview_home.dart' show lifeChosen;
 import 'previews.dart';
 import 'profile_utilities.dart';
 import 'release_identity.dart' show salapiyaReleaseVersion;
@@ -62,6 +63,7 @@ import '../profile/picture_view.dart' show EditablePicture;
 import '../profile/profile_data.dart' show settingsTabs;
 import '../profile/profile_source.dart' show pictureSaver;
 import '../profile/what_to_show.dart' show sectionsOff;
+import '../shared/group_lists_tab.dart' show openPlanPage, planOverMonths;
 import '../shared/group_polls_tab.dart' show GroupPollFlows;
 import '../shared/group_tool_forms.dart' show GroupToolFlows;
 import '../shared/group_tools.dart'
@@ -106,7 +108,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     life.openSettings = openSettings;
     life.openProfile = (tab) => _openPage(false, tab);
     navigation.places[AppDestination.shared] = () {
-      final source = sharedHub.source();
+      final source = sharedHub.own();
       if (source.groups.length < 2 && !sharedHub.choosing) return null;
       return (
         label: sharedHub.group(source)?.name,
@@ -243,6 +245,8 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   void checkOffer() {
     if (!mounted) return;
     final here = navigation.destination;
+    // Leaving Groups takes the Plan tour's offer away.
+    if (here != AppDestination.shared) planOffer = false;
     if (offering == here) return;
     // Left the section: its notice goes, and the next may be due.
     if (offering != null) setState(() => offering = null);
@@ -476,6 +480,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       sharedHub.showChooser();
     }
     await navigation.select(destination, tab: startOf(destination));
+    await toTop(destination);
+  }
+
+  /// [destination]'s page scrolled to the top.
+  Future<void> toTop(AppDestination destination) async {
     final scroll = scrolls[destination.index];
     if (mounted && scroll.hasClients && scroll.offset > 0) {
       final time = Motion.of(context, Motion.medium);
@@ -680,33 +689,91 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Summary by building it anew.
   int overviewStart = 0;
 
+  /// The tab the Overview opens on when it's built anew: where a tour
+  /// started, when it ends (picked 22 Dec). Null is Summary.
+  String? overviewTab;
+
+  /// The tab a section that keeps its own shows (the Overview's), by label.
+  final currentTabs = <AppDestination, String>{};
+
+  /// [section]'s tab now, by label: where a tour started.
+  String? tabNow(AppDestination section) => section == AppDestination.overview
+      ? currentTabs[section]
+      : navigation.tabOf(section);
+
+  /// The tab [section]'s tour button can tour on its own, by its chapter:
+  /// once the section's tour has been seen (finished, skipped or offered),
+  /// and only where the tab is a chapter of it (picked 22 Dec). Groups'
+  /// own list of groups is "Your groups"; a profile with no group has only
+  /// the whole tour.
+  String? tabChapter(AppDestination section) {
+    final id = SectionTours.of(section);
+    if (id == null || !session.tourSeen(id)) return null;
+    final tab = tabNow(section);
+    final own = sharedHub.own();
+    final chapter = switch (section) {
+      AppDestination.shared =>
+        own.groups.isEmpty
+            ? null
+            : sharedHub.group(own) == null
+            ? 'Your groups'
+            : tab,
+      AppDestination.money when tab != null => tabLabel(
+        tab,
+        short: !isDesktop(context),
+      ),
+      _ => tab,
+    };
+    if (chapter == null) return null;
+    return sectionTour(section).steps.any((s) => s.chapter == chapter)
+        ? chapter
+        : null;
+  }
+
   /// The tabs a section reports it shows, for its tour's words (the
   /// Overview's).
   final shownTabs = <AppDestination, List<String>>{};
 
-  /// [section]'s tour button (1.0): its own tour on Money, Debts, the
-  /// Overview and History, from its first tab at the top and back there when
-  /// it ends; the app tour on Groups and Life until they have theirs. While
-  /// it runs the section shows the sample (`TourSample`), unless Money is
-  /// off: a groups-only Overview keeps its own cards.
-  Future<void> startSectionTour(AppDestination section) async {
-    if (SectionTours.of(section) == null) {
-      await startAppTour();
-      return;
-    }
+  /// [section]'s tour button (1.0): its own tour, from its first tab at the
+  /// top, or [chapter]'s alone from the tab I'm on (picked 22 Dec), and
+  /// back on the tab I started from when it ends. While it runs the section
+  /// shows the sample (`TourSample`), loaded before the write gate turns on.
+  Future<void> startSectionTour(
+    AppDestination section, {
+    String? chapter,
+  }) async {
+    if (SectionTours.of(section) == null) return;
     if (TourGate.running || startingTour) return;
     if (offering != null) setState(() => offering = null);
     // No offer pops in while the section moves to its start.
     startingTour = true;
-    if (!sectionsOff(session).contains(AppDestination.money)) {
-      TourSample.show();
-    }
+    final from = tabNow(section);
     final TourEnd end;
     try {
-      if (!await toSectionStart(section)) return;
+      await TourSample.prepare();
+      if (!mounted) return;
+      // The section as it is first: an empty one's lead points at where to
+      // start, and its Show me turns the sample on (picked 21 Dec). One with
+      // records has no lead, so the sample shows as the tour starts.
+      if (!await toSectionStart(section, tab: chapter == null ? null : from)) {
+        return;
+      }
+      final lead = sectionLead(
+        section,
+        start: groupsStart(),
+        onShow: () {
+          // The Groups tour opens on the sample's groups; a tab's tour
+          // inside a group, on the sample's Household.
+          sharedHub.sampleChoosing =
+              section == AppDestination.shared &&
+              (chapter == null || chapter == 'Your groups');
+          TourSample.show();
+        },
+      );
+      final tour = sectionTour(section);
       end = await startTour(
         navigation.navigatorKey.currentContext ?? context,
-        sectionTour(section),
+        withLead(chapter == null ? tour : tabTour(tour, chapter), lead),
         marks: session,
       );
     } finally {
@@ -714,14 +781,138 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       // However the tour ended, the profile's own records come back.
       TourSample.hide();
     }
-    if (mounted && end != TourEnd.empty) await toSectionStart(section);
+    if (mounted && end != TourEnd.empty) {
+      await toSectionStart(section, tab: from);
+    }
   }
 
   bool startingTour = false;
 
-  /// [section]'s first tab, at the top, with the pages closed, built and
-  /// laid out. False when a page refused to close or I went elsewhere.
-  Future<bool> toSectionStart(AppDestination section) async {
+  /// The Plan tour (1.0, milestone 4): Groups' sample, from its first tab
+  /// at the top, the pages closed (a plan's own page too). When it ends I'm
+  /// back where I started it, the section and tab, and [reopen] opens the
+  /// plan's page again (picked 22 Dec; it used to end on Groups' list).
+  Future<void> startPlanTour([TourReopen? reopen]) async {
+    // Without a page to come back to it's the Plans tab: its own tour, the
+    // same steps the Groups tour has there (picked 22 Dec).
+    if (reopen == null) {
+      planOffer = false;
+      return startSectionTour(AppDestination.shared, chapter: 'Plans');
+    }
+    if (TourGate.running || startingTour) return;
+    if (offering != null) setState(() => offering = null);
+    planOffer = false;
+    startingTour = true;
+    final section = navigation.destination;
+    final from = tabNow(section);
+    final TourEnd end;
+    try {
+      await TourSample.prepare();
+      if (!mounted) return;
+      // My plan's page closes and the sample's House renovation opens where
+      // it was, so the tour starts inside a plan.
+      if (!await toSectionStart(section, tab: from) || !mounted) return;
+      sharedHub.sampleChoosing = false;
+      TourSample.show();
+      final sample = sharedHub.group(sharedHub.source());
+      final plan = sample == null ? null : planOverMonths(sharedHub, sample);
+      final page = navigation.navigatorKey.currentContext;
+      if (sample == null || plan == null || page == null || !page.mounted) {
+        return;
+      }
+      openPlanPage(page, sharedHub, sample, plan);
+      await opened();
+      if (!mounted) return;
+      end = await startTour(
+        navigation.navigatorKey.currentContext ?? context,
+        planTour(desktop: isDesktop(context), grid: tourGrid()),
+        marks: session,
+      );
+      // The sample's page closes while it still shows the sample.
+      await closeAll();
+    } finally {
+      startingTour = false;
+      TourSample.hide();
+    }
+    if (mounted && end != TourEnd.empty) {
+      if (!await toSectionStart(section, tab: from)) return;
+      final page = navigation.navigatorKey.currentContext;
+      if (page != null && page.mounted) reopen(page);
+    }
+  }
+
+  /// The Plan tour's offer shows on the Plans tab or a plan's page, the
+  /// first time either opens, under the same rules as a section's; it stays
+  /// until it's answered or I leave Groups.
+  bool planOffer = false;
+
+  bool planOfferDue() =>
+      planOffer ||
+      (session.tourSeen(tourAskedMark) &&
+          !session.tourSeen(SectionTours.plan) &&
+          !TourGate.running &&
+          !TourSample.on &&
+          !startingTour &&
+          !session.offerTour &&
+          !askingTour &&
+          !AppLock.instance.locked);
+
+  void planOffered() {
+    if (planOffer) return;
+    planOffer = true;
+    session.markTourSeen(SectionTours.plan);
+  }
+
+  void answerPlanOffer(bool show, [TourReopen? reopen]) {
+    planOffer = false;
+    if (!show) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(startPlanTour(reopen));
+    });
+  }
+
+  /// The sections' content width, as last laid out, for a section tour's
+  /// steps.
+  double contentWidth = 0;
+
+  /// The page just opened, there and laid out.
+  Future<void> opened() async {
+    final routes = navigation.pageRoutes;
+    final top = routes.isEmpty ? null : routes.last;
+    final motion = top is TransitionRoute ? top.animation : null;
+    if (motion != null && motion.status != AnimationStatus.completed) {
+      final done = Completer<void>();
+      void status(AnimationStatus s) {
+        if (s == AnimationStatus.completed && !done.isCompleted) {
+          done.complete();
+        }
+      }
+
+      motion.addStatusListener(status);
+      await done.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+      motion.removeStatusListener(status);
+    }
+    for (var i = 0; i < 2; i++) {
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  /// Every page closed, and gone.
+  Future<void> closeAll() async {
+    final closing = [
+      for (final route in navigation.pageRoutes)
+        if (route is TransitionRoute) route.completed,
+    ];
+    if (!await navigation.closePages()) return;
+    await Future.wait(closing);
+  }
+
+  /// [section]'s first tab, or [tab], at the top, with the pages closed,
+  /// built and laid out. False when a page refused to close or I went
+  /// elsewhere. Unlike the section's own start, a group I have open stays
+  /// open: the tours show the sample's groups themselves.
+  Future<bool> toSectionStart(AppDestination section, {String? tab}) async {
     final closing = [
       for (final route in navigation.pageRoutes)
         if (route is TransitionRoute) route.completed,
@@ -729,8 +920,14 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     if (!await navigation.closePages()) return false;
     await Future.wait(closing);
     if (!mounted) return false;
-    if (section == AppDestination.overview) setState(() => overviewStart++);
-    await toStart(section);
+    if (section == AppDestination.overview) {
+      setState(() {
+        overviewStart++;
+        overviewTab = tab;
+      });
+    }
+    await navigation.select(section, tab: tab ?? startOf(section));
+    await toTop(section);
     for (var i = 0; i < 2; i++) {
       WidgetsBinding.instance.scheduleFrame();
       await WidgetsBinding.instance.endOfFrame;
@@ -742,6 +939,11 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// leave.
   GuidedTour sectionTour(AppDestination section) {
     final desktop = isDesktop(context);
+    final off = sectionsOff(session);
+    // The layout a tab will have, since a tab not open yet can't be measured:
+    // the cards' grid, and Polls & Questions and Notes beside their list.
+    final grid = tourGrid();
+    final split = !narrowAt(context, contentWidth, rowBase * 2);
     return switch (section) {
       AppDestination.money => moneyTour(
         desktop: desktop,
@@ -750,9 +952,43 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       AppDestination.debts => debtsTour(desktop: desktop),
       AppDestination.overview => overviewTour(
         shown: shownTabs[AppDestination.overview] ?? const [],
+        life: {
+          for (final t in lifeTabs)
+            if (lifeChosen(session, t)) t,
+        },
+        moneyOff: off.contains(AppDestination.money),
+      ),
+      AppDestination.life => lifeTour(
+        desktop: desktop,
+        shown: lifeShownTabs(lifeHubOf(session)),
+        grid: grid,
+      ),
+      AppDestination.shared => groupsTour(
+        desktop: desktop,
+        grid: grid,
+        split: split,
       ),
       _ => historyTour(desktop: desktop, parts: historyParts(session)),
     };
+  }
+
+  /// Whether the sections' cards will sit in a grid (`DashboardGrid`, a
+  /// step down at large text), for a tour's steps.
+  bool tourGrid() {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return (scale >= 1.5 ? contentWidth / 1.5 : contentWidth) >=
+        DashboardGrid.two;
+  }
+
+  /// Where the profile stands with its own groups, for the Groups tour's
+  /// lead.
+  GroupsStart groupsStart() {
+    final own = sharedHub.own();
+    return own.groups.isNotEmpty
+        ? GroupsStart.own
+        : own.connected
+        ? GroupsStart.none
+        : GroupsStart.signIn;
   }
 
   /// Help's "Take the tour again": the pages close (Settings, a phone's
@@ -921,7 +1157,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ],
       // A group with tools adds Home and a tab per tool (0.8).
       AppDestination.shared: () {
-        final s = sharedHub.source(), g = sharedHub.group(s);
+        final s = sharedHub.own(), g = sharedHub.group(s);
         return groupTabs(
           g,
           member: g == null || g.active(g.participant(s.actor ?? '')),
@@ -935,7 +1171,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   /// Home and Payments, Tools over the tools that are on, Group over History,
   /// My Records and Manage Group.
   Map<AppDestination, Map<int, String>> get tabHeadings {
-    final s = sharedHub.source(), g = sharedHub.group(s);
+    final s = sharedHub.own(), g = sharedHub.group(s);
     if (g == null) return const {};
     final groups = groupTabGroups(
       g,
@@ -968,10 +1204,10 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ? (session.pending ? 1 : 0)
         : local.pendingCount + local.runtime.connected.sharedPendingCount;
     // Payments someone confirmed for me, until I open or answer them.
-    final forMe = unopenedForMe(sharedHub);
+    final forMe = unopenedForMe(sharedHub, own: true);
     // Places taken with a code for one person, in groups I'm an admin of
     // (16.6 review).
-    final shared = sharedHub.source();
+    final shared = sharedHub.own();
     final took = [
       for (final g in shared.groups)
         if (g.administers(g.participant(shared.actor ?? '')))
@@ -1271,7 +1507,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       ),
     ];
     // The open group's tools (0.8): Add to a list and Add a task while on.
-    final tools = groupTools(sharedHub.group(sharedHub.source()));
+    final tools = groupTools(sharedHub.group(sharedHub.own()));
     // Log expense and Log income come first everywhere (0.8, F12), then the
     // section's own.
     const log = (
@@ -1549,7 +1785,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         key == 'Add a group task' ||
         key == 'Start a poll' ||
         key == 'Ask a question') {
-      final g = sharedHub.group(sharedHub.source());
+      final g = sharedHub.group(sharedHub.own());
       if (g == null) return;
       final flows = GroupToolFlows(sharedHub, g);
       if (key == 'Start a poll') {
@@ -1838,7 +2074,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
         ? (session.pending ? 1 : 0)
         : local.pendingCount + local.runtime.connected.sharedPendingCount;
     final overdue = coming().where((r) => r.late).length;
-    final forMe = unopenedForMe(sharedHub).length;
+    final forMe = unopenedForMe(sharedHub, own: true).length;
     final parts = [
       if (overdue > 0) '$overdue overdue',
       if (toConfirm > 0) '$toConfirm to confirm',
@@ -2219,6 +2455,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
   Widget section(AppDestination destination) => switch (destination) {
     AppDestination.overview => Overview(
       key: ValueKey(overviewStart),
+      startTab: overviewTab,
       session: session,
       open: source,
       actions: [
@@ -2289,6 +2526,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
       final gutter = Space.pageGutter(width);
       final side = (box.maxWidth - Space.contentMaxWidth) / 2;
       final inset = side > gutter ? side : gutter;
+      contentWidth = box.maxWidth - inset * 2;
       // Tab change (0.9, §10): the new destination fades in on Windows; on
       // a phone it slides in from its side of the dock as the old one
       // slides out. Every destination keeps its state, as in an
@@ -2335,10 +2573,18 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     // The sections' tour buttons and Help's "Take the tour again" (1.0).
     child: AppTourScope(
       startFor: (section) => unawaited(startSectionTour(section)),
+      tabTour: tabChapter,
+      startTab: (section, chapter) =>
+          unawaited(startSectionTour(section, chapter: chapter)),
+      currentTabs: currentTabs,
       replay: replayTour,
       offering: offering,
       answerOffer: answerOffer,
       shownTabs: shownTabs,
+      startPlan: ([reopen]) => unawaited(startPlanTour(reopen)),
+      planOfferDue: planOfferDue,
+      planOffered: planOffered,
+      answerPlanOffer: answerPlanOffer,
       child: Builder(builder: shell),
     ),
   );

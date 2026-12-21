@@ -18,6 +18,7 @@ class Overview extends StatelessWidget {
     this.history,
     this.onHistory,
     this.groups,
+    this.startTab,
   });
   final PrototypeSession session;
   final ValueChanged<PreviewSource> open;
@@ -35,6 +36,9 @@ class Overview extends StatelessWidget {
   /// The shell's groups, read only by the Overview.
   final SharedHub? groups;
 
+  /// The tab it opens on, by label: where a tour started, when it ends.
+  final String? startTab;
+
   @override
   Widget build(BuildContext context) => OverviewDashboard(
     session: session,
@@ -44,5 +48,6 @@ class Overview extends StatelessWidget {
     history: history,
     onHistory: onHistory,
     groups: groups,
+    startTab: startTab,
   );
 }

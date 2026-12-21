@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../app/tour_sample.dart' show TourSample, sampleMeals;
 import '../features/life/application/life_controller.dart' show AgendaItem;
 import '../local/finance_domain.dart' show civilToday;
 import '../local/local_runtime.dart' show LocalSession;
@@ -916,8 +917,10 @@ Map<String, String> entryFields(Map<String, String> from) => {
 
 final _demo = Expando<MealsSource>();
 
-/// The session's meals: the profile's, or the demo's sample.
+/// The session's meals: the profile's, or the demo's sample; a section
+/// tour's sample while it shows (1.0).
 MealsSource mealsOf(PrototypeSession session) {
+  if (TourSample.on) return sampleMeals;
   if (session is LocalSession) return session.meals;
   return _demo[session] ??= () {
     final m = MealsSource(groceriesOf(session));
