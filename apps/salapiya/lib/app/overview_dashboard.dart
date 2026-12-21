@@ -19,7 +19,7 @@ import '../shared/shared_pages.dart' show SharedFlows;
 import '../shared/group_tools.dart' show groupTasksShown;
 import '../shared/shared_hub.dart';
 import 'getting_started.dart';
-import 'app_tour.dart' show SectionTourButton;
+import 'app_tour.dart' show AppTourScope, SectionTourButton, SectionTourOffer;
 import 'history_page.dart' show HistoryFeed, HistoryRecentCard;
 import 'overview_cards.dart';
 import 'overview_controls.dart';
@@ -29,6 +29,8 @@ import 'overview_formulas.dart' show tileFormulas;
 import 'overview_groups.dart';
 import 'overview_home.dart';
 import 'overview_life.dart';
+import 'section_tours.dart' show SectionTourTargets;
+import 'tour_sample.dart';
 import 'update_controller.dart';
 import 'update_views.dart';
 
@@ -215,6 +217,21 @@ class OverviewDashboard extends StatefulWidget {
 class _OverviewDashboardState extends State<OverviewDashboard> {
   OverviewTab tab = OverviewTab.summary;
 
+  // A section tour's sample (1.0) comes and goes.
+  void _sample() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    TourSample.listenable.addListener(_sample);
+  }
+
+  @override
+  void dispose() {
+    TourSample.listenable.removeListener(_sample);
+    super.dispose();
+  }
+
   ValueChanged<PreviewSource> get open => widget.open;
 
   /// A create action by its label: the shell's, or the nearest thing this
@@ -247,7 +264,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final source = session is LocalSession
+    // While a section tour shows its sample (1.0): the sample, without
+    // Getting started, Life or Groups (milestone 4 adds their sample).
+    final sample = TourSample.on;
+    final source = sample
+        ? sampleOverviewSource(session)
+        : session is LocalSession
         ? localOverviewSource(context, session)
         : demoOverviewSource(context, session, open);
     final android = !isDesktop(context);
@@ -324,9 +346,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         // The tour button ends the title row (1.0).
         final tour = SectionTourButton.after(context, AppDestination.overview);
         final title = PageHeader('Overview', caption: overviewLongDate(today));
-        final quick = QuickActions(
-          key: const ValueKey('overview-quick-actions'),
-          actions: widget.actions,
+        final quick = TourTarget(
+          id: SectionTourTargets.overviewActions,
+          child: QuickActions(
+            key: const ValueKey('overview-quick-actions'),
+            actions: widget.actions,
+          ),
         );
         if (widget.actions.isEmpty) {
           return Row(
@@ -347,10 +372,13 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('overview-quick-actions'),
-                        actions: widget.actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: SectionTourTargets.overviewActions,
+                        child: QuickActions(
+                          key: const ValueKey('overview-quick-actions'),
+                          actions: widget.actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
@@ -433,7 +461,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       lines: lines,
       seeAll: seeAll,
     );
-    final tiles = [
+    final tiles = <Widget>[
       KpiTile(
         labels: kpiLabels,
         key: const ValueKey('overview-available'),
@@ -475,153 +503,173 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           seeAll: () => open(PreviewSource.accounts),
         ),
       ),
-      KpiTile(
-        labels: kpiLabels,
-        key: const ValueKey('overview-spent'),
-        icon: Icons.north_east,
-        label: 'Spent this month',
-        value: MoneyAmount(
-          known(spent),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
-        ),
-        change: showTrend && comparison != null
-            ? ChangeLine.between(
-                comparison.currentTotal,
-                comparison.previousTotal,
-                versus:
-                    'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
-                meaning: ChangeMeaning.riseIsBad,
-              )
-            : null,
-        spark: showTrend && comparison != null
-            ? SpendingComparison.running(comparison.current)
-            : const [],
-        caption: 'Refunds subtracted',
-        formulas: () => explain(
-          'Spent this month',
-          tileFormulas(
-            amount,
-            name: 'Spent this month',
-            formula: 'The sum of each category’s spending, refunds taken off',
-            why: 'Every expense this month counts on its own date, whatever paid for it. A refund lowers the spending it was for.',
-            total: spent,
-            parts: [for (final c in categories) c.$2],
-            now: comparison?.currentTotal,
-            before: comparison?.previousTotal,
-            since: versus,
+      TourTarget(
+        id: 'overview-spent',
+        child: KpiTile(
+          labels: kpiLabels,
+          key: const ValueKey('overview-spent'),
+          icon: Icons.north_east,
+          label: 'Spent this month',
+          value: MoneyAmount(
+            known(spent),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
           ),
-          seeAll: () => open(PreviewSource.reports),
+          change: showTrend && comparison != null
+              ? ChangeLine.between(
+                  comparison.currentTotal,
+                  comparison.previousTotal,
+                  versus:
+                      'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
+                  meaning: ChangeMeaning.riseIsBad,
+                )
+              : null,
+          spark: showTrend && comparison != null
+              ? SpendingComparison.running(comparison.current)
+              : const [],
+          caption: 'Refunds subtracted',
+          formulas: () => explain(
+            'Spent this month',
+            tileFormulas(
+              amount,
+              name: 'Spent this month',
+              formula: 'The sum of each category’s spending, refunds taken off',
+              why: 'Every expense this month counts on its own date, whatever paid for it. A refund lowers the spending it was for.',
+              total: spent,
+              parts: [for (final c in categories) c.$2],
+              now: comparison?.currentTotal,
+              before: comparison?.previousTotal,
+              since: versus,
+            ),
+            seeAll: () => open(PreviewSource.reports),
+          ),
         ),
       ),
-      KpiTile(
-        labels: kpiLabels,
-        key: const ValueKey('overview-income'),
-        icon: Icons.south_west,
-        label: 'Income this month',
-        value: MoneyAmount(
-          known(income),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
-        ),
-        change: showTrend && comparison != null
-            ? ChangeLine.between(
-                income,
-                incomeBetween(
-                  accepted,
-                  comparison.previousStart,
-                  comparison.previousEnd,
-                ),
-                versus:
-                    'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
-                meaning: ChangeMeaning.riseIsGood,
-              )
-            : null,
-        spark: showTrend
-            ? SpendingComparison.running(dailyIncome(accepted, start, today))
-            : const [],
-        caption: 'Borrowed money isn’t income',
-        formulas: () => explain(
-          'Income this month',
-          tileFormulas(
-            amount,
-            name: 'Income this month',
-            formula: 'Every income record this month',
-            why: 'What you earned or received. Borrowed money isn’t income, and neither is a transfer between your accounts.',
-            total: income,
-            before: incomeBefore,
-            since: versus,
+      TourTarget(
+        id: 'overview-income',
+        child: KpiTile(
+          labels: kpiLabels,
+          key: const ValueKey('overview-income'),
+          icon: Icons.south_west,
+          label: 'Income this month',
+          value: MoneyAmount(
+            known(income),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
           ),
-          seeAll: () => open(PreviewSource.activity),
+          change: showTrend && comparison != null
+              ? ChangeLine.between(
+                  income,
+                  incomeBetween(
+                    accepted,
+                    comparison.previousStart,
+                    comparison.previousEnd,
+                  ),
+                  versus:
+                      'vs ${overviewSpan(comparison.previousStart, comparison.previousEnd)}',
+                  meaning: ChangeMeaning.riseIsGood,
+                )
+              : null,
+          spark: showTrend
+              ? SpendingComparison.running(dailyIncome(accepted, start, today))
+              : const [],
+          caption: 'Borrowed money isn’t income',
+          formulas: () => explain(
+            'Income this month',
+            tileFormulas(
+              amount,
+              name: 'Income this month',
+              formula: 'Every income record this month',
+              why: 'What you earned or received. Borrowed money isn’t income, and neither is a transfer between your accounts.',
+              total: income,
+              before: incomeBefore,
+              since: versus,
+            ),
+            seeAll: () => open(PreviewSource.activity),
+          ),
         ),
       ),
-      KpiTile(
-        labels: kpiLabels,
-        key: const ValueKey('overview-owed'),
-        icon: Icons.account_balance_outlined,
-        label: 'What you owe',
-        value: MoneyAmount(
-          known(owed.last.$2),
-          size: MoneySize.tile,
-          textAlign: TextAlign.start,
-          roll: true,
-        ),
-        change: showTrend
-            ? ChangeLine.between(
-                owed.last.$2,
-                owed[owed.length - 2].$2 + openings,
-                versus: 'since ${_dayMonth(owed[owed.length - 2].$1)}',
-                meaning: ChangeMeaning.riseIsBad,
-              )
-            : null,
-        spark: showTrend ? [for (final p in owed) p.$2] : const [],
-        caption: 'Debts through today · cards are separate',
-        onTap: () => open(PreviewSource.debt),
-        // Each debt's part is on Debts' What you owe.
-        formulas: () => explain(
-          'What you owe',
-          tileFormulas(
-            amount,
-            name: 'What you owe',
-            formula: 'Every debt’s balance through today, added up; cards are separate',
-            words: 'each debt’s balance',
-            why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
-            total: owed.last.$2,
-            before: owed[owed.length - 2].$2 + openings,
-            since: _dayMonth(owed[owed.length - 2].$1),
+      TourTarget(
+        id: 'overview-owed',
+        child: KpiTile(
+          labels: kpiLabels,
+          key: const ValueKey('overview-owed'),
+          icon: Icons.account_balance_outlined,
+          label: 'What you owe',
+          value: MoneyAmount(
+            known(owed.last.$2),
+            size: MoneySize.tile,
+            textAlign: TextAlign.start,
+            roll: true,
           ),
-          seeAll: () => open(PreviewSource.debt),
+          change: showTrend
+              ? ChangeLine.between(
+                  owed.last.$2,
+                  owed[owed.length - 2].$2 + openings,
+                  versus: 'since ${_dayMonth(owed[owed.length - 2].$1)}',
+                  meaning: ChangeMeaning.riseIsBad,
+                )
+              : null,
+          spark: showTrend ? [for (final p in owed) p.$2] : const [],
+          caption: 'Debts through today · cards are separate',
+          onTap: () => open(PreviewSource.debt),
+          // Each debt's part is on Debts' What you owe.
+          formulas: () => explain(
+            'What you owe',
+            tileFormulas(
+              amount,
+              name: 'What you owe',
+              formula: 'Every debt’s balance through today, added up; cards are separate',
+              words: 'each debt’s balance',
+              why: 'A debt’s balance is what you borrowed and any charges you logged, less what your payments took off it. Credit debt is on Credit & Installments, not here.',
+              total: owed.last.$2,
+              before: owed[owed.length - 2].$2 + openings,
+              since: _dayMonth(owed[owed.length - 2].$1),
+            ),
+            seeAll: () => open(PreviewSource.debt),
+          ),
         ),
       ),
     ];
+    // The Overview tour's step once there's an account (1.0).
+    tiles[0] = TourTarget(
+      id: SectionTourTargets.overviewAvailable,
+      child: tiles[0],
+    );
 
-    final spendingCard = SpendingCard(
-      key: const ValueKey('overview-spending'),
-      top: categories.where((c) => c.$2 > BigInt.zero).firstOrNull,
-      daily: daily,
-      comparison: comparison,
-      amount: amount,
-      caption: period,
-      range: range,
-      available: complete,
-      hidden: hidden,
+    final spendingCard = TourTarget(
+      id: 'overview-spending',
+      child: SpendingCard(
+        key: const ValueKey('overview-spending'),
+        top: categories.where((c) => c.$2 > BigInt.zero).firstOrNull,
+        daily: daily,
+        comparison: comparison,
+        amount: amount,
+        caption: period,
+        range: range,
+        available: complete,
+        hidden: hidden,
+      ),
     );
 
     String monthLabel(String date) => date == today
         ? 'Today'
         : _months[DateTime.parse(date).month - 1].substring(0, 3);
-    final owedCard = OwedCard(
-      key: const ValueKey('overview-owed-trend'),
-      owed: owed,
-      debts: debts,
-      amount: amount,
-      monthLabel: monthLabel,
-      openings: openings,
-      openingsCount: openingsCount,
-      available: complete,
-      hidden: hidden,
+    final owedCard = TourTarget(
+      id: 'overview-owed-trend',
+      child: OwedCard(
+        key: const ValueKey('overview-owed-trend'),
+        owed: owed,
+        debts: debts,
+        amount: amount,
+        monthLabel: monthLabel,
+        openings: openings,
+        openingsCount: openingsCount,
+        available: complete,
+        hidden: hidden,
+      ),
     );
 
     // Summary's fourth row (milestone 13): Today, Groups and At home, each
@@ -672,7 +720,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           );
     // Three share the row; two take half each; one takes it all. A medium
     // window puts two side by side and the third under them.
-    final home = [?todayCard, ?groupsCard, ?homeCard];
+    final home = sample
+        ? const <Widget>[]
+        : [?todayCard, ?groupsCard, ?homeCard];
     final homeRow = <GridCard>[
       for (final (i, card) in home.indexed)
         (
@@ -711,23 +761,26 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
 
     // Summary's Recent: what I did in every part, from History.
     final history = widget.history, onHistory = widget.onHistory;
-    final Widget recent = history == null || onHistory == null
-        ? activity(const ValueKey('overview-recent'), 5)
-        : HistoryRecentCard(
-            key: const ValueKey('overview-recent'),
-            feed: history,
-            count: 5,
-            onSeeAll: onHistory,
-            empty: EmptyState(
-              icon: Icons.history,
-              title: 'Nothing yet',
-              message: 'What you log and change, in every part, shows here.',
-              action: AppButton.secondary(
-                'Log expense',
-                onPressed: () => _new(source, 'Log expense'),
+    final Widget recent = TourTarget(
+      id: 'overview-recent',
+      child: history == null || onHistory == null
+          ? activity(const ValueKey('overview-recent'), 5)
+          : HistoryRecentCard(
+              key: const ValueKey('overview-recent'),
+              feed: history,
+              count: 5,
+              onSeeAll: onHistory,
+              empty: EmptyState(
+                icon: Icons.history,
+                title: 'Nothing yet',
+                message: 'What you log and change, in every part, shows here.',
+                action: AppButton.secondary(
+                  'Log expense',
+                  onPressed: () => _new(source, 'Log expense'),
+                ),
               ),
             ),
-          );
+    );
 
     // Every expense this month, largest first; the card shows five.
     final spending = complete
@@ -739,95 +792,115 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           )
         : const <(LocalRevision, BigInt)>[];
     final largest = spending.take(5).toList();
-    final largestCard = ActivityCard(
-      key: const ValueKey('overview-largest'),
-      title: 'Largest expenses this month',
-      caption: range,
-      rows: [
-        for (final (r, value) in largest)
-          (
-            icon: Icons.north_east,
-            title: r.title,
-            date: r.date,
-            category: source.categoryName(
-              r.postings.firstWhere((p) => p.ledger == 'expense').category,
-            ),
-            amount: amount(value),
-            onTap: () => source.openRecord(r.id, r.title),
-          ),
-      ],
-      action: CardLink(
-        'View all',
-        onPressed: () => open(PreviewSource.activity),
-      ),
-      footer: spending.length > largest.length
-          ? ListEnd(
-              label:
-                  '${spending.length - largest.length} more ${spending.length - largest.length == 1 ? 'expense' : 'expenses'} in Activity',
-              onPressed: () => open(PreviewSource.activity),
-            )
-          : const ListEnd(),
-      empty: !complete
-          ? const NotAvailable('Spending shows once your records are complete.')
-          : EmptyState(
-              icon: Icons.receipt_long_outlined,
-              title: 'No spending this month',
-              message: 'Your largest expenses this month show here.',
-              action: AppButton.secondary(
-                'Log expense',
-                onPressed: () => _new(source, 'Log expense'),
+    final largestCard = TourTarget(
+      id: 'overview-largest',
+      child: ActivityCard(
+        key: const ValueKey('overview-largest'),
+        title: 'Largest expenses this month',
+        caption: range,
+        rows: [
+          for (final (r, value) in largest)
+            (
+              icon: Icons.north_east,
+              title: r.title,
+              date: r.date,
+              category: source.categoryName(
+                r.postings.firstWhere((p) => p.ledger == 'expense').category,
               ),
+              amount: amount(value),
+              onTap: () => source.openRecord(r.id, r.title),
             ),
+        ],
+        action: CardLink(
+          'View all',
+          onPressed: () => open(PreviewSource.activity),
+        ),
+        footer: spending.length > largest.length
+            ? ListEnd(
+                label:
+                    '${spending.length - largest.length} more ${spending.length - largest.length == 1 ? 'expense' : 'expenses'} in Activity',
+                onPressed: () => open(PreviewSource.activity),
+              )
+            : const ListEnd(),
+        empty: !complete
+            ? const NotAvailable(
+                'Spending shows once your records are complete.',
+              )
+            : EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'No spending this month',
+                message: 'Your largest expenses this month show here.',
+                action: AppButton.secondary(
+                  'Log expense',
+                  onPressed: () => _new(source, 'Log expense'),
+                ),
+              ),
+      ),
     );
 
-    final dues = DuesCard(
-      key: const ValueKey('overview-dues'),
-      week: week,
-      month: month,
-      amount: amount,
-      onOpen: (due) => _openDue(source, due),
-      available: complete,
-      hidden: hidden,
-      shown: tab == OverviewTab.summary ? 4 : 6,
-      // This month steps up to twelve months ahead (review of 13), and back
-      // to the oldest scheduled payment, at most twelve (0.9, §9).
-      monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
-      behind: complete
-          ? duesMonthsBehind(oldestReminderDate(current), today)
-          : 0,
-      onPaid: (id) => source.openRecord(id, 'Payment'),
+    final dues = TourTarget(
+      id: 'overview-dues',
+      child: DuesCard(
+        key: const ValueKey('overview-dues'),
+        week: week,
+        month: month,
+        amount: amount,
+        onOpen: (due) => _openDue(source, due),
+        available: complete,
+        hidden: hidden,
+        shown: tab == OverviewTab.summary ? 4 : 6,
+        // This month steps up to twelve months ahead (review of 13), and back
+        // to the oldest scheduled payment, at most twelve (0.9, §9).
+        monthAhead: complete ? (m) => dueMonth(current, today, m) : null,
+        behind: complete
+            ? duesMonthsBehind(oldestReminderDate(current), today)
+            : 0,
+        onPaid: (id) => source.openRecord(id, 'Payment'),
+      ),
     );
-    final progress = DebtProgressCard(
-      key: const ValueKey('overview-debts'),
-      debts: debts,
-      amount: amount,
-      onOpen: () => open(PreviewSource.debt),
-      available: complete,
-      hidden: hidden,
+    final progress = TourTarget(
+      id: 'overview-debts',
+      child: DebtProgressCard(
+        key: const ValueKey('overview-debts'),
+        debts: debts,
+        amount: amount,
+        onOpen: () => open(PreviewSource.debt),
+        available: complete,
+        hidden: hidden,
+      ),
     );
-    final category = CategoryCard(
-      key: const ValueKey('overview-categories'),
-      categories: categories,
-      amount: amount,
-      caption: period,
-      onOpen: () => open(PreviewSource.reports),
-      available: complete,
-      hidden: hidden,
+    final category = TourTarget(
+      id: SectionTourTargets.overviewCategories,
+      child: CategoryCard(
+        key: const ValueKey('overview-categories'),
+        categories: categories,
+        amount: amount,
+        caption: period,
+        onOpen: () => open(PreviewSource.reports),
+        available: complete,
+        hidden: hidden,
+      ),
     );
-    final budgetsCard = BudgetsCard(
-      key: const ValueKey('overview-budgets'),
-      budgets: budgets,
-      amount: amount,
-      onOpen: () => open(PreviewSource.planning),
-      // Missing until 14.5: the gauge showed with amounts hidden.
-      available: complete,
-      hidden: hidden,
+    final budgetsCard = TourTarget(
+      id: 'overview-budgets',
+      child: BudgetsCard(
+        key: const ValueKey('overview-budgets'),
+        budgets: budgets,
+        amount: amount,
+        onOpen: () => open(PreviewSource.planning),
+        // Missing until 14.5: the gauge showed with amounts hidden.
+        available: complete,
+        hidden: hidden,
+      ),
     );
     final insightsCard = insights.isEmpty
         ? null
-        : InsightsCard(
-            key: const ValueKey('overview-insights'),
-            insights: insights,
+        : TourTarget(
+            id: 'overview-insights',
+            child: InsightsCard(
+              key: const ValueKey('overview-insights'),
+              insights: insights,
+            ),
           );
 
     final accountCards = <Widget>[
@@ -869,6 +942,13 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
           onTap: () => open(PreviewSource.cards),
         ),
     ];
+    // The tour's step on the first account (1.0).
+    if (accountCards.isNotEmpty) {
+      accountCards[0] = TourTarget(
+        id: SectionTourTargets.overviewAccount,
+        child: accountCards[0],
+      );
+    }
     final noAccounts = SurfaceCard(
       key: const ValueKey('overview-accounts'),
       child: !complete
@@ -900,9 +980,9 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
       debt: debts.isNotEmpty,
       debtStep: show == null || show.contains('debts') || debts.isNotEmpty,
     );
-    if (starting.finished) _finish();
+    if (starting.finished && !sample) _finish();
     final life = lifeHubOf(session);
-    final startCard = !starting.shows
+    final startCard = sample || !starting.shows
         ? null
         : GettingStartedCard(
             key: const ValueKey('overview-start'),
@@ -962,7 +1042,12 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         ((session.show?.contains('groups') ?? false) ||
             glance!.groups.isNotEmpty);
     final lifeApplies = lifeView.any && !off.contains(AppDestination.life);
-    final shownTabs = moneyOff && groupsView != null
+    final shownTabs = sample
+        ? [
+            for (final t in OverviewTab.values)
+              if (t != OverviewTab.life && t != OverviewTab.groups) t,
+          ]
+        : moneyOff && groupsView != null
         ? [
             if (lifeApplies) OverviewTab.life,
             if (groupsApply || !lifeApplies) OverviewTab.groups,
@@ -977,6 +1062,16 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
                 t,
           ];
     final showing = shownTabs.contains(tab) ? tab : shownTabs.first;
+    // The Overview tour names only the tabs on show (1.0), and the
+    // first-time offer heads the notices.
+    AppTourScope.maybeOf(context)?.shownTabs?[AppDestination.overview] = [
+      for (final t in shownTabs) t.label,
+    ];
+    final offer = SectionTourOffer.of(
+      context,
+      AppDestination.overview,
+      single: shownTabs.length == 1,
+    );
 
     // Each card with its span on the 12-column grid when wide and when
     // medium, in reading order. Phones and narrow windows stack [stacked]
@@ -1024,11 +1119,21 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             (noAccounts, 12, 12)
           else
             for (final a in accountCards) (a, 3, 6),
-          (activity(const ValueKey('overview-activity'), 10), 12, 12),
+          (
+            TourTarget(
+              id: 'overview-activity',
+              child: activity(const ValueKey('overview-activity'), 10),
+            ),
+            12,
+            12,
+          ),
         ],
         [
           if (accountCards.isEmpty) noAccounts else ...accountCards,
-          activity(const ValueKey('overview-activity'), 10),
+          TourTarget(
+            id: 'overview-activity',
+            child: activity(const ValueKey('overview-activity'), 10),
+          ),
         ],
       ),
     };
@@ -1045,7 +1150,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         children: [
           header,
           SizedBox(height: android ? Space.xs : Space.lg),
-          for (final n in notices) ...[
+          for (final n in [?offer, ...notices]) ...[
             n,
             SizedBox(height: Space.cardGapOf(context)),
           ],
@@ -1060,11 +1165,15 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
         // Android's header row is already a 48 target; keep the tabs close.
         SizedBox(height: android ? Space.xs : Space.lg),
         PinnedTabs(
-          tabs: AppTabs<OverviewTab>(
-            key: const ValueKey('overview-tabs'),
-            tabs: [for (final t in shownTabs) (t, t.label)],
-            selected: showing,
-            onSelected: (t) => setState(() => tab = t),
+          tabs: TourTarget(
+            id: SectionTourTargets.overviewTabs,
+            child: AppTabs<OverviewTab>(
+              key: const ValueKey('overview-tabs'),
+              tabs: [for (final t in shownTabs) (t, t.label)],
+              selected: showing,
+              onSelected: (t) => setState(() => tab = t),
+              tourIds: (t) => SectionTourTargets.overviewTab(t.label),
+            ),
           ),
           gap: Space.cardGapOf(context) + Space.xs,
           child: SwipeTabs<OverviewTab>(
@@ -1074,7 +1183,7 @@ class _OverviewDashboardState extends State<OverviewDashboard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final n in notices) ...[
+                for (final n in [?offer, ...notices]) ...[
                   n,
                   SizedBox(height: Space.cardGapOf(context)),
                 ],

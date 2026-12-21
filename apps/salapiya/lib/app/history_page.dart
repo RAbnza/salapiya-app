@@ -21,23 +21,27 @@ import '../shared/group_tools.dart' show groupTools, toolHistoryRows;
 import '../shared/shared_hub.dart';
 import '../shared/shared_pages.dart' show SharedFlows;
 import '../profile/what_to_show.dart' show sectionsOff;
-import 'app_tour.dart' show SectionTourButton;
+import 'app_tour.dart' show SectionTourButton, SectionTourOffer;
 import 'history_data.dart';
 import 'overview_dashboard.dart' show overviewLongDate;
+import 'section_tours.dart' show SectionTourTargets;
 import 'shell_navigation.dart';
+import 'tour_sample.dart';
 
 /// The parts History offers a chip for (What to show): Money and Life
 /// always, Debts and Groups while they're on. Rows of every part still list
-/// under All, since a part that holds records is on (R11).
+/// under All, since a part that holds records is on (R11). A section tour's
+/// sample (1.0) has no Groups or Life yet (milestone 4).
 List<HistoryPart> historyParts(PrototypeSession session) {
   // A section that's off holds nothing, so its chip goes too (R19).
   final off = sectionsOff(session);
+  final sample = TourSample.on;
   return [
     if (!off.contains(AppDestination.money)) HistoryPart.money,
     if (debtsShown(session) && !off.contains(AppDestination.debts))
       HistoryPart.debts,
-    if (groupsShown(session)) HistoryPart.groups,
-    if (!off.contains(AppDestination.life)) HistoryPart.life,
+    if (groupsShown(session) && !sample) HistoryPart.groups,
+    if (!off.contains(AppDestination.life) && !sample) HistoryPart.life,
   ];
 }
 
@@ -46,9 +50,17 @@ List<HistoryPart> historyParts(PrototypeSession session) {
 /// The scope pill, the typed words and By part live here too, because the
 /// section's screen is rebuilt when the shell moves it to another chip.
 class HistoryFeed extends ChangeNotifier {
-  HistoryFeed(this.session, this.hub);
+  HistoryFeed(this.session, this.hub) {
+    TourSample.listenable.addListener(notifyListeners);
+  }
   final PrototypeSession session;
   final SharedHub hub;
+
+  @override
+  void dispose() {
+    TourSample.listenable.removeListener(notifyListeners);
+    super.dispose();
+  }
 
   /// A look inside Money, from Card history, Planning history or Imported
   /// history. Only on the Money chip.
@@ -99,12 +111,17 @@ class HistoryFeed extends ChangeNotifier {
   bool get complete => _complete;
 
   HistoryIndex index(BuildContext context) {
+    // A section tour's sample (1.0): Money and Debts from the sample, and
+    // no Life, groceries or Groups (milestone 4 adds their sample).
+    final sample = TourSample.on;
     final money = moneySourceOf(context, session);
-    final life = lifeSource(context, session);
+    final life = sample ? null : lifeSource(context, session);
     final shared = hub.source();
-    final groups = shared.complete ? shared.groups : const <SharedGroup>[];
+    final groups = shared.complete && !sample
+        ? shared.groups
+        : const <SharedGroup>[];
     final hidden = session.hideAmounts;
-    final groceries = groceriesShown(session)
+    final groceries = groceriesShown(session) && !sample
         ? groceriesOf(session).lists
         : const <GroceryList>[];
     // Bought items, finished tasks and plans in groups with tools (0.8),
@@ -123,7 +140,7 @@ class HistoryFeed extends ChangeNotifier {
     final toolsKey = tools.map((x) => '${x.$2.id}:${x.$2.at}').join(',');
     final same =
         identical(_money, money.snapshot) &&
-        identical(_life, life.log) &&
+        identical(_life, life?.log) &&
         identical(_groceries, groceries) &&
         _tools == toolsKey &&
         _hidden == hidden &&
@@ -131,7 +148,7 @@ class HistoryFeed extends ChangeNotifier {
         _sameGroups(groups);
     if (same && _index != null) return _index!;
     _money = money.snapshot;
-    _life = life.log;
+    _life = life?.log;
     _groceries = groceries;
     _tools = toolsKey;
     _hidden = hidden;
@@ -147,7 +164,8 @@ class HistoryFeed extends ChangeNotifier {
           hidden: hidden,
           categoryName: money.categoryName,
         ),
-      ...lifeHistory(life.log, exists: life.records.containsKey),
+      if (life != null)
+        ...lifeHistory(life.log, exists: life.records.containsKey),
       ...groceryHistory(
         groceries,
         logged: (l) {
@@ -336,39 +354,45 @@ class _HistoryPageState extends State<HistoryPage> {
     final index = feed.index(context);
     final heading = feed.heading(part);
 
-    final field = CompactForm(
-      child: Semantics(
-        label: 'Search what you did',
-        textField: true,
-        child: TextField(
-          key: const ValueKey('history-search'),
-          controller: search,
-          decoration: InputDecoration(
-            hintText: 'Search what you did',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: search.text.isEmpty
-                ? null
-                : AppIconButton(
-                    icon: Icons.close,
-                    tooltip: 'Clear search',
-                    onPressed: () {
-                      search.clear();
-                      typing?.cancel();
-                      feed.setQuery('');
-                      setState(() => query = '');
-                    },
-                  ),
+    final field = TourTarget(
+      id: SectionTourTargets.historySearch,
+      child: CompactForm(
+        child: Semantics(
+          label: 'Search what you did',
+          textField: true,
+          child: TextField(
+            key: const ValueKey('history-search'),
+            controller: search,
+            decoration: InputDecoration(
+              hintText: 'Search what you did',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: search.text.isEmpty
+                  ? null
+                  : AppIconButton(
+                      icon: Icons.close,
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        search.clear();
+                        typing?.cancel();
+                        feed.setQuery('');
+                        setState(() => query = '');
+                      },
+                    ),
+            ),
+            onChanged: typed,
           ),
-          onChanged: typed,
         ),
       ),
     );
-    final chips = MiniSegmented<HistoryPart?>(
-      key: const ValueKey('history-parts'),
-      label: 'Part',
-      options: [(null, 'All'), for (final p in parts) (p, p.label)],
-      selected: part,
-      onSelected: choose,
+    final chips = TourTarget(
+      id: SectionTourTargets.historyParts,
+      child: MiniSegmented<HistoryPart?>(
+        key: const ValueKey('history-parts'),
+        label: 'Part',
+        options: [(null, 'All'), for (final p in parts) (p, p.label)],
+        selected: part,
+        onSelected: choose,
+      ),
     );
     final menu = AppMenuAnchor(
       alignmentOffset: const Offset(0, Space.xs),
@@ -388,12 +412,15 @@ class _HistoryPageState extends State<HistoryPage> {
             child: Text(label),
           ),
       ],
-      builder: (context, controller, _) => AppIconButton(
-        key: const ValueKey('history-layout'),
-        icon: Icons.settings_outlined,
-        tooltip: 'Layout: ${feed.byPart ? 'By part' : 'By day'}',
-        onPressed: () =>
-            controller.isOpen ? controller.close() : controller.open(),
+      builder: (context, controller, _) => TourTarget(
+        id: SectionTourTargets.historyLayout,
+        child: AppIconButton(
+          key: const ValueKey('history-layout'),
+          icon: Icons.settings_outlined,
+          tooltip: 'Layout: ${feed.byPart ? 'By part' : 'By day'}',
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
       ),
     );
     final pill = scope == null
@@ -525,6 +552,12 @@ class _HistoryPageState extends State<HistoryPage> {
         ],
         controls,
         SizedBox(height: Space.cardGapOf(context)),
+        // The tour's first-time offer (1.0), under the search and chips.
+        if (SectionTourOffer.of(context, AppDestination.history)
+            case final offer?) ...[
+          offer,
+          SizedBox(height: Space.cardGapOf(context)),
+        ],
         if (notice != null) ...[
           notice,
           SizedBox(height: Space.cardGapOf(context)),
@@ -535,7 +568,7 @@ class _HistoryPageState extends State<HistoryPage> {
           choices: [null, ...parts],
           selected: part,
           onSelected: choose,
-          child: body,
+          child: TourTarget(id: SectionTourTargets.historyList, child: body),
         ),
       ],
     );

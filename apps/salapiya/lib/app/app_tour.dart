@@ -25,21 +25,37 @@ abstract final class AppTourTargets {
   static const tourButton = 'tour-button';
 }
 
-/// The shell's tours, for the sections' tour buttons and Help.
+/// The shell's tours, for the sections' tour buttons, their first-time
+/// offers and Help.
 class AppTourScope extends InheritedWidget {
   const AppTourScope({
     super.key,
     required this.startFor,
     required this.replay,
+    this.offering,
+    this.answerOffer,
+    this.shownTabs,
     required super.child,
   });
 
-  /// The tour button on [AppDestination]: the app tour until the section
-  /// has its own (milestones 3 and 4).
+  /// The tour button on [AppDestination]: the section's own tour (Money,
+  /// Debts, the Overview and History since milestone 3), or the app tour
+  /// until it has one (Groups and Life, milestone 4).
   final void Function(AppDestination section) startFor;
 
   /// Help's "Take the tour again": closes the pages open, then the app tour.
   final Future<void> Function() replay;
+
+  /// The section showing its first-time offer this visit, if any.
+  final AppDestination? offering;
+
+  /// The offer's buttons: true for Show me, false for Not now.
+  final void Function(AppDestination section, bool show)? answerOffer;
+
+  /// The tabs a section worked out it shows, by label, for its tour's
+  /// words where the shell can't work them out itself (the Overview's).
+  /// Written by the section as it builds; read when its tour starts.
+  final Map<AppDestination, List<String>>? shownTabs;
 
   static AppTourScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppTourScope>();
@@ -80,6 +96,70 @@ class SectionTourButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A section's first-time offer of its tour (1.0, milestone 3; picked 21
+/// Dec): a notice under its tabs, the update notice's shape, with Show me
+/// and Not now. Null unless the shell offers it on [section] now.
+class SectionTourOffer extends StatelessWidget {
+  const SectionTourOffer._(this.section, this.single, this.scope);
+  final AppDestination section;
+  final bool single;
+  final AppTourScope scope;
+
+  /// The notice for [section], or null. [single] is a section with one tab
+  /// (an Overview with only Summary), whose words say "what's on it".
+  static Widget? of(
+    BuildContext context,
+    AppDestination section, {
+    bool single = false,
+  }) {
+    final scope = AppTourScope.maybeOf(context);
+    if (scope == null ||
+        scope.offering != section ||
+        scope.answerOffer == null) {
+      return null;
+    }
+    return SectionTourOffer._(section, single, scope);
+  }
+
+  static String titleOf(AppDestination section) => switch (section) {
+    AppDestination.overview => 'New to the Overview?',
+    _ => 'New to ${section.label}?',
+  };
+
+  static String bodyOf(AppDestination section, {bool single = false}) =>
+      switch (section) {
+        AppDestination.history =>
+          'A tour with sample records shows how to find what you did.',
+        // A one-tab Overview is a groups-only one, which tours its own
+        // cards, not the sample.
+        _ when single => 'A short tour shows what’s on it.',
+        _ => 'A tour with sample records shows what each tab and card is for.',
+      };
+
+  @override
+  Widget build(BuildContext context) => InlineNotice(
+    bodyOf(section, single: single),
+    key: ValueKey('tour-offer-${section.name}'),
+    title: titleOf(section),
+    action: Wrap(
+      spacing: Space.sm,
+      runSpacing: Space.sm,
+      children: [
+        AppButton(
+          'Show me',
+          key: ValueKey('tour-offer-show-${section.name}'),
+          onPressed: () => scope.answerOffer!(section, true),
+        ),
+        AppButton.secondary(
+          'Not now',
+          key: ValueKey('tour-offer-not-now-${section.name}'),
+          onPressed: () => scope.answerOffer!(section, false),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Step 1's sentence, from the sections on show (What to show, Groups-only).

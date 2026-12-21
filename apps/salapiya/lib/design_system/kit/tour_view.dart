@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../theme.dart';
 import 'buttons.dart';
 import 'focus_ring.dart';
+import 'status.dart';
 import 'tour.dart' show TourStep;
 
 /// The tour's dim: `modalScrim` over everything but [hole], with a ring of
@@ -159,8 +160,16 @@ class TourCard extends StatelessWidget {
     required this.onNext,
     required this.onBack,
     required this.onSkip,
+    this.label,
+    this.last,
   });
   final TourStep step;
+
+  /// The tour's tag ("Sample data"), beside the count (1.0).
+  final String? label;
+
+  /// Whether Next ends the tour. Without it, the last counted step does.
+  final bool? last;
   final int position, count;
   final bool canGoBack;
   final VoidCallback onNext, onBack, onSkip;
@@ -171,7 +180,8 @@ class TourCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final desktop = isDesktop(context);
     final large = MediaQuery.textScalerOf(context).scale(1) >= 1.5;
-    final nextLabel = step.action ?? (position >= count ? 'Done' : 'Next');
+    final nextLabel =
+        step.action ?? ((last ?? position >= count) ? 'Done' : 'Next');
     final back = AppButton.secondary(
       'Back',
       onPressed: canGoBack ? onBack : null,
@@ -212,7 +222,11 @@ class TourCard extends StatelessWidget {
       explicitChildNodes: true,
       scopesRoute: true,
       namesRoute: true,
-      label: 'Step $position of $count: ${step.title}',
+      label: [
+        ?label,
+        ?step.chapter,
+        'Step $position of $count: ${step.title}',
+      ].join('. '),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: c.raised,
@@ -232,11 +246,24 @@ class TourCard extends StatelessWidget {
                     Expanded(
                       child: ExcludeSemantics(
                         child: Text(
-                          '$position of $count'.toUpperCase(),
+                          [
+                            ?step.chapter,
+                            '$position of $count',
+                          ].join(' · ').toUpperCase(),
                           style: text.labelSmall?.copyWith(color: c.secondary),
                         ),
                       ),
                     ),
+                    if (label case final label?) ...[
+                      const SizedBox(width: Space.sm),
+                      ExcludeSemantics(
+                        child: StatusPill(
+                          label,
+                          icon: Icons.science_outlined,
+                          tone: PillTone.information,
+                        ),
+                      ),
+                    ],
                     AppButton.tertiary('Skip', onPressed: onSkip),
                   ],
                 ),

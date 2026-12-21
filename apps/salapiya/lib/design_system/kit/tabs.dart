@@ -7,6 +7,7 @@ import '../cue.dart';
 import '../theme.dart';
 import 'focus_ring.dart';
 import 'dashboard.dart' show TouchArea;
+import 'tour.dart' show TourTarget;
 
 /// Tabs that switch between views of one page. Each tab's key is
 /// `ValueKey(value)`.
@@ -23,6 +24,9 @@ import 'dashboard.dart' show TouchArea;
 /// [breaks] (since 0.8, Simpler groups) are the indexes of tabs that start a
 /// new group: a short divider stands before each, so a long row reads as a
 /// few groups of tabs.
+///
+/// [tourIds] (since 1.0) names the tabs a guided tour can point at: each
+/// becomes a `TourTarget` with that id, which a tap-through step selects.
 class AppTabs<T> extends StatelessWidget {
   const AppTabs({
     super.key,
@@ -30,11 +34,13 @@ class AppTabs<T> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.breaks = const {},
+    this.tourIds,
   });
   final List<(T, String)> tabs;
   final T selected;
   final ValueChanged<T> onSelected;
   final Set<int> breaks;
+  final String Function(T value)? tourIds;
 
   @override
   Widget build(BuildContext context) {
@@ -48,22 +54,29 @@ class AppTabs<T> extends StatelessWidget {
     }
 
     Widget semantics({
+      required T value,
       required Key key,
       required String label,
       required bool on,
       required VoidCallback onTap,
       required Widget child,
-    }) => Semantics(
-      key: key,
-      container: true,
-      onTap: onTap,
-      button: true,
-      selected: on,
-      inMutuallyExclusiveGroup: true,
-      label: label,
-      excludeSemantics: true,
-      child: _Reveal(selected: on, child: child),
-    );
+    }) {
+      final tab = Semantics(
+        key: key,
+        container: true,
+        onTap: onTap,
+        button: true,
+        selected: on,
+        inMutuallyExclusiveGroup: true,
+        label: label,
+        excludeSemantics: true,
+        child: _Reveal(selected: on, child: child),
+      );
+      final id = tourIds?.call(value);
+      return id == null
+          ? tab
+          : TourTarget(id: id, onActivate: onTap, child: tab);
+    }
 
     if (phone) {
       return _PillRow(
@@ -74,6 +87,7 @@ class AppTabs<T> extends StatelessWidget {
                   ? _TabBreak(height: Space.xl, gap: Space.sm)
                   : const SizedBox(width: Space.sm),
             semantics(
+              value: value,
               key: ValueKey(value),
               label: label,
               on: value == selected,
@@ -128,6 +142,7 @@ class AppTabs<T> extends StatelessWidget {
                       )
                     : const SizedBox(width: Space.md),
               semantics(
+                value: value,
                 key: ValueKey(value),
                 label: label,
                 on: value == selected,

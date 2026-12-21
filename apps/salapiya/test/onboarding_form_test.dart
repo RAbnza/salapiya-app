@@ -557,7 +557,14 @@ void main() {
       );
       await localTap(tester, find.text('Not now'));
       expect(find.text('Want a quick look around?'), findsNothing);
-      expect(runtime.session!.toursSeen, {'ask'});
+      // The section on screen offers its own tour next (milestone 3), and
+      // that mark is saved with `ask`.
+      await localWait(
+        tester,
+        () => find.textContaining('New to').evaluate().isNotEmpty,
+      );
+      expect(runtime.session!.toursSeen, hasLength(2));
+      expect(runtime.session!.toursSeen, contains('ask'));
       // Saved through the preferences (reading the store back here would
       // hang the test).
       expect(runtime.preferenceError, isNull);
