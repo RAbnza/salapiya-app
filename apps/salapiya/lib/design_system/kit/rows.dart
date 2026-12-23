@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'dashboard.dart' show RowEnd;
+import 'detail_text.dart';
 import 'focus_ring.dart';
 import 'motion_transitions.dart' show AnimatedEntries;
 
@@ -139,7 +140,7 @@ class ListRow extends StatelessWidget {
                       else
                         Text(title, style: text.titleSmall),
                       if (status != null)
-                        Text.rich(
+                        DetailText.rich(
                           TextSpan(
                             children: [
                               TextSpan(
@@ -156,7 +157,7 @@ class ListRow extends StatelessWidget {
                           style: muted,
                         )
                       else if (twoLine)
-                        Text(subtitle!, style: muted),
+                        DetailText(subtitle!, style: muted),
                       if (stackTrailing && trailing != null) ...[
                         const SizedBox(height: Space.xs),
                         Align(

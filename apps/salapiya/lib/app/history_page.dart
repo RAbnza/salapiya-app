@@ -115,7 +115,7 @@ class HistoryFeed extends ChangeNotifier {
     final life = lifeSource(context, session);
     final shared = hub.source();
     final groups = shared.complete ? shared.groups : const <SharedGroup>[];
-    final hidden = session.hideAmounts;
+    final hidden = money.hidden;
     final groceries = groceriesShown(session)
         ? groceriesOf(session).lists
         : const <GroceryList>[];

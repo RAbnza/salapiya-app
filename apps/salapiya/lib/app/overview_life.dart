@@ -21,6 +21,7 @@ import 'overview_cards.dart' show civilLabel, overviewSpan;
 import 'overview_dashboard.dart' show overviewLongDate;
 import 'overview_data.dart';
 import 'overview_home.dart';
+import 'tour_sample.dart' show TourSample;
 import '../life/life_formulas.dart' show listsFormulas;
 import '../life/meals_tab.dart' show dayFormulasOf;
 
@@ -253,8 +254,8 @@ class OverviewLife {
           : () => showFormulas(
               context,
               title: 'Groceries',
-              hidden: session.hideAmounts,
-              lines: listsFormulas(session.amount, [
+              hidden: TourSample.hides(session),
+              lines: listsFormulas((v) => TourSample.amount(session, v), [
                 for (final l in shown)
                   if (l.estimate.any) (l.name, l.estimate),
               ]),
@@ -297,7 +298,7 @@ class OverviewLife {
       title: l.date.isEmpty ? l.name : '${l.name} · ${shortDay(l.date)}',
       subtitle: detailLine([
         '${l.count} in the cart',
-        if (e.any) 'about ${session.amount(e.centavos)}',
+        if (e.any) 'about ${TourSample.amount(session, e.centavos)}',
       ]),
       onTap: () => openTab('Groceries'),
     );

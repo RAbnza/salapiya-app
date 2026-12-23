@@ -6,7 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
-import 'package:salapiya/design_system/kit/kit.dart' show TourCard, TourGate;
+import 'package:salapiya/design_system/kit/kit.dart'
+    show AppMenuAnchor, TourCard, TourGate;
 import 'package:salapiya/design_system/theme.dart';
 import 'package:salapiya/gallery/settings.dart';
 import 'package:salapiya/features/life/presentation/life_screen.dart'
@@ -646,6 +647,46 @@ void main() {
     expect(shell.tab, 'Accounts');
     expect(tester.takeException(), isNull);
   }, variant: windows);
+
+  testWidgets('Android’s Back closes an open menu first, and never leaves '
+      'the app with one open', (tester) async {
+    await pumpApp(tester);
+    final shell = shellOf(tester);
+    // Whether the shell lets Back out of the app.
+    bool leaves() => tester
+        .widgetList(find.byWidgetPredicate((w) => w is PopScope))
+        .every((p) => (p as PopScope).canPop);
+    final menu = find.byWidgetPredicate((w) => w is AppMenuAnchor);
+    Future<void> open() async {
+      final MenuController controller =
+          (tester.state(menu.first) as dynamic).controller;
+      controller.open();
+      await tester.pumpAndSettle();
+      expect(AppMenuAnchor.anyOpen.value, isTrue);
+      expect(leaves(), isFalse);
+    }
+
+    await shell.select(AppDestination.life, tab: 'Books');
+    await tester.pumpAndSettle();
+    await open();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(AppMenuAnchor.anyOpen.value, isFalse);
+    expect(shell.tab, 'Books');
+    // The next Back goes back as before.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(shell.tab, isNot('Books'));
+    // At Money's start, Back leaves the app; not over an open menu.
+    await shell.select(AppDestination.money, tab: 'Accounts');
+    await tester.pumpAndSettle();
+    expect(leaves(), isTrue);
+    await open();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(shell.destination, AppDestination.money);
+    expect(leaves(), isTrue);
+  }, variant: android);
 
   test('page titles come from the page, then the route name', () {
     expect(

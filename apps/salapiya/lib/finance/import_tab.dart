@@ -97,7 +97,7 @@ class _ImportTabState extends State<ImportTab> {
               ],
             ),
             const SizedBox(height: Space.xxs),
-            Text(detailLine(details), style: muted),
+            DetailText(detailLine(details), style: muted),
             const SizedBox(height: Space.md),
             Align(
               alignment: AlignmentDirectional.centerStart,
@@ -195,7 +195,7 @@ class _ImportTabState extends State<ImportTab> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(importedLine(b), style: text.titleSmall),
-                        Text(
+                        DetailText(
                           detailLine([
                             civilLabel(b.date),
                             if (b.leftOut > 0) '${b.leftOut} left out',

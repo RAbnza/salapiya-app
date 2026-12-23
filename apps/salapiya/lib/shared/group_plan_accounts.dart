@@ -767,7 +767,7 @@ Future<void> showAccountMonths(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          DetailText(
             detailLine([
               if (m.holder(fresh).isNotEmpty) 'Held by ${m.holder(fresh)}',
               fresh.type.label,

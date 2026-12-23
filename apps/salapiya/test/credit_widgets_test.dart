@@ -644,6 +644,57 @@ void main() {
       }
     });
 
+    // 1.0 milestone 5: like a plan's report, its layout with no figure.
+    testWidgets('the report on ${platform.name} with amounts hidden keeps its '
+        'rows and months', (tester) async {
+      await open(tester, width: width);
+      final session = PrototypeSession(financial: c, production: true)
+        ..hideAmounts = true;
+      try {
+        final sp = await later(tester);
+        await buy(tester, sp, 'Air fryer', '3000.00', 3, '1100.00');
+        await tester.pumpWidget(
+          app(
+            Builder(
+              builder: (context) => CreditReportPage(
+                listenable: Listenable.merge([c, session]),
+                source: (context) => localMoneySource(context, c, session),
+              ),
+            ),
+            platform,
+          ),
+        );
+        await localSettle(tester);
+        await tester.pumpAndSettle();
+        final money = find.textContaining('₱');
+        if (platform == TargetPlatform.windows) {
+          expect(
+            find.byKey(const ValueKey('credit-report-table')),
+            findsOneWidget,
+          );
+        } else {
+          await localTap(
+            tester,
+            find.byKey(const ValueKey('credit-report-next')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Amount hidden'), findsWidgets);
+        }
+        expect(find.text('SPayLater'), findsOneWidget);
+        expect(money, findsNothing);
+        session.togglePrivacy();
+        await localSettle(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('SPayLater'), findsOneWidget);
+        expect(money, findsWidgets);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        session.dispose();
+        await closeWithWidgetClock(tester, f.close);
+      }
+    });
+
     testWidgets('Change months on ${platform.name}: on the purchase\'s page '
         'while its interest keeps Correct off; the account\'s lengths and the '
         'saved one; Why? needed; saved as reverse, correct, new charge', (

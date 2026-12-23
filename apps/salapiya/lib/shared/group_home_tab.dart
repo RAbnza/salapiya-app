@@ -660,7 +660,7 @@ class GroupSummaryCard extends StatelessWidget {
                 ),
               ),
             ),
-            Text(
+            DetailText(
               detailLine([
                 'This month ${amount(monthPart(rows, month))}',
                 'you paid ${amount(mine?.paid ?? BigInt.zero)}',

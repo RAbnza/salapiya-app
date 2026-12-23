@@ -11,6 +11,7 @@ export 'check_row.dart';
 export 'compact_form.dart';
 export 'dashboard.dart';
 export 'dashboard_grid.dart';
+export 'detail_text.dart';
 export 'fields.dart';
 export 'image_cropper.dart';
 export 'focus_ring.dart';

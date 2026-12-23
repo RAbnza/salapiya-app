@@ -106,7 +106,9 @@ class AppButton extends StatelessWidget {
         : icon == null
         ? null
         : Icon(icon);
-    final text = Text(label);
+    // A label that wraps fills the button's width, so its lines need centring
+    // themselves (1.0).
+    final text = Text(label, textAlign: TextAlign.center);
     Widget button = switch (variant) {
       AppButtonVariant.primary || AppButtonVariant.destructive =>
         iconWidget == null

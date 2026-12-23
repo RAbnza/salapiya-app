@@ -448,7 +448,7 @@ class BillResult extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        Text(
+        DetailText(
           detailLine(['Part ${amount(part)}', 'paid ${amount(paid)}']),
           textAlign: TextAlign.end,
           style: text.bodySmall?.copyWith(color: c.secondary),

@@ -22,6 +22,7 @@ import '../life/life_hub.dart' show lifeHubOf;
 import '../life/meals_source.dart'
     show MealsSource, mealsOnCalendar, seedMealsSample;
 import '../local/finance_domain.dart';
+import '../prototype/fixtures.dart' show DemoMoney;
 import '../prototype/scenarios.dart';
 import '../shared/group_files.dart' show AttachmentStore;
 import '../shared/group_tools.dart' show GroupToolsSource, MemoryGroupTools;
@@ -56,6 +57,15 @@ class TourSample {
 
   /// Whether the screens show the sample now.
   static bool get on => _on.value;
+
+  /// Whether [session]'s amounts are hidden in a section: never on the
+  /// sample, which is made up (1.0, milestone 5). For widgets that read the
+  /// session themselves; the profile's own records keep `hideAmounts`.
+  static bool hides(PrototypeSession session) => session.hideAmounts && !on;
+
+  /// An amount as a section shows it, by [hides].
+  static String amount(PrototypeSession session, BigInt value) =>
+      on ? DemoMoney.format(value) : session.amount(value);
 
   static void show() => _on.value = true;
   static void hide() => _on.value = false;
@@ -146,8 +156,8 @@ final _moneyActions = MoneyActions(
   openFile: _later,
 );
 
-/// Money on the sample: complete, nothing waiting or to review, with the
-/// profile's Hide amounts and amount format.
+/// Money on the sample: complete, nothing waiting or to review. Its amounts
+/// show even with Hide amounts on, since they're made up (milestone 5).
 MoneySource sampleMoneySource(PrototypeSession session) {
   final today = civilToday();
   final s = tourSampleSnapshot(today);
@@ -155,8 +165,8 @@ MoneySource sampleMoneySource(PrototypeSession session) {
     today: today,
     snapshot: s,
     complete: true,
-    hidden: session.hideAmounts,
-    amount: session.amount,
+    hidden: false,
+    amount: DemoMoney.format,
     categoryName: _categoryName(s),
     cards: _cards(s, today),
     files: DemoFiles(s, _none),
@@ -171,8 +181,8 @@ DebtsSource sampleDebtsSource(PrototypeSession session) {
     today: today,
     snapshot: tourSampleSnapshot(today),
     complete: true,
-    hidden: session.hideAmounts,
-    amount: session.amount,
+    hidden: false,
+    amount: DemoMoney.format,
     actions: const DebtActions(
       logPayment: _none,
       addDebt: _none,
@@ -207,9 +217,9 @@ OverviewSource sampleOverviewSource(PrototypeSession session) {
     accepted: s,
     current: s,
     complete: true,
-    hidden: session.hideAmounts,
+    hidden: false,
     available: sumMinor(s.accounts.map((a) => s.balance(a.id, through: today))),
-    amount: session.amount,
+    amount: DemoMoney.format,
     categoryName: name,
     cards: _cards(s, today),
     openRecord: _none,
@@ -236,7 +246,7 @@ OverviewSource sampleOverviewSource(PrototypeSession session) {
                       .firstOrNull
                       ?.category,
                 ),
-          amount: session.amount(r.amount),
+          amount: DemoMoney.format(r.amount),
           onTap: _none,
         ),
     ],
@@ -246,7 +256,7 @@ OverviewSource sampleOverviewSource(PrototypeSession session) {
 // Groups' sample (milestone 4): the demo's groups over the sample's own
 // records, connected and complete, with nothing waiting, no drafts and a
 // writer that saves nothing. The groups, their tools and their files are
-// built once a day; Hide amounts and the amount format follow the profile.
+// built once a day.
 
 typedef _Shared = ({
   String today,
@@ -294,8 +304,8 @@ SharedSource sampleSharedSource(PrototypeSession session) {
     connected: true,
     online: true,
     complete: true,
-    hidden: session.hideAmounts,
-    amount: session.amount,
+    hidden: false,
+    amount: DemoMoney.format,
     writer: const DemoSharedWriter(),
     profileName: session.profile.name,
     actor: demoActor,
@@ -390,8 +400,8 @@ LifeSource sampleLifeSource(PrototypeSession session) {
     now: tzTime(DateTime.now().toUtc(), timezone).$2,
     timezone: timezone,
     complete: true,
-    hidden: session.hideAmounts,
-    amount: session.amount,
+    hidden: false,
+    amount: DemoMoney.format,
     records: sample.life.records,
     log: sample.life.log,
     snapshot: snapshot,

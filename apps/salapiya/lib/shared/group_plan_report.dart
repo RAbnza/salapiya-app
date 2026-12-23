@@ -173,6 +173,7 @@ class _PlanReportPageState extends State<PlanReportPage> {
       if (_stale || _source == null) _source = widget.hub.source();
       final s = _source!;
       _amount = s.amount;
+      _hidden = s.hidden;
       final g = s.group(widget.group.id) ?? widget.group;
       final flows = GroupToolFlows(widget.hub, g);
       final tools = flows.tools;
@@ -227,15 +228,10 @@ class _PlanReportPageState extends State<PlanReportPage> {
       final caption =
           '${p.name} · ${r.columns.first.label} to ${r.columns.last.label}';
       final Widget body;
-      if (s.hidden) {
-        body = const EmptyState(
-          icon: Icons.visibility_off_outlined,
-          title: 'Amounts hidden',
-          message: 'Show amounts to see the monthly report.',
-        );
-      } else if (f == null) {
+      if (f == null) {
         body = const NotAvailable('This shows once your records are complete.');
-      } else if (desktop && !_ready) {
+      } else if (desktop && !_ready && !s.hidden) {
+        // Hidden, every figure is the same words: nothing to lay out ahead.
         if (!_preparing) {
           final all = _rows(r, all: true);
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -252,7 +248,7 @@ class _PlanReportPageState extends State<PlanReportPage> {
       return GroupPage(
         title: 'Monthly report',
         caption: caption,
-        scroll: !(widget.wide && _ready && f != null && !s.hidden),
+        scroll: !(widget.wide && (_ready || s.hidden) && f != null),
         actions: [
           if (widget.wide)
             AppIconButton(
@@ -274,6 +270,11 @@ class _PlanReportPageState extends State<PlanReportPage> {
   /// figure took seconds on a big plan (16.5 review).
   String Function(BigInt) _amount = (v) => '$v';
   String _a(BigInt v) => _amount(v);
+
+  /// With amounts hidden (1.0, milestone 5) every figure reads "Amount
+  /// hidden", and what a balance would give away is left out: "Keeper
+  /// covering" and the months below zero.
+  bool _hidden = false;
 
   void Function() _info(BuildContext context, MonthlyReport r, int i) {
     final s = widget.hub.source();
@@ -407,7 +408,10 @@ class _PlanReportPageState extends State<PlanReportPage> {
               row(it, kind: WideRowKind.child, depth: 2),
         ],
     ];
-    final covering = {for (final i in r.covering) i: 'Keeper covering'};
+    final covering = {
+      if (!_hidden)
+        for (final i in r.covering) i: 'Keeper covering',
+    };
     return [
       section('h-spending', 'Spending by how it\u2019s paid'),
       for (final x in r.spending) ...folded(x),
@@ -486,7 +490,9 @@ class _PlanReportPageState extends State<PlanReportPage> {
         key: const ValueKey('plan-report'),
         title: 'Monthly report',
         info: _info(context, r, now >= 0 ? now : r.columns.length - 1),
-        caption: r.covering.isEmpty
+        caption: _hidden
+            ? null
+            : r.covering.isEmpty
             ? 'Everything is paid for as planned'
             : 'The keeper covers ${r.covering.length} ${r.covering.length == 1 ? 'month' : 'months'} below zero',
         child: WideTable(
@@ -598,7 +604,7 @@ class _PlanReportPageState extends State<PlanReportPage> {
       primary: null,
       secondary: const ModalAction.cancel(label: 'Close'),
     );
-    final covering = i != null && r.running.at(i).isNegative;
+    final covering = !_hidden && i != null && r.running.at(i).isNegative;
     // The Plan tour's steps (1.0, milestone 4): the switcher, Wide view and
     // each part.
     Widget part(
