@@ -4,6 +4,7 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/design_system/kit/component_gallery.dart';
@@ -1382,6 +1383,59 @@ void main() {
         closeTo(row, 1),
       );
     });
+  });
+
+  group('Buttons', () {
+    // 1.0 milestone 5: a wrapped label's lines read left-aligned.
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      testWidgets('a label that wraps is centred, with or without an icon '
+          '(${platform.name})', (tester) async {
+        const words = 'Open the House renovation';
+        for (final variant in AppButtonVariant.values) {
+          for (final icon in [null, Icons.explore_outlined]) {
+            await tester.pumpWidget(
+              harness(
+                SizedBox(
+                  width: 150,
+                  child: AppButton(
+                    words,
+                    onPressed: () {},
+                    variant: variant,
+                    icon: icon,
+                    expand: true,
+                  ),
+                ),
+                platform: platform,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.text(words),
+                matching: find.byType(RichText),
+              ),
+            );
+            final boxes = label.getBoxesForSelection(
+              const TextSelection(baseOffset: 0, extentOffset: words.length),
+            );
+            // More than one line, the last as far from the left as from the
+            // right.
+            final last = [
+              for (final b in boxes)
+                if (b.top == boxes.last.top) b,
+            ];
+            final reason = '$variant, $icon';
+            expect(boxes.last.top, greaterThan(boxes.first.top), reason: reason);
+            expect(
+              last.first.left,
+              moreOrLessEquals(label.size.width - last.last.right, epsilon: 1),
+              reason: reason,
+            );
+            expect(last.first.left, greaterThan(1), reason: reason);
+          }
+        }
+      });
+    }
   });
 
   group('Google sign-in', () {

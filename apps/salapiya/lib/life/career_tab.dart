@@ -170,7 +170,7 @@ class LifeCareerTab extends StatelessWidget {
                   const SizedBox(height: Space.sm),
                   Text('$closed closed', style: text.titleSmall),
                   const SizedBox(height: Space.xxs),
-                  Text(detailLine(outcomes), style: muted),
+                  DetailText(detailLine(outcomes), style: muted),
                 ],
                 const ListEnd(),
               ],

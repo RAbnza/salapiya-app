@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../theme.dart';
 import 'dashboard.dart';
+import 'detail_text.dart';
 import 'focus_ring.dart';
 import 'menus.dart';
 import 'states.dart';
@@ -65,7 +66,10 @@ class SectionPage extends StatelessWidget {
       if (!android)
         Semantics(header: true, child: Text(title, style: text.headlineMedium)),
       if (caption != null)
-        Text(caption!, style: text.bodyMedium?.copyWith(color: c.secondary)),
+        DetailText(
+          caption!,
+          style: text.bodyMedium?.copyWith(color: c.secondary),
+        ),
       ?status,
     ];
     final heading = Wrap(

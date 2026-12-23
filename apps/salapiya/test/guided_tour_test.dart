@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/design_system/kit/component_gallery.dart';
@@ -72,11 +73,24 @@ class _SampleState extends State<_Sample> {
                     : const SizedBox.shrink(),
               ),
               const TourTarget(id: 'list', child: Text('The list')),
+              TourTarget(
+                id: 'page',
+                onActivate: () => _openPage(context),
+                child: TextButton(
+                  onPressed: () => _openPage(context),
+                  child: const Text('A page'),
+                ),
+              ),
             ],
           ),
         ),
       ),
     ),
+  );
+
+  /// A page with nothing in it a tour points at.
+  void _openPage(BuildContext context) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const Text('Nothing to show')),
   );
 
   void _openNew(BuildContext context) => showModalBottomSheet<void>(
@@ -143,19 +157,19 @@ void main() {
       marks,
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 OF 3'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A03'), findsOneWidget);
     expect(find.text('The title'), findsOneWidget);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('2 OF 3'), findsOneWidget);
+    expect(find.text('2\u00A0OF\u00A03'), findsOneWidget);
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('1 OF 3'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A03'), findsOneWidget);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('3 OF 3'), findsOneWidget);
+    expect(find.text('3\u00A0OF\u00A03'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(await end(), TourEnd.finished);
@@ -180,10 +194,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 OF 2'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A02'), findsOneWidget);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('2 OF 2'), findsOneWidget);
+    expect(find.text('2\u00A0OF\u00A02'), findsOneWidget);
     expect(find.text('Last'), findsOneWidget);
     expect(find.text('Gone'), findsNothing);
   });
@@ -226,7 +240,7 @@ void main() {
     tester.view.physicalSize = const Size(400, 800);
     await tester.pumpAndSettle();
     expect(find.text('List step'), findsOneWidget);
-    expect(find.text('1 OF 1'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A01'), findsOneWidget);
   });
 
   testWidgets('tap-through: only the spotlit part takes taps', (tester) async {
@@ -252,12 +266,12 @@ void main() {
     await tester.tap(find.text('Outside 0'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(_state(tester).outside, 0);
-    expect(find.text('1 OF 2'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A02'), findsOneWidget);
     // The real thing takes the tap, and the tour carries on.
     await tester.tap(find.text('Activity tab 0'));
     await tester.pumpAndSettle();
     expect(_state(tester).tab, 1);
-    expect(find.text('2 OF 2'), findsOneWidget);
+    expect(find.text('2\u00A0OF\u00A02'), findsOneWidget);
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
     expect(await end(), TourEnd.skipped);
@@ -287,7 +301,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_state(tester).tab, 1);
     expect(find.text('The list'), findsWidgets);
-    expect(find.text('2 OF 2'), findsOneWidget);
+    expect(find.text('2\u00A0OF\u00A02'), findsOneWidget);
   });
 
   testWidgets('nothing is saved and no form opens while a tour runs', (
@@ -332,7 +346,7 @@ void main() {
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
     expect(find.text('Log expense'), findsNothing);
-    expect(find.text('3 OF 3'), findsOneWidget);
+    expect(find.text('3\u00A0OF\u00A03'), findsOneWidget);
 
     // Back to the step that opened it closes nothing new; the end closes all.
     await tester.tap(find.text('Done'));
@@ -340,6 +354,51 @@ void main() {
     expect(await end(), TourEnd.finished);
     expect(TourGate.running, isFalse);
     expect(() => TourGate.check('after'), returnsNormally);
+  });
+
+  // 1.0 milestone 5: a page that opened with none of its steps to show
+  // stranded the tour, then ended it.
+  testWidgets('a page with no step to show closes, and the tour goes on with '
+      'what comes after it, or ends', (tester) async {
+    const opening = TourStep.tapThrough(
+      target: 'page',
+      title: 'A page',
+      body: 'Open it.',
+      action: 'Open the page',
+      opens: true,
+    );
+    const inside = TourStep(target: 'nowhere', title: 'Gone', body: 'No.');
+    await tester.pumpWidget(_app());
+    for (final after in [true, false]) {
+      final marks = MemoryTourMarks();
+      final end = _start(
+        tester,
+        GuidedTour(
+          id: 'empty-page',
+          steps: [
+            opening,
+            inside,
+            if (after)
+              const TourStep(target: 'list', title: 'After it', body: 'On.'),
+          ],
+        ),
+        marks,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open the page'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Nothing to show'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to show'), findsNothing);
+      if (after) {
+        expect(find.text('After it'), findsOneWidget);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+      }
+      expect(await end(), TourEnd.finished);
+      expect(marks.tourSeen('empty-page'), isTrue);
+      expect(TourGate.running, isFalse);
+    }
   });
 
   testWidgets('a popup opened by a step closes when the tour ends', (
@@ -380,10 +439,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(find.text('2 OF 3'), findsOneWidget);
+    expect(find.text('2\u00A0OF\u00A03'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
-    expect(find.text('1 OF 3'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A03'), findsOneWidget);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -433,7 +492,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Log expense'), findsNothing);
     expect(find.text('Create things'), findsOneWidget);
-    expect(find.text('1 OF 2'), findsOneWidget);
+    expect(find.text('1\u00A0OF\u00A02'), findsOneWidget);
   });
 
   testWidgets('chapters count on their own, and the tag shows and is read', (
@@ -469,7 +528,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('TOP · 1 OF 2'), findsOneWidget);
+    expect(find.text('TOP · 1\u00A0OF\u00A02'), findsOneWidget);
     expect(find.text('Sample data'), findsOneWidget);
     expect(
       find.semantics.byLabel('Sample data. Top. Step 1 of 2: The title'),
@@ -477,16 +536,16 @@ void main() {
     );
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('TOP · 2 OF 2'), findsOneWidget);
+    expect(find.text('TOP · 2\u00A0OF\u00A02'), findsOneWidget);
     // A chapter's last step isn't the tour's.
     expect(find.text('Done'), findsNothing);
     await tester.tap(find.text('Next'));
     await tester.pumpAndSettle();
-    expect(find.text('BOTTOM · 1 OF 1'), findsOneWidget);
+    expect(find.text('BOTTOM · 1\u00A0OF\u00A01'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('TOP · 2 OF 2'), findsOneWidget);
+    expect(find.text('TOP · 2\u00A0OF\u00A02'), findsOneWidget);
     semantics.dispose();
   });
 
@@ -529,6 +588,217 @@ void main() {
     final after = _painter(tester).hole!.outerRect;
     expect(mid, isNot(before));
     expect(mid, isNot(after));
+  });
+
+  // 1.0 milestone 5, from the manual check.
+  Widget scrolled({
+    required TargetPlatform on,
+    required ScrollController page,
+    double dock = 0,
+    double height = 200,
+    double header = 0,
+  }) => MaterialApp(
+    theme: SalapiyaTheme.build(Brightness.light, platform: on),
+    navigatorObservers: [TourRouteGuard()],
+    builder: (context, child) => TourHost(child: child!),
+    home: Scaffold(
+      appBar: PreferredSize(
+        preferredSize: Size.fromHeight(header),
+        child: SizedBox(height: header),
+      ),
+      body: TourCover(
+        bottom: dock,
+        child: SingleChildScrollView(
+          controller: page,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 80, child: Text('Money')),
+              PinnedTabs(
+                gap: 0,
+                tabs: const SizedBox(
+                  height: 48,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        TourTarget(
+                          id: 'tab',
+                          child: SizedBox(height: 48, child: Text('A tab')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 700),
+                    TourTarget(
+                      id: 'card',
+                      child: SizedBox(
+                        height: height,
+                        child: const Text('Card'),
+                      ),
+                    ),
+                    const SizedBox(height: 900),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Future<Rect> light(WidgetTester tester, String target) async {
+    startTour(
+      tester.element(find.text('Money')),
+      GuidedTour(
+        id: 'cover',
+        steps: [TourStep(target: target, title: 'It', body: 'What it is.')],
+      ),
+    ).ignore();
+    await tester.pumpAndSettle();
+    return _painter(tester).hole!.outerRect;
+  }
+
+  testWidgets('a tab scrolled half out of view with its row comes back', (
+    tester,
+  ) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    await tester.pumpWidget(
+      scrolled(on: TargetPlatform.windows, page: page, header: 100),
+    );
+    page.jumpTo(110);
+    await tester.pump();
+    final lit = await light(tester, 'tab');
+    expect(tester.getRect(find.text('A tab')).top, greaterThanOrEqualTo(100));
+    expect(lit.height, 48 + Space.sm * 2);
+  });
+
+  testWidgets('a card under a phone’s pinned tabs, or behind its dock, is '
+      'scrolled clear of them', (tester) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    const size = 600.0;
+    for (final at in [80.0 + 48 + 700 - 20, 80.0 + 48 + 700 + 200 - size]) {
+      await tester.pumpWidget(
+        scrolled(on: TargetPlatform.android, page: page, dock: 100),
+      );
+      page.jumpTo(at);
+      await tester.pump();
+      final lit = await light(tester, 'card');
+      expect(lit.top, greaterThanOrEqualTo(48));
+      expect(lit.bottom, lessThanOrEqualTo(size - 100));
+      expect(lit.height, 200 + Space.sm * 2);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('a card with no room for the step beside it goes to the top, '
+      'and the step covers its end, not its title', (tester) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    for (final (on, top) in [
+      (TargetPlatform.android, 48.0),
+      (TargetPlatform.windows, 0.0),
+    ]) {
+      // All of it shows, but in the middle neither side has room.
+      for (final at in [800.0, 0.0]) {
+        await tester.pumpWidget(
+          scrolled(on: on, page: page, dock: 100 * top / 48, height: 430),
+        );
+        page.jumpTo(at);
+        await tester.pump();
+        final lit = await light(tester, 'card');
+        final step = tester.getRect(find.byType(TourCard));
+        expect(lit.top, closeTo(top, 1), reason: '$on from $at');
+        expect(step.top, greaterThan(lit.top + Space.xxxl));
+        expect(step.overlaps(lit), isTrue);
+        await tester.tap(find.text('Skip'));
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
+  testWidgets('a card too tall for the page is lit only where it shows', (
+    tester,
+  ) async {
+    final page = ScrollController();
+    addTearDown(page.dispose);
+    await tester.pumpWidget(
+      scrolled(on: TargetPlatform.android, page: page, dock: 100, height: 800),
+    );
+    final lit = await light(tester, 'card');
+    expect(lit.top, 48);
+    expect(lit.bottom, 600 - 100);
+  });
+
+  testWidgets('the count stays whole: a tag that doesn’t fit beside it goes '
+      'under it', (tester) async {
+    for (final (chapter, scale, under) in [
+      ('Files', 1.0, false),
+      ('Accounts & Activity', 1.0, true),
+      ('Files', 2.0, true),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SalapiyaTheme.build(
+            Brightness.light,
+            platform: TargetPlatform.windows,
+          ),
+          home: MediaQuery.withClampedTextScaling(
+            minScaleFactor: scale,
+            maxScaleFactor: scale,
+            child: Center(
+              child: SizedBox(
+                // Wide enough for the test font's square letters.
+                width: 460 * scale,
+                child: TourCard(
+                  step: TourStep(
+                    target: 'x',
+                    title: 'It',
+                    body: 'What it is.',
+                    chapter: chapter,
+                  ),
+                  label: scale == 1 ? 'Sample' : 'Sample data from me',
+                  position: 1,
+                  count: 10,
+                  canGoBack: true,
+                  onNext: () {},
+                  onBack: () {},
+                  onSkip: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final count = find.textContaining(chapter.toUpperCase());
+      final text = tester.widget<Text>(count).data!;
+      final lines = {
+        for (final box
+            in tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(of: count, matching: find.byType(RichText)),
+                )
+                .getBoxesForSelection(
+                  TextSelection(baseOffset: 0, extentOffset: text.length),
+                ))
+          box.top.round(),
+      };
+      expect(lines, hasLength(1), reason: '$chapter at $scale');
+      final at = tester.getRect(count);
+      final tag = tester.getRect(find.byType(StatusPill));
+      expect(tag.top >= at.bottom, under, reason: '$chapter at $scale');
+      // Beside it, the tag stays at the end, by Skip.
+      final skip = tester.getRect(find.text('Skip'));
+      if (!under) expect(skip.left - tag.right, lessThan(Space.lg));
+    }
   });
 
   testWidgets('high contrast rings the cut-out and edges the card in text', (
@@ -587,7 +857,7 @@ void main() {
       await tester.tap(start);
       await tester.pumpAndSettle();
       // The last two steps are New's chapter, counted on their own.
-      expect(find.text('1 OF ${steps - 2}'), findsOneWidget);
+      expect(find.text('1\u00A0OF\u00A0${steps - 2}'), findsOneWidget);
       expect(find.text('Sample data'), findsOneWidget);
       // On through the read-only steps to Tabs, which taps through.
       while (find.text('Open Activity').evaluate().isEmpty) {
@@ -602,7 +872,7 @@ void main() {
       await tester.tap(find.text('Open New'));
       await tester.pumpAndSettle();
       expect(find.text('Everything you can log'), findsOneWidget);
-      expect(find.text('NEW · 2 OF 2'), findsOneWidget);
+      expect(find.text('NEW · 2\u00A0OF\u00A02'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.byType(TourCard), findsNothing);

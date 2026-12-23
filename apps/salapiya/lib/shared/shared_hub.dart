@@ -25,6 +25,8 @@ class SharedHub extends ChangeNotifier {
   SharedHub(this.session) {
     // A section tour's sample (1.0) comes and goes.
     TourSample.listenable.addListener(_sampleChanged);
+    _amountsHidden = this.session.hideAmounts;
+    this.session.addListener(_sessionChanged);
     final session = this.session;
     if (session is LocalSession) {
       final repo = SharedRepository(
@@ -57,6 +59,16 @@ class SharedHub extends ChangeNotifier {
 
   void _sampleChanged() {
     if (!TourSample.on) sampleChoosing = false;
+    notifyListeners();
+  }
+
+  late bool _amountsHidden;
+
+  /// Hide amounts turned on or off: a group page already open listens to
+  /// this hub only, so it kept its figures as they were (1.0, milestone 5).
+  void _sessionChanged() {
+    if (_amountsHidden == session.hideAmounts) return;
+    _amountsHidden = session.hideAmounts;
     notifyListeners();
   }
 
@@ -316,6 +328,7 @@ class SharedHub extends ChangeNotifier {
   @override
   void dispose() {
     TourSample.listenable.removeListener(_sampleChanged);
+    session.removeListener(_sessionChanged);
     for (final g in _groceries.values) {
       g.dispose();
     }

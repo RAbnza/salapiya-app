@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../theme.dart';
 import 'menus.dart';
+import 'tabs.dart' show RenderPinnedTabs;
 import 'tour_gate.dart';
 import 'tour_view.dart';
 
@@ -109,6 +111,17 @@ Future<TourEnd> startTour(
   final host = context.getInheritedWidgetOfExactType<_TourScope>()?.host;
   if (host == null || host._tour != null) return Future.value(TourEnd.empty);
   return host._start(context, tour, marks);
+}
+
+/// The bottom [bottom] of [child] has something drawn over it (the shell's
+/// dock), so a tour scrolls what it points at clear of it and never lights
+/// it (1.0 milestone 5).
+class TourCover extends InheritedWidget {
+  const TourCover({super.key, required this.bottom, required super.child});
+  final double bottom;
+
+  @override
+  bool updateShouldNotify(TourCover old) => old.bottom != bottom;
 }
 
 /// Marks a part of a screen a tour can point at. It changes nothing about
@@ -330,6 +343,121 @@ class _TourHostState extends State<TourHost>
     return rect;
   }
 
+  /// The scroll views around [t], the nearest first: each with what it
+  /// scrolls to bring [t] in, and where in the host it shows its content.
+  /// That leaves out what's drawn over it: a phone's pinned tab row over
+  /// what's under the row, and the dock ([TourCover]).
+  List<
+    ({
+      ScrollableState scroll,
+      RenderObject inner,
+      double top,
+      double bottom,
+      Rect area,
+    })
+  >
+  _viewsOf(_TourTargetState t, RenderBox host) {
+    final cover = t.context
+        .getElementForInheritedWidgetOfExactType<TourCover>();
+    final under = cover?.findRenderObject();
+    final dock = under is RenderBox && under.hasSize
+        ? MatrixUtils.transformRect(
+                under.getTransformTo(host),
+                Offset.zero & under.size,
+              ).bottom -
+              (cover!.widget as TourCover).bottom
+        : double.infinity;
+    final views =
+        <
+          ({
+            ScrollableState scroll,
+            RenderObject inner,
+            double top,
+            double bottom,
+            Rect area,
+          })
+        >[];
+    var at = t.context;
+    for (
+      var scroll = Scrollable.maybeOf(at);
+      scroll != null;
+      scroll = Scrollable.maybeOf(at)
+    ) {
+      final view = scroll.context.findRenderObject();
+      final inner = at.findRenderObject();
+      if (view is! RenderBox || !view.hasSize || inner == null) break;
+      final box = MatrixUtils.transformRect(
+        view.getTransformTo(host),
+        Offset.zero & view.size,
+      );
+      var top = 0.0, bottom = 0.0;
+      if (axisDirectionToAxis(scroll.axisDirection) == Axis.vertical) {
+        for (RenderObject? o = inner; o != null && o != view; o = o.parent) {
+          if (o.parent case final RenderPinnedTabs tabs) top += tabs.covers(o);
+        }
+        bottom = math.max(0, box.bottom - dock);
+      }
+      views.add((
+        scroll: scroll,
+        inner: inner,
+        top: top,
+        bottom: bottom,
+        area: Rect.fromLTRB(
+          box.left,
+          box.top + top,
+          box.right,
+          box.bottom - bottom,
+        ),
+      ));
+      at = scroll.context;
+    }
+    return views;
+  }
+
+  static const _slack = 0.5;
+
+  /// How far the light reaches past what it's on.
+  static const _reach = Space.sm;
+
+  /// Between the light and the card.
+  static const _gap = Space.md;
+
+  final _cardKey = GlobalKey(debugLabel: 'Tour card');
+
+  EdgeInsets _cardMargin(BuildContext context) =>
+      MediaQuery.paddingOf(context) +
+      EdgeInsets.all(Space.pageGutter(WidthClass.of(context)));
+
+  /// What of [rect], [t]'s own, is lit: only the part its scroll views show,
+  /// so a card taller than the page never lights the app bar, the pinned
+  /// tabs or the dock over it.
+  Rect _litOf(_TourTargetState t, Rect rect) {
+    final host = _box;
+    if (host == null) return rect;
+    final views = _viewsOf(t, host);
+    if (views.isEmpty) return rect;
+    var area = Offset.zero & host.size;
+    for (final view in views) {
+      area = area.intersect(view.area);
+    }
+    // The cut side stops short by as far as the light reaches past it.
+    const reach = _reach;
+    final lit = Rect.fromLTRB(
+      rect.left < area.left - _slack ? area.left + reach : rect.left,
+      rect.top < area.top - _slack ? area.top + reach : rect.top,
+      rect.right > area.right + _slack ? area.right - reach : rect.right,
+      rect.bottom > area.bottom + _slack ? area.bottom - reach : rect.bottom,
+    );
+    // Still on its way in.
+    return lit.width <= 0 || lit.height <= 0 ? rect : lit;
+  }
+
+  Rect? _litFor(int i) {
+    final t = _stateFor(i);
+    final rect = t == null ? null : _rectOf(t);
+    return rect == null ? null : _litOf(t!, rect);
+  }
+
   _TourTargetState? _stateFor(int i) {
     final tour = _tour;
     if (tour == null || i < 0 || i >= tour.steps.length) return null;
@@ -463,7 +591,7 @@ class _TourHostState extends State<TourHost>
 
   void _measure() {
     if (_tour == null || _advancing) return;
-    final rect = _rectFor(_index);
+    final rect = _litFor(_index);
     if (rect == null) {
       _lost();
       return;
@@ -534,7 +662,7 @@ class _TourHostState extends State<TourHost>
     _navigator?.push(route);
     _appear.duration = Motion.of(context, Motion.short);
     _appear.forward(from: 0);
-    final rect = _rectFor(first)!;
+    final rect = _litFor(first)!;
     _from = _to = rect;
     _enter(first, move: false);
     return done.future;
@@ -545,7 +673,7 @@ class _TourHostState extends State<TourHost>
     if (t == null) return;
     setState(() => _index = i);
     _keepOrClosePopups(t, i);
-    final rect = _rectOf(t);
+    final rect = _litFor(i);
     if (rect != null) {
       final now = Rect.lerp(_from, _to, _moveCurve.value) ?? rect;
       setState(() {
@@ -564,31 +692,70 @@ class _TourHostState extends State<TourHost>
     _settleSoon();
   }
 
-  /// Scrolls the target into view when part of it is hidden.
+  /// Scrolls the target into view when part of it is hidden, by any of the
+  /// scroll views around it (a tab's own row, then the page) or by what's
+  /// drawn over them: to the middle of what they show. When the step's card
+  /// doesn't fit beside it there, its top goes to the top instead, so the
+  /// card covers its end and never its title (picked 24 Dec).
   Future<void> _reveal(_TourTargetState t) async {
-    final scrollable = Scrollable.maybeOf(t.context);
+    final step = _index;
+    // The step's card, laid out.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || _tour == null || _index != step || !t.mounted) return;
     final host = _box;
-    if (scrollable == null || host == null) return;
-    final view = scrollable.context.findRenderObject();
+    final target = t.context.findRenderObject();
     final rect = _rectOf(t);
-    if (view is! RenderBox || !view.hasSize || rect == null) return;
-    final area = MatrixUtils.transformRect(
-      view.getTransformTo(host),
-      Offset.zero & view.size,
-    ).intersect(Offset.zero & host.size);
-    const slack = 0.5;
-    if (rect.left >= area.left - slack &&
-        rect.top >= area.top - slack &&
-        rect.right <= area.right + slack &&
-        rect.bottom <= area.bottom + slack) {
-      return;
+    if (host == null || target == null || rect == null) return;
+    final views = _viewsOf(t, host);
+    var area = Offset.zero & host.size;
+    for (final view in views) {
+      area = area.intersect(view.area);
     }
-    await Scrollable.ensureVisible(
-      t.context,
-      alignment: .5,
-      duration: Motion.of(context, Motion.medium),
-      curve: Motion.move,
+    if (views.isEmpty) return;
+    final shown =
+        rect.left >= area.left - _slack &&
+        rect.top >= area.top - _slack &&
+        rect.right <= area.right + _slack &&
+        rect.bottom <= area.bottom + _slack;
+    final card = switch (_cardKey.currentContext?.findRenderObject()) {
+      final RenderBox box when box.hasSize => box.size,
+      _ => Size.zero,
+    };
+    final room = _cardMargin(context).deflateRect(Offset.zero & host.size);
+    bool fits(double top) => TourPlacement.fits(
+      Rect.fromLTWH(
+        rect.left,
+        top,
+        rect.width,
+        rect.height,
+      ).inflate(_reach),
+      card,
+      room,
+      gap: _gap,
+      desktop: Density.of(context),
     );
+    if (shown && fits(rect.top)) return;
+    final middle = area.center.dy - rect.height / 2;
+    final atTop = !fits(middle) || rect.height > area.height;
+    final duration = Motion.of(context, Motion.medium);
+    await Future.wait([
+      for (final view in views)
+        view.scroll.position.ensureVisible(
+          view.inner,
+          // The top, or the middle, of what isn't covered, not of the whole
+          // view. A tab's row always goes to its middle.
+          alignment: switch (view.scroll.position.viewportDimension -
+              rect.height) {
+            _ when view.scroll.position.axis == Axis.horizontal => .5,
+            final spare when spare.abs() <= _slack => .5,
+            final spare when atTop => (view.top + _reach) / spare,
+            final spare => .5 + (view.top - view.bottom) / 2 / spare,
+          },
+          duration: duration,
+          curve: Motion.move,
+          targetRenderObject: target,
+        ),
+    ]);
     _settleSoon();
   }
 
@@ -686,14 +853,18 @@ class _TourHostState extends State<TourHost>
   /// points at (a phone's monthly report draws once it has opened).
   static const _waitSpan = Duration(seconds: 5);
 
-  /// Frames until [done], [tour] ends, or [_waitSpan] passes.
-  Future<void> _until(GuidedTour tour, bool Function() done) async {
+  /// Frames until [done], [tour] ends, or [span] passes.
+  Future<void> _until(
+    GuidedTour tour,
+    bool Function() done, {
+    Duration span = _waitSpan,
+  }) async {
     Duration? from;
     while (_tour == tour && mounted && !done()) {
       await _frames(1);
       final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
       from ??= now;
-      if (now - from > _waitSpan) return;
+      if (now - from > span) return;
     }
   }
 
@@ -731,6 +902,7 @@ class _TourHostState extends State<TourHost>
         final next = _nextShown(index, 1);
         return next != null && _inPopup(_stateFor(next)!);
       });
+      await _pastEmpty(tour, index);
     }
     _advancing = false;
     if (_tour != tour || _index != index) {
@@ -744,6 +916,20 @@ class _TourHostState extends State<TourHost>
       _enter(next);
     }
     _expectPopup = false;
+  }
+
+  /// What the step at [index] opened has no step to show (1.0, milestone 5):
+  /// it closes, then the pages under it, until a later step is on screen, so
+  /// a tap-through never leaves the tour stuck or drops what comes after it.
+  Future<void> _pastEmpty(GuidedTour tour, int index) async {
+    while (_tour == tour &&
+        _index == index &&
+        _popups.isNotEmpty &&
+        _nextShown(index, 1) == null) {
+      _closePopups(from: _popups.length - 1);
+      await _frames();
+      await _until(tour, () => _nextShown(index, 1) != null, span: _settleSpan);
+    }
   }
 
   Future<void> _end(TourEnd how) async {
@@ -838,12 +1024,16 @@ class _TourHostState extends State<TourHost>
   }
 
   /// Closes what's open past the step's target: the routes above the one
-  /// it's in, and those its own step or a later one opened.
+  /// it's in, and those its own step or a later one opened. A menu the
+  /// target isn't in closes too: a press on Next closes one by itself, an
+  /// arrow key doesn't.
   void _keepOrClosePopups(_TourTargetState t, int i) {
+    final inMenu = AppMenuAnchor.contains(t.context);
+    if (!inMenu) AppMenuAnchor.closeAll();
     if (_popups.isEmpty) return;
     final own = ModalRoute.of(t.context);
     var inside = own == null ? -1 : _popups.indexOf(own);
-    if (inside < 0 && AppMenuAnchor.contains(t.context)) {
+    if (inside < 0 && inMenu) {
       inside = _popups.length - 1;
     }
     var keep = 0;
@@ -998,7 +1188,7 @@ class _TourHostState extends State<TourHost>
   Widget _layer(TourStep step) => Builder(
     builder: (context) {
       final c = CraftTheme.of(context);
-      final lit = Space.sm;
+      const lit = _reach;
       final radius = Radii.controlOf(context) + lit;
       return Stack(
         fit: StackFit.expand,
@@ -1028,14 +1218,13 @@ class _TourHostState extends State<TourHost>
           CustomSingleChildLayout(
             delegate: TourPlacement(
               lit: _to.inflate(lit),
-              margin:
-                  MediaQuery.paddingOf(context) +
-                  EdgeInsets.all(Space.pageGutter(WidthClass.of(context))),
-              gap: Space.md,
+              margin: _cardMargin(context),
+              gap: _gap,
               maxWidth: Space.popoverMaxWidth,
               desktop: Density.of(context),
             ),
             child: FadeTransition(
+              key: _cardKey,
               opacity: _card,
               child: TourCard(
                 key: ValueKey(_index),

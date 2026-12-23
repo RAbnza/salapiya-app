@@ -748,6 +748,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     // No offer pops in while the section moves to its start.
     startingTour = true;
     final from = tabNow(section);
+    final restoreHistory = navigation.keepHistory();
     final TourEnd end;
     try {
       await TourSample.prepare();
@@ -783,6 +784,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     }
     if (mounted && end != TourEnd.empty) {
       await toSectionStart(section, tab: from);
+      if (mounted) restoreHistory();
     }
   }
 
@@ -805,6 +807,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     startingTour = true;
     final section = navigation.destination;
     final from = tabNow(section);
+    final restoreHistory = navigation.keepHistory();
     final TourEnd end;
     try {
       await TourSample.prepare();
@@ -836,6 +839,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     }
     if (mounted && end != TourEnd.empty) {
       if (!await toSectionStart(section, tab: from)) return;
+      restoreHistory();
       final page = navigation.navigatorKey.currentContext;
       if (page != null && page.mounted) reopen(page);
     }
@@ -2655,7 +2659,13 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
                       // clearance.
                       child: Stack(
                         fit: StackFit.expand,
-                        children: [destinations(showDock), if (showDock) dock],
+                        children: [
+                          TourCover(
+                            bottom: showDock ? dockHeight : 0,
+                            child: destinations(showDock),
+                          ),
+                          if (showDock) dock,
+                        ],
                       ),
                     ),
                   ],
@@ -2677,11 +2687,9 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
               onNotificationSettings: () => openSettings('Notifications'),
               calendar: lifeShownTabs(lifeHubOf(session)).contains('Calendar'),
             ),
-            child: PopScope(
+            child: _BackScope(
               canPop: !paged && (desktop || !canStepBack),
-              onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) back(desktop);
-              },
+              onBack: () => back(desktop),
               child: CallbackShortcuts(
                 bindings: {
                   if (desktop) ...{
@@ -2865,6 +2873,32 @@ class _NewHeading extends StatelessWidget {
             ?.copyWith(color: CraftTheme.of(context).secondary),
       ),
     ),
+  );
+}
+
+/// Back in the shell. With a menu open it never leaves the app: the app
+/// closes the menu instead (1.0).
+class _BackScope extends StatelessWidget {
+  const _BackScope({
+    required this.canPop,
+    required this.onBack,
+    required this.child,
+  });
+  final bool canPop;
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: AppMenuAnchor.anyOpen,
+    builder: (context, open, child) => PopScope(
+      canPop: canPop && !open,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) onBack();
+      },
+      child: child!,
+    ),
+    child: child,
   );
 }
 

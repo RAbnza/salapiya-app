@@ -15,6 +15,7 @@ import '../shared/group_plan_data.dart';
 import '../life/groceries_forms.dart' show groceryLinesOf;
 import '../life/meals_tab.dart' show dayLinesOf;
 import 'overview_formulas.dart';
+import 'tour_sample.dart' show TourSample;
 
 /// Summary's fourth row on the Windows Overview (milestone 13): Today,
 /// Groups and At home, each only for what I chose in What to show.
@@ -344,7 +345,7 @@ class AtHomeCard extends StatelessWidget {
               : detailLine([
                   '${next.count} in the cart',
                   if (estimate != null && estimate.any)
-                    'about ${session.amount(estimate.centavos)}',
+                    'about ${TourSample.amount(session, estimate.centavos)}',
                 ]),
           onTap: onGroceries,
         ),
@@ -368,8 +369,8 @@ class AtHomeCard extends StatelessWidget {
               context,
               title: 'At home',
               // Calories aren't amounts: only the trip's lines are hidden.
-              hidden: session.hideAmounts && food == null,
-              lines: session.hideAmounts && food != null ? food : lines,
+              hidden: TourSample.hides(session) && food == null,
+              lines: TourSample.hides(session) && food != null ? food : lines,
             ),
       caption: groceries && meals
           ? 'Groceries and food'

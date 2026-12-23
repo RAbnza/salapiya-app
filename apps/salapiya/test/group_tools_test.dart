@@ -14,7 +14,8 @@ import 'package:salapiya/shared/group_plan_accounts.dart' show PlanMoney;
 import 'package:salapiya/shared/group_plan_data.dart' show GroupPlan;
 import 'package:salapiya/shared/group_plan_money.dart'
     show PlanAccount, PlanMonth, accountBase, accountFields;
-import 'package:salapiya/shared/group_plan_report.dart' show openPlanReport;
+import 'package:salapiya/shared/group_plan_report.dart'
+    show PlanReportPage, openPlanReport;
 import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
 import 'package:salapiya/shared/group_tool_forms.dart' show GroupToolFlows;
 import 'package:salapiya/shared/group_polls_data.dart';
@@ -125,6 +126,14 @@ class FakeHub extends SharedHub {
   final FakeWriter writer;
   SharedGroup g;
   final MemoryGroupTools tools;
+
+  /// Hide amounts, turned on and off where the eye button does it: the hub
+  /// has to pass it on to a page already open (1.0, milestone 5).
+  bool get hidden => session.hideAmounts;
+  void hide(bool value) {
+    if (hidden != value) session.togglePrivacy();
+  }
+
   @override
   GroupToolsSource toolsFor(SharedGroup group) => tools;
   @override
@@ -135,8 +144,8 @@ class FakeHub extends SharedHub {
     connected: true,
     online: writer.online,
     complete: true,
-    hidden: false,
-    amount: (v) => '₱${phpDecimal(v)}',
+    hidden: hidden,
+    amount: (v) => hidden ? 'Amount hidden' : '₱${phpDecimal(v)}',
     writer: writer,
     profileName: 'Ana',
     actor: 'me',
@@ -1427,6 +1436,69 @@ void main() {
         } else {
           expect(table.width, greaterThan(width));
         }
+      });
+    }
+
+    // 1.0 milestone 5: it was one "Amounts hidden" card.
+    for (final android in [false, true]) {
+      testWidgets('with amounts hidden the monthly report keeps its rows and '
+          'months, no figure and no Keeper covering '
+          '(${android ? 'a phone' : 'Windows'})', (tester) async {
+        final (hub, tools) = await pumpScreen(
+          tester,
+          platform: android ? TargetPlatform.android : TargetPlatform.windows,
+          width: android ? 360 : 1440,
+        );
+        final ids = await overTime(tools);
+        final doc = tools.doc(ids.plan)!;
+        void hide(bool v) => hub.hide(v);
+        hide(true);
+        openPlanReport(
+          tester.element(find.byType(SharedScreen)),
+          hub,
+          hub.g,
+          GroupPlan(doc, tools.items(doc.id)),
+        );
+        await tester.pumpAndSettle();
+        final money = find.textContaining('₱', skipOffstage: false);
+        void expectHidden() {
+          expect(money, findsNothing);
+          expect(find.textContaining('Keeper'), findsNothing);
+          expect(find.textContaining('below zero'), findsNothing);
+          expect(find.textContaining('paid for as planned'), findsNothing);
+          expect(find.text('Total expense'), findsOneWidget);
+        }
+
+        expectHidden();
+        if (android) {
+          expect(find.byKey(const ValueKey('report-month')), findsOneWidget);
+          expect(find.text('Amount hidden'), findsWidgets);
+          await tester.tap(find.byKey(const ValueKey('report-month-next')));
+          await tester.pumpAndSettle();
+          expectHidden();
+          await tester.tap(find.byKey(const ValueKey('report-wide')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('plan-report-zoom')), findsOneWidget);
+          expectHidden();
+        } else {
+          expect(find.byKey(const ValueKey('plan-report-table')), findsOneWidget);
+          expect(find.text('Month 24'), findsOneWidget);
+        }
+        // Showing them again fills the figures in, and hiding clears them.
+        // The report's own figures: the group behind it has some too.
+        hide(false);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(PlanReportPage).last,
+            matching: money,
+          ),
+          findsWidgets,
+        );
+        hide(true);
+        await tester.pumpAndSettle();
+        expectHidden();
+        expect(tester.takeException(), isNull);
       });
     }
 

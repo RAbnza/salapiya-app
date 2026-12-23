@@ -85,9 +85,9 @@ class _RenderTourBarrier extends RenderBox {
 }
 
 /// Puts the step card beside the lit part: below it, else above it, else
-/// (Windows) to its side, else on the half of the screen away from it. On
-/// Windows it's [maxWidth] wide and starts at the target's left edge; on a
-/// phone it fills the width inside [margin].
+/// (Windows) to its side, else at the bottom over the lit part's end, so its
+/// title shows. On Windows it's [maxWidth] wide and starts at the target's
+/// left edge; on a phone it fills the width inside [margin].
 class TourPlacement extends SingleChildLayoutDelegate {
   const TourPlacement({
     required this.lit,
@@ -100,6 +100,25 @@ class TourPlacement extends SingleChildLayoutDelegate {
   final EdgeInsets margin;
   final double gap, maxWidth;
   final bool desktop;
+
+  /// How much of what's lit stays clear at its top when the card has to
+  /// cover some of it: its title.
+  static const _title = Space.xxl + Space.md;
+
+  /// Whether a [card] fits in [area] under, over or (on Windows) beside
+  /// [lit], without covering it.
+  static bool fits(
+    Rect lit,
+    Size card,
+    Rect area, {
+    required double gap,
+    required bool desktop,
+  }) =>
+      lit.bottom + gap + card.height <= area.bottom ||
+      lit.top - gap - card.height >= area.top ||
+      (desktop &&
+          (lit.right + gap + card.width <= area.right ||
+              lit.left - gap - card.width >= area.left));
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
@@ -131,9 +150,11 @@ class TourPlacement extends SingleChildLayoutDelegate {
       final left = lit.left - gap - child.width;
       if (left >= area.left) return Offset(left, y(lit.top));
     }
-    final top = lit.center.dy > area.center.dy
-        ? area.top
-        : area.bottom - child.height;
+    // It has to cover some of it: its end, so its title shows (picked 24
+    // Dec), unless the card is too tall for that.
+    final bottom = area.bottom - child.height;
+    final title = bottom >= lit.top + _title;
+    final top = title || lit.center.dy <= area.center.dy ? bottom : area.top;
     return Offset(start, y(top));
   }
 
@@ -244,27 +265,38 @@ class TourCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    // The count, then the tag at the end by Skip; under the
+                    // count when they don't both fit (a long chapter, large
+                    // text), so neither breaks.
                     Expanded(
                       child: ExcludeSemantics(
-                        child: Text(
-                          [
-                            ?step.chapter,
-                            if (!step.lead) '$position of $count',
-                          ].join(' · ').toUpperCase(),
-                          style: text.labelSmall?.copyWith(color: c.secondary),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: Space.sm,
+                          runSpacing: Space.xxs,
+                          children: [
+                            Text(
+                              [
+                                ?step.chapter,
+                                // Kept together, so a long chapter breaks
+                                // before it.
+                                if (!step.lead) '$position\u00A0of\u00A0$count',
+                              ].join(' · ').toUpperCase(),
+                              style: text.labelSmall?.copyWith(
+                                color: c.secondary,
+                              ),
+                            ),
+                            if (label case final label?)
+                              StatusPill(
+                                label,
+                                icon: Icons.science_outlined,
+                                tone: PillTone.information,
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                    if (label case final label?) ...[
-                      const SizedBox(width: Space.sm),
-                      ExcludeSemantics(
-                        child: StatusPill(
-                          label,
-                          icon: Icons.science_outlined,
-                          tone: PillTone.information,
-                        ),
-                      ),
-                    ],
                     AppButton.tertiary('Skip', onPressed: onSkip),
                   ],
                 ),

@@ -186,7 +186,7 @@ class _PollThreadState extends State<PollThread> {
     return Padding(
       key: ValueKey('change-${ch.id}'),
       padding: const EdgeInsets.symmetric(vertical: Space.xs),
-      child: Text(
+      child: DetailText(
         detailLine([
           '${userLabel(g, ch.createdBy, flows.me)}: ${changeWords(ch)}',
           ?_day(ch.createdAt),
@@ -861,7 +861,7 @@ class _Bubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          DetailText(
             detailLine([mine ? 'You' : who, when, if (edited) 'edited']),
             style: text.labelSmall?.copyWith(color: c.secondary),
           ),

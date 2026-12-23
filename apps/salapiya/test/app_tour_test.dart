@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/app_tour.dart';
@@ -318,6 +319,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // 1.0 milestone 5: the app tour shows my own screens, so Hide amounts
+    // keeps hiding them, and New and the profile still open.
+    for (final android in [true, false]) {
+      (android ? androidTest : windowsTest)(
+        'with Hide amounts on, every step is there and amounts stay hidden '
+        '(${android ? 'a phone' : 'Windows'})',
+        (tester) async {
+          final session = PrototypeSession()
+            ..select(OverviewScenario.local)
+            ..hideAmounts = true;
+          await pumpApp(
+            tester,
+            size: android ? const Size(360, 780) : const Size(1440, 900),
+            frame: !android,
+            session: session,
+          );
+          await startAppTourFromButton(tester);
+          final steps = await walk(
+            tester,
+            at: (_) async => expect(find.textContaining('₱'), findsNothing),
+          );
+          expect(steps, hasLength(9));
+          expect(steps.last.$2, '9 of 9');
+          expect(session.hideAmounts, isTrue);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     androidTest('a section turned off is left out of the first step', (
       tester,
     ) async {
@@ -417,6 +447,34 @@ void main() {
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();
     });
+  });
+
+  // 1.0 milestone 5: the menu stayed open to the end, over the last step's
+  // button.
+  windowsTest('with the arrow keys the New menu closes past its step, and '
+      'on the way back', (tester) async {
+    await pumpApp(tester, size: const Size(1440, 900), frame: true);
+    await startAppTourFromButton(tester);
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final open = <String, bool>{};
+    for (var i = 0; i < 12 && card(tester) != null; i++) {
+      final title = card(tester)!.step.title;
+      open[title] = AppMenuAnchor.anyOpen.value;
+      if (title == 'What\u2019s in New') {
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(card(tester)!.step.title, 'New');
+        expect(AppMenuAnchor.anyOpen.value, isFalse);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(card(tester)!.step.title, title);
+      }
+      await press(LogicalKeyboardKey.arrowRight);
+    }
+    expect(open.length, 9);
+    expect(open.keys.where((t) => open[t]!), ['What\u2019s in New']);
   });
 
   group('Help\'s Take the tour again', () {

@@ -472,6 +472,12 @@ class RenderPinnedTabs extends RenderBox
     }
   }
 
+  /// How much of the top of the page the row covers over [child], once it
+  /// pins: its height over the content, nothing over the row itself or
+  /// where it doesn't pin (1.0, for a tour's light).
+  double covers(RenderObject child) =>
+      _position != null && child == _body ? _bar.size.height : 0;
+
   /// How far the page has scrolled past the row's own place, kept within
   /// this box so the row leaves with the last of its content.
   double _scrolledPast() {

@@ -247,7 +247,7 @@ class GroupPlansTab extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: Space.xs),
-              Text(
+              DetailText(
                 detailLine([
                   '${mine.length} ${mine.length == 1 ? 'list' : 'lists'}',
                   if (toBuy > 0) '$toBuy to buy',

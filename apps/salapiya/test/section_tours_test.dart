@@ -613,6 +613,67 @@ void main() {
       );
     }
 
+    // 1.0 milestone 5: the sample is made up, so its figures show whatever
+    // Hide amounts says, and every step is there; the profile's own stay
+    // hidden before and after.
+    for (final (name, android, sections) in [
+      ('Windows: Money, Debts', false, const [
+        AppDestination.money, AppDestination.debts,
+      ]),
+      ('Windows: the Overview, Life, History', false, const [
+        AppDestination.overview, AppDestination.life, AppDestination.history,
+      ]),
+      ('Windows: Groups', false, const [AppDestination.shared]),
+      ('a phone: Money, Debts', true, const [
+        AppDestination.money, AppDestination.debts,
+      ]),
+      ('a phone: Life, History', true, const [
+        AppDestination.life, AppDestination.history,
+      ]),
+      ('a phone: Groups', true, const [AppDestination.shared]),
+    ]) {
+      (android ? androidTest : windowsTest)(
+        'with Hide amounts on, every step shows the sample\'s figures ($name)',
+        (tester) async {
+          final session = PrototypeSession()
+            ..select(OverviewScenario.local)
+            ..show = {'Cards', 'Planning', 'debts', 'groups', 'groceries', 'meals', 'Reports', 'Import', 'Files'}
+            ..hideAmounts = true;
+          await pumpApp(
+            tester,
+            size: android ? phone : wide,
+            frame: !android,
+            session: session,
+          );
+          final hidden = find.textContaining(RegExp('Amounts? hidden'));
+          final expected = {
+            AppDestination.money: android ? moneyPhone : moneyWindows,
+            AppDestination.debts: android ? debtsPhone : debtsWindows,
+            AppDestination.shared: android ? groupsPhone : groupsWindows,
+          };
+          for (final section in sections) {
+            await tourOf(tester, section);
+            final seen = await walkAll(
+              tester,
+              at: (step) async =>
+                  expect(hidden, findsNothing, reason: step.target),
+            );
+            if (expected[section] case final steps?) {
+              expect(targets(seen), steps);
+            }
+            expect(seen.length, greaterThan(3), reason: section.label);
+            if (section != AppDestination.history) expectCounted(seen);
+          }
+          expect(session.hideAmounts, isTrue);
+          await shellOf(tester).select(AppDestination.money);
+          await tester.pumpAndSettle();
+          expect(hidden, findsWidgets);
+          expect(find.textContaining('₱'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     androidTest('a phone: Money, Debts and History; no Overview', (
       tester,
     ) async {
@@ -649,7 +710,7 @@ void main() {
       );
       expect(card(tester)!.label, sampleLabel);
       expect(find.text(sampleLabel), findsOneWidget);
-      expect(find.text('MONEY · 1 OF 2'), findsOneWidget);
+      expect(find.text('MONEY · 1\u00A0OF\u00A02'), findsOneWidget);
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
       await tourOf(tester, AppDestination.overview);
@@ -667,7 +728,7 @@ void main() {
       await tourOf(tester, AppDestination.shared);
       expect(card(tester)!.step.title, 'Create or join');
       expect(card(tester)!.step.body, endsWith(sampleSentence));
-      expect(find.text('YOUR GROUPS · 1 OF 3'), findsOneWidget);
+      expect(find.text('YOUR GROUPS · 1\u00A0OF\u00A03'), findsOneWidget);
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
       await tourOf(tester, AppDestination.life);
@@ -811,14 +872,26 @@ void main() {
       expect(sampleOverviewSource(session).available, isNotNull);
     });
 
-    test('Hide amounts hides the sample\'s amounts too', () {
+    test('Hide amounts leaves the sample\'s amounts showing', () {
       final session = PrototypeSession()..hideAmounts = true;
       addTearDown(session.dispose);
       final money = sampleMoneySource(session);
-      expect(money.hidden, isTrue);
-      expect(money.amount(BigInt.from(12345)), 'Amount hidden');
-      expect(sampleDebtsSource(session).hidden, isTrue);
-      expect(sampleOverviewSource(session).hidden, isTrue);
+      expect(money.hidden, isFalse);
+      expect(money.amount(BigInt.from(12345)), '₱123.45');
+      expect(sampleDebtsSource(session).hidden, isFalse);
+      expect(sampleSharedSource(session).hidden, isFalse);
+      final overview = sampleOverviewSource(session);
+      expect(overview.hidden, isFalse);
+      expect(overview.recent.first.amount, startsWith('₱'));
+      // The session's own stay hidden, and a widget reading it follows the
+      // sample only while that shows.
+      expect(session.amount(BigInt.from(12345)), 'Amount hidden');
+      expect(TourSample.hides(session), isTrue);
+      expect(TourSample.amount(session, BigInt.from(12345)), 'Amount hidden');
+      TourSample.show();
+      expect(TourSample.hides(session), isFalse);
+      expect(TourSample.amount(session, BigInt.from(12345)), '₱123.45');
+      TourSample.hide();
     });
 
     for (final android in [false, true]) {
@@ -1104,6 +1177,50 @@ void main() {
       expect(key('overview-available'), findsOneWidget);
     });
 
+    windowsTest('a tour leaves Back and Forward as they were: the tabs it '
+        'opened aren\'t in them', (tester) async {
+      await pumpApp(tester, size: wide, frame: true);
+      final nav = shellOf(tester);
+      List<String> crumbs() => [for (final c in nav.breadcrumb) c.label];
+      // The Overview as the app opens: nothing to go back to, before or
+      // after its tour.
+      expect(nav.canGoBack, isFalse);
+      final overview = crumbs();
+      await tester.tap(key('tour-button-overview'));
+      await tester.pumpAndSettle();
+      await next(tester);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(nav.canGoBack, isFalse);
+      expect(crumbs(), overview);
+      await nav.select(AppDestination.debts);
+      await nav.select(AppDestination.life);
+      await nav.select(AppDestination.history);
+      await nav.goBack();
+      await tester.pumpAndSettle();
+      expect(nav.destination, AppDestination.life);
+      final first = nav.tab;
+      expect(nav.canGoForward, isTrue);
+      await tester.tap(key('tour-button-life'));
+      await tester.pumpAndSettle();
+      // On to the second tab, then out.
+      while (nav.tab == first) {
+        await next(tester);
+      }
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      expect(nav.destination, AppDestination.life);
+      expect(nav.tab, first);
+      expect(nav.canGoForward, isTrue);
+      await nav.goBack();
+      expect(nav.destination, AppDestination.debts);
+      await tester.pumpAndSettle();
+      nav.goForward();
+      nav.goForward();
+      expect(nav.destination, AppDestination.history);
+      await tester.pumpAndSettle();
+    });
+
     androidTest('a tour started on another tab starts from the first and '
         'ends back on mine', (tester) async {
       await pumpApp(tester, size: phone);
@@ -1204,6 +1321,56 @@ void main() {
           expect(key('plan-progress'), findsOneWidget);
           expect(key('plan-report'), findsNothing);
           expect(session.toursSeen, {'plan'});
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    // 1.0 milestone 5: with Hide amounts on the report drew no step, so the
+    // tour waited on "Open the report" and then ended.
+    for (final android in [false, true]) {
+      (android ? androidTest : windowsTest)(
+        'with Hide amounts on, a plan\'s compass and the Plans tab go through '
+        'the monthly report too (${android ? 'a phone' : 'Windows'})',
+        (tester) async {
+          final session = PrototypeSession()
+            ..select(OverviewScenario.local)
+            ..hideAmounts = true;
+          await pumpApp(
+            tester,
+            size: android ? phone : wide,
+            frame: !android,
+            session: session,
+          );
+          final steps = android ? planPhone : planWindows;
+          await openPlans(tester);
+          AppTourScope.maybeOf(
+            tester.element(find.text('House renovation').first),
+          )!.startPlan!();
+          await tester.pumpAndSettle();
+          final tab = await walkAll(
+            tester,
+            at: (step) async {
+              if (step.target != 'group-plan-months') return;
+              // A phone's half is too narrow for it: two centred lines.
+              final label = tester.widget<Text>(
+                find.descendant(
+                  of: find.byType(TourCard),
+                  matching: find.text('Open House renovation'),
+                ),
+              );
+              expect(label.textAlign, TextAlign.center);
+            },
+          );
+          expect(targets(tab).sublist(5), steps);
+          expectCounted(tab);
+          await openRenovation(tester);
+          await tester.tap(key('tour-button-plan'));
+          await tester.pumpAndSettle();
+          final plan = await walkAll(tester);
+          expect(targets(plan), steps);
+          expectCounted(plan);
+          expect(session.hideAmounts, isTrue);
           expect(tester.takeException(), isNull);
         },
       );

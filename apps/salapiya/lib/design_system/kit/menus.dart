@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme.dart';
 import 'focus_ring.dart';
@@ -43,6 +44,20 @@ class AppMenuAnchor extends StatefulWidget {
 
   static final _open = <MenuController>[];
 
+  /// Whether a menu is open: the shell keeps Android's Back in the app while
+  /// one is (1.0).
+  static final anyOpen = ValueNotifier(false);
+
+  static void _changed() {
+    // A menu can close as its page builds or goes.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => _changed());
+      return;
+    }
+    anyOpen.value = _open.any((c) => c.isOpen);
+  }
+
   /// Closes the newest open menu. False when none is open.
   static bool closeNewest() {
     _open.removeWhere((c) => !c.isOpen);
@@ -80,7 +95,7 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
 
   @override
   void dispose() {
-    AppMenuAnchor._open.remove(controller);
+    if (AppMenuAnchor._open.remove(controller)) AppMenuAnchor._changed();
     super.dispose();
   }
 
@@ -124,10 +139,12 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
           AppMenuAnchor._open
             ..remove(controller)
             ..add(controller);
+          AppMenuAnchor._changed();
           widget.onOpen?.call();
         },
         onClose: () {
           AppMenuAnchor._open.remove(controller);
+          AppMenuAnchor._changed();
           widget.onClose?.call();
         },
         menuChildren: [

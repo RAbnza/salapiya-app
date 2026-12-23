@@ -6,6 +6,7 @@ import 'design_system/cue.dart';
 import 'design_system/kit/menus.dart' show AppMenuAnchor;
 import 'design_system/kit/motion_patterns.dart' show MyChange;
 import 'design_system/kit/tour.dart' show TourHost, TourRouteGuard;
+import 'design_system/kit/tour_gate.dart' show TourGate;
 import 'design_system/theme.dart';
 import 'gallery/gallery.dart';
 import 'gallery/settings.dart';
@@ -39,7 +40,8 @@ class SalapiyaApp extends StatefulWidget {
   State<SalapiyaApp> createState() => _SalapiyaAppState();
 }
 
-class _SalapiyaAppState extends State<SalapiyaApp> {
+class _SalapiyaAppState extends State<SalapiyaApp>
+    with WidgetsBindingObserver {
   final navigator = GlobalKey<NavigatorState>();
   final popups = PopupRouteTracker();
   final tourGuard = TourRouteGuard();
@@ -49,6 +51,8 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
   @override
   void initState() {
     super.initState();
+    // Before MaterialApp's own, so it hears Android's Back first.
+    WidgetsBinding.instance.addObserver(this);
     // 0.9: my own saves roll the totals they change, and the sounds load
     // before the first one plays.
     LocalStore.onCommitted = MyChange.mark;
@@ -74,8 +78,16 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
     if (lock.locked) TourHost.interrupt();
   }
 
+  /// Android's Back closes an open menu and nothing else, as Esc does (1.0,
+  /// picked 24 Dec). A tour's step may have opened its menu, so there Back
+  /// stays the tour's.
+  @override
+  Future<bool> didPopRoute() async =>
+      !TourGate.running && AppMenuAnchor.closeNewest();
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     lock.removeListener(_locked);
     if (widget.settings == null) settings.dispose();
     super.dispose();

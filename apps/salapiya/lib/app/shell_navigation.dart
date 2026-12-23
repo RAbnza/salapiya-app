@@ -278,6 +278,28 @@ class ShellNavigation extends ChangeNotifier {
     _changed();
   }
 
+  /// Back and Forward as they are now, for a guided tour to put back when
+  /// it ends (1.0): the tabs it opened aren't places I went. It does nothing
+  /// when the tour ended somewhere else.
+  VoidCallback keepHistory() {
+    final from = _here;
+    final back = [..._back], forward = [..._forward];
+    return () {
+      if (hasPages || destination != from.destination) return;
+      // The Overview opens with no tab of its own named, on Summary; the
+      // tour named it.
+      if (from.tab == null) _tabs.remove(destination);
+      if (tab != from.tab) return;
+      _back
+        ..clear()
+        ..addAll(back);
+      _forward
+        ..clear()
+        ..addAll(forward);
+      _changed();
+    };
+  }
+
   Future<void> goBack() async {
     if (hasPages) {
       await navigatorKey.currentState?.maybePop();
