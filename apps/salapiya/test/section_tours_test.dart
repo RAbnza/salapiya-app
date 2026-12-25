@@ -17,7 +17,6 @@ import 'package:salapiya/shared/shared_demo.dart' show demoHouseholdId;
 import 'app_tour_test.dart'
     show androidTest, card, key, next, pumpApp, shellOf, titles, walk;
 
-
 // 1.0 milestones 3 and 4: the Money, Debts, Overview, History, Groups and
 // Life tours, through every tab and card on the sample; the tour button
 // starting each section's own; and the first-time offer (DESIGN_SYSTEM §5
@@ -108,6 +107,7 @@ Future<void> showMe(WidgetTester tester) async {
   );
   await tester.pumpAndSettle();
 }
+
 List<String?> chapters(List<Seen> seen) => [
   for (var i = 0; i < seen.length; i++)
     if (i == 0 || seen[i - 1].chapter != seen[i].chapter) seen[i].chapter,
@@ -285,127 +285,293 @@ const overviewLife = [
 const groupsChooser = ['groups-start', 'groups-earlier', 'groups-open'];
 const groupsWindows = [
   ...groupsChooser,
-  'groups-tabs', 'groups-switcher', 'groups-actions',
-  'group-standing', 'group-needs', 'group-expenses', 'group-everyone',
-  'group-tools', 'group-over-time',
-  'groups-tab-Payments', 'group-waiting', 'group-waiting-others',
+  'groups-tabs',
+  'groups-switcher',
+  'groups-actions',
+  'group-standing',
+  'group-needs',
+  'group-expenses',
+  'group-everyone',
+  'group-tools',
+  'group-over-time',
+  'groups-tab-Payments',
+  'group-waiting',
+  'group-waiting-others',
   'group-payments',
-  'groups-tab-Plans', 'group-plan', 'group-new-plan', 'group-lists',
-  'group-plan-months', ...planWindows,
-  'groups-tab-Tasks', 'group-tasks-add', 'group-tasks-week', 'group-tasks',
-  'groups-tab-Polls & Questions', 'group-ask', 'group-threads',
+  'groups-tab-Plans',
+  'group-plan',
+  'group-new-plan',
+  'group-lists',
+  'group-plan-months',
+  ...planWindows,
+  'groups-tab-Tasks',
+  'group-tasks-add',
+  'group-tasks-week',
+  'group-tasks',
+  'groups-tab-Polls & Questions',
+  'group-ask',
+  'group-threads',
   'group-thread',
-  'groups-tab-Notes', 'group-pages', 'group-page',
-  'groups-tab-History', 'group-history',
-  'groups-tab-My Records', 'group-compare', 'group-look', 'group-records',
+  'groups-tab-Notes',
+  'group-pages',
+  'group-page',
+  'groups-tab-History',
+  'group-history',
+  'groups-tab-My Records',
+  'group-compare',
+  'group-look',
+  'group-records',
   'group-earlier',
-  'groups-tab-Manage Group', 'group-invite', 'group-add-person',
-  'group-people', 'group-about', 'group-admins', 'group-roles',
-  'group-tools-card', 'group-can', 'group-invitations',
+  'groups-tab-Manage Group',
+  'group-invite',
+  'group-add-person',
+  'group-people',
+  'group-about',
+  'group-admins',
+  'group-roles',
+  'group-tools-card',
+  'group-can',
+  'group-invitations',
 ];
 const groupsNarrow = [
   ...groupsChooser,
-  'groups-tabs', 'groups-switcher', 'groups-actions',
-  'group-standing', 'group-needs', 'group-everyone', 'group-expenses',
-  'group-tools', 'group-over-time',
-  'groups-tab-Payments', 'group-waiting', 'group-waiting-others',
+  'groups-tabs',
+  'groups-switcher',
+  'groups-actions',
+  'group-standing',
+  'group-needs',
+  'group-everyone',
+  'group-expenses',
+  'group-tools',
+  'group-over-time',
+  'groups-tab-Payments',
+  'group-waiting',
+  'group-waiting-others',
   'group-payments',
-  'groups-tab-Plans', 'group-plan', 'group-new-plan', 'group-lists',
-  'group-plan-months', ...planNarrow,
-  'groups-tab-Tasks', 'group-tasks-add', 'group-tasks-week', 'group-tasks',
-  'groups-tab-Polls & Questions', 'group-ask', 'group-threads',
-  'groups-tab-Notes', 'group-pages',
-  'groups-tab-History', 'group-history',
-  'groups-tab-My Records', 'group-compare', 'group-look', 'group-records',
+  'groups-tab-Plans',
+  'group-plan',
+  'group-new-plan',
+  'group-lists',
+  'group-plan-months',
+  ...planNarrow,
+  'groups-tab-Tasks',
+  'group-tasks-add',
+  'group-tasks-week',
+  'group-tasks',
+  'groups-tab-Polls & Questions',
+  'group-ask',
+  'group-threads',
+  'groups-tab-Notes',
+  'group-pages',
+  'groups-tab-History',
+  'group-history',
+  'groups-tab-My Records',
+  'group-compare',
+  'group-look',
+  'group-records',
   'group-earlier',
-  'groups-tab-Manage Group', 'group-people', 'group-roles',
-  'group-invitations', 'group-about', 'group-admins', 'group-tools-card',
+  'groups-tab-Manage Group',
+  'group-people',
+  'group-roles',
+  'group-invitations',
+  'group-about',
+  'group-admins',
+  'group-tools-card',
   'group-can',
 ];
 const groupsPhone = [
   ...groupsChooser,
-  'groups-tabs', 'groups-switcher',
-  'group-standing', 'group-expenses', 'group-everyone', 'group-tools',
+  'groups-tabs',
+  'groups-switcher',
+  'group-standing',
+  'group-expenses',
+  'group-everyone',
+  'group-tools',
   'group-charts',
-  'groups-tab-Payments', 'group-waiting', 'group-waiting-others',
+  'groups-tab-Payments',
+  'group-waiting',
+  'group-waiting-others',
   'group-payments',
-  'groups-tab-Plans', 'group-new-plan', 'group-plan', 'group-lists',
-  'group-plan-months', ...planPhone,
-  'groups-tab-Tasks', 'group-tasks-add', 'group-tasks',
-  'groups-tab-Polls & Questions', 'group-ask', 'group-threads',
-  'groups-tab-Notes', 'group-pages',
-  'groups-tab-History', 'group-history',
-  'groups-tab-My Records', 'group-compare', 'group-look', 'group-records',
+  'groups-tab-Plans',
+  'group-new-plan',
+  'group-plan',
+  'group-lists',
+  'group-plan-months',
+  ...planPhone,
+  'groups-tab-Tasks',
+  'group-tasks-add',
+  'group-tasks',
+  'groups-tab-Polls & Questions',
+  'group-ask',
+  'group-threads',
+  'groups-tab-Notes',
+  'group-pages',
+  'groups-tab-History',
+  'group-history',
+  'groups-tab-My Records',
+  'group-compare',
+  'group-look',
+  'group-records',
   'group-earlier',
-  'groups-tab-Manage Group', 'group-invite-add', 'group-people',
-  'group-roles', 'group-invitations', 'group-about', 'group-admins',
-  'group-tools-card', 'group-can',
+  'groups-tab-Manage Group',
+  'group-invite-add',
+  'group-people',
+  'group-roles',
+  'group-invitations',
+  'group-about',
+  'group-admins',
+  'group-tools-card',
+  'group-can',
 ];
 
 /// Life with Groceries and Meals off, wide and the rail; below 600 stacks
 /// a few cards in a phone's order.
 const lifeTasks = [
-  'life-tab-Tasks', 'life-tasks-todo', 'life-tasks-overdue',
-  'life-tasks-today', 'life-tasks-week', 'life-tasks-next',
-  'life-tasks-priority', 'life-tasks-list',
+  'life-tab-Tasks',
+  'life-tasks-todo',
+  'life-tasks-overdue',
+  'life-tasks-today',
+  'life-tasks-week',
+  'life-tasks-next',
+  'life-tasks-priority',
+  'life-tasks-list',
 ];
 const lifeWindows = [
   'life-tabs',
-  'life-actions', 'life-today', 'life-week', 'life-overdue', 'life-next',
-  'life-month', 'life-day', 'life-overdue-card', 'life-coming',
+  'life-actions',
+  'life-today',
+  'life-week',
+  'life-overdue',
+  'life-next',
+  'life-month',
+  'life-day',
+  'life-overdue-card',
+  'life-coming',
   ...lifeTasks,
-  'life-tab-Learning', 'life-actions', 'life-learning-doing',
-  'life-learning-next', 'life-learning-waiting', 'life-learning-finished',
-  'life-learning-now', 'life-learning-up-next', 'life-learning-list',
-  'life-tab-Books', 'life-actions', 'life-books-doing', 'life-books-waiting',
-  'life-books-finished', 'life-books-now', 'life-books-up-next',
+  'life-tab-Learning',
+  'life-actions',
+  'life-learning-doing',
+  'life-learning-next',
+  'life-learning-waiting',
+  'life-learning-finished',
+  'life-learning-now',
+  'life-learning-up-next',
+  'life-learning-list',
+  'life-tab-Books',
+  'life-actions',
+  'life-books-doing',
+  'life-books-waiting',
+  'life-books-finished',
+  'life-books-now',
+  'life-books-up-next',
   'life-books-list',
-  'life-tab-Career', 'life-actions', 'life-career-active',
-  'life-career-interviewing', 'life-career-next', 'life-career-followups',
-  'life-career-stands', 'life-career-steps', 'life-career-list',
+  'life-tab-Career',
+  'life-actions',
+  'life-career-active',
+  'life-career-interviewing',
+  'life-career-next',
+  'life-career-followups',
+  'life-career-stands',
+  'life-career-steps',
+  'life-career-list',
 ];
 const lifeNarrow = [
   'life-tabs',
-  'life-actions', 'life-today', 'life-week', 'life-overdue', 'life-next',
-  'life-overdue-card', 'life-month', 'life-day', 'life-coming',
+  'life-actions',
+  'life-today',
+  'life-week',
+  'life-overdue',
+  'life-next',
+  'life-overdue-card',
+  'life-month',
+  'life-day',
+  'life-coming',
   ...lifeTasks,
-  'life-tab-Learning', 'life-actions', 'life-learning-doing',
-  'life-learning-next', 'life-learning-waiting', 'life-learning-finished',
-  'life-learning-up-next', 'life-learning-now', 'life-learning-list',
-  'life-tab-Books', 'life-actions', 'life-books-doing', 'life-books-waiting',
-  'life-books-finished', 'life-books-now', 'life-books-up-next',
+  'life-tab-Learning',
+  'life-actions',
+  'life-learning-doing',
+  'life-learning-next',
+  'life-learning-waiting',
+  'life-learning-finished',
+  'life-learning-up-next',
+  'life-learning-now',
+  'life-learning-list',
+  'life-tab-Books',
+  'life-actions',
+  'life-books-doing',
+  'life-books-waiting',
+  'life-books-finished',
+  'life-books-now',
+  'life-books-up-next',
   'life-books-list',
-  'life-tab-Career', 'life-actions', 'life-career-active',
-  'life-career-interviewing', 'life-career-next', 'life-career-followups',
-  'life-career-steps', 'life-career-stands', 'life-career-list',
+  'life-tab-Career',
+  'life-actions',
+  'life-career-active',
+  'life-career-interviewing',
+  'life-career-next',
+  'life-career-followups',
+  'life-career-steps',
+  'life-career-stands',
+  'life-career-list',
 ];
 const lifePhone = [
-  'life-tabs', 'life-pill',
-  'life-today', 'life-month', 'life-day', 'life-overdue-card', 'life-coming',
+  'life-tabs',
+  'life-pill',
+  'life-today',
+  'life-month',
+  'life-day',
+  'life-overdue-card',
+  'life-coming',
   'life-places',
   ...lifeTasks,
-  'life-tab-Learning', 'life-learning-doing', 'life-learning-next',
-  'life-learning-waiting', 'life-learning-finished', 'life-learning-up-next',
-  'life-learning-now', 'life-learning-list',
-  'life-tab-Books', 'life-books-doing', 'life-books-waiting',
-  'life-books-finished', 'life-books-now', 'life-books-up-next',
+  'life-tab-Learning',
+  'life-learning-doing',
+  'life-learning-next',
+  'life-learning-waiting',
+  'life-learning-finished',
+  'life-learning-up-next',
+  'life-learning-now',
+  'life-learning-list',
+  'life-tab-Books',
+  'life-books-doing',
+  'life-books-waiting',
+  'life-books-finished',
+  'life-books-now',
+  'life-books-up-next',
   'life-books-list',
-  'life-tab-Career', 'life-career-active', 'life-career-interviewing',
-  'life-career-next', 'life-career-followups', 'life-career-steps',
-  'life-career-stands', 'life-career-list',
+  'life-tab-Career',
+  'life-career-active',
+  'life-career-interviewing',
+  'life-career-next',
+  'life-career-followups',
+  'life-career-steps',
+  'life-career-stands',
+  'life-career-list',
 ];
 
 /// What Life's Groceries and Meals add, by platform.
 const foodWindows = [
-  'life-tab-Groceries', 'life-actions', 'grocery-next-trip',
-  'grocery-usual', 'grocery-your-lists',
-  'life-tab-Meals', 'life-actions', 'meals-today', 'meals-week',
-  'meals-prep', 'meals-dishes',
+  'life-tab-Groceries',
+  'life-actions',
+  'grocery-next-trip',
+  'grocery-usual',
+  'grocery-your-lists',
+  'life-tab-Meals',
+  'life-actions',
+  'meals-today',
+  'meals-week',
+  'meals-prep',
+  'meals-dishes',
 ];
 const foodPhone = [
-  'life-tab-Groceries', 'grocery-places', 'grocery-list',
+  'life-tab-Groceries',
+  'grocery-places',
+  'grocery-list',
   'grocery-closed-lists',
-  'life-tab-Meals', 'meals-today', 'meals-week', 'meals-places',
+  'life-tab-Meals',
+  'meals-today',
+  'meals-week',
+  'meals-places',
 ];
 const historyAll = ['Search', 'Parts', 'By day or by part', 'What you did'];
 
@@ -413,21 +579,40 @@ const historyAll = ['Search', 'Parts', 'By day or by part', 'What you did'];
 /// House renovation's page and its monthly report. The Groups tour's Plans
 /// chapter has the same, after opening the plan (`group-plan-months`).
 const planPage = [
-  'plan-progress', 'plan-shares', 'plan-accounts', 'plan-keepers',
-  'plan-budgets', 'plan-lists',
+  'plan-progress',
+  'plan-shares',
+  'plan-accounts',
+  'plan-keepers',
+  'plan-budgets',
+  'plan-lists',
 ];
 const planWindows = [
-  ...planPage, 'plan-lines', 'plan-table', 'plan-edit',
-  'plan-report-open', 'plan-report',
+  ...planPage,
+  'plan-lines',
+  'plan-table',
+  'plan-edit',
+  'plan-report-open',
+  'plan-report',
 ];
 const planNarrow = [
-  ...planPage, 'plan-table', 'plan-lines', 'plan-edit',
-  'plan-report-open', 'plan-report',
+  ...planPage,
+  'plan-table',
+  'plan-lines',
+  'plan-edit',
+  'plan-report-open',
+  'plan-report',
 ];
 const planPhone = [
-  ...planPage, 'plan-table', 'plan-lines', 'plan-edit',
-  'plan-report-open', 'report-switcher', 'report-wide', 'report-spending',
-  'report-money-in', 'report-remaining',
+  ...planPage,
+  'plan-table',
+  'plan-lines',
+  'plan-edit',
+  'plan-report-open',
+  'report-switcher',
+  'report-wide',
+  'report-spending',
+  'report-money-in',
+  'report-remaining',
 ];
 
 /// The profile's own Household's Plans tab.
@@ -586,18 +771,25 @@ void main() {
             frame: !android,
             session: PrototypeSession()
               ..select(OverviewScenario.local)
-              ..show = {'Cards', 'Planning', 'debts', 'groups', 'groceries', 'meals'},
+              ..show = {
+                'Cards',
+                'Planning',
+                'debts',
+                'groups',
+                'groceries',
+                'meals',
+              },
           );
           await tourOf(tester, AppDestination.life);
-          expect(card(tester)!.step.body, startsWith(lifeTabsSentence(lifeTabs)));
-          final life = await walkAll(tester);
           expect(
-            [
-              for (final s in life)
-                if (s.chapter == 'Groceries' || s.chapter == 'Meals') s.target,
-            ],
-            android ? foodPhone : foodWindows,
+            card(tester)!.step.body,
+            startsWith(lifeTabsSentence(lifeTabs)),
           );
+          final life = await walkAll(tester);
+          expect([
+            for (final s in life)
+              if (s.chapter == 'Groceries' || s.chapter == 'Meals') s.target,
+          ], android ? foodPhone : foodWindows);
           expectCounted(life);
           if (!android) {
             await tourOf(tester, AppDestination.overview);
@@ -617,19 +809,31 @@ void main() {
     // Hide amounts says, and every step is there; the profile's own stay
     // hidden before and after.
     for (final (name, android, sections) in [
-      ('Windows: Money, Debts', false, const [
-        AppDestination.money, AppDestination.debts,
-      ]),
-      ('Windows: the Overview, Life, History', false, const [
-        AppDestination.overview, AppDestination.life, AppDestination.history,
-      ]),
+      (
+        'Windows: Money, Debts',
+        false,
+        const [AppDestination.money, AppDestination.debts],
+      ),
+      (
+        'Windows: the Overview, Life, History',
+        false,
+        const [
+          AppDestination.overview,
+          AppDestination.life,
+          AppDestination.history,
+        ],
+      ),
       ('Windows: Groups', false, const [AppDestination.shared]),
-      ('a phone: Money, Debts', true, const [
-        AppDestination.money, AppDestination.debts,
-      ]),
-      ('a phone: Life, History', true, const [
-        AppDestination.life, AppDestination.history,
-      ]),
+      (
+        'a phone: Money, Debts',
+        true,
+        const [AppDestination.money, AppDestination.debts],
+      ),
+      (
+        'a phone: Life, History',
+        true,
+        const [AppDestination.life, AppDestination.history],
+      ),
       ('a phone: Groups', true, const [AppDestination.shared]),
     ]) {
       (android ? androidTest : windowsTest)(
@@ -637,7 +841,17 @@ void main() {
         (tester) async {
           final session = PrototypeSession()
             ..select(OverviewScenario.local)
-            ..show = {'Cards', 'Planning', 'debts', 'groups', 'groceries', 'meals', 'Reports', 'Import', 'Files'}
+            ..show = {
+              'Cards',
+              'Planning',
+              'debts',
+              'groups',
+              'groceries',
+              'meals',
+              'Reports',
+              'Import',
+              'Files',
+            }
             ..hideAmounts = true;
           await pumpApp(
             tester,
@@ -1411,14 +1625,17 @@ void main() {
       await pumpApp(tester, size: wide, frame: true, session: session);
       await openPlans(tester);
       final nav = shellOf(tester);
-      AppTourScope.maybeOf(
-        tester.element(find.text('House renovation').first),
-      )!.startPlan!();
+      AppTourScope.maybeOf(tester.element(find.text('House renovation').first))!
+          .startPlan!();
       await tester.pumpAndSettle();
       final seen = await walkAll(tester);
       expect(targets(seen), [
-        'groups-tab-Plans', 'group-plan', 'group-new-plan', 'group-lists',
-        'group-plan-months', ...planWindows,
+        'groups-tab-Plans',
+        'group-plan',
+        'group-new-plan',
+        'group-lists',
+        'group-plan-months',
+        ...planWindows,
       ]);
       expect(chapters(seen), ['Plans']);
       expectCounted(seen);
@@ -1523,9 +1740,7 @@ void main() {
       expect(chapters(spending), ['Spending']);
       expectCounted(spending);
       expect(
-        tester
-            .widget<AppTabs<OverviewTab>>(key('overview-tabs'))
-            .selected,
+        tester.widget<AppTabs<OverviewTab>>(key('overview-tabs')).selected,
         OverviewTab.spending,
       );
       expect(tester.takeException(), isNull);
@@ -1533,8 +1748,9 @@ void main() {
   });
 
   group('the tour button', () {
-    windowsTest('every section\'s button starts its own tour on the sample',
-        (tester) async {
+    windowsTest('every section\'s button starts its own tour on the sample', (
+      tester,
+    ) async {
       await pumpApp(tester, size: wide, frame: true);
       for (final section in shellOf(tester).shown) {
         await tourOf(tester, section);

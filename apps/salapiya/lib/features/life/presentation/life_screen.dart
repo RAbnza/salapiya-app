@@ -300,10 +300,7 @@ class _LifeScreenState extends State<LifeScreen> {
                     // The tour's first-time offer (1.0) heads the notices.
                     ?SectionTourOffer.of(context, AppDestination.life),
                     ...lifeNotices(source),
-                  ]) ...[
-                    n,
-                    SizedBox(height: Space.cardGapOf(context)),
-                  ],
+                  ]) ...[n, SizedBox(height: Space.cardGapOf(context))],
                   if (source.reviews.isNotEmpty) ...[
                     InlineNotice(
                       '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',

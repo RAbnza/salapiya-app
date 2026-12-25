@@ -52,8 +52,7 @@ class DashboardGrid extends StatelessWidget {
   /// A card as the grid reads it: a guided tour's target (1.0) is looked
   /// through, so a tile it marks still pairs and still measures its set's
   /// labels. A `KeyedSubtree` still keeps a card from pairing.
-  static Widget _inner(Widget card) =>
-      card is TourTarget ? card.child : card;
+  static Widget _inner(Widget card) => card is TourTarget ? card.child : card;
 
   Widget _grid() => LayoutBuilder(
     builder: (context, box) {

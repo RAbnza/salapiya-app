@@ -41,8 +41,7 @@ String? lineWords(PrototypeSession s, Map<String, String> f) {
 }
 
 /// A list's or a cart's estimate: "about ₱2,340.00".
-String estimateWords(PrototypeSession s, Estimate e) =>
-    TourSample.hides(s)
+String estimateWords(PrototypeSession s, Estimate e) => TourSample.hides(s)
     ? 'Amount hidden'
     : 'about ${TourSample.amount(s, e.centavos)}';
 
