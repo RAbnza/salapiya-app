@@ -415,6 +415,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        // Releasing 1.0: a task has no amount, so Windows shows a dash in its
+        // column and a phone shows nothing.
+        expect(find.text('−₱13.00'), findsOneWidget);
+        expect(
+          find.text('—'),
+          platform == TargetPlatform.windows ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Not available yet'), findsNothing);
         expect(find.byType(RowMenu), findsOneWidget);
         expect(key('menu-fare'), findsOneWidget);
         await tester.tap(

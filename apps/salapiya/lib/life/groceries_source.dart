@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app/tour_sample.dart' show TourSample, sampleGroceries;
 import '../local/finance_domain.dart'
     show LocalRuleException, civilToday, newLocalId;
 import '../local/local_runtime.dart' show LocalSession;
@@ -965,8 +966,11 @@ class MemoryGroceries extends GroceriesSource {
 
 final _demo = Expando<GroceriesSource>();
 
-/// The session's groceries: the profile's lists, or the demo's sample.
-GroceriesSource groceriesOf(PrototypeSession session) => session is LocalSession
+/// The session's groceries: the profile's lists, or the demo's sample; a
+/// section tour's sample while it shows (1.0).
+GroceriesSource groceriesOf(PrototypeSession session) => TourSample.on
+    ? sampleGroceries
+    : session is LocalSession
     ? session.groceries
     : _demo[session] ??= MemoryGroceries.sample();
 

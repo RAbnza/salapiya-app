@@ -22,9 +22,11 @@ import '../../../life/tasks_tab.dart';
 import '../../../local/finance_domain.dart' show civilToday;
 import '../../../local/local_runtime.dart';
 
+import '../../../app/app_tour.dart' show SectionTourOffer;
 import '../../../app/demo_routes.dart';
 import '../../../app/overview_data.dart' show monthStart;
 import '../../../app/shell_navigation.dart';
+import '../../../app/tour_sample.dart' show TourSample;
 import '../../../design_system/kit/kit.dart';
 import '../../../design_system/theme.dart';
 import '../../../prototype/scenarios.dart';
@@ -113,6 +115,22 @@ class _LifeScreenState extends State<LifeScreen> {
   }
 
   List<String> get visibleTabs => lifeShownTabs(hub);
+
+  // A section tour's sample (1.0) comes and goes: Groceries' and Meals'
+  // sources change with it, so the listenable below is built anew.
+  void _sample() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    TourSample.listenable.addListener(_sample);
+  }
+
+  @override
+  void dispose() {
+    TourSample.listenable.removeListener(_sample);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -260,11 +278,15 @@ class _LifeScreenState extends State<LifeScreen> {
           // Swiping skips a tab turned off in What to show.
           PinnedTabs(
             key: _tabs,
-            tabs: AppTabs<String>(
-              key: const ValueKey('life-tabs'),
-              tabs: [for (final t in visibleTabs) (t, t)],
-              selected: current,
-              onSelected: selectTab,
+            tabs: TourTarget(
+              id: 'life-tabs',
+              child: AppTabs<String>(
+                key: const ValueKey('life-tabs'),
+                tabs: [for (final t in visibleTabs) (t, t)],
+                selected: current,
+                onSelected: selectTab,
+                tourIds: (t) => 'life-tab-$t',
+              ),
             ),
             gap: Space.cardGapOf(context) + Space.xs,
             child: SwipeTabs<String>(
@@ -274,10 +296,11 @@ class _LifeScreenState extends State<LifeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final n in lifeNotices(source)) ...[
-                    n,
-                    SizedBox(height: Space.cardGapOf(context)),
-                  ],
+                  for (final n in [
+                    // The tour's first-time offer (1.0) heads the notices.
+                    ?SectionTourOffer.of(context, AppDestination.life),
+                    ...lifeNotices(source),
+                  ]) ...[n, SizedBox(height: Space.cardGapOf(context))],
                   if (source.reviews.isNotEmpty) ...[
                     InlineNotice(
                       '${source.reviews.length} ${source.reviews.length == 1 ? 'edit' : 'edits'} couldn’t be saved. You choose what happens.',

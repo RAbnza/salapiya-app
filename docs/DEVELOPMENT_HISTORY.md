@@ -8,7 +8,7 @@
 
 ## Timeline
 
-I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila). After that release I kept going in larger updates, 0.7.0, 0.8.0 and then 0.9.0, each planned first and then built milestone by milestone. Each milestone ended with a written handoff and its verification evidence. I built it with AI assistance (see the README, "How it was built"). The dates and hashes below come from the archived records and git history. The status column uses: implemented and verified, implemented with limitations, superseded (historical), not implemented.
+I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila). After that release I kept going in larger updates, 0.7.0, 0.8.0, 0.9.0 and then 1.0.0, each planned first and then built milestone by milestone. Each milestone ended with a written handoff and its verification evidence. I built it with AI assistance (see the README, "How it was built"). The dates and hashes below come from the archived records and git history. The status column uses: implemented and verified, implemented with limitations, superseded (historical), not implemented.
 
 | Dates (2026) | Phase | Outcome | Key evidence | Record |
 | --- | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila
 | 30 Oct–3 Nov | Full UI redesign and design system; release `0.7.0` | Released: the first public GitHub release, with the installers on it | Version bump `12d0cf4`, merged `b8021a9`, tag `salapiya-v0.7.0` | [Operations and release](OPERATIONS_AND_RELEASE.md#0709--3-november-2026), [Design system](DESIGN_SYSTEM.md) |
 | 3 Nov–Dec | The 0.8 update: 19 milestones planned, 17 built (App lock and Notifications moved to the next version), then Releasing 0.8 | Implemented; released as `0.8.0+20` | Branch `update/0.8`; last feature milestone `7c964cb`; tag `salapiya-v0.8.0` | [0.8 update plan](archive/UPDATE_0.8_PLAN.md), [release history](OPERATIONS_AND_RELEASE.md#08020--december-2026) |
 | 27 Nov–Dec | The 0.9 update: App lock and Notifications moved from 0.8, then a week of real use and a manual pass on 11 Dec; ten milestones, 9.5 to 9.7 added before the release, then Releasing 0.9 | Implemented; released as `0.9.0+21` | Branch `update/0.9`; last feature milestone `bc22312`; tag `salapiya-v0.9.0` | [0.9 update plan](archive/UPDATE_0.9_PLAN.md), [release history](OPERATIONS_AND_RELEASE.md#09021--december-2026) |
+| 16–25 Dec | The 1.0 update: started as iOS and Mac, changed on 20 Dec to a guided tour after my brothers and friends tried the app; five milestones, then Releasing 1.0 | Implemented; released as `1.0.0+22` | Branch `update/1.0`; last feature milestone `fcba1de`; tag `salapiya-v1.0.0` | [1.0 update plan](archive/UPDATE_1.0_PLAN.md), [release history](OPERATIONS_AND_RELEASE.md#10022--december-2026) |
 
 ## Phase records
 
@@ -69,6 +70,8 @@ I built the project in bounded milestones from 6 to 29 October 2026 (Asia/Manila
 - [Android Overview polish — pre-P6](archive/salapiya/ANDROID_OVERVIEW_POLISH_HANDOFF.md)
 - [Debt payment scheduling and urgency](archive/salapiya/DEBT_SCHEDULE_URGENCY_HANDOFF.md)
 - [0.8 update plan](archive/UPDATE_0.8_PLAN.md): the ideas, designs and rules, each milestone's "As built", and the decision log
+- [0.9 update plan](archive/UPDATE_0.9_PLAN.md): what a week of real use found, each milestone's "As built", and the decision log
+- [1.0 update plan](archive/UPDATE_1.0_PLAN.md): the guided tour, each milestone's "As built", and the decision log
 
 ### Salapiya design prototype (D0-D5)
 

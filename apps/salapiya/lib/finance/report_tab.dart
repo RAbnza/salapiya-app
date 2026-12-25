@@ -4,6 +4,7 @@ import '../app/demo_routes.dart';
 import '../app/overview_cards.dart';
 import '../app/overview_data.dart';
 import '../app/overview_formulas.dart' show spendingChartFormulas;
+import '../app/section_tours.dart' show SectionTourTargets;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../local/finance_domain.dart';
@@ -172,42 +173,46 @@ class ReportsTab extends StatelessWidget {
         ? 'Filters'
         : 'Filters · ${filter.filters}';
     final s = source.snapshot;
-    return Wrap(
-      spacing: Space.xs,
-      runSpacing: Space.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        periods,
-        ChipButton(
-          name,
-          key: const ValueKey('report-filters'),
-          icon: Icons.tune,
-          onPressed: () => openFilters(context),
-        ),
-        if (!isDesktop(context) &&
-            source.complete &&
-            filter.problem(source.today) == null)
+    return TourTarget(
+      id: SectionTourTargets.reportFilters,
+      child: Wrap(
+        spacing: Space.xs,
+        runSpacing: Space.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          periods,
           ChipButton(
-            'Export CSV',
-            key: const ValueKey('report-export'),
-            icon: Icons.download_outlined,
-            onPressed: () => onExport(filter),
+            name,
+            key: const ValueKey('report-filters'),
+            icon: Icons.tune,
+            onPressed: () => openFilters(context),
           ),
-        if (filter.account case final id?)
-          ChipButton(
-            s.accounts.where((a) => a.id == id).firstOrNull?.name ?? 'Account',
-            key: const ValueKey('report-remove-account'),
-            icon: Icons.close,
-            onPressed: () => onFilter(filter.without(account: true)),
-          ),
-        if (filter.category case final id?)
-          ChipButton(
-            source.categoryName(id),
-            key: const ValueKey('report-remove-category'),
-            icon: Icons.close,
-            onPressed: () => onFilter(filter.without(category: true)),
-          ),
-      ],
+          if (!isDesktop(context) &&
+              source.complete &&
+              filter.problem(source.today) == null)
+            ChipButton(
+              'Export CSV',
+              key: const ValueKey('report-export'),
+              icon: Icons.download_outlined,
+              onPressed: () => onExport(filter),
+            ),
+          if (filter.account case final id?)
+            ChipButton(
+              s.accounts.where((a) => a.id == id).firstOrNull?.name ??
+                  'Account',
+              key: const ValueKey('report-remove-account'),
+              icon: Icons.close,
+              onPressed: () => onFilter(filter.without(account: true)),
+            ),
+          if (filter.category case final id?)
+            ChipButton(
+              source.categoryName(id),
+              key: const ValueKey('report-remove-category'),
+              icon: Icons.close,
+              onPressed: () => onFilter(filter.without(category: true)),
+            ),
+        ],
+      ),
     );
   }
 
@@ -378,6 +383,15 @@ class _ReportCards extends StatelessWidget {
       ),
     ];
 
+    // The section tour's steps on each tile (1.0).
+    for (final (i, id) in const [
+      'report-spending',
+      'report-income',
+      'report-in',
+      'report-out',
+    ].indexed) {
+      tiles[i] = TourTarget(id: id, child: tiles[i]);
+    }
     final changes = complete
         ? categoryChanges(
             s,
@@ -387,87 +401,105 @@ class _ReportCards extends StatelessWidget {
             only: category == null ? null : source.categoryName(category),
           )
         : const <CategoryChange>[];
-    final donut = CategoryCard(
-      key: const ValueKey('report-where'),
-      title: 'Where it went',
-      caption: heading,
-      categories: categories,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      emptyTitle: 'No spending in this period',
-      emptyMessage: 'Expenses you log show here by category.',
-      unavailable: !filter.spendingKnown
-          ? _accountsOnly
-          : category != null
-          ? _categoriesOnly
-          : null,
+    final donut = TourTarget(
+      id: 'report-where',
+      child: CategoryCard(
+        key: const ValueKey('report-where'),
+        title: 'Where it went',
+        caption: heading,
+        categories: categories,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        emptyTitle: 'No spending in this period',
+        emptyMessage: 'Expenses you log show here by category.',
+        unavailable: !filter.spendingKnown
+            ? _accountsOnly
+            : category != null
+            ? _categoriesOnly
+            : null,
+      ),
     );
-    final byCategory = OverviewCard(
-      key: const ValueKey('report-categories'),
-      title: 'By category',
-      caption: versus,
-      info: !filter.spendingKnown || (complete && changes.isEmpty)
-          ? null
-          : () => showFormulas(
-              context,
-              title: 'By category',
-              hidden: hidden,
-              unavailable: !complete,
-              seeAll: report,
-              lines: categoryChangeFormulas(amount, [
-                for (final c in changes) (c.name, c.current, c.previous),
-              ]),
-            ),
-      child: !complete
-          ? const NotAvailable('Spending shows once your records are complete.')
-          : !filter.spendingKnown
-          ? _accountsOnly
-          : hidden
-          ? const AmountsHidden()
-          : changes.isEmpty
-          ? const EmptyState(
-              icon: Icons.category_outlined,
-              title: 'No spending to compare',
-              message: 'Categories show here once either period has spending.',
-            )
-          : _CategoryTable(rows: changes, amount: amount, hidden: hidden),
+    final byCategory = TourTarget(
+      id: 'report-categories',
+      child: OverviewCard(
+        key: const ValueKey('report-categories'),
+        title: 'By category',
+        caption: versus,
+        info: !filter.spendingKnown || (complete && changes.isEmpty)
+            ? null
+            : () => showFormulas(
+                context,
+                title: 'By category',
+                hidden: hidden,
+                unavailable: !complete,
+                seeAll: report,
+                lines: categoryChangeFormulas(amount, [
+                  for (final c in changes) (c.name, c.current, c.previous),
+                ]),
+              ),
+        child: !complete
+            ? const NotAvailable(
+                'Spending shows once your records are complete.',
+              )
+            : !filter.spendingKnown
+            ? _accountsOnly
+            : hidden
+            ? const AmountsHidden()
+            : changes.isEmpty
+            ? const EmptyState(
+                icon: Icons.category_outlined,
+                title: 'No spending to compare',
+                message:
+                    'Categories show here once either period has spending.',
+              )
+            : _CategoryTable(rows: changes, amount: amount, hidden: hidden),
+      ),
     );
-    final over = _SpendingOverTime(
-      key: const ValueKey('report-over-time'),
-      from: from,
-      to: to,
-      earlierSpan: earlierSpan,
-      heading: heading,
-      daily: daily,
-      earlier: complete
-          ? dailySpending(s, before.$1, before.$2, category: category)
-          : const [],
-      monthly: complete && daily.length > reportDailyDays
-          ? monthlySpending(s, from, to, category: category)
-          : null,
-      top: changes.firstOrNull,
-      amount: amount,
-      available: complete,
-      unavailable: filter.spendingKnown ? null : _accountsOnly,
-      hidden: hidden,
+    final over = TourTarget(
+      id: 'report-over-time',
+      child: _SpendingOverTime(
+        key: const ValueKey('report-over-time'),
+        from: from,
+        to: to,
+        earlierSpan: earlierSpan,
+        heading: heading,
+        daily: daily,
+        earlier: complete
+            ? dailySpending(s, before.$1, before.$2, category: category)
+            : const [],
+        monthly: complete && daily.length > reportDailyDays
+            ? monthlySpending(s, from, to, category: category)
+            : null,
+        top: changes.firstOrNull,
+        amount: amount,
+        available: complete,
+        unavailable: filter.spendingKnown ? null : _accountsOnly,
+        hidden: hidden,
+      ),
     );
-    final debts = _DebtsAndCards(
-      key: const ValueKey('report-debts-cards'),
-      summary: complete ? cardSummary(s, from, to) : null,
-      amount: amount,
-      filtered: filter.filtered,
-      hidden: hidden,
-      heading: heading,
+    final debts = TourTarget(
+      id: 'report-debts-cards',
+      child: _DebtsAndCards(
+        key: const ValueKey('report-debts-cards'),
+        summary: complete ? cardSummary(s, from, to) : null,
+        amount: amount,
+        filtered: filter.filtered,
+        hidden: hidden,
+        heading: heading,
+      ),
     );
-    final budgets = _BudgetsInPeriod(
-      key: const ValueKey('report-budgets'),
-      rows: complete
-          ? reportBudgets(s, from, to, today, category: category)
-          : const [],
-      amount: amount,
-      available: complete,
-      onOpen: actions.openItem,
+    final budgets = TourTarget(
+      id: 'report-budgets',
+      child: _BudgetsInPeriod(
+        key: const ValueKey('report-budgets'),
+        rows: complete
+            ? reportBudgets(s, from, to, today, category: category)
+            : const [],
+        amount: amount,
+        available: complete,
+        onOpen: actions.openItem,
+      ),
     );
     final all = complete
         ? reportRecords(
@@ -501,37 +533,40 @@ class _ReportCards extends StatelessWidget {
       title: 'Report',
     );
     report = openPage;
-    final records = RecordListCard(
-      key: const ValueKey('report-records'),
-      title: 'Records',
-      caption: complete
-          ? '${all.length} ${all.length == 1 ? 'record' : 'records'} · $heading'
-          : null,
-      rows: all,
-      amount: amount,
-      hidden: hidden,
-      onOpen: actions.openRecord,
-      corner: !complete
-          ? null
-          : CardMenu(
-              key: const ValueKey('report-menu'),
-              tooltip: 'More',
-              items: [
-                MenuItemButton(
-                  key: const ValueKey('report-open-page'),
-                  leadingIcon: const Icon(Icons.open_in_full),
-                  onPressed: openPage,
-                  child: const Text('Open as a page'),
-                ),
-              ],
-            ),
-      empty: !complete
-          ? const NotAvailable('Records show once your records are complete.')
-          : const EmptyState(
-              icon: Icons.receipt_long_outlined,
-              title: 'Nothing in this period',
-              message: 'Try another period, or clear the filters.',
-            ),
+    final records = TourTarget(
+      id: 'report-records',
+      child: RecordListCard(
+        key: const ValueKey('report-records'),
+        title: 'Records',
+        caption: complete
+            ? '${all.length} ${all.length == 1 ? 'record' : 'records'} · $heading'
+            : null,
+        rows: all,
+        amount: amount,
+        hidden: hidden,
+        onOpen: actions.openRecord,
+        corner: !complete
+            ? null
+            : CardMenu(
+                key: const ValueKey('report-menu'),
+                tooltip: 'More',
+                items: [
+                  MenuItemButton(
+                    key: const ValueKey('report-open-page'),
+                    leadingIcon: const Icon(Icons.open_in_full),
+                    onPressed: openPage,
+                    child: const Text('Open as a page'),
+                  ),
+                ],
+              ),
+        empty: !complete
+            ? const NotAvailable('Records show once your records are complete.')
+            : const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'Nothing in this period',
+                message: 'Try another period, or clear the filters.',
+              ),
+      ),
     );
     return DashboardGrid(
       key: const ValueKey('reports-grid'),

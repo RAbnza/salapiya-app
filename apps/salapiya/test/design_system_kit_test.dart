@@ -4,6 +4,7 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/design_system/kit/component_gallery.dart';
@@ -1384,6 +1385,63 @@ void main() {
     });
   });
 
+  group('Buttons', () {
+    // 1.0 milestone 5: a wrapped label's lines read left-aligned.
+    for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+      testWidgets('a label that wraps is centred, with or without an icon '
+          '(${platform.name})', (tester) async {
+        const words = 'Open the House renovation';
+        for (final variant in AppButtonVariant.values) {
+          for (final icon in [null, Icons.explore_outlined]) {
+            await tester.pumpWidget(
+              harness(
+                SizedBox(
+                  width: 150,
+                  child: AppButton(
+                    words,
+                    onPressed: () {},
+                    variant: variant,
+                    icon: icon,
+                    expand: true,
+                  ),
+                ),
+                platform: platform,
+              ),
+            );
+            await tester.pumpAndSettle();
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.text(words),
+                matching: find.byType(RichText),
+              ),
+            );
+            final boxes = label.getBoxesForSelection(
+              const TextSelection(baseOffset: 0, extentOffset: words.length),
+            );
+            // More than one line, the last as far from the left as from the
+            // right.
+            final last = [
+              for (final b in boxes)
+                if (b.top == boxes.last.top) b,
+            ];
+            final reason = '$variant, $icon';
+            expect(
+              boxes.last.top,
+              greaterThan(boxes.first.top),
+              reason: reason,
+            );
+            expect(
+              last.first.left,
+              moreOrLessEquals(label.size.width - last.last.right, epsilon: 1),
+              reason: reason,
+            );
+            expect(last.first.left, greaterThan(1), reason: reason);
+          }
+        }
+      });
+    }
+  });
+
   group('Google sign-in', () {
     testWidgets('shows the official artwork for the theme and shape', (
       tester,
@@ -1906,6 +1964,59 @@ void main() {
         tester.getTopLeft(find.byKey(ValueKey('value-Due next-$set'))).dy -
         tester.getTopLeft(find.byKey(ValueKey(key))).dy;
     expect(offset('in-set', 2), offset('alone', 1));
+  });
+
+  testWidgets('a tile a guided tour points at still pairs on a phone and '
+      'still measures its set\'s labels; a KeyedSubtree keeps one alone', (
+    tester,
+  ) async {
+    // 1.0: section tours wrap tiles in a TourTarget, which the grid looks
+    // through.
+    const labels = ['Due next', 'Still due later', 'Paid'];
+    Widget tile(String label) => TourTarget(
+      id: 'tile-$label',
+      child: KpiTile(
+        key: ValueKey(label),
+        icon: Icons.event_outlined,
+        label: label,
+        labels: labels,
+        value: Text('₱1.00', key: ValueKey('value-$label')),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SalapiyaTheme.build(
+          Brightness.light,
+          platform: TargetPlatform.android,
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 400,
+              child: DashboardGrid(
+                cards: null,
+                stacked: [
+                  KeyedSubtree(child: tile('Paid')),
+                  tile('Due next'),
+                  tile('Still due later'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Rect at(String label) => tester.getRect(find.byKey(ValueKey(label)));
+    expect(at('Paid').width, 400);
+    expect(at('Due next').top, at('Still due later').top);
+    expect(at('Due next').width, lessThan(200));
+    expect(at('Due next').top, greaterThan(at('Paid').bottom));
+    // The pair's labels share one height, the longest's: the values line up.
+    double offset(String label) =>
+        tester.getTopLeft(find.byKey(ValueKey('value-$label'))).dy -
+        at(label).top;
+    expect(offset('Due next'), offset('Still due later'));
   });
 
   testWidgets('a two-line row centres its amount on the row, beside the '

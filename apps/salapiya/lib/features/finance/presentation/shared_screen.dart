@@ -24,6 +24,7 @@ import '../../../shared/shared_payments_tab.dart';
 import '../../../shared/shared_people_data.dart' show groupChoices;
 import '../../../shared/shared_records_tab.dart';
 
+import '../../../app/app_tour.dart' show SectionTourOffer;
 import '../../../app/shell_navigation.dart';
 import '../../../design_system/kit/kit.dart';
 import '../../../design_system/theme.dart';
@@ -129,6 +130,8 @@ class _SharedScreenState extends State<SharedScreen> {
   List<Widget> notices(SharedSource source, SharedGroup? g) {
     final me = g?.participant(source.actor ?? '');
     return [
+      // The tour's first-time offer (1.0) heads the notices.
+      ?SectionTourOffer.of(context, AppDestination.shared),
       if (source.error != null)
         InlineNotice(source.error!, tone: NoticeTone.error, live: true),
       if (!source.complete)
@@ -167,23 +170,27 @@ class _SharedScreenState extends State<SharedScreen> {
         child: LoadingSkeleton.lines(label: 'your groups', lines: 4),
       );
     }
+    // A section tour's first step points at these (1.0, milestone 4).
     if (!source.connected) {
-      return SurfaceCard(
-        key: const ValueKey('shared-connect'),
-        child: EmptyState(
-          icon: Icons.cloud_off_outlined,
-          title: 'Groups need a Google sign-in',
-          message:
-              'Other people are in a group, so Salapiya has to know who’s '
-              'who. Everything else keeps working without it.',
-          action: source.onConnect == null
-              ? null
-              : AppButton(
-                  'Set up sign-in',
-                  key: const ValueKey('shared-connect-action'),
-                  icon: Icons.cloud_outlined,
-                  onPressed: source.onConnect!,
-                ),
+      return TourTarget(
+        id: 'groups-lead',
+        child: SurfaceCard(
+          key: const ValueKey('shared-connect'),
+          child: EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: 'Groups need a Google sign-in',
+            message:
+                'Other people are in a group, so Salapiya has to know who’s '
+                'who. Everything else keeps working without it.',
+            action: source.onConnect == null
+                ? null
+                : AppButton(
+                    'Set up sign-in',
+                    key: const ValueKey('shared-connect-action'),
+                    icon: Icons.cloud_outlined,
+                    onPressed: source.onConnect!,
+                  ),
+          ),
         ),
       );
     }
@@ -191,20 +198,23 @@ class _SharedScreenState extends State<SharedScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SurfaceCard(
-          key: const ValueKey('shared-empty'),
-          child: EmptyState(
-            icon: Icons.people_outline,
-            title: offline ? 'Connect to see your groups' : 'No groups yet',
-            message: offline ? 'Your groups come down when you’re online.' : 'Create a group to start sharing bills, or join one with a code.',
-            action: offline
-                ? null
-                : AppButton(
-                    'Create a group',
-                    key: const ValueKey('shared-create'),
-                    icon: Icons.add,
-                    onPressed: () => flows.createGroup(context),
-                  ),
+        TourTarget(
+          id: 'groups-lead',
+          child: SurfaceCard(
+            key: const ValueKey('shared-empty'),
+            child: EmptyState(
+              icon: Icons.people_outline,
+              title: offline ? 'Connect to see your groups' : 'No groups yet',
+              message: offline ? 'Your groups come down when you’re online.' : 'Create a group to start sharing bills, or join one with a code.',
+              action: offline
+                  ? null
+                  : AppButton(
+                      'Create a group',
+                      key: const ValueKey('shared-create'),
+                      icon: Icons.add,
+                      onPressed: () => flows.createGroup(context),
+                    ),
+            ),
           ),
         ),
         if (!offline) ...[
@@ -317,7 +327,8 @@ class _SharedScreenState extends State<SharedScreen> {
     }
     if (tab == 'History') {
       final me = g.participant(source.actor ?? '');
-      return SharedHistoryTab(
+      // The Groups tour's step (1.0): the tab is one card.
+      final history = SharedHistoryTab(
         key: ValueKey('shared-history-tab-${g.id}'),
         source: source,
         group: g,
@@ -333,6 +344,7 @@ class _SharedScreenState extends State<SharedScreen> {
             ? null
             : toolHistoryRows(tools.tools, g, me),
       );
+      return TourTarget(id: 'group-history', child: history);
     }
     // Manage Group, with People merged in (Simpler groups).
     return SharedLifecycleTab(
@@ -448,12 +460,16 @@ class _SharedScreenState extends State<SharedScreen> {
                 key: _tabs,
                 // The tabs in their groups: expenses, the tools, the group's
                 // own, with a short divider between (picked 25 November).
-                tabs: AppTabs<String>(
-                  key: const ValueKey('shared-tabs'),
-                  tabs: [for (final t in tabs) (t, t)],
-                  breaks: groupTabBreaks(g, member: member),
-                  selected: tab,
-                  onSelected: select,
+                tabs: TourTarget(
+                  id: 'groups-tabs',
+                  child: AppTabs<String>(
+                    key: const ValueKey('shared-tabs'),
+                    tabs: [for (final t in tabs) (t, t)],
+                    breaks: groupTabBreaks(g, member: member),
+                    selected: tab,
+                    onSelected: select,
+                    tourIds: (t) => 'groups-tab-$t',
+                  ),
                 ),
                 gap: Space.cardGapOf(context) + Space.xs,
                 child: Column(

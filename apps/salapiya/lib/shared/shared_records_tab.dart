@@ -59,9 +59,14 @@ class SharedRecordsTab extends StatelessWidget {
       for (final r in reviewsFor(source.reviews, g.id))
         if (r['historicalOnly'] == true) r,
     ];
+    // The Groups tour's steps (1.0).
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    final balance = target('group-compare', compare);
+    final toLook = target('group-look', look);
+    final records = target('group-records', list);
     final checks = !loaded || earlier.isEmpty
         ? null
-        : _EarlierChecks(group: g, reviews: earlier);
+        : target('group-earlier', _EarlierChecks(group: g, reviews: earlier));
     return DashboardGrid(
       key: const ValueKey('shared-records-grid'),
       // One answer first, "does my Money agree with this group?", then what
@@ -69,12 +74,12 @@ class SharedRecordsTab extends StatelessWidget {
       cards: android
           ? null
           : [
-              (compare, 8, 12),
-              (look, 4, 12),
-              (list, 12, 12),
+              (balance, 8, 12),
+              (toLook, 4, 12),
+              (records, 12, 12),
               ?(checks == null ? null : (checks, 12, 12)),
             ],
-      stacked: [compare, look, list, ?checks],
+      stacked: [balance, toLook, records, ?checks],
     );
   }
 }

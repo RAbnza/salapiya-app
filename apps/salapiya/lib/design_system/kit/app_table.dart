@@ -8,6 +8,7 @@ import 'focus_ring.dart';
 import 'money.dart';
 import 'motion_transitions.dart' show AnimatedEntries;
 import 'rows.dart';
+import 'status.dart';
 
 /// One column of an [AppTable]: a fixed [width], or a [flex] share of what's
 /// left.
@@ -168,6 +169,54 @@ class AppTable extends StatelessWidget {
     );
   }
 
+  /// Each column's width, null for one that shares [room] by its flex. A
+  /// share too narrow for its status pills' longest word is given that much
+  /// instead, so "Upcoming" never breaks (1.0).
+  List<double?> _sizes(
+    BuildContext context,
+    Iterable<AppTableRow> data,
+    double room,
+    double scale,
+  ) {
+    final sizes = [
+      for (final column in columns)
+        column.width == null ? null : column.width! * scale,
+    ];
+    final needs = [
+      for (final i in sizes.indexed)
+        {
+          for (final r in data)
+            if (i.$2 == null && i.$1 < r.cells.length)
+              if (_pillIn(r.cells[i.$1]) case final StatusPill pill)
+                pill.label: pill,
+        }.values.fold<double>(
+          0,
+          (w, pill) => math.max(w, pill.minWidthIn(context)),
+        ),
+    ];
+    var shares = columns.fold(0, (n, column) => n + column.flex);
+    for (var again = true; again;) {
+      again = false;
+      for (final (i, column) in columns.indexed) {
+        if (sizes[i] != null || needs[i] <= room * column.flex / shares) {
+          continue;
+        }
+        sizes[i] = needs[i];
+        room -= needs[i];
+        shares -= column.flex;
+        again = shares > 0;
+      }
+    }
+    return sizes;
+  }
+
+  static StatusPill? _pillIn(Widget? cell) {
+    while (cell is SingleChildRenderObjectWidget) {
+      cell = cell.child;
+    }
+    return cell is StatusPill ? cell : null;
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -212,6 +261,7 @@ class AppTable extends StatelessWidget {
           box.maxWidth - fixed < shares * Space.xxxl * scale) {
         return _groupedList(context);
       }
+      final sizes = _sizes(context, data, box.maxWidth - fixed, scale);
       final c = CraftTheme.of(context);
       final text = Theme.of(context).textTheme;
       final head = text.labelMedium?.copyWith(color: c.secondary);
@@ -226,8 +276,8 @@ class AppTable extends StatelessWidget {
         children: [
           for (final (i, column) in columns.indexed) ...[
             if (i > 0) const SizedBox(width: Space.md),
-            if (column.width != null)
-              SizedBox(width: column.width! * scale, child: children[i])
+            if (sizes[i] != null)
+              SizedBox(width: sizes[i], child: children[i])
             else
               Expanded(flex: column.flex, child: children[i]),
           ],

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 
 import '../theme.dart';
 import 'dashboard.dart';
+import 'tour.dart' show TourTarget;
 
 /// A card with its span on the 12-column grid when wide and when medium.
 typedef GridCard = (Widget card, int wide, int medium);
@@ -43,10 +44,15 @@ class DashboardGrid extends StatelessWidget {
         ...?cards?.map((c) => c.$1),
         ...?medium?.map((c) => c.$1),
       ])
-        if (card is KpiTile) card.label: card.marks,
+        if (_inner(card) case final KpiTile tile) tile.label: tile.marks,
     },
     child: _grid(),
   );
+
+  /// A card as the grid reads it: a guided tour's target (1.0) is looked
+  /// through, so a tile it marks still pairs and still measures its set's
+  /// labels. A `KeyedSubtree` still keeps a card from pairing.
+  static Widget _inner(Widget card) => card is TourTarget ? card.child : card;
 
   Widget _grid() => LayoutBuilder(
     builder: (context, box) {
@@ -67,15 +73,16 @@ class DashboardGrid extends StatelessWidget {
         final pair = !large && box.maxWidth >= pairWidth;
         for (final card in stacked) {
           final last = rows.lastOrNull;
+          final inner = _inner(card);
           if (pair &&
-              card is PairCard &&
+              inner is PairCard &&
               last != null &&
               last.$2.length == 1 &&
               last.$1 == 2 &&
-              last.$2.first.$1.runtimeType == card.runtimeType) {
+              _inner(last.$2.first.$1).runtimeType == inner.runtimeType) {
             rows[rows.length - 1] = (2, [...last.$2, (card, 1)]);
           } else {
-            rows.add((card is PairCard && pair ? 2 : 1, [(card, 1)]));
+            rows.add((inner is PairCard && pair ? 2 : 1, [(card, 1)]));
           }
         }
         // A paired card left alone takes the full width.

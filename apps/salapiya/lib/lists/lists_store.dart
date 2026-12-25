@@ -52,6 +52,7 @@ extension ListsStore on LocalStore {
   /// One of my own changes (0.9, §10): saved, then marked, so the rows it
   /// adds or removes move (`LocalStore.onCommitted`).
   Future<T> _mine<T>(Future<T> Function(SqliteWriteContext tx) run) async {
+    TourGate.check('a list change');
     final result = await db.writeTransaction(run);
     LocalStore.onCommitted?.call();
     return result;

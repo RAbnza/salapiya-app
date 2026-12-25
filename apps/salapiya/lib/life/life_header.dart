@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show SectionTourButton;
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
+import '../prototype/scenarios.dart' show AppDestination;
 import 'life_data.dart';
 
 /// Life's header. Windows: the title, the date and quick actions. Android: one
@@ -27,9 +29,15 @@ class LifeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = overviewLongDate(today);
-    final chips = QuickActions(
-      key: const ValueKey('life-quick-actions'),
-      actions: actions,
+    // The tour button ends the header row on both platforms (1.0).
+    final tour = SectionTourButton.after(context, AppDestination.life);
+    // The Life tour's steps (1.0): the tab's quick actions and the pill.
+    final chips = TourTarget(
+      id: 'life-actions',
+      child: QuickActions(
+        key: const ValueKey('life-quick-actions'),
+        actions: actions,
+      ),
     );
     if (!isDesktop(context)) {
       final line = ConstrainedBox(
@@ -49,7 +57,7 @@ class LifeHeader extends StatelessWidget {
           ],
         ),
       );
-      final Widget? badge = pill == null || onPill == null
+      final Widget? tapped = pill == null || onPill == null
           ? pill
           : Semantics(
               container: true,
@@ -67,15 +75,25 @@ class LifeHeader extends StatelessWidget {
                 ),
               ),
             );
+      final badge = tapped == null
+          ? null
+          : TourTarget(id: 'life-pill', child: tapped);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LayoutBuilder(
             // The pill drops under the date when large text can't hold both.
             builder: (context, box) => narrowAt(context, box.maxWidth)
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [line, ?badge],
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [line, ?badge],
+                        ),
+                      ),
+                      ...tour,
+                    ],
                   )
                 : Row(
                     children: [
@@ -89,6 +107,7 @@ class LifeHeader extends StatelessWidget {
                         const SizedBox(width: Space.sm),
                         badge,
                       ],
+                      ...tour,
                     ],
                   ),
           ),
@@ -101,7 +120,14 @@ class LifeHeader extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, box) {
-        if (actions.isEmpty) return title;
+        if (actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              ...tour,
+            ],
+          );
+        }
         // Beside the title when wide, ending at the content's right edge.
         return box.maxWidth >= DashboardGrid.four
             ? Row(
@@ -112,19 +138,28 @@ class LifeHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('life-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: 'life-actions',
+                        child: QuickActions(
+                          key: const ValueKey('life-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
                   chips,
                 ],

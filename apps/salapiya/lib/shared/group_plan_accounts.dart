@@ -294,7 +294,8 @@ class PlanAccountsCard extends StatelessWidget {
     final rights = flows.rights;
     final edit = rights.admin && !plan.archived;
     final now = m.today;
-    String? shown(BigInt v) => s.hidden ? null : s.amount(v);
+    // With amounts hidden this reads "Amount hidden", like every amount.
+    String shown(BigInt v) => s.amount(v);
     final report = m.report;
     final cashNow = report.columns.contains(now)
         ? report.spending.first.at(report.columns.indexOf(now))
@@ -353,7 +354,7 @@ class PlanAccountsCard extends StatelessWidget {
           m.title(a),
           if (m.holder(a).isNotEmpty) m.holder(a),
           detail,
-          '${now.label} ${shown(due) ?? 'hidden'}',
+          '${now.label} ${shown(due)}',
           if (a.paid(now)) 'paid',
           ...notes,
         ].join(', '),
@@ -418,7 +419,7 @@ class PlanAccountsCard extends StatelessWidget {
       id: 'account-cash',
       money: [shown(cashNow)],
       spoken:
-          'Cash, the plan’s own money, $cashItems items, ${now.label} ${shown(cashNow) ?? 'hidden'}',
+          'Cash, the plan’s own money, $cashItems items, ${now.label} ${shown(cashNow)}',
       onTap: edit ? () => cashBudgetForm(context, flows, m) : null,
       action: const SizedBox.shrink(),
       cells: [
@@ -767,7 +768,7 @@ Future<void> showAccountMonths(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
+          DetailText(
             detailLine([
               if (m.holder(fresh).isNotEmpty) 'Held by ${m.holder(fresh)}',
               fresh.type.label,
@@ -802,9 +803,7 @@ Future<void> showAccountMonths(
                         'Not ticked',
                       if (fresh.bill(x).isNotEmpty) 'added as spent',
                     ]),
-                    trailing: MoneyAmount(
-                      s.hidden ? null : s.amount(m.monthOf(fresh, x)),
-                    ),
+                    trailing: MoneyAmount(s.amount(m.monthOf(fresh, x))),
                     onChanged: may && !m.plan.archived
                         ? (v) => tickMonth(context, flows, m, fresh, x, v)
                         : null,
@@ -1223,7 +1222,8 @@ class _PlanBudgetsCardState extends State<PlanBudgetsCard> {
                       ? '${s.amount(l.spent)} spent, no budget'
                       : '${s.amount(l.spent)} of ${s.amount(l.budget!)}',
                 ]),
-          trailing: MoneyAmount(left == null ? null : shown(left)),
+          // No budget, so there's nothing left of one.
+          trailing: left == null ? null : MoneyAmount(shown(left)),
           onTap: edit ? () => open(l) : null,
         ),
       );

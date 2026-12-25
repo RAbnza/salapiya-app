@@ -427,7 +427,7 @@ class _TookPlaceCardState extends State<TookPlaceCard> {
               style: text.titleSmall,
             ),
             const SizedBox(height: Space.xxs),
-            Text(
+            DetailText(
               detailLine([email(claim), until(claim)]),
               style: text.bodySmall?.copyWith(color: c.secondary),
             ),

@@ -33,6 +33,9 @@ class _ComponentGalleryAppState extends State<ComponentGalleryApp> {
   /// a new one against the system.
   bool slow = false;
 
+  /// Closes what a guided tour's step didn't ask for (1.0).
+  final tourGuard = TourRouteGuard();
+
   @override
   void dispose() {
     timeDilation = 1;
@@ -44,13 +47,14 @@ class _ComponentGalleryAppState extends State<ComponentGalleryApp> {
     title: 'Salapiya components',
     debugShowCheckedModeBanner: false,
     theme: SalapiyaTheme.build(Brightness.light),
+    navigatorObservers: [tourGuard],
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(textScale),
         disableAnimations:
             reduceMotion || MediaQuery.disableAnimationsOf(context),
       ),
-      child: child!,
+      child: TourHost(child: child!),
     ),
     home: Builder(builder: _page),
   );
@@ -60,6 +64,7 @@ class _ComponentGalleryAppState extends State<ComponentGalleryApp> {
     final shown = !wide && view == _ThemeView.both ? _ThemeView.light : view;
     Widget pane(Brightness b, {bool hc = false}) => _Pane(
       key: ValueKey('$b-$hc'),
+      id: '${b.name}${hc ? '-hc' : ''}',
       theme: SalapiyaTheme.build(b, highContrast: hc, platform: platform),
     );
     return Scaffold(
@@ -211,8 +216,11 @@ class _Toolbar extends StatelessWidget {
 
 /// One theme's copy of every section.
 class _Pane extends StatelessWidget {
-  const _Pane({super.key, required this.theme});
+  const _Pane({super.key, required this.theme, required this.id});
   final ThemeData theme;
+
+  /// Keeps each pane's tour targets apart when two panes show.
+  final String id;
   @override
   Widget build(BuildContext context) => Theme(
     data: theme,
@@ -224,6 +232,12 @@ class _Pane extends StatelessWidget {
             'Sample form',
             'Log a debt payment at the compact form scale.',
             const _SampleForm(),
+          ),
+          (
+            'Guided tour',
+            'A sample tour of a small frame. The sidebar step is left out '
+                'in a narrow pane; Activity and New tap through.',
+            _TourSample(pane: id),
           ),
           (
             'Motion and sound',
@@ -1749,6 +1763,251 @@ class _SampleFormState extends State<_SampleForm> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The tour kit on a small frame (1.0): a title, a sidebar on wide panes,
+/// tabs and New that tap through, and the tab's content. The words are a
+/// sample; each real tour's words are approved with it.
+class _TourSample extends StatefulWidget {
+  const _TourSample({required this.pane});
+  final String pane;
+  @override
+  State<_TourSample> createState() => _TourSampleState();
+}
+
+class _TourSampleState extends State<_TourSample> {
+  final marks = MemoryTourMarks();
+  final menu = MenuController();
+  String tab = 'accounts';
+  TourEnd? last;
+
+  String id(String part) => '${widget.pane}.$part';
+
+  GuidedTour get tour => GuidedTour(
+    id: 'sample',
+    label: 'Sample data',
+    steps: [
+      TourStep(
+        target: id('title'),
+        title: 'Where you are',
+        body: 'The section’s name. Each section keeps one kind of record.',
+      ),
+      TourStep(
+        target: id('sidebar'),
+        title: 'Every section',
+        body: 'Go to any section from here. On a phone, the dock does this.',
+      ),
+      TourStep.tapThrough(
+        target: id('tabs'),
+        title: 'Tabs',
+        body: 'Each tab is one view of this section. Tap Activity to open it.',
+        action: 'Open Activity',
+      ),
+      TourStep(
+        target: id('content'),
+        title: 'What the tab shows',
+        body: 'Activity lists what you logged, newest first.',
+      ),
+      TourStep.tapThrough(
+        target: id('new'),
+        title: 'New',
+        body:
+            'New logs something that happened, or adds something to track. '
+            'Tap New to see the list.',
+        action: 'Open New',
+        opens: true,
+        chapter: 'New',
+      ),
+      TourStep(
+        target: id('inside'),
+        title: 'Everything you can log',
+        body: 'Each one opens its form. Nothing is saved until you save it.',
+        chapter: 'New',
+      ),
+    ],
+  );
+
+  void openNew(BuildContext context) {
+    if (isDesktop(context)) {
+      menu.isOpen ? menu.close() : menu.open();
+      return;
+    }
+    showAppSheet<void>(
+      context,
+      title: 'New',
+      primary: null,
+      body: TourTarget(
+        id: id('inside'),
+        child: ListGroup(
+          children: [
+            ListRow(
+              title: 'Log expense',
+              chevron: false,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            ListRow(
+              title: 'Log income',
+              chevron: false,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = CraftTheme.of(context);
+    final text = Theme.of(context).textTheme;
+    final newButton = AppMenuAnchor(
+      controller: menu,
+      menuChildren: [
+        TourTarget(
+          id: id('inside'),
+          child: MenuItemButton(
+            onPressed: () {},
+            child: const Text('Log expense'),
+          ),
+        ),
+        MenuItemButton(onPressed: () {}, child: const Text('Log income')),
+      ],
+      builder: (context, _, _) => TourTarget(
+        id: id('new'),
+        onActivate: () => openNew(context),
+        child: AppButton(
+          'New',
+          icon: Icons.add,
+          onPressed: () => openNew(context),
+        ),
+      ),
+    );
+    final main = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TourTarget(
+                  id: id('title'),
+                  child: Text('Money', style: text.titleLarge),
+                ),
+              ),
+            ),
+            newButton,
+          ],
+        ),
+        const SizedBox(height: Space.md),
+        TourTarget(
+          id: id('tabs'),
+          onActivate: () => setState(() => tab = 'activity'),
+          child: AppTabs(
+            tabs: const [('accounts', 'Accounts'), ('activity', 'Activity')],
+            selected: tab,
+            onSelected: (v) => setState(() => tab = v),
+          ),
+        ),
+        const SizedBox(height: Space.md),
+        TourTarget(
+          id: id('content'),
+          child: SurfaceCard(
+            title: tab == 'accounts' ? 'Accounts' : 'Activity',
+            child: ListGroup(
+              children: tab == 'accounts'
+                  ? [
+                      ListRow(
+                        title: 'Cash wallet',
+                        trailing: Text(_php(250000)),
+                      ),
+                      ListRow(
+                        title: 'Everyday bank',
+                        trailing: Text(_php(1834050)),
+                      ),
+                    ]
+                  : [
+                      ListRow(
+                        title: 'Groceries',
+                        subtitle: 'Today · Everyday bank',
+                        trailing: Text(_php(124575)),
+                      ),
+                      ListRow(
+                        title: 'Salary',
+                        subtitle: 'Yesterday · Everyday bank',
+                        trailing: Text(_php(3500000)),
+                      ),
+                    ],
+            ),
+          ),
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, box) => box.maxWidth < 600
+              ? main
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TourTarget(
+                      id: id('sidebar'),
+                      child: Container(
+                        width: Space.sidebarWidth,
+                        padding: const EdgeInsets.all(Space.md),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          border: Border.all(color: c.divider),
+                          borderRadius: BorderRadius.circular(
+                            Radii.cardOf(context),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final name in ['Money', 'Debts', 'Groups'])
+                              SizedBox(
+                                height: Space.navItem,
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text(name, style: text.bodyMedium),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: Space.lg),
+                    Expanded(child: main),
+                  ],
+                ),
+        ),
+        const SizedBox(height: Space.lg),
+        Wrap(
+          spacing: Space.md,
+          runSpacing: Space.sm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            AppButton(
+              'Start the sample tour',
+              icon: Icons.play_arrow,
+              onPressed: () async {
+                final end = await startTour(context, tour, marks: marks);
+                if (mounted) setState(() => last = end);
+              },
+            ),
+            Text(
+              'Last: ${last?.name ?? 'not started'} · '
+              'Seen: ${marks.tourSeen('sample') ? 'yes' : 'no'}',
+              style: text.bodySmall?.copyWith(color: c.secondary),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

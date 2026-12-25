@@ -63,17 +63,21 @@ class LifeCalendarTab extends StatelessWidget {
     // Nothing in Life and nothing due: one card and its one action, not
     // four tiles of zeros over an empty month.
     if (source.complete && source.records.isEmpty && rows.isEmpty) {
-      return SurfaceCard(
-        key: const ValueKey('life-empty'),
-        child: EmptyState(
-          icon: Icons.event_available_outlined,
-          title: 'Nothing planned yet',
-          message: 'Add a task or an event to see your days here.',
-          action: AppButton(
-            'Add task',
-            key: const ValueKey('life-add-first'),
-            icon: Icons.add,
-            onPressed: actions.addTask,
+      // A section tour's first step points here (1.0, milestone 4).
+      return TourTarget(
+        id: 'life-lead',
+        child: SurfaceCard(
+          key: const ValueKey('life-empty'),
+          child: EmptyState(
+            icon: Icons.event_available_outlined,
+            title: 'Nothing planned yet',
+            message: 'Add a task or an event to see your days here.',
+            action: AppButton(
+              'Add task',
+              key: const ValueKey('life-add-first'),
+              icon: Icons.add,
+              onPressed: actions.addTask,
+            ),
           ),
         ),
       );
@@ -457,6 +461,16 @@ class LifeCalendarTab extends StatelessWidget {
     caption: showing,
   );
 
+  /// The Life tour's targets (1.0): each tile and card by its own key.
+  static const tileTargets = [
+    'life-today',
+    'life-week',
+    'life-overdue',
+    'life-next',
+  ];
+  static Widget target(String id, Widget card) =>
+      TourTarget(id: id, child: card);
+
   List<GridCard> wideCards(
     BuildContext context,
     LifeCalendar calendar,
@@ -464,25 +478,33 @@ class LifeCalendarTab extends StatelessWidget {
     ValueChanged<LifeListScope> openList,
   ) {
     final late = calendar.late.isNotEmpty;
+    final overdue = target(
+      'life-overdue-card',
+      overdueCard(calendar, openList),
+    );
+    final coming = target('life-coming', comingCard(calendar, openList));
     return [
-      for (final t in tiles(context, all, openList)) (t, 3, 6),
+      for (final (i, t) in tiles(context, all, openList).indexed)
+        (target(tileTargets[i], t), 3, 6),
       if (hub.agenda) ...[
-        if (late) (overdueCard(calendar, openList), 12, 12),
-        (agendaCard(context, calendar, openList), 12, 12),
+        if (late) (overdue, 12, 12),
+        (
+          target('life-agenda', agendaCard(context, calendar, openList)),
+          12,
+          12,
+        ),
       ] else ...[
-        (monthCard(context, calendar, openList), 7, 12),
+        (target('life-month', monthCard(context, calendar, openList)), 7, 12),
         // Stacked beside the month, so nothing empty sits under them.
         (
           SideStack(
-            top: dayCard(context, calendar, openList),
-            rest: late
-                ? overdueCard(calendar, openList)
-                : comingCard(calendar, openList),
+            top: target('life-day', dayCard(context, calendar, openList)),
+            rest: late ? overdue : coming,
           ),
           5,
           12,
         ),
-        if (late) (comingCard(calendar, openList), 12, 12),
+        if (late) (coming, 12, 12),
       ],
     ];
   }
@@ -570,23 +592,37 @@ class LifeCalendarTab extends StatelessWidget {
     LifeCalendar all,
     ValueChanged<LifeListScope> openList,
   ) {
-    final t = tiles(context, all, openList);
+    final t = [
+      for (final (i, tile) in tiles(context, all, openList).indexed)
+        target(tileTargets[i], tile),
+    ];
+    final agenda = target(
+      'life-agenda',
+      agendaCard(context, calendar, openList),
+    );
+    final month = target('life-month', monthCard(context, calendar, openList));
+    final day = target('life-day', dayCard(context, calendar, openList));
+    final coming = target('life-coming', comingCard(calendar, openList));
     if (!isDesktop(context)) {
+      final overdue = phoneOverdue(context, calendar, openList);
+      final lateCard = overdue == null
+          ? null
+          : target('life-overdue-card', overdue);
       // A phone's order, from its question (picked 24 November): Today, the
       // Month and the chosen day, Life's overdue, Coming up, then the ways
       // into the Calendar's pages.
       return [
         KeyedSubtree(child: t.first),
         if (hub.agenda) ...[
-          ?phoneOverdue(context, calendar, openList),
-          agendaCard(context, calendar, openList),
+          ?lateCard,
+          agenda,
         ] else ...[
-          monthCard(context, calendar, openList),
-          dayCard(context, calendar, openList),
-          ?phoneOverdue(context, calendar, openList),
-          comingCard(calendar, openList),
+          month,
+          day,
+          ?lateCard,
+          coming,
         ],
-        places(all, openList),
+        target('life-places', places(all, openList)),
       ];
     }
     return [
@@ -594,14 +630,9 @@ class LifeCalendarTab extends StatelessWidget {
       t[1],
       t[2],
       KeyedSubtree(child: t[3]),
-      if (calendar.late.isNotEmpty) overdueCard(calendar, openList),
-      if (hub.agenda)
-        agendaCard(context, calendar, openList)
-      else ...[
-        monthCard(context, calendar, openList),
-        dayCard(context, calendar, openList),
-        comingCard(calendar, openList),
-      ],
+      if (calendar.late.isNotEmpty)
+        target('life-overdue-card', overdueCard(calendar, openList)),
+      if (hub.agenda) agenda else ...[month, day, coming],
     ];
   }
 }

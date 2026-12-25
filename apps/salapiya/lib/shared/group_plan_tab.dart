@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show PlanTourButton, PlanTourOffer;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../finance/debt_cards.dart' show civilDay;
@@ -7,7 +8,7 @@ import '../life/groceries_data.dart' show Estimate, lineEstimate, priceCentavos;
 import '../lists/list_model.dart';
 import '../local/finance_domain.dart' show sumMinor;
 import 'group_home_tab.dart' show PlanProgressCard;
-import 'group_lists_tab.dart' show estimateText, openThingsList;
+import 'group_lists_tab.dart' show estimateText, openPlanPage, openThingsList;
 import 'group_plan_accounts.dart';
 import 'group_plan_data.dart';
 import 'group_plan_money.dart';
@@ -330,7 +331,8 @@ class GroupPlanPage extends StatelessWidget {
       }
 
       final keeperNames = [for (final k in keepers) personLabel(g, k, me)];
-      String? money(BigInt? v) => s.hidden || v == null ? null : amount(v);
+      // With amounts hidden this reads "Amount hidden"; null is unknown.
+      String? money(BigInt? v) => v == null ? null : amount(v);
       BigInt still(String k) {
         final want = should?[k];
         if (want == null) return BigInt.zero;
@@ -466,12 +468,12 @@ class GroupPlanPage extends StatelessWidget {
                         spoken: [
                           '$who, keeper, share ${share(k)}',
                           if (should != null)
-                            'should hold ${money(should[k]) ?? 'hidden'}',
-                          'received ${money(h.received) ?? 'hidden'}',
+                            'should hold ${money(should[k]) ?? 'not available yet'}',
+                          'received ${money(h.received) ?? 'not available yet'}',
                           if (should != null)
-                            'still to come ${money(still(k)) ?? 'hidden'}',
-                          'spent ${money(h.paid) ?? 'hidden'} on the plan',
-                          'has ${money(has) ?? 'hidden'} now',
+                            'still to come ${money(still(k)) ?? 'not available yet'}',
+                          'spent ${money(h.paid) ?? 'not available yet'} on the plan',
+                          'has ${money(has) ?? 'not available yet'} now',
                           ...notes,
                         ].join(', '),
                         cells: [
@@ -520,7 +522,7 @@ class GroupPlanPage extends StatelessWidget {
                         money(together.has),
                       ],
                       spoken:
-                          'Together: received ${money(together.received) ?? 'hidden'}, spent ${money(together.paid) ?? 'hidden'}, have ${money(together.has) ?? 'hidden'} now',
+                          'Together: received ${money(together.received) ?? 'not available yet'}, spent ${money(together.paid) ?? 'not available yet'}, have ${money(together.has) ?? 'not available yet'} now',
                       cells: [
                         Text('Together', style: text.titleSmall),
                         const SizedBox.shrink(),
@@ -773,27 +775,44 @@ class GroupPlanPage extends StatelessWidget {
               'This plan is finished. Its figures stay; nothing new can be tagged to it.',
             )
           : null;
+      // The Plan tour's steps (1.0, milestone 4), named as the cards' keys.
+      Widget lit(String id, Widget card) => TourTarget(id: id, child: card);
+      // The tour closes this page to start, and opens it again as it ends.
+      void reopen(BuildContext c) => openPlanPage(c, hub, g, plan);
+      final offer = PlanTourOffer.of(context, reopen: reopen);
       return GroupPage(
         title: plan.name,
         caption: plan.archived ? 'Finished plan · ${g.name}' : g.name,
         actions: [
-          AppButton.secondary(
-            'Monthly report',
-            key: const ValueKey('plan-report-open'),
-            icon: Icons.table_chart_outlined,
-            onPressed: () => openPlanReport(context, hub, g, plan),
+          TourTarget(
+            id: 'plan-report-open',
+            onActivate: () => openPlanReport(context, hub, g, plan),
+            child: AppButton.secondary(
+              'Monthly report',
+              key: const ValueKey('plan-report-open'),
+              icon: Icons.table_chart_outlined,
+              onPressed: () => openPlanReport(context, hub, g, plan),
+            ),
           ),
           if (rights.admin)
-            AppButton.secondary(
-              'Edit plan',
-              key: const ValueKey('plan-edit'),
-              icon: Icons.edit_outlined,
-              onPressed: () => flows.plan(context, p: plan, figures: f),
+            lit(
+              'plan-edit',
+              AppButton.secondary(
+                'Edit plan',
+                key: const ValueKey('plan-edit'),
+                icon: Icons.edit_outlined,
+                onPressed: () => flows.plan(context, p: plan, figures: f),
+              ),
             ),
+          ...PlanTourButton.of(context, reopen: reopen),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (offer != null) ...[
+              offer,
+              SizedBox(height: Space.cardGapOf(context)),
+            ],
             if (description.isNotEmpty) ...[
               Text(
                 description,
@@ -811,25 +830,25 @@ class GroupPlanPage extends StatelessWidget {
               key: const ValueKey('group-plan-grid'),
               cards: isDesktop(context)
                   ? [
-                      (progress, 8, 12),
-                      (people, 4, 12),
-                      (accounts, 12, 12),
-                      (keepersCard, 12, 12),
-                      (budgets, 12, 12),
-                      (listsCard, 6, 12),
-                      (spending, 6, 12),
-                      (table, 12, 12),
+                      (lit('plan-progress', progress), 8, 12),
+                      (lit('plan-shares', people), 4, 12),
+                      (lit('plan-accounts', accounts), 12, 12),
+                      (lit('plan-keepers', keepersCard), 12, 12),
+                      (lit('plan-budgets', budgets), 12, 12),
+                      (lit('plan-lists', listsCard), 6, 12),
+                      (lit('plan-lines', spending), 6, 12),
+                      (lit('plan-table', table), 12, 12),
                     ]
                   : null,
               stacked: [
-                progress,
-                people,
-                accounts,
-                keepersCard,
-                budgets,
-                listsCard,
-                table,
-                spending,
+                lit('plan-progress', progress),
+                lit('plan-shares', people),
+                lit('plan-accounts', accounts),
+                lit('plan-keepers', keepersCard),
+                lit('plan-budgets', budgets),
+                lit('plan-lists', listsCard),
+                lit('plan-table', table),
+                lit('plan-lines', spending),
               ],
             ),
           ],
@@ -940,7 +959,8 @@ class _PlanTableState extends State<PlanTable> {
       final more = extras(i);
       return AppTableRow(
         id: i.id,
-        money: [counted ? est(i) : null],
+        // Already bought: no estimate, not an unknown one.
+        money: [counted ? est(i) : '—'],
         spoken: [i.title, l.name, handler(i), st, ...more].join(', '),
         cells: [
           Column(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme.dart';
 import 'focus_ring.dart';
@@ -43,6 +44,20 @@ class AppMenuAnchor extends StatefulWidget {
 
   static final _open = <MenuController>[];
 
+  /// Whether a menu is open: the shell keeps Android's Back in the app while
+  /// one is (1.0).
+  static final anyOpen = ValueNotifier(false);
+
+  static void _changed() {
+    // A menu can close as its page builds or goes.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => _changed());
+      return;
+    }
+    anyOpen.value = _open.any((c) => c.isOpen);
+  }
+
   /// Closes the newest open menu. False when none is open.
   static bool closeNewest() {
     _open.removeWhere((c) => !c.isOpen);
@@ -50,6 +65,15 @@ class AppMenuAnchor extends StatefulWidget {
     _open.removeLast().close();
     return true;
   }
+
+  /// Closes every open menu (a guided tour's step ending, 1.0).
+  static void closeAll() {
+    while (closeNewest()) {}
+  }
+
+  /// Whether [context] is inside an open menu's items.
+  static bool contains(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_InMenu>() != null;
 
   @override
   State<AppMenuAnchor> createState() => _AppMenuAnchorState();
@@ -71,7 +95,7 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
 
   @override
   void dispose() {
-    AppMenuAnchor._open.remove(controller);
+    if (AppMenuAnchor._open.remove(controller)) AppMenuAnchor._changed();
     super.dispose();
   }
 
@@ -115,13 +139,17 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
           AppMenuAnchor._open
             ..remove(controller)
             ..add(controller);
+          AppMenuAnchor._changed();
           widget.onOpen?.call();
         },
         onClose: () {
           AppMenuAnchor._open.remove(controller);
+          AppMenuAnchor._changed();
           widget.onClose?.call();
         },
-        menuChildren: [for (final child in widget.menuChildren) own(child)],
+        menuChildren: [
+          for (final child in widget.menuChildren) _InMenu(child: own(child)),
+        ],
         builder: builder == null
             ? null
             : (context, controller, child) => KeyedSubtree(
@@ -137,4 +165,11 @@ class _AppMenuAnchorState extends State<AppMenuAnchor> {
       ),
     );
   }
+}
+
+/// Marks a menu's items, so a guided tour knows a target is inside one.
+class _InMenu extends InheritedWidget {
+  const _InMenu({required super.child});
+  @override
+  bool updateShouldNotify(_InMenu old) => false;
 }

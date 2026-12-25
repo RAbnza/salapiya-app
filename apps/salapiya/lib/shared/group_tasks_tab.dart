@@ -198,78 +198,98 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 5,
-                            child: HelpTextField(
-                              helper: 'What needs doing.',
-                              key: const ValueKey('task-quick'),
-                              label: 'Task',
-                              required: true,
-                              controller: text,
-                              focusNode: focus,
-                              hintText: 'Example: call the plumber',
-                              textInputAction: TextInputAction.done,
-                              onSubmitted: (_) => add(),
-                            ),
-                          ),
-                          const SizedBox(width: Space.sm),
-                          Expanded(
-                            flex: 3,
-                            child: OptionPicker<String>(
-                              key: const ValueKey('task-assignee'),
-                              label: 'Assigned to',
-                              style: PickerStyle.dropdown,
-                              value: assignee,
-                              options: [
-                                for (final e in flows.people('Anyone').entries)
-                                  PickerOption(value: e.key, label: e.value),
-                              ],
-                              onChanged: (v) => setState(() => assignee = v),
-                            ),
-                          ),
-                          const SizedBox(width: Space.sm),
-                          Expanded(
-                            flex: 2,
-                            child: OptionPicker<String>(
-                              helper: 'High ones show first.',
-                              key: const ValueKey('task-priority'),
-                              label: 'Priority',
-                              style: PickerStyle.dropdown,
-                              value: priority,
-                              options: const [
-                                PickerOption(value: 'high', label: 'High'),
-                                PickerOption(value: 'normal', label: 'Medium'),
-                                PickerOption(value: 'low', label: 'Low'),
-                              ],
-                              onChanged: (v) => setState(() => priority = v),
-                            ),
-                          ),
-                          const SizedBox(width: Space.sm),
-                          Expanded(
-                            flex: 3,
-                            child: DateField(
-                              helper: 'Optional. When it should be done.',
-                              key: const ValueKey('task-due'),
-                              label: 'Due date',
-                              value: due,
-                              hintText: 'No date',
-                              onChanged: (d) => setState(() => due = d),
-                            ),
-                          ),
-                          const SizedBox(width: Space.sm),
-                          BesideFields(
-                            child: AppButton(
-                              'Add',
-                              key: const ValueKey('task-add-now'),
-                              icon: Icons.add,
-                              busy: busy,
-                              onPressed: add,
-                            ),
-                          ),
-                        ],
+                      LayoutBuilder(
+                        builder: (context, box) {
+                          final task = HelpTextField(
+                            helper: 'What needs doing.',
+                            key: const ValueKey('task-quick'),
+                            label: 'Task',
+                            required: true,
+                            controller: text,
+                            focusNode: focus,
+                            hintText: 'Example: call the plumber',
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => add(),
+                          );
+                          final who = OptionPicker<String>(
+                            key: const ValueKey('task-assignee'),
+                            label: 'Assigned to',
+                            style: PickerStyle.dropdown,
+                            value: assignee,
+                            options: [
+                              for (final e in flows.people('Anyone').entries)
+                                PickerOption(value: e.key, label: e.value),
+                            ],
+                            onChanged: (v) => setState(() => assignee = v),
+                          );
+                          final rank = OptionPicker<String>(
+                            helper: 'High ones show first.',
+                            key: const ValueKey('task-priority'),
+                            label: 'Priority',
+                            style: PickerStyle.dropdown,
+                            value: priority,
+                            options: const [
+                              PickerOption(value: 'high', label: 'High'),
+                              PickerOption(value: 'normal', label: 'Medium'),
+                              PickerOption(value: 'low', label: 'Low'),
+                            ],
+                            onChanged: (v) => setState(() => priority = v),
+                          );
+                          final when = DateField(
+                            helper: 'Optional. When it should be done.',
+                            key: const ValueKey('task-due'),
+                            label: 'Due date',
+                            value: due,
+                            hintText: 'No date',
+                            onChanged: (d) => setState(() => due = d),
+                          );
+                          final save = AppButton(
+                            'Add',
+                            key: const ValueKey('task-add-now'),
+                            icon: Icons.add,
+                            busy: busy,
+                            onPressed: add,
+                          );
+                          List<Widget> beside(List<Widget> fields) => [
+                            for (final f in fields) ...[
+                              Expanded(flex: 3, child: f),
+                              const SizedBox(width: Space.sm),
+                            ],
+                            BesideFields(child: save),
+                          ];
+                          Widget line(List<Widget> children) => Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: children,
+                          );
+                          // One line where there's room for it. In a narrow
+                          // window the task has its own, and at large text
+                          // every field does, so no choice breaks inside a
+                          // word (1.0).
+                          if (checkRowColumns(context, box.maxWidth)) {
+                            return line([
+                              Expanded(flex: 4, child: task),
+                              const SizedBox(width: Space.sm),
+                              ...beside([who, rank, when]),
+                            ]);
+                          }
+                          final each = narrowAt(context, box.maxWidth);
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final f in [
+                                task,
+                                if (each) ...[who, rank, when],
+                              ]) ...[f, const SizedBox(height: Space.sm)],
+                              if (each)
+                                Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: save,
+                                )
+                              else
+                                line(beside([who, rank, when])),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: Space.xs),
                       Row(
@@ -325,12 +345,17 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
     final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Only over columns: a narrow window's rows have none (1.0).
         if (windows)
-          CheckRowHeader(
-            title: 'Task',
-            details: const ['Assigned to', 'Due', 'Priority'],
-            trailing: 'Status',
-            trailingWidth: statusRoom,
+          LayoutBuilder(
+            builder: (context, box) => checkRowColumns(context, box.maxWidth)
+                ? CheckRowHeader(
+                    title: 'Task',
+                    details: const ['Assigned to', 'Due', 'Priority'],
+                    trailing: 'Status',
+                    trailingWidth: statusRoom,
+                  )
+                : const SizedBox.shrink(),
           ),
         if (openTasks.isEmpty)
           Padding(
@@ -408,15 +433,18 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
         child: list,
       ),
     );
+    // The Groups tour's steps (1.0).
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    final tasks = target('group-tasks', card);
     if (!windows) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (adding != null) ...[
-            adding,
+            target('group-tasks-add', adding),
             SizedBox(height: Space.cardGapOf(context)),
           ],
-          card,
+          tasks,
         ],
       );
     }
@@ -469,25 +497,33 @@ class _GroupTasksTabState extends State<GroupTasksTab> {
         ],
       ),
     );
+    final counts = target('group-tasks-week', week0);
     return DashboardGrid(
       key: const ValueKey('group-tasks-grid'),
       cards: [
         if (adding != null)
           (
-            OverviewCard(
-              key: const ValueKey('tasks-add-card'),
-              title: 'Add tasks',
-              accent: true,
-              middle: true,
-              child: adding,
+            target(
+              'group-tasks-add',
+              OverviewCard(
+                key: const ValueKey('tasks-add-card'),
+                title: 'Add tasks',
+                accent: true,
+                middle: true,
+                child: adding,
+              ),
             ),
             8,
             12,
           ),
-        (week0, adding == null ? 12 : 4, 12),
-        (card, 12, 12),
+        (counts, adding == null ? 12 : 4, 12),
+        (tasks, 12, 12),
       ],
-      stacked: [?adding, week0, card],
+      stacked: [
+        if (adding != null) target('group-tasks-add', adding),
+        counts,
+        tasks,
+      ],
     );
   }
 }
