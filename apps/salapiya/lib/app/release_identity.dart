@@ -6,7 +6,7 @@ import 'dart:convert';
 // build reads this one.
 const salapiyaReleaseVersion = String.fromEnvironment(
   'SALAPIYA_VERSION_OVERRIDE',
-  defaultValue: '0.9.0+21',
+  defaultValue: '1.0.0+22',
 );
 
 // What the store needs of What's new, kept here without Flutter: the local

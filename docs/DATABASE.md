@@ -1545,7 +1545,7 @@ Outside the database: snoozes pressed while Salapiya wasn't running wait in `rem
 
 ## 1.0: guided tours, no schema change
 
-The tour kit (1.0 milestone 1) keeps which tours a profile has seen in the profile's preferences JSON, as Getting started's `started` is. No migration: the preferences are one JSON value.
+The tour kit (1.0 milestone 1) keeps which tours a profile has seen in the profile's preferences JSON, as Getting started's `started` is. No migration: the preferences are one JSON value. Nothing under `services/` or `contracts/` changed after 0.9.0 either, so a device still on 0.9.0 keeps syncing with one on 1.0.0.
 
 | Where | What 1.0 adds | Notes |
 | --- | --- | --- |
