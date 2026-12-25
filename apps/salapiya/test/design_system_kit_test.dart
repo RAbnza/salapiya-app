@@ -1425,7 +1425,11 @@ void main() {
                 if (b.top == boxes.last.top) b,
             ];
             final reason = '$variant, $icon';
-            expect(boxes.last.top, greaterThan(boxes.first.top), reason: reason);
+            expect(
+              boxes.last.top,
+              greaterThan(boxes.first.top),
+              reason: reason,
+            );
             expect(
               last.first.left,
               moreOrLessEquals(label.size.width - last.last.right, epsilon: 1),

@@ -529,25 +529,28 @@ class LifeMealsTab extends StatelessWidget {
         // The Life tour's steps (1.0), named as the cards' keys are.
         Widget target(String id, Widget card) =>
             TourTarget(id: id, child: card);
-        final todayCard = target('meals-today', OverviewCard(
-          key: const ValueKey('meals-today'),
-          title: 'What I ate today',
-          caption: civilLabel(today),
-          accent: true,
-          info: dayFormulasOf(
-            context,
-            m,
-            today,
+        final todayCard = target(
+          'meals-today',
+          OverviewCard(
+            key: const ValueKey('meals-today'),
             title: 'What I ate today',
-            seeAll: () => openFoodDay(context, session, today),
+            caption: civilLabel(today),
+            accent: true,
+            info: dayFormulasOf(
+              context,
+              m,
+              today,
+              title: 'What I ate today',
+              seeAll: () => openFoodDay(context, session, today),
+            ),
+            trailing: CardLink(
+              'Daily target',
+              key: const ValueKey('meals-target'),
+              onPressed: () => openTargetForm(context, meals: m, day: today),
+            ),
+            child: DayLog(session: session, day: today),
           ),
-          trailing: CardLink(
-            'Daily target',
-            key: const ValueKey('meals-target'),
-            onPressed: () => openTargetForm(context, meals: m, day: today),
-          ),
-          child: DayLog(session: session, day: today),
-        ));
+        );
         final week = target(
           'meals-week',
           _WeekCard(session: session, today: today, lines: windows),

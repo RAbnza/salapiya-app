@@ -723,12 +723,7 @@ class _TourHostState extends State<TourHost>
     };
     final room = _cardMargin(context).deflateRect(Offset.zero & host.size);
     bool fits(double top) => TourPlacement.fits(
-      Rect.fromLTWH(
-        rect.left,
-        top,
-        rect.width,
-        rect.height,
-      ).inflate(_reach),
+      Rect.fromLTWH(rect.left, top, rect.width, rect.height).inflate(_reach),
       card,
       room,
       gap: _gap,

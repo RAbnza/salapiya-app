@@ -40,8 +40,7 @@ class SalapiyaApp extends StatefulWidget {
   State<SalapiyaApp> createState() => _SalapiyaAppState();
 }
 
-class _SalapiyaAppState extends State<SalapiyaApp>
-    with WidgetsBindingObserver {
+class _SalapiyaAppState extends State<SalapiyaApp> with WidgetsBindingObserver {
   final navigator = GlobalKey<NavigatorState>();
   final popups = PopupRouteTracker();
   final tourGuard = TourRouteGuard();

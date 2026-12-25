@@ -40,9 +40,9 @@ List<String> broken(WidgetTester tester) {
 
 void main() {
   setUpAll(() async {
-    await (FontLoader('Geist')
-          ..addFont(rootBundle.load('assets/fonts/geist/regular.ttf')))
-        .load();
+    await (FontLoader(
+      'Geist',
+    )..addFont(rootBundle.load('assets/fonts/geist/regular.ttf'))).load();
   });
 
   Widget app(

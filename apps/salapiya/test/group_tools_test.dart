@@ -1478,10 +1478,16 @@ void main() {
           expectHidden();
           await tester.tap(find.byKey(const ValueKey('report-wide')));
           await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('plan-report-zoom')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('plan-report-zoom')),
+            findsOneWidget,
+          );
           expectHidden();
         } else {
-          expect(find.byKey(const ValueKey('plan-report-table')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('plan-report-table')),
+            findsOneWidget,
+          );
           expect(find.text('Month 24'), findsOneWidget);
         }
         // Showing them again fills the figures in, and hiding clears them.
