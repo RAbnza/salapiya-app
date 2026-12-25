@@ -12,6 +12,7 @@
 - [Invite codes](#invite-codes) (0.8)
 - [Credit & Installments](#credit--installments-08-167-r20) (0.8)
 - [0.9: no schema change](#09-no-schema-change) (0.9)
+- [1.0: guided tours, no schema change](#10-guided-tours-no-schema-change) (1.0)
 - [V1 CSV export contract](#v1-csv-export-contract) (formerly `docs/reference/V1_CSV_EXPORTS.md`)
 
 ## Salapiya data model (product blueprint section 10)
@@ -1541,6 +1542,22 @@ My review on 30 November: `groupPlanAccount` lists gain `billDay` (format `dayOf
 | OS secure storage | App lock's record, `salapiya.applock.v1.<profileId>`: the PIN's salt, iteration count and hash, and the wrong-try count (rule R10) | Never in the database, a backup or sync. Removing a profile deletes it. |
 
 Outside the database: snoozes pressed while Salapiya wasn't running wait in `reminder_snoozes.json` in the app's support folder until the next start.
+
+## 1.0: guided tours, no schema change
+
+The tour kit (1.0 milestone 1) keeps which tours a profile has seen in the profile's preferences JSON, as Getting started's `started` is. No migration: the preferences are one JSON value. Nothing under `services/` or `contracts/` changed after 0.9.0 either, so a device still on 0.9.0 keeps syncing with one on 1.0.0.
+
+| Where | What 1.0 adds | Notes |
+| --- | --- | --- |
+| The profile's preferences JSON | `tours`, the ids of the tours this profile finished or skipped on this device, comma-separated (`app,money`), and since milestone 2 `ask` once "Want a quick look around?" has been answered. Since milestone 3 a section tour's id (`money`, `debts`, `overview`, `history`, and since milestone 4 `groups`, `life` and the Plan tour's `plan`) is also saved when its first-time offer shows, whatever the answer, so it means seen or offered | Per profile, on this device, in a backup, not synced. A 0.9 build drops it at its next preference save, so the tours are offered again there. |
+
+What decides that a profile is asked isn't stored: Create profile sets a flag on the open session, in memory. A restored or downloaded profile brings its preferences with it, so a stored "ask me" would have come back with it.
+
+The sections' first-time offers (milestone 3) go only to a profile with `ask` in `tours`, one made on 1.0. No new entry: a profile updated from 0.9 has no `ask`, and a downloaded one has no `tours` at all because it doesn't sync. A restored backup of a 1.0 profile brings its marks, so only the sections it was never offered come up.
+
+A section tour's sample records (milestone 3) are built in memory from the demo build's sample and never stored: no row, no preference, nothing in a backup. Life's and Groups' sample (milestone 4) is the same: the demo build's Life, groceries and meals, and its groups with their tools and files, all in memory. Nothing goes to PowerSync or Supabase, and the sample's Life writer refuses every change.
+
+While a tour runs nothing else is written: `LocalStore.commit`, `saveDraft`, Life's `commitLife`, a group change (`saveSharedIntent`) and my own list changes refuse with `TourRefusal`, and a preference save repeats the last one with only `tours` changed (DESIGN_SYSTEM §5, Guided tour).
 
 ## V1 CSV export contract
 

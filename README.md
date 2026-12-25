@@ -7,7 +7,7 @@
 <p align="center">Keep track of your money and your day, on Windows and Android, even offline.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-0.9.0-7c3aed" alt="Release 0.9.0">
+  <img src="https://img.shields.io/badge/release-1.0.0-7c3aed" alt="Release 1.0.0">
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android-informational" alt="Platforms: Windows and Android">
   <img src="https://img.shields.io/badge/Flutter-3.47.7-02569B?logo=flutter&logoColor=white" alt="Flutter 3.47.7">
   <a href="https://github.com/RAbnza/salapiya-app/actions/workflows/salapiya-flutter.yml"><img src="https://github.com/RAbnza/salapiya-app/actions/workflows/salapiya-flutter.yml/badge.svg" alt="Salapiya Flutter validation"></a>
@@ -80,6 +80,7 @@ All screenshots use the app's built-in synthetic demo data. Full sets for both p
 - **Groups:** groups with admins, invite codes and links, exact payer and share amounts, settlements the recipient confirms, a private record of your own side of each bill, and the group's own lists, tasks, plans (paid over time too), notes, and polls and questions.
 - **Life:** calendar and reminders, tasks, groceries with price memory, meals with recipes and nutrition, learning, books, and career applications and interviews.
 - **History:** everything you did across the app, by day, with search.
+- **Guided tours (from 1.0):** a compass in every section goes through its tabs and cards on sample records and says what each part is for, and Help has a short tour of the app.
 - **Profiles and data:** encrypted offline profiles, optional Google sign-in for sync and groups, encrypted backups you can restore on a new device, updates the app finds and installs itself (from 0.8), and App lock with a PIN, fingerprint or Windows Hello (from 0.9).
 - **Look and feel:** light, dark and high-contrast themes, keyboard navigation on Windows, text that scales, motion and sound you can turn off, and an ⓘ on every worked-out figure that shows how it was worked out.
 
@@ -189,6 +190,7 @@ An unknown or mixed environment refuses to connect and stays usable offline. Sig
 - [x] Full UI redesign and design system, released as `0.7.0` (3 November 2026)
 - [x] The 0.8 update: groups as a shared space, Credit & Installments, recurring budgets, groceries and meals, History, in-app updates and Android polish, released as `0.8.0` (December 2026; [plan](docs/archive/UPDATE_0.8_PLAN.md))
 - [x] The 0.9 update: debts I was already paying, payment amounts that match the lender, forms, App lock, reminders that say what they're about, motion and sound, and What's new after an update, released as `0.9.0` (December 2026; [plan](docs/archive/UPDATE_0.9_PLAN.md))
+- [x] The 1.0 update: a guided tour of the app, of every section and of a group plan, released as `1.0.0` (December 2026; [plan](docs/archive/UPDATE_1.0_PLAN.md))
 - [ ] The next version: not planned yet
 - [ ] Trusted Windows code signing and a wider range of tested phones
 
@@ -204,7 +206,7 @@ Known limitations of the current release (unsigned Windows installer, attachment
 - [Operations and release](docs/OPERATIONS_AND_RELEASE.md), including [native development setup](docs/OPERATIONS_AND_RELEASE.md#salapiya-native-development-foundation) and [testing](docs/OPERATIONS_AND_RELEASE.md#verification)
 - [Development history](docs/DEVELOPMENT_HISTORY.md)
 - [Architecture decision records](docs/adr/)
-- [0.8 update plan](docs/archive/UPDATE_0.8_PLAN.md) and [0.9 update plan](docs/archive/UPDATE_0.9_PLAN.md) (each archived after its release)
+- [0.8](docs/archive/UPDATE_0.8_PLAN.md), [0.9](docs/archive/UPDATE_0.9_PLAN.md) and [1.0](docs/archive/UPDATE_1.0_PLAN.md) update plans (each archived with its release)
 
 ## Contributing
 

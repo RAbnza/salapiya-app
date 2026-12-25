@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../app/app_tour.dart' show SectionTourOffer;
 import '../../../app/getting_started.dart'
     show GettingStarted, GettingStartedCard;
 import '../../../app/overview_data.dart'
     show DebtProgress, overviewDebtProgress;
+import '../../../app/section_tours.dart' show SectionTourTargets;
 import '../../../app/shell_navigation.dart';
+import '../../../app/tour_sample.dart';
 import '../../../design_system/kit/kit.dart';
 import '../../../design_system/theme.dart';
 import '../../../finance/card_tab.dart';
@@ -102,15 +105,18 @@ List<String> moneyShownTabs(PrototypeSession session) {
 
 /// What Money reads and can do, for a real profile or the demo. The shell's
 /// New actions use it too, so they open the same forms as Money's own.
+/// While a section tour shows its sample (1.0), the sample.
 MoneySource moneySourceOf(BuildContext context, PrototypeSession session) =>
-    switch (session.finance) {
-      final LocalFinancialController local => localMoneySource(
-        context,
-        local,
-        session,
-      ),
-      _ => demoMoneySource(context, session),
-    };
+    TourSample.on
+    ? sampleMoneySource(session)
+    : switch (session.finance) {
+        final LocalFinancialController local => localMoneySource(
+          context,
+          local,
+          session,
+        ),
+        _ => demoMoneySource(context, session),
+      };
 
 /// What Money's first screen adds on Android, where the app opens (R11):
 /// Getting started's steps run through [onNew] (a create action by its
@@ -152,7 +158,8 @@ class _MoneyScreenState extends State<MoneyScreen> {
   /// (`GettingStarted`); null once it's done, dismissed or not wanted.
   Widget? start(MoneySource money) {
     final home = widget.home;
-    if (home == null) return null;
+    // The tour's sample never counts toward Getting started (1.0).
+    if (home == null || TourSample.on) return null;
     final session = widget.session;
     final s = money.snapshot, today = money.today;
     final debts = money.complete
@@ -307,9 +314,11 @@ class _MoneyScreenState extends State<MoneyScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([c, widget.session]),
+    listenable: Listenable.merge([c, widget.session, TourSample.listenable]),
     builder: (context, _) {
       final money = source(context);
+      // The tour's sample has no drafts, and Needs you is the profile's own.
+      final sample = TourSample.on;
       // A tab that isn't shown, or was just turned off, falls back to the
       // first one.
       final shown = moneyShownTabs(widget.session);
@@ -326,14 +335,18 @@ class _MoneyScreenState extends State<MoneyScreen> {
           SizedBox(height: isDesktop(context) ? Space.lg : Space.xs),
           PinnedTabs(
             key: _tabs,
-            tabs: AppTabs<String>(
-              key: const ValueKey('money-tabs'),
-              tabs: [
-                for (final t in shown)
-                  (t, tabLabel(t, short: !isDesktop(context))),
-              ],
-              selected: tab,
-              onSelected: select,
+            tabs: TourTarget(
+              id: SectionTourTargets.moneyTabs,
+              child: AppTabs<String>(
+                key: const ValueKey('money-tabs'),
+                tabs: [
+                  for (final t in shown)
+                    (t, tabLabel(t, short: !isDesktop(context))),
+                ],
+                selected: tab,
+                onSelected: select,
+                tourIds: SectionTourTargets.moneyTab,
+              ),
             ),
             gap: Space.cardGapOf(context) + Space.xs,
             child: SwipeTabs<String>(
@@ -343,20 +356,21 @@ class _MoneyScreenState extends State<MoneyScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final n in moneyNotices(money)) ...[
-                    n,
-                    SizedBox(height: Space.cardGapOf(context)),
-                  ],
+                  for (final n in [
+                    // The tour's first-time offer (1.0) heads the notices.
+                    ?SectionTourOffer.of(context, AppDestination.money),
+                    ...moneyNotices(money),
+                  ]) ...[n, SizedBox(height: Space.cardGapOf(context))],
                   if (tab == 'Accounts')
                     AccountsTab(
                       key: const ValueKey('money-accounts-tab'),
                       source: money,
-                      drafts: drafts,
+                      drafts: sample ? 0 : drafts,
                       onTab: select,
                       onDues: () => openDues(context),
                       start: start(money),
                       onDebts: widget.home?.onDebts,
-                      needsYou: widget.home?.needsYou,
+                      needsYou: sample ? null : widget.home?.needsYou,
                       onNeedsYou: widget.home?.onNeedsYou,
                     )
                   else if (tab == 'Activity')

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -68,6 +70,12 @@ class StatusPill extends StatelessWidget {
     painter.dispose();
     return Space.pillPadding.horizontal + Space.lg + Space.xs + width;
   }
+
+  /// The narrowest it gets without breaking a word.
+  double minWidthIn(BuildContext context) => [
+    for (final word in label.split(' '))
+      StatusPill(word, icon: icon).widthIn(context),
+  ].reduce(math.max);
 
   static (Color, Color) colors(CraftTheme c, PillTone tone) => switch (tone) {
     PillTone.overdue => c.overdue,

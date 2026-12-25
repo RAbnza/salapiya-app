@@ -72,7 +72,7 @@ MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
     pendingCount: session.pending ? 1 : 0,
     needsReview: session.needsReview,
     syncLabel: session.syncLabel,
-    files: _DemoFiles(s, demo),
+    files: DemoFiles(s, demo),
     actions: MoneyActions(
       logExpense: (_) => editor(FinancialAction.expense),
       logIncome: (_) => editor(FinancialAction.income),
@@ -204,10 +204,11 @@ MoneySource demoMoneySource(BuildContext context, PrototypeSession session) {
   );
 }
 
-/// The demo has no store: files named as missing aren't on this device, the
-/// rest are, and what needs real bytes opens a placeholder.
-class _DemoFiles implements FileAccess {
-  const _DemoFiles(this.snapshot, this.demo);
+/// The demo, and a tour's sample (1.0), have no store: files named as
+/// missing aren't on this device, the rest are, and what needs real bytes
+/// opens a placeholder (nothing, on the sample).
+class DemoFiles implements FileAccess {
+  const DemoFiles(this.snapshot, this.demo);
   final LocalSnapshot snapshot;
   final void Function(String label) demo;
 

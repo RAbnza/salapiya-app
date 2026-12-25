@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/demo_routes.dart';
 import '../app/getting_started.dart' show needAccount;
 import '../app/overview_cards.dart' show civilLabel;
+import '../app/tour_sample.dart' show TourSample;
 import '../design_system/cue.dart';
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
@@ -34,13 +35,15 @@ String? lineWords(PrototypeSession s, Map<String, String> f) {
   final line = lineEstimate(f);
   if (line == null) return null;
   final e = Estimate(line, lines: 1);
-  if (s.hideAmounts) return 'Amount hidden';
-  return e.rounded ? 'about ${s.amount(e.centavos)}' : s.amount(e.centavos);
+  if (TourSample.hides(s)) return 'Amount hidden';
+  final words = TourSample.amount(s, e.centavos);
+  return e.rounded ? 'about $words' : words;
 }
 
 /// A list's or a cart's estimate: "about ₱2,340.00".
-String estimateWords(PrototypeSession s, Estimate e) =>
-    s.hideAmounts ? 'Amount hidden' : 'about ${s.amount(e.centavos)}';
+String estimateWords(PrototypeSession s, Estimate e) => TourSample.hides(s)
+    ? 'Amount hidden'
+    : 'about ${TourSample.amount(s, e.centavos)}';
 
 /// How it's worked out for a list's Estimate and In the cart (14.5), with
 /// its first priced item as the example. [seeAll] opens the list.
@@ -53,7 +56,7 @@ void showGroceryFormulas(
 }) => showFormulas(
   context,
   title: title,
-  hidden: s.hideAmounts,
+  hidden: TourSample.hides(s),
   seeAll: seeAll,
   lines: groceryLinesOf(s, l),
 );
@@ -70,12 +73,12 @@ List<FormulaLine> groceryLinesOf(PrototypeSession s, GroceryList l) {
     final unit = (f['unit'] ?? '').isEmpty ? '' : ' ${f['unit']}';
     example = (
       priced.title,
-      '$amount$unit × ${s.amount(priceCentavos(f['price']!)!)} ${perWords(f['unit'] ?? '')}',
+      '$amount$unit × ${TourSample.amount(s, priceCentavos(f['price']!)!)} ${perWords(f['unit'] ?? '')}',
       Estimate(lineEstimate(f)!).centavos,
     );
   }
   return groceryFormulas(
-    s.amount,
+    (v) => TourSample.amount(s, v),
     estimate: l.estimate,
     cart: l.cart,
     example: example,
@@ -86,9 +89,9 @@ List<FormulaLine> groceryLinesOf(PrototypeSession s, GroceryList l) {
 String? priceWords(PrototypeSession s, Map<String, String> f) {
   final c = priceCentavos(f['price'] ?? '');
   if (c == null) return null;
-  return s.hideAmounts
+  return TourSample.hides(s)
       ? 'Amount hidden'
-      : '${s.amount(c)} ${perWords(f['unit'] ?? '')}';
+      : '${TourSample.amount(s, c)} ${perWords(f['unit'] ?? '')}';
 }
 
 /// "SM · Sat, 21 Nov": where and when, whichever the list has.

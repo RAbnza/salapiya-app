@@ -190,8 +190,10 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
               ],
             ),
     );
-    if (!wide) return pages;
-    final page = selected == null
+    // The Groups tour's steps (1.0).
+    final list = TourTarget(id: 'group-pages', child: pages);
+    if (!wide) return list;
+    final opened = selected == null
         ? SurfaceCard(
             child: EmptyState(
               icon: Icons.description_outlined,
@@ -208,6 +210,7 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
             focusTitle: fresh == selected,
             onDeleted: () => setState(() => GroupNotesTab.open.remove(g.id)),
           );
+    final page = TourTarget(id: 'group-page', child: opened);
     // Both cards reach the window's bottom (review 3).
     return FillDown(
       builder: (context, h) => DashboardGrid(
@@ -216,7 +219,7 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
           (
             ConstrainedBox(
               constraints: BoxConstraints(minHeight: h),
-              child: pages,
+              child: list,
             ),
             4,
             12,
@@ -230,7 +233,7 @@ class _GroupNotesTabState extends State<GroupNotesTab> {
             12,
           ),
         ],
-        stacked: [pages, page],
+        stacked: [list, page],
       ),
     );
   }

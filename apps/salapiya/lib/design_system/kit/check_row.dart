@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import 'dashboard.dart' show detailLine, narrowAt, rowBase, tableBase;
+import 'detail_text.dart';
 import 'focus_ring.dart';
 import 'rows.dart';
 
@@ -94,7 +95,7 @@ class CheckRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: text.titleSmall?.merge(strike)),
-            if (under != null) Text(under, style: muted),
+            if (under != null) DetailText(under, style: muted),
             if (narrow && trailing != null) ...[
               const SizedBox(height: Space.xs),
               Align(alignment: AlignmentDirectional.centerEnd, child: trailing),

@@ -11,7 +11,8 @@
   - Development history: docs/DEVELOPMENT_HISTORY.md
   - Architecture decision records: docs/adr/
 - The 0.8 plan is archived at docs/archive/UPDATE_0.8_PLAN.md: the record of how 0.8's rules and designs were reached, with each milestone's "As built". The frontend audit behind it is docs-frontend-audit.md at the repo root, a local file not in git.
-- The plan for the version after 0.8 is docs/UPDATE_NEXT_PLAN.md, a local file kept out of git (.gitignore) until I commit it. Read it before starting that version's work.
+- The 0.9 plan is archived at docs/archive/UPDATE_0.9_PLAN.md: the record of how 0.9's rules and designs were reached, with each milestone's "As built".
+- The 1.0 plan is archived at docs/archive/UPDATE_1.0_PLAN.md: the record of how 1.0's guided tours were reached, with each milestone's "As built". No version after 1.0 is planned yet; iOS and Mac wait there with none picked.
 - docs/archive/ holds superseded handoffs, plans, and the pre-redesign design system. Treat it as historical, not as a rule source.
 - Code and documented decisions beat assumptions. If a request conflicts with a documented rule, keep the rule and flag the conflict.
 

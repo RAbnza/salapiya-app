@@ -1,0 +1,30 @@
+The 1.0 update. It’s a guided tour of Salapiya: my brothers and friends could find their way around, but didn’t know what each part was for.
+
+- Every section has a tour. Tap the compass at the end of its header, and it goes through each tab and card and says what it’s for.
+- Settings › Help has Take the tour, a short look at the app itself: the sections, New, search, the bell, Hide amounts and your profile.
+- A section’s tour uses sample records, so there’s something on every card, and no tour changes anything of yours.
+- A group plan has its own tour, its monthly report included.
+- A profile you already have isn’t asked about any of this. The compass and Help are there when you want them.
+- On Android, Back closes an open menu first. Hide amounts now reaches a group page that’s already open.
+
+## Tours
+- A tour dims the screen, lights one part and says what it does in a sentence or two. Next and Back move through it, as the arrow keys do on Windows, and Skip or Esc ends it.
+- While a section’s tour shows the sample, each card says Sample data. Your own records come back when it ends.
+- The sample’s amounts show even with Hide amounts on, because they’re made up. Yours stay hidden.
+- In a section with nothing in it yet, the tour starts on its empty card and says where to begin.
+- Once you’ve seen a section’s tour, its compass asks whether to tour just the tab you’re on or all of it.
+- A plan’s compass tours a sample plan, then opens yours again.
+- A tab you’ve turned off in What to show is left out.
+- A new profile is asked once if it wants a quick look around, and each section offers its tour the first time it opens.
+
+## Hide amounts
+- A plan’s monthly report and Credit & Installments’ keep their rows and months, with each amount hidden, instead of one card saying amounts are hidden.
+- A plan’s payment accounts, keepers and pledges say Amount hidden, not Not available yet.
+
+## Fixes
+- On Android, Back with a menu open used to go back a tab behind it, or leave the app.
+- Dates, statuses and a group task’s priority no longer break in the middle of a word.
+- A button whose words take two lines has them centred.
+- In a narrow window, a plan’s monthly report fits or scrolls sideways, and adding a group task has room for its name.
+- On Windows, something with no amount shows a dash in History, Recent, Groceries and a group’s lists, not Not available yet.
+- On Windows with large text, the sync status in the title bar and the Groups count beside its icon are no longer cut off or in the way.

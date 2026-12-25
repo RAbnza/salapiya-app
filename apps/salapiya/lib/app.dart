@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'design_system/cue.dart';
 import 'design_system/kit/menus.dart' show AppMenuAnchor;
 import 'design_system/kit/motion_patterns.dart' show MyChange;
+import 'design_system/kit/tour.dart' show TourHost, TourRouteGuard;
+import 'design_system/kit/tour_gate.dart' show TourGate;
 import 'design_system/theme.dart';
 import 'gallery/gallery.dart';
 import 'gallery/settings.dart';
@@ -38,14 +40,18 @@ class SalapiyaApp extends StatefulWidget {
   State<SalapiyaApp> createState() => _SalapiyaAppState();
 }
 
-class _SalapiyaAppState extends State<SalapiyaApp> {
+class _SalapiyaAppState extends State<SalapiyaApp> with WidgetsBindingObserver {
   final navigator = GlobalKey<NavigatorState>();
   final popups = PopupRouteTracker();
+  final tourGuard = TourRouteGuard();
+  late final AppLock lock;
   static bool licensesRegistered = false;
   late final GallerySettings settings = widget.settings ?? GallerySettings();
   @override
   void initState() {
     super.initState();
+    // Before MaterialApp's own, so it hears Android's Back first.
+    WidgetsBinding.instance.addObserver(this);
     // 0.9: my own saves roll the totals they change, and the sounds load
     // before the first one plays.
     LocalStore.onCommitted = MyChange.mark;
@@ -54,6 +60,8 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
     if (!widget.production && !widget.gallery) {
       AppLock.instance = AppLock(vault: MemoryLockVault())..openDemo('demo');
     }
+    // A guided tour never shows over the lock screen (1.0).
+    lock = AppLock.instance..addListener(_locked);
     if (licensesRegistered) return;
     licensesRegistered = true;
     for (final family in ['nunitosans', 'geist', 'sourcesans3']) {
@@ -65,8 +73,21 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
     }
   }
 
+  void _locked() {
+    if (lock.locked) TourHost.interrupt();
+  }
+
+  /// Android's Back closes an open menu and nothing else, as Esc does (1.0,
+  /// picked 24 Dec). A tour's step may have opened its menu, so there Back
+  /// stays the tour's.
+  @override
+  Future<bool> didPopRoute() async =>
+      !TourGate.running && AppMenuAnchor.closeNewest();
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    lock.removeListener(_locked);
     if (widget.settings == null) settings.dispose();
     super.dispose();
   }
@@ -76,7 +97,7 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
     listenable: settings,
     builder: (context, _) => MaterialApp(
       navigatorKey: navigator,
-      navigatorObservers: [popups],
+      navigatorObservers: [popups, tourGuard],
       title: widget.production ? 'Salapiya' : 'Salapiya · Demo',
       debugShowCheckedModeBanner: false,
       theme: SalapiyaTheme.build(Brightness.light),
@@ -150,7 +171,11 @@ class _SalapiyaAppState extends State<SalapiyaApp> {
                   production:
                       widget.production ||
                       (widget.session?.production ?? false),
-                  child: WindowChrome(popups: popups, child: child!),
+                  // Guided tours sit above the navigator and the title
+                  // bar, so what a step opens stays under the dim (1.0).
+                  child: TourHost(
+                    child: WindowChrome(popups: popups, child: child!),
+                  ),
                 ),
               ),
             ),

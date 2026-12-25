@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../app/demo_routes.dart';
+import '../app/app_tour.dart' show SectionTourButton;
+import '../app/section_tours.dart' show SectionTourTargets;
 import '../app/history_data.dart' show HistoryPart, HistoryScope;
 import '../app/history_page.dart' show showHistory;
 import '../app/overview_cards.dart';
@@ -49,17 +51,27 @@ class MoneyHeader extends StatelessWidget {
             Expanded(
               child: Text(date, style: Theme.of(context).textTheme.titleSmall),
             ),
+            // The tour button ends the context row (1.0).
+            ...SectionTourButton.after(context, AppDestination.money),
           ],
         ),
       );
     }
+    final tour = SectionTourButton.after(context, AppDestination.money);
     final title = PageHeader(
       'Money',
       caption: caption == null ? 'As of $date' : 'As of $date · $caption',
     );
     return LayoutBuilder(
       builder: (context, box) {
-        if (actions.isEmpty) return title;
+        if (actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              ...tour,
+            ],
+          );
+        }
         // Beside the title when wide, ending at the content's right edge.
         return box.maxWidth >= DashboardGrid.four
             ? Row(
@@ -70,23 +82,35 @@ class MoneyHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('money-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: SectionTourTargets.moneyActions,
+                        child: QuickActions(
+                          key: const ValueKey('money-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
-                  QuickActions(
-                    key: const ValueKey('money-quick-actions'),
-                    actions: actions,
+                  TourTarget(
+                    id: SectionTourTargets.moneyActions,
+                    child: QuickActions(
+                      key: const ValueKey('money-quick-actions'),
+                      actions: actions,
+                    ),
                   ),
                 ],
               );
@@ -149,18 +173,25 @@ class AccountsTab extends StatelessWidget {
     final complete = source.complete, hidden = source.hidden;
     final amount = source.amount, actions = source.actions;
     if (complete && s.accounts.isEmpty) {
-      if (start case final start?) return start;
-      return SurfaceCard(
-        key: const ValueKey('money-empty'),
-        child: EmptyState(
-          icon: Icons.account_balance_wallet_outlined,
-          title: 'No accounts yet',
-          message: 'Add a cash wallet or bank account and what it holds today.',
-          action: AppButton(
-            'Add account',
-            key: const ValueKey('money-add-account'),
-            icon: Icons.add,
-            onPressed: actions.addAccount,
+      // A section tour's first step points here (1.0, milestone 4).
+      if (start case final start?) {
+        return TourTarget(id: 'money-lead', child: start);
+      }
+      return TourTarget(
+        id: 'money-lead',
+        child: SurfaceCard(
+          key: const ValueKey('money-empty'),
+          child: EmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'No accounts yet',
+            message:
+                'Add a cash wallet or bank account and what it holds today.',
+            action: AppButton(
+              'Add account',
+              key: const ValueKey('money-add-account'),
+              icon: Icons.add,
+              onPressed: actions.addAccount,
+            ),
           ),
         ),
       );
@@ -396,114 +427,137 @@ class AccountsTab extends StatelessWidget {
         ),
       ),
     ];
+    // The tour's steps on Accounts' tiles (1.0).
+    for (final (i, id) in const [
+      SectionTourTargets.moneyAvailable,
+      'money-in',
+      'money-out',
+      'money-due',
+    ].indexed) {
+      tiles[i] = TourTarget(id: id, child: tiles[i]);
+    }
 
-    final accounts = AccountsCard(
-      key: const ValueKey('money-accounts'),
-      rows: active,
-      archived: archived,
-      total: total,
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      cards: source.cards,
-      onCards: () => onTab('Cards'),
-      onOpen: actions.openAccount,
-      onAdd: actions.addAccount,
-      // A phone's Needs your attention is rows at the card's end.
-      after: android && tasks.isNotEmpty
-          ? AttentionCard.rows(tasks, openTask)
-          : const [],
-      // A phone has these as its card of rows.
-      corner: android
-          ? null
-          : CardMenu(
-              key: const ValueKey('money-accounts-menu'),
-              tooltip: 'More',
-              items: [
-                MenuItemButton(
-                  key: const ValueKey('money-categories'),
-                  leadingIcon: const Icon(Icons.category_outlined),
-                  onPressed: actions.openCategories,
-                  child: const Text('Categories'),
-                ),
-                MenuItemButton(
-                  key: const ValueKey('money-drafts'),
-                  leadingIcon: const Icon(Icons.drafts_outlined),
-                  onPressed: actions.openDrafts,
-                  child: const Text('Saved drafts'),
-                ),
-                MenuItemButton(
-                  key: const ValueKey('money-imported'),
-                  leadingIcon: const Icon(Icons.history),
-                  onPressed: () => showHistory(
-                    context,
-                    part: HistoryPart.money,
-                    scope: HistoryScope.imports,
+    final accounts = TourTarget(
+      id: 'money-accounts',
+      child: AccountsCard(
+        key: const ValueKey('money-accounts'),
+        rows: active,
+        archived: archived,
+        total: total,
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        cards: source.cards,
+        onCards: () => onTab('Cards'),
+        onOpen: actions.openAccount,
+        onAdd: actions.addAccount,
+        // A phone's Needs your attention is rows at the card's end.
+        after: android && tasks.isNotEmpty
+            ? AttentionCard.rows(tasks, openTask)
+            : const [],
+        // A phone has these as its card of rows.
+        corner: android
+            ? null
+            : CardMenu(
+                key: const ValueKey('money-accounts-menu'),
+                tooltip: 'More',
+                items: [
+                  MenuItemButton(
+                    key: const ValueKey('money-categories'),
+                    leadingIcon: const Icon(Icons.category_outlined),
+                    onPressed: actions.openCategories,
+                    child: const Text('Categories'),
                   ),
-                  child: const Text('History'),
-                ),
-              ],
-            ),
+                  MenuItemButton(
+                    key: const ValueKey('money-drafts'),
+                    leadingIcon: const Icon(Icons.drafts_outlined),
+                    onPressed: actions.openDrafts,
+                    child: const Text('Saved drafts'),
+                  ),
+                  MenuItemButton(
+                    key: const ValueKey('money-imported'),
+                    leadingIcon: const Icon(Icons.history),
+                    onPressed: () => showHistory(
+                      context,
+                      part: HistoryPart.money,
+                      scope: HistoryScope.imports,
+                    ),
+                    child: const Text('History'),
+                  ),
+                ],
+              ),
+      ),
     );
     final attention = tasks.isEmpty
         ? null
-        : AttentionCard(
-            key: const ValueKey('money-attention'),
-            tasks: tasks,
-            onOpen: openTask,
+        : TourTarget(
+            id: 'money-attention',
+            child: AttentionCard(
+              key: const ValueKey('money-attention'),
+              tasks: tasks,
+              onOpen: openTask,
+            ),
           );
     final rows = complete
         ? moneyActivity(s, source.categoryName, waiting: source.waiting)
         : const <MoneyRow>[];
-    final balance = BalanceCard(
-      key: const ValueKey('money-balance'),
-      title: 'Balance over time',
-      caption: 'All your accounts · closing balance',
-      days: days,
-      months: complete ? balanceByMonth(s, ids, today) : const [],
-      amount: amount,
-      available: complete,
-      hidden: hidden,
-      empty: rows.isEmpty,
+    final balance = TourTarget(
+      id: 'money-balance',
+      child: BalanceCard(
+        key: const ValueKey('money-balance'),
+        title: 'Balance over time',
+        caption: 'All your accounts · closing balance',
+        days: days,
+        months: complete ? balanceByMonth(s, ids, today) : const [],
+        amount: amount,
+        available: complete,
+        hidden: hidden,
+        empty: rows.isEmpty,
+      ),
     );
     final logged = rows.where((r) => r.date.compareTo(today) <= 0).toList();
-    final recent = ActivityCard(
-      key: const ValueKey('money-recent'),
-      title: 'Recent',
-      caption: 'Newest first',
-      action: CardLink(
-        'See all',
-        key: const ValueKey('money-see-all'),
-        onPressed: () => onTab('Activity'),
-      ),
-      rows: [
-        for (final r in logged.take(6))
-          (
-            icon: moneyIcon(r),
-            title: r.title,
-            date: r.date,
-            category: r.categoryLabel.isEmpty ? r.label : r.categoryLabel,
-            amount: complete ? r.shown(amount, hidden: hidden) : null,
-            onTap: () => actions.openRecord(r.id),
-          ),
-      ],
-      menus: actions.logAgain == null
-          ? null
-          : [for (final r in logged.take(6)) logAgainMenu(source, r.record)],
-      footer: ListEnd(
-        key: const ValueKey('money-recent-end'),
-        label: logged.length > 6
-            ? '${logged.length - 6} more in Activity'
-            : 'That’s everything',
-        onPressed: logged.length > 6 ? () => onTab('Activity') : null,
-      ),
-      empty: !complete
-          ? const NotAvailable('Activity shows once your records are complete.')
-          : const EmptyState(
-              icon: Icons.receipt_long_outlined,
-              title: 'No activity yet',
-              message: 'What you log shows here.',
+    final recent = TourTarget(
+      id: 'money-recent',
+      child: ActivityCard(
+        key: const ValueKey('money-recent'),
+        title: 'Recent',
+        caption: 'Newest first',
+        action: CardLink(
+          'See all',
+          key: const ValueKey('money-see-all'),
+          onPressed: () => onTab('Activity'),
+        ),
+        rows: [
+          for (final r in logged.take(6))
+            (
+              icon: moneyIcon(r),
+              title: r.title,
+              date: r.date,
+              category: r.categoryLabel.isEmpty ? r.label : r.categoryLabel,
+              amount: complete ? r.shown(amount, hidden: hidden) : null,
+              onTap: () => actions.openRecord(r.id),
             ),
+        ],
+        menus: actions.logAgain == null
+            ? null
+            : [for (final r in logged.take(6)) logAgainMenu(source, r.record)],
+        footer: ListEnd(
+          key: const ValueKey('money-recent-end'),
+          label: logged.length > 6
+              ? '${logged.length - 6} more in Activity'
+              : 'That’s everything',
+          onPressed: logged.length > 6 ? () => onTab('Activity') : null,
+        ),
+        empty: !complete
+            ? const NotAvailable(
+                'Activity shows once your records are complete.',
+              )
+            : const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'No activity yet',
+                message: 'What you log shows here.',
+              ),
+      ),
     );
     return DashboardGrid(
       key: const ValueKey('money-accounts-grid'),
@@ -538,70 +592,84 @@ class AccountsTab extends StatelessWidget {
               accounts,
               // Card debt on its own: it isn't money I have (24 November).
               if (source.cards case (final debt, final credit)? when complete)
-                SurfaceCard(
-                  key: const ValueKey('money-card-debt'),
-                  // One row on its own: the amount sits in its middle, level
-                  // with the chevron (24 November), and goes under the text
-                  // only when large text leaves the title no room.
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final icons = ListRow.leadingSize(context);
-                      final room =
-                          box.maxWidth -
-                          ListRow.textInset(context) -
-                          ListRow.horizontalPadding -
-                          icons -
-                          Space.sm -
-                          Space.lg -
-                          moneyColumnWidth(context, [amount(debt)]);
-                      return ListRow(
-                        leading: Icons.credit_card_outlined,
-                        title: 'Credit debt',
-                        subtitle: credit > BigInt.zero && !hidden
-                            ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
-                            : 'Not counted in Available money',
-                        trailing: MoneyAmount(amount(debt)),
-                        stackTrailing: narrowAt(context, room, titleBase),
-                        onTap: () => onTab('Cards'),
-                      );
-                    },
+                TourTarget(
+                  id: 'money-card-debt',
+                  child: SurfaceCard(
+                    key: const ValueKey('money-card-debt'),
+                    // One row on its own: the amount sits in its middle, level
+                    // with the chevron (24 November), and goes under the text
+                    // only when large text leaves the title no room.
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final icons = ListRow.leadingSize(context);
+                        final room =
+                            box.maxWidth -
+                            ListRow.textInset(context) -
+                            ListRow.horizontalPadding -
+                            icons -
+                            Space.sm -
+                            Space.lg -
+                            moneyColumnWidth(context, [amount(debt)]);
+                        return ListRow(
+                          leading: Icons.credit_card_outlined,
+                          title: 'Credit debt',
+                          subtitle: credit > BigInt.zero && !hidden
+                              ? 'Not counted · ${amount(credit)} of card credit isn’t money you have'
+                              : 'Not counted in Available money',
+                          trailing: MoneyAmount(amount(debt)),
+                          stackTrailing: narrowAt(context, room, titleBase),
+                          onTap: () => onTab('Cards'),
+                        );
+                      },
+                    ),
                   ),
                 ),
               recent,
-              PlacesCard(
-                key: const ValueKey('money-places'),
-                places: [
-                  (
-                    key: const ValueKey('money-categories'),
-                    icon: Icons.category_outlined,
-                    title: 'Categories',
-                    line: _count(s.categories.length, 'category', 'categories'),
-                    onTap: actions.openCategories,
-                  ),
-                  (
-                    key: const ValueKey('money-drafts'),
-                    icon: Icons.drafts_outlined,
-                    title: 'Saved drafts',
-                    line: drafts == 0
-                        ? 'Nothing saved'
-                        : _count(drafts, 'draft', 'drafts'),
-                    onTap: actions.openDrafts,
-                  ),
-                  (
-                    key: const ValueKey('money-history'),
-                    icon: Icons.history,
-                    title: 'History',
-                    line: 'What you did in Money',
-                    onTap: () => showHistory(context, part: HistoryPart.money),
-                  ),
-                ],
+              TourTarget(
+                id: 'money-places',
+                child: PlacesCard(
+                  key: const ValueKey('money-places'),
+                  places: [
+                    (
+                      key: const ValueKey('money-categories'),
+                      icon: Icons.category_outlined,
+                      title: 'Categories',
+                      line: _count(
+                        s.categories.length,
+                        'category',
+                        'categories',
+                      ),
+                      onTap: actions.openCategories,
+                    ),
+                    (
+                      key: const ValueKey('money-drafts'),
+                      icon: Icons.drafts_outlined,
+                      title: 'Saved drafts',
+                      line: drafts == 0
+                          ? 'Nothing saved'
+                          : _count(drafts, 'draft', 'drafts'),
+                      onTap: actions.openDrafts,
+                    ),
+                    (
+                      key: const ValueKey('money-history'),
+                      icon: Icons.history,
+                      title: 'History',
+                      line: 'What you did in Money',
+                      onTap: () =>
+                          showHistory(context, part: HistoryPart.money),
+                    ),
+                  ],
+                ),
               ),
-              FoldCard(
-                key: const ValueKey('money-charts'),
-                icon: Icons.show_chart,
-                title: 'Charts',
-                summary: 'Balance over time',
-                children: [balance],
+              TourTarget(
+                id: 'money-charts',
+                child: FoldCard(
+                  key: const ValueKey('money-charts'),
+                  icon: Icons.show_chart,
+                  title: 'Charts',
+                  summary: 'Balance over time',
+                  children: [balance],
+                ),
               ),
             ],
     );
@@ -994,17 +1062,20 @@ class _ActivityTabState extends State<ActivityTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        band(),
+        TourTarget(id: SectionTourTargets.moneyActivityFilters, child: band()),
         const SizedBox(height: Space.sm),
         Align(
           alignment: AlignmentDirectional.centerStart,
-          child: MiniSegmented<ActivityType>(
-            key: const ValueKey('activity-type'),
-            label: 'Type',
-            options: [for (final t in ActivityType.values) (t, t.label)],
-            selected: filter.type,
-            onSelected: (t) =>
-                setState(() => filter = filter.copyWith(type: t)),
+          child: TourTarget(
+            id: 'activity-type',
+            child: MiniSegmented<ActivityType>(
+              key: const ValueKey('activity-type'),
+              label: 'Type',
+              options: [for (final t in ActivityType.values) (t, t.label)],
+              selected: filter.type,
+              onSelected: (t) =>
+                  setState(() => filter = filter.copyWith(type: t)),
+            ),
           ),
         ),
         if (filter.filters > 0) ...[
@@ -1047,29 +1118,32 @@ class _ActivityTabState extends State<ActivityTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StatStrip(
-                key: const ValueKey('activity-totals'),
-                stats: [
-                  (label: 'Records', value: '${rows.length}', detail: null),
-                  (
-                    label: 'Money in',
-                    value: amount(totals.moneyIn),
-                    detail: null,
-                  ),
-                  (
-                    label: 'Money out',
-                    value: amount(totals.moneyOut),
-                    detail: null,
-                  ),
-                  (
-                    label: 'Change',
-                    value: signedAmount(change, amount, hidden: hidden),
-                    detail: null,
-                  ),
-                ],
+              TourTarget(
+                id: 'activity-totals',
+                child: StatStrip(
+                  key: const ValueKey('activity-totals'),
+                  stats: [
+                    (label: 'Records', value: '${rows.length}', detail: null),
+                    (
+                      label: 'Money in',
+                      value: amount(totals.moneyIn),
+                      detail: null,
+                    ),
+                    (
+                      label: 'Money out',
+                      value: amount(totals.moneyOut),
+                      detail: null,
+                    ),
+                    (
+                      label: 'Change',
+                      value: signedAmount(change, amount, hidden: hidden),
+                      detail: null,
+                    ),
+                  ],
+                ),
               ),
               SizedBox(height: Space.cardGapOf(context)),
-              card,
+              TourTarget(id: SectionTourTargets.moneyActivity, child: card),
             ],
           ),
         ),

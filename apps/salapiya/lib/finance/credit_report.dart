@@ -116,15 +116,7 @@ class _CreditReportPageState extends State<CreditReportPage> {
       if (!chose) month = now >= 0 ? now : 0;
       final desktop = isDesktop(context) || widget.wide;
       final Widget body;
-      if (source.hidden) {
-        body = const SurfaceCard(
-          child: EmptyState(
-            icon: Icons.visibility_off_outlined,
-            title: 'Amounts hidden',
-            message: 'Show amounts to see the monthly report.',
-          ),
-        );
-      } else if (!source.complete) {
+      if (!source.complete) {
         body = const SurfaceCard(
           child: NotAvailable('This shows once your records are complete.'),
         );
@@ -137,7 +129,9 @@ class _CreditReportPageState extends State<CreditReportPage> {
             message: 'Purchases over months, statements and debts with a schedule show here, a column per month.',
           ),
         );
-      } else if (desktop && !_ready) {
+      } else if (desktop && !_ready && !source.hidden) {
+        // Hidden (1.0, milestone 5), every figure is the same words: nothing
+        // to lay out ahead.
         if (!_preparing) {
           final all = _rows(r, source.amount, all: true);
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -156,7 +150,7 @@ class _CreditReportPageState extends State<CreditReportPage> {
         caption: r.columns.isEmpty
             ? 'Credit & Installments'
             : 'Credit & Installments · ${r.columns.first.label} to ${r.columns.last.label}',
-        scroll: !(widget.wide && _ready && source.complete && !source.hidden),
+        scroll: !(widget.wide && (_ready || source.hidden) && source.complete),
         actions: [
           if (widget.wide)
             AppIconButton(

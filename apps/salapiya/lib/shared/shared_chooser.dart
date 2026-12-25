@@ -36,44 +36,53 @@ class SharedGroupChooser extends StatelessWidget {
     final rows = sharedGroupRows(source);
     final current = rows.where((r) => r.current).toList();
     final earlier = rows.where((r) => !r.current).toList();
+    // The Groups tour (1.0) opens the first group from here.
+    final first = current.firstOrNull?.group.id;
     final cards = [
       for (final r in current)
-        _GroupCard(
-          key: ValueKey('group-card-${r.group.id}'),
-          row: r,
-          source: source,
-          isDefault: r.group.id == defaultGroup,
-          onOpen: () => onOpen(r.group.id),
-          onAbout: () => onAbout(r),
-          onDefault: () =>
-              onDefault(r.group.id == defaultGroup ? null : r.group.id),
+        _tourCard(
+          r.group.id == first,
+          () => onOpen(r.group.id),
+          _GroupCard(
+            key: ValueKey('group-card-${r.group.id}'),
+            row: r,
+            source: source,
+            isDefault: r.group.id == defaultGroup,
+            onOpen: () => onOpen(r.group.id),
+            onAbout: () => onAbout(r),
+            onDefault: () =>
+                onDefault(r.group.id == defaultGroup ? null : r.group.id),
+          ),
         ),
     ];
     final others = earlier.isEmpty
         ? null
-        : OverviewCard(
-            key: const ValueKey('groups-earlier'),
-            title: 'Archived or left',
-            caption: 'Their records stay here',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ListGroup(
-                  children: [
-                    for (final r in earlier)
-                      AdaptiveRow(
-                        key: ValueKey('group-${r.group.id}'),
-                        title: r.group.name,
-                        subtitle: detailLine([
-                          groupRowLine(r, source),
-                          groupFacts(r.group),
-                        ]),
-                        onTap: () => onOpen(r.group.id),
-                      ),
-                  ],
-                ),
-                const ListEnd(),
-              ],
+        : TourTarget(
+            id: 'groups-earlier',
+            child: OverviewCard(
+              key: const ValueKey('groups-earlier'),
+              title: 'Archived or left',
+              caption: 'Their records stay here',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListGroup(
+                    children: [
+                      for (final r in earlier)
+                        AdaptiveRow(
+                          key: ValueKey('group-${r.group.id}'),
+                          title: r.group.name,
+                          subtitle: detailLine([
+                            groupRowLine(r, source),
+                            groupFacts(r.group),
+                          ]),
+                          onTap: () => onOpen(r.group.id),
+                        ),
+                    ],
+                  ),
+                  const ListEnd(),
+                ],
+              ),
             ),
           );
     return Column(
@@ -83,24 +92,27 @@ class SharedGroupChooser extends StatelessWidget {
         // rows on top (picked 24 November), not small links under the
         // groups.
         if (android) ...[
-          PlacesCard(
-            key: const ValueKey('chooser-places'),
-            places: [
-              (
-                key: const ValueKey('chooser-create'),
-                icon: Icons.group_add_outlined,
-                title: 'Create a group',
-                line: 'Start one and add people',
-                onTap: onCreate,
-              ),
-              (
-                key: const ValueKey('chooser-join'),
-                icon: Icons.qr_code_2_outlined,
-                title: 'Join with a code',
-                line: 'From an invitation someone sent you',
-                onTap: onJoin,
-              ),
-            ],
+          TourTarget(
+            id: 'groups-start',
+            child: PlacesCard(
+              key: const ValueKey('chooser-places'),
+              places: [
+                (
+                  key: const ValueKey('chooser-create'),
+                  icon: Icons.group_add_outlined,
+                  title: 'Create a group',
+                  line: 'Start one and add people',
+                  onTap: onCreate,
+                ),
+                (
+                  key: const ValueKey('chooser-join'),
+                  icon: Icons.qr_code_2_outlined,
+                  title: 'Join with a code',
+                  line: 'From an invitation someone sent you',
+                  onTap: onJoin,
+                ),
+              ],
+            ),
           ),
           // A heading sets the groups apart from the rows above them (24
           // November); written in sentence case, shown in capitals.
@@ -137,6 +149,10 @@ class SharedGroupChooser extends StatelessWidget {
     );
   }
 }
+
+Widget _tourCard(bool first, VoidCallback onOpen, Widget card) => first
+    ? TourTarget(id: 'groups-open', onActivate: onOpen, child: card)
+    : card;
 
 class _GroupCard extends StatelessWidget {
   const _GroupCard({

@@ -82,6 +82,7 @@ extension SharedLocalStore on LocalStore {
     String payload, {
     required bool queued,
   }) async {
+    TourGate.check('a group change');
     await db.writeTransaction((tx) async {
       final binding = await connectionIn(tx);
       if (binding == null ||

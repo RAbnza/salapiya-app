@@ -390,9 +390,10 @@ class _NoticeRow extends StatelessWidget {
 }
 
 /// The sync status, as a pill that opens the sync details. In the Windows
-/// title bar it's icon-only below 600 wide ([compact]), with the label in its
-/// tooltip. On Android it sits at the start of the status row, with a 48 hit
-/// area, and wraps at large text.
+/// title bar it's icon-only below 600 wide ([compact]), and at large text once
+/// its words don't fit the bar on one line, with the label in its tooltip. On
+/// Android it sits at the start of the status row, with a 48 hit area, and
+/// wraps at large text.
 class SyncStatusButton extends StatelessWidget {
   const SyncStatusButton({
     super.key,
@@ -403,6 +404,18 @@ class SyncStatusButton extends StatelessWidget {
   final ShellStatus status;
   final bool compact;
   final VoidCallback onTap;
+
+  /// Whether [pill] fits the title bar: one line of it no taller than the
+  /// button, its words within the pill's widest.
+  static bool _fits(BuildContext context, StatusPill pill) {
+    final style = Theme.of(context).textTheme.labelMedium!;
+    final line =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+        (style.height ?? 1);
+    return line + Space.pillPadding.vertical <= Space.pointerTarget &&
+        pill.widthIn(context) <= Space.popoverMaxWidth;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = CraftTheme.of(context);
@@ -429,6 +442,7 @@ class SyncStatusButton extends StatelessWidget {
         ),
       );
     }
+    final compact = this.compact || !_fits(context, pill);
     return Tooltip(
       message: 'Sync status: ${status.label}',
       excludeFromSemantics: true,

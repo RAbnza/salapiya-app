@@ -79,9 +79,15 @@ class OverviewGroups {
       );
       return ([(none, 12, 12)], [none]);
     }
-    final groups = groupsCard(), needs = needsCard();
-    final plans = glance.plans.isEmpty ? null : plansCard();
-    final things = thingsCard();
+    // The Overview tour's steps (1.0), named as the cards' keys are.
+    Widget target(String id, Widget card) => TourTarget(id: id, child: card);
+    final groups = target('overview-groups-list', groupsCard());
+    final needs = target('overview-groups-needs', needsCard());
+    final plans = glance.plans.isEmpty
+        ? null
+        : target('overview-groups-plans', plansCard());
+    final list = thingsCard();
+    final things = list == null ? null : target('overview-groups-things', list);
     final last = [?plans, ?things];
     return (
       [

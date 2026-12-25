@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_tour.dart' show SectionTourButton;
 import '../app/overview_dashboard.dart' show overviewLongDate;
 import '../design_system/kit/kit.dart';
 import '../design_system/theme.dart';
 import '../profile/picture_data.dart' show ProfilePicture;
 import '../profile/picture_view.dart';
+import '../prototype/scenarios.dart' show AppDestination;
 import 'shared_data.dart';
 import 'shared_domain.dart';
 
@@ -62,17 +64,26 @@ class SharedHeader extends StatelessWidget {
     final g = group;
     final date = overviewLongDate(source.today);
     final android = !isDesktop(context);
+    // The tour button ends the header row on both platforms (1.0).
+    final tour = SectionTourButton.after(context, AppDestination.shared);
     if (g == null) {
       if (android) {
-        if (count == 0) return const SizedBox.shrink();
+        // No group yet: the row holds only the tour button.
+        if (count == 0 && tour.isEmpty) return const SizedBox.shrink();
         return ConstrainedBox(
           constraints: const BoxConstraints(minHeight: Space.target),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              'Choose a group',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: count == 0
+                    ? const SizedBox.shrink()
+                    : Text(
+                        'Choose a group',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+              ),
+              ...tour,
+            ],
           ),
         );
       }
@@ -84,7 +95,12 @@ class SharedHeader extends StatelessWidget {
       );
       return LayoutBuilder(
         builder: (context, box) => actions.isEmpty
-            ? title
+            ? Row(
+                children: [
+                  Expanded(child: title),
+                  ...tour,
+                ],
+              )
             : box.maxWidth >= DashboardGrid.four
             ? Row(
                 children: [
@@ -94,45 +110,71 @@ class SharedHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('shared-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      // Create and join, for the Groups tour (1.0).
+                      child: TourTarget(
+                        id: 'groups-start',
+                        child: QuickActions(
+                          key: const ValueKey('shared-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  title,
+                  Row(
+                    children: [
+                      Expanded(child: title),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
-                  QuickActions(
-                    key: const ValueKey('shared-quick-actions'),
-                    actions: actions,
+                  TourTarget(
+                    id: 'groups-start',
+                    child: QuickActions(
+                      key: const ValueKey('shared-quick-actions'),
+                      actions: actions,
+                    ),
                   ),
                 ],
               ),
       );
     }
-    final switcher = _GroupSwitcher(
-      source: source,
-      group: g,
-      onChoose: onChoose,
-      onCreate: onCreate,
-      onJoin: onJoin,
-      onAll: onAll,
-      onAbout: onAbout,
-      onPicture: onPicture,
+    // The Groups tour's steps (1.0): the group on screen and its quick
+    // actions.
+    final switcher = TourTarget(
+      id: 'groups-switcher',
+      child: _GroupSwitcher(
+        source: source,
+        group: g,
+        onChoose: onChoose,
+        onCreate: onCreate,
+        onJoin: onJoin,
+        onAll: onAll,
+        onAbout: onAbout,
+        onPicture: onPicture,
+      ),
     );
     if (android) {
       // Centred like the profile sheet, kept compact (my pick, 26 November,
       // over Simpler groups' one row): the group's initial, its name with ⌄
       // (one target that changes group), and its people, so the summary
       // still starts high. What's to confirm is the summary's Needs you line,
-      // so there's no pill here.
-      return Center(child: switcher);
+      // so there's no pill here. The tour button ends its row, with the
+      // same width held at the start so the switcher stays centred (1.0).
+      if (tour.isEmpty) return Center(child: switcher);
+      return Row(
+        children: [
+          SizedBox(width: hitTarget(context) + Space.sm),
+          Expanded(child: Center(child: switcher)),
+          ...tour,
+        ],
+      );
     }
     final c = CraftTheme.of(context);
     final text = Theme.of(context).textTheme;
@@ -150,7 +192,14 @@ class SharedHeader extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, box) {
-        if (actions.isEmpty) return heading;
+        if (actions.isEmpty) {
+          return Row(
+            children: [
+              Expanded(child: heading),
+              ...tour,
+            ],
+          );
+        }
         return box.maxWidth >= DashboardGrid.four
             ? Row(
                 children: [
@@ -160,23 +209,35 @@ class SharedHeader extends StatelessWidget {
                     flex: 3,
                     child: Align(
                       alignment: AlignmentDirectional.centerEnd,
-                      child: QuickActions(
-                        key: const ValueKey('shared-quick-actions'),
-                        actions: actions,
-                        alignment: WrapAlignment.end,
+                      child: TourTarget(
+                        id: 'groups-actions',
+                        child: QuickActions(
+                          key: const ValueKey('shared-quick-actions'),
+                          actions: actions,
+                          alignment: WrapAlignment.end,
+                        ),
                       ),
                     ),
                   ),
+                  ...tour,
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  heading,
+                  Row(
+                    children: [
+                      Expanded(child: heading),
+                      ...tour,
+                    ],
+                  ),
                   const SizedBox(height: Space.md),
-                  QuickActions(
-                    key: const ValueKey('shared-quick-actions'),
-                    actions: actions,
+                  TourTarget(
+                    id: 'groups-actions',
+                    child: QuickActions(
+                      key: const ValueKey('shared-quick-actions'),
+                      actions: actions,
+                    ),
                   ),
                 ],
               );

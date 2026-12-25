@@ -169,6 +169,11 @@ class _WideTableState extends State<WideTable> {
   final scroll = ScrollController();
   double _column = 0;
 
+  /// How far the months start from the table's left edge in the scroll:
+  /// zero when only the months scroll, the label and first figure when the
+  /// whole table does.
+  double _start = 0;
+
   /// Each row's three parts as last built, kept while nothing they show has
   /// changed, so a fold rebuilds only the rows it adds (16.5 review: the
   /// report lagged on every click).
@@ -191,7 +196,7 @@ class _WideTableState extends State<WideTable> {
       scroll.jumpTo(
         math.min(
           scroll.position.maxScrollExtent,
-          math.max(0, (at - 1) * _column),
+          _start + math.max(0, (at - 1) * _column),
         ),
       );
     });
@@ -256,7 +261,7 @@ class _WideTableState extends State<WideTable> {
     final leadText = <WideRowKind, List<String>>{};
     final trailText = <WideRowKind, List<String>>{};
     final notes = <String>[];
-    var label = 0.0;
+    var wanted = 0.0;
     final labels = <(WideRow, String)>[];
     for (final r in [...widget.rows, ...widget.measure]) {
       (cellText[r.kind] ??= []).addAll(r.cells.whereType<String>());
@@ -292,8 +297,8 @@ class _WideTableState extends State<WideTable> {
     var trail = widest(trailText, _measure(context, widget.trailLabel, head));
     labels.sort((a, b) => b.$2.length.compareTo(a.$2.length));
     for (final (r, _) in labels.take(8)) {
-      label = math.max(
-        label,
+      wanted = math.max(
+        wanted,
         math.max(
               _measure(context, r.label, labelStyle(r.kind)),
               _measure(context, r.sub, text.bodySmall),
@@ -305,372 +310,404 @@ class _WideTableState extends State<WideTable> {
     column += Space.md * 2;
     lead += Space.md * 2;
     trail += Space.md * 2;
-    label = math.min(label + Space.md, 280 * scale);
+    wanted = math.min(wanted + Space.md, 280 * scale);
     _column = column;
 
-    final one = (isDesktop(context) ? Space.compactRow : Space.target) * scale;
-    final two =
-        (isDesktop(context)
-            ? Space.compactTwoLineRow
-            : Space.target + Space.sm) *
-        scale;
-    double height(WideRow r) =>
-        r.sub.isNotEmpty || r.notes.isNotEmpty ? two : one;
-    final headHeight = two;
+    return LayoutBuilder(
+      builder: (context, box) {
+        // A narrow window first takes width from the labels (they end in
+        // an ellipsis), so one month still shows between the fixed
+        // columns. Narrower than that, the whole table scrolls sideways,
+        // its labels whole again.
+        final fixed = lead + trail + column;
+        final room = widget.scroll && box.hasBoundedWidth
+            ? box.maxWidth - fixed
+            : double.infinity;
+        final least = math.min(wanted, Space.target * 2 * scale);
+        final whole = room < least;
+        final label = whole ? wanted : math.min(wanted, room);
+        final scrolls = widget.scroll && !whole;
+        _start = whole ? label + lead : 0;
 
-    BoxDecoration? rule(WideRow r) =>
-        r.kind == WideRowKind.section || r.kind == WideRowKind.total
-        ? BoxDecoration(
-            border: Border(top: BorderSide(color: c.divider)),
-          )
-        : null;
+        final one =
+            (isDesktop(context) ? Space.compactRow : Space.target) * scale;
+        final two =
+            (isDesktop(context)
+                ? Space.compactTwoLineRow
+                : Space.target + Space.sm) *
+            scale;
+        double height(WideRow r) =>
+            r.sub.isNotEmpty || r.notes.isNotEmpty ? two : one;
+        final headHeight = two;
 
-    // A plain value is one aligned Text; a column only when a note sits
-    // under it, so a table of hundreds of cells stays light.
-    Widget value(String? v, WideRowKind k, {String? n}) => n == null
-        ? Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: v == null
-                ? null
-                : Text(v, style: valueStyle(k), maxLines: 1),
-          )
-        : Column(
+        BoxDecoration? rule(WideRow r) =>
+            r.kind == WideRowKind.section || r.kind == WideRowKind.total
+            ? BoxDecoration(
+                border: Border(top: BorderSide(color: c.divider)),
+              )
+            : null;
+
+        // A plain value is one aligned Text; a column only when a note sits
+        // under it, so a table of hundreds of cells stays light.
+        Widget value(String? v, WideRowKind k, {String? n}) => n == null
+            ? Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: v == null
+                    ? null
+                    : Text(v, style: valueStyle(k), maxLines: 1),
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (v != null) Text(v, style: valueStyle(k), maxLines: 1),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline, size: Space.md, color: error),
+                      const SizedBox(width: Space.xxs),
+                      Text(n, style: note, maxLines: 1),
+                    ],
+                  ),
+                ],
+              );
+
+        Widget headCell(String a, String b, {bool end = true}) => Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: end
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            Text(a, style: head, maxLines: 1),
+            if (b.isNotEmpty) Text(b, style: head, maxLines: 1),
+          ],
+        );
+
+        Widget leftRow(WideRow r) {
+          final indent = r.indent;
+          final title = Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (v != null) Text(v, style: valueStyle(k), maxLines: 1),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.error_outline, size: Space.md, color: error),
-                  const SizedBox(width: Space.xxs),
-                  Text(n, style: note, maxLines: 1),
-                ],
-              ),
-            ],
-          );
-
-    Widget headCell(String a, String b, {bool end = true}) => Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: end
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      children: [
-        Text(a, style: head, maxLines: 1),
-        if (b.isNotEmpty) Text(b, style: head, maxLines: 1),
-      ],
-    );
-
-    Widget leftRow(WideRow r) {
-      final indent = r.indent;
-      final title = Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            r.label,
-            style: labelStyle(r.kind),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (r.sub.isNotEmpty)
-            Text(
-              r.sub,
-              style: text.bodySmall?.copyWith(color: c.secondary),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-        ],
-      );
-      final body = Row(
-        children: [
-          SizedBox(width: indent),
-          if (r.expanded != null) ...[
-            Icon(
-              r.expanded! ? Icons.expand_less : Icons.expand_more,
-              size: Space.lg,
-              color: c.secondary,
-            ),
-            const SizedBox(width: Space.xs),
-          ],
-          Expanded(child: title),
-        ],
-      );
-      return Container(
-        key: ValueKey('wide-label-${r.id}'),
-        height: height(r),
-        decoration: rule(r),
-        child: Row(
-          children: [
-            SizedBox(
-              width: label,
-              child: r.onToggle == null
-                  ? body
-                  : Semantics(
-                      button: true,
-                      expanded: r.expanded,
-                      child: InkWell(onTap: r.onToggle, child: body),
-                    ),
-            ),
-            SizedBox(
-              width: lead,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                child: value(r.lead, r.kind),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    Widget rightRow(WideRow r) => Container(
-      width: trail,
-      height: height(r),
-      decoration: rule(r),
-      padding: const EdgeInsets.symmetric(horizontal: Space.md),
-      child: value(r.trail, r.kind),
-    );
-
-    // Reuse a row's widgets while what it shows (and the table's widths
-    // and theme) is the same; Flutter then skips rebuilding it.
-    final shape =
-        '$column|$lead|$trail|$label|${c.dark}|${c.highContrast}|'
-        '${[for (final col in widget.columns) col.tint ? 1 : 0].join()}';
-    final seen = <String>{};
-    (Widget, Widget) parts(WideRow r) {
-      seen.add(r.id);
-      final sig = [
-        shape,
-        r.kind.name,
-        r.label,
-        r.sub,
-        r.lead,
-        r.trail,
-        r.expanded,
-        r.cells.join('\u0001'),
-        r.notes.entries.map((e) => '${e.key}=${e.value}').join(','),
-      ].join('\u0002');
-      final had = _built[r.id];
-      if (had != null && had.$1 == sig) return (had.$2, had.$3);
-      final built = (leftRow(r), rightRow(r));
-      _built[r.id] = (sig, built.$1, built.$2);
-      return built;
-    }
-
-    final built = [for (final r in widget.rows) parts(r)];
-    _built.removeWhere((id, _) => !seen.contains(id));
-
-    // The month cells: laid out once per change and painted in one go.
-    final dir = Directionality.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    TextPainter layout(String v, TextStyle? style) => TextPainter(
-      text: TextSpan(text: v, style: style),
-      textDirection: dir,
-      textScaler: scaler,
-      maxLines: 1,
-    )..layout();
-    final iconSig = '${error.toARGB32()}|$scaler';
-    if (_icon == null || _shown.split('\u0003').first != iconSig) {
-      _icon?.dispose();
-      _icon = layout(
-        String.fromCharCode(Icons.error_outline.codePoint),
-        TextStyle(
-          fontFamily: Icons.error_outline.fontFamily,
-          package: Icons.error_outline.fontPackage,
-          fontSize: Space.md,
-          color: error,
-        ),
-      );
-    }
-    // A report repeats its figures (₱0.00, a monthly amount over many
-    // months), so each figure is laid out once per style, for every table.
-    final look = '${c.dark}|${c.highContrast}|$scaler|$dir';
-    if (_Figures.look != look) _Figures.clear(look);
-    TextPainter shared(String key, String v, TextStyle? style) =>
-        _Figures.of(key, () => layout(v, style));
-    final cells = <List<_Cell?>>[];
-    final sigs = <String>[];
-    for (final r in widget.rows) {
-      final sig = [
-        shape,
-        r.kind.name,
-        r.cells.join('\u0001'),
-        r.notes.entries.map((e) => '${e.key}=${e.value}').join(','),
-      ].join('\u0002');
-      sigs.add('${r.id}=$sig');
-      final had = _painted[r.id];
-      if (had != null && had.$1 == sig) {
-        cells.add(had.$2);
-        continue;
-      }
-      if (had != null) _Cell.disposeAll(had.$2);
-      final row = [
-        for (var i = 0; i < widget.columns.length; i++)
-          (i < r.cells.length && r.cells[i] != null) || r.notes[i] != null
-              ? _Cell(
-                  i < r.cells.length && r.cells[i] != null
-                      ? shared(
-                          '${r.kind.name}|${r.cells[i]}',
-                          r.cells[i]!,
-                          valueStyle(r.kind),
-                        )
-                      : null,
-                  r.notes[i] == null
-                      ? null
-                      : shared('note|${r.notes[i]}', r.notes[i]!, note),
-                )
-              : null,
-      ];
-      _painted[r.id] = (sig, row);
-      cells.add(row);
-    }
-    for (final id in [..._painted.keys]) {
-      if (!seen.contains(id)) _Cell.disposeAll(_painted.remove(id)!.$2);
-    }
-    final shownNow = [iconSig, ...sigs].join('\u0003');
-    if (shownNow != _shown) {
-      _shown = shownNow;
-      _version++;
-    }
-    final heights = [for (final r in widget.rows) height(r)];
-    final months = RepaintBoundary(
-      child: CustomPaint(
-        key: const ValueKey('wide-months'),
-        size: Size(
-          column * widget.columns.length,
-          heights.fold(0.0, (a, b) => a + b),
-        ),
-        painter: _MonthsPainter(
-          version: _version,
-          cells: cells,
-          heights: heights,
-          column: column,
-          tints: [for (final col in widget.columns) col.tint],
-          rules: [
-            for (final r in widget.rows)
-              r.kind == WideRowKind.section || r.kind == WideRowKind.total,
-          ],
-          tint: c.selection,
-          rule: c.divider,
-          icon: _icon!,
-          spoken: [
-            for (final r in widget.rows)
-              [
-                r.label,
-                for (var i = 0; i < widget.columns.length; i++)
-                  if (i < r.cells.length && r.cells[i] != null)
-                    '${widget.columns[i].label} ${r.cells[i]}'
-                        '${r.notes[i] == null ? '' : ', ${r.notes[i]}'}',
-              ].join(', '),
-          ],
-        ),
-      ),
-    );
-    final headDivider = BoxDecoration(
-      border: Border(bottom: BorderSide(color: c.divider)),
-    );
-    return Row(
-      key: const ValueKey('wide-table'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              height: headHeight,
-              decoration: headDivider,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: label,
-                    child: headCell(widget.whatLabel, '', end: false),
-                  ),
-                  Container(
-                    width: lead,
-                    padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                    child: headCell(widget.leadLabel, ''),
-                  ),
-                ],
-              ),
-            ),
-            for (final b in built) b.$1,
-          ],
-        ),
-        // Only as wide as the months need, so Total follows the last month;
-        // it scrolls once they don't fit (16.5 review).
-        if (!widget.scroll)
-          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: headHeight,
-                decoration: headDivider,
-                child: Row(
-                  children: [
-                    for (final col in widget.columns)
+              Text(
+                r.label,
+                style: labelStyle(r.kind),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (r.sub.isNotEmpty)
+                Text(
+                  r.sub,
+                  style: text.bodySmall?.copyWith(color: c.secondary),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+          );
+          final body = Row(
+            children: [
+              SizedBox(width: indent),
+              if (r.expanded != null) ...[
+                Icon(
+                  r.expanded! ? Icons.expand_less : Icons.expand_more,
+                  size: Space.lg,
+                  color: c.secondary,
+                ),
+                const SizedBox(width: Space.xs),
+              ],
+              Expanded(child: title),
+            ],
+          );
+          return Container(
+            key: ValueKey('wide-label-${r.id}'),
+            height: height(r),
+            decoration: rule(r),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: label,
+                  child: r.onToggle == null
+                      ? body
+                      : Semantics(
+                          button: true,
+                          expanded: r.expanded,
+                          child: InkWell(onTap: r.onToggle, child: body),
+                        ),
+                ),
+                SizedBox(
+                  width: lead,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                    child: value(r.lead, r.kind),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        Widget rightRow(WideRow r) => Container(
+          width: trail,
+          height: height(r),
+          decoration: rule(r),
+          padding: const EdgeInsets.symmetric(horizontal: Space.md),
+          child: value(r.trail, r.kind),
+        );
+
+        // Reuse a row's widgets while what it shows (and the table's widths
+        // and theme) is the same; Flutter then skips rebuilding it.
+        final shape =
+            '$column|$lead|$trail|$label|${c.dark}|${c.highContrast}|'
+            '${[for (final col in widget.columns) col.tint ? 1 : 0].join()}';
+        final seen = <String>{};
+        (Widget, Widget) parts(WideRow r) {
+          seen.add(r.id);
+          final sig = [
+            shape,
+            r.kind.name,
+            r.label,
+            r.sub,
+            r.lead,
+            r.trail,
+            r.expanded,
+            r.cells.join('\u0001'),
+            r.notes.entries.map((e) => '${e.key}=${e.value}').join(','),
+          ].join('\u0002');
+          final had = _built[r.id];
+          if (had != null && had.$1 == sig) return (had.$2, had.$3);
+          final built = (leftRow(r), rightRow(r));
+          _built[r.id] = (sig, built.$1, built.$2);
+          return built;
+        }
+
+        final built = [for (final r in widget.rows) parts(r)];
+        _built.removeWhere((id, _) => !seen.contains(id));
+
+        // The month cells: laid out once per change and painted in one go.
+        final dir = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        TextPainter layout(String v, TextStyle? style) => TextPainter(
+          text: TextSpan(text: v, style: style),
+          textDirection: dir,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final iconSig = '${error.toARGB32()}|$scaler';
+        if (_icon == null || _shown.split('\u0003').first != iconSig) {
+          _icon?.dispose();
+          _icon = layout(
+            String.fromCharCode(Icons.error_outline.codePoint),
+            TextStyle(
+              fontFamily: Icons.error_outline.fontFamily,
+              package: Icons.error_outline.fontPackage,
+              fontSize: Space.md,
+              color: error,
+            ),
+          );
+        }
+        // A report repeats its figures (₱0.00, a monthly amount over many
+        // months), so each figure is laid out once per style, for every table.
+        final look = '${c.dark}|${c.highContrast}|$scaler|$dir';
+        if (_Figures.look != look) _Figures.clear(look);
+        TextPainter shared(String key, String v, TextStyle? style) =>
+            _Figures.of(key, () => layout(v, style));
+        final cells = <List<_Cell?>>[];
+        final sigs = <String>[];
+        for (final r in widget.rows) {
+          final sig = [
+            shape,
+            r.kind.name,
+            r.cells.join('\u0001'),
+            r.notes.entries.map((e) => '${e.key}=${e.value}').join(','),
+          ].join('\u0002');
+          sigs.add('${r.id}=$sig');
+          final had = _painted[r.id];
+          if (had != null && had.$1 == sig) {
+            cells.add(had.$2);
+            continue;
+          }
+          if (had != null) _Cell.disposeAll(had.$2);
+          final row = [
+            for (var i = 0; i < widget.columns.length; i++)
+              (i < r.cells.length && r.cells[i] != null) || r.notes[i] != null
+                  ? _Cell(
+                      i < r.cells.length && r.cells[i] != null
+                          ? shared(
+                              '${r.kind.name}|${r.cells[i]}',
+                              r.cells[i]!,
+                              valueStyle(r.kind),
+                            )
+                          : null,
+                      r.notes[i] == null
+                          ? null
+                          : shared('note|${r.notes[i]}', r.notes[i]!, note),
+                    )
+                  : null,
+          ];
+          _painted[r.id] = (sig, row);
+          cells.add(row);
+        }
+        for (final id in [..._painted.keys]) {
+          if (!seen.contains(id)) _Cell.disposeAll(_painted.remove(id)!.$2);
+        }
+        final shownNow = [iconSig, ...sigs].join('\u0003');
+        if (shownNow != _shown) {
+          _shown = shownNow;
+          _version++;
+        }
+        final heights = [for (final r in widget.rows) height(r)];
+        final months = RepaintBoundary(
+          child: CustomPaint(
+            key: const ValueKey('wide-months'),
+            size: Size(
+              column * widget.columns.length,
+              heights.fold(0.0, (a, b) => a + b),
+            ),
+            painter: _MonthsPainter(
+              version: _version,
+              cells: cells,
+              heights: heights,
+              column: column,
+              tints: [for (final col in widget.columns) col.tint],
+              rules: [
+                for (final r in widget.rows)
+                  r.kind == WideRowKind.section || r.kind == WideRowKind.total,
+              ],
+              tint: c.selection,
+              rule: c.divider,
+              icon: _icon!,
+              spoken: [
+                for (final r in widget.rows)
+                  [
+                    r.label,
+                    for (var i = 0; i < widget.columns.length; i++)
+                      if (i < r.cells.length && r.cells[i] != null)
+                        '${widget.columns[i].label} ${r.cells[i]}'
+                            '${r.notes[i] == null ? '' : ', ${r.notes[i]}'}',
+                  ].join(', '),
+              ],
+            ),
+          ),
+        );
+        final headDivider = BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.divider)),
+        );
+        final table = Row(
+          key: const ValueKey('wide-table'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: headHeight,
+                  decoration: headDivider,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: label,
+                        child: headCell(widget.whatLabel, '', end: false),
+                      ),
                       Container(
-                        width: column,
-                        color: col.tint ? c.selection : null,
+                        width: lead,
                         padding: const EdgeInsets.symmetric(
                           horizontal: Space.md,
                         ),
-                        child: headCell(col.label, col.sub),
+                        child: headCell(widget.leadLabel, ''),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              months,
-            ],
-          )
-        else
-          Flexible(
-            child: Scrollbar(
-              controller: scroll,
-              thumbVisibility: isDesktop(context),
-              child: SingleChildScrollView(
-                controller: scroll,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(bottom: Space.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      height: headHeight,
-                      decoration: headDivider,
-                      child: Row(
-                        children: [
-                          for (final col in widget.columns)
-                            Container(
-                              width: column,
-                              color: col.tint ? c.selection : null,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Space.md,
-                              ),
-                              child: headCell(col.label, col.sub),
+                for (final b in built) b.$1,
+              ],
+            ),
+            // Only as wide as the months need, so Total follows the last month;
+            // it scrolls once they don't fit (16.5 review).
+            if (!scrolls)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: headHeight,
+                    decoration: headDivider,
+                    child: Row(
+                      children: [
+                        for (final col in widget.columns)
+                          Container(
+                            width: column,
+                            color: col.tint ? c.selection : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Space.md,
                             ),
-                        ],
-                      ),
+                            child: headCell(col.label, col.sub),
+                          ),
+                      ],
                     ),
-                    months,
-                  ],
+                  ),
+                  months,
+                ],
+              )
+            else
+              Flexible(
+                child: Scrollbar(
+                  controller: scroll,
+                  thumbVisibility: isDesktop(context),
+                  child: SingleChildScrollView(
+                    controller: scroll,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(bottom: Space.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          height: headHeight,
+                          decoration: headDivider,
+                          child: Row(
+                            children: [
+                              for (final col in widget.columns)
+                                Container(
+                                  width: column,
+                                  color: col.tint ? c.selection : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: Space.md,
+                                  ),
+                                  child: headCell(col.label, col.sub),
+                                ),
+                            ],
+                          ),
+                        ),
+                        months,
+                      ],
+                    ),
+                  ),
                 ),
               ),
+            Column(
+              children: [
+                Container(
+                  width: trail,
+                  height: headHeight,
+                  decoration: headDivider,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                  child: headCell(widget.trailLabel, ''),
+                ),
+                for (final b in built) b.$2,
+              ],
             ),
-          ),
-        Column(
-          children: [
-            Container(
-              width: trail,
-              height: headHeight,
-              decoration: headDivider,
-              padding: const EdgeInsets.symmetric(horizontal: Space.md),
-              child: headCell(widget.trailLabel, ''),
-            ),
-            for (final b in built) b.$2,
           ],
-        ),
-      ],
+        );
+        if (!whole) return table;
+        return Scrollbar(
+          controller: scroll,
+          thumbVisibility: isDesktop(context),
+          child: SingleChildScrollView(
+            controller: scroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(bottom: Space.md),
+            child: table,
+          ),
+        );
+      },
     );
   }
 }

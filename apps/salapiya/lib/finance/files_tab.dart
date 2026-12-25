@@ -189,77 +189,80 @@ class _FilesTabState extends State<FilesTab> {
         })
           r,
     ];
-    return OverviewCard(
-      key: const ValueKey('files-list'),
-      title: 'Your files',
-      caption: '${rows.length} ${rows.length == 1 ? 'file' : 'files'}',
-      stackBelow: rowBase + periodBase,
-      trailing: source.complete
-          ? CardLink(
-              'Attach a file',
-              key: const ValueKey('files-attach'),
-              icon: Icons.attach_file,
-              onPressed: attach,
-            )
-          : null,
-      child: !source.complete
-          ? const NotAvailable('Files show once your records are complete.')
-          : rows.isEmpty
-          ? EmptyState(
-              icon: Icons.folder_open_outlined,
-              title: 'No files yet',
-              message: 'Attach a receipt or document to a record.',
-              action: AppButton.secondary('Attach a file', onPressed: attach),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: MiniSegmented<_Show>(
-                    key: const ValueKey('files-filter'),
-                    label: 'Show',
-                    options: [for (final s in _Show.values) (s, s.label)],
+    return TourTarget(
+      id: 'files-list',
+      child: OverviewCard(
+        key: const ValueKey('files-list'),
+        title: 'Your files',
+        caption: '${rows.length} ${rows.length == 1 ? 'file' : 'files'}',
+        stackBelow: rowBase + periodBase,
+        trailing: source.complete
+            ? CardLink(
+                'Attach a file',
+                key: const ValueKey('files-attach'),
+                icon: Icons.attach_file,
+                onPressed: attach,
+              )
+            : null,
+        child: !source.complete
+            ? const NotAvailable('Files show once your records are complete.')
+            : rows.isEmpty
+            ? EmptyState(
+                icon: Icons.folder_open_outlined,
+                title: 'No files yet',
+                message: 'Attach a receipt or document to a record.',
+                action: AppButton.secondary('Attach a file', onPressed: attach),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: MiniSegmented<_Show>(
+                      key: const ValueKey('files-filter'),
+                      label: 'Show',
+                      options: [for (final s in _Show.values) (s, s.label)],
+                      selected: show,
+                      onSelected: (v) => setState(() => show = v),
+                    ),
+                  ),
+                  const SizedBox(height: Space.sm),
+                  // A swipe on the list changes the filter; the filter's row and any
+                  // search stay put (24 November).
+                  SwipeChoices<_Show>(
+                    choices: _Show.values,
                     selected: show,
                     onSelected: (v) => setState(() => show = v),
-                  ),
-                ),
-                const SizedBox(height: Space.sm),
-                // A swipe on the list changes the filter; the filter's row and any
-                // search stay put (24 November).
-                SwipeChoices<_Show>(
-                  choices: _Show.values,
-                  selected: show,
-                  onSelected: (v) => setState(() => show = v),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (shown.isEmpty)
-                        const EmptyState(
-                          icon: Icons.check_circle_outline,
-                          title: 'Nothing here',
-                          message: 'Every file is on this device and linked.',
-                        )
-                      else ...[
-                        AppTable(
-                          key: const ValueKey('files-table'),
-                          columns: const [
-                            (label: 'File', flex: 4, width: null),
-                            (label: 'Attached to', flex: 3, width: null),
-                            (label: 'Type', flex: 1, width: null),
-                            (label: 'Added', flex: 0, width: dateColumn),
-                            (label: 'Status', flex: 2, width: null),
-                          ],
-                          moneyColumns: const ['Size'],
-                          rows: [for (final r in shown) row(r)],
-                        ),
-                        const ListEnd(key: ValueKey('files-end')),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (shown.isEmpty)
+                          const EmptyState(
+                            icon: Icons.check_circle_outline,
+                            title: 'Nothing here',
+                            message: 'Every file is on this device and linked.',
+                          )
+                        else ...[
+                          AppTable(
+                            key: const ValueKey('files-table'),
+                            columns: const [
+                              (label: 'File', flex: 4, width: null),
+                              (label: 'Attached to', flex: 3, width: null),
+                              (label: 'Type', flex: 1, width: null),
+                              (label: 'Added', flex: 0, width: dateColumn),
+                              (label: 'Status', flex: 2, width: null),
+                            ],
+                            moneyColumns: const ['Size'],
+                            rows: [for (final r in shown) row(r)],
+                          ),
+                          const ListEnd(key: ValueKey('files-end')),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -274,81 +277,84 @@ class _FilesTabState extends State<FilesTab> {
         leftovers.isEmpty) {
       return null;
     }
-    return OverviewCard(
-      key: const ValueKey('files-attention'),
-      title: 'Needs your attention',
-      corner: selection == null
-          ? null
-          : CardMenu(
-              key: const ValueKey('files-selection-menu'),
-              tooltip: 'File you picked',
-              items: [
-                MenuItemButton(
-                  key: const ValueKey('files-selection-resume'),
-                  onPressed: () => onSelection(files!.resume),
-                  child: const Text('Finish attaching'),
-                ),
-                MenuItemButton(
-                  key: const ValueKey('files-selection-reselect'),
-                  onPressed: () => onSelection(files!.reselect),
-                  child: const Text('Choose the file again'),
-                ),
-                MenuItemButton(
-                  key: const ValueKey('files-selection-release'),
-                  onPressed: () => onSelection(files!.release),
-                  child: const Text('Let it go'),
-                ),
+    return TourTarget(
+      id: 'files-attention',
+      child: OverviewCard(
+        key: const ValueKey('files-attention'),
+        title: 'Needs your attention',
+        corner: selection == null
+            ? null
+            : CardMenu(
+                key: const ValueKey('files-selection-menu'),
+                tooltip: 'File you picked',
+                items: [
+                  MenuItemButton(
+                    key: const ValueKey('files-selection-resume'),
+                    onPressed: () => onSelection(files!.resume),
+                    child: const Text('Finish attaching'),
+                  ),
+                  MenuItemButton(
+                    key: const ValueKey('files-selection-reselect'),
+                    onPressed: () => onSelection(files!.reselect),
+                    child: const Text('Choose the file again'),
+                  ),
+                  MenuItemButton(
+                    key: const ValueKey('files-selection-release'),
+                    onPressed: () => onSelection(files!.release),
+                    child: const Text('Let it go'),
+                  ),
+                ],
+              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListGroup(
+              leading: true,
+              children: [
+                if (unreadable)
+                  const AdaptiveRow(
+                    leading: Icons.error_outline,
+                    title: 'Files couldn’t be read',
+                    subtitle: 'Nothing was removed. Reopen your profile.',
+                  ),
+                for (final r in failed)
+                  AdaptiveRow(
+                    key: ValueKey('files-failed-${r.id}'),
+                    leading: Icons.gpp_maybe_outlined,
+                    title: r.name,
+                    subtitle: r.problem,
+                    onTap: () => open(r),
+                  ),
+                for (final r in missing)
+                  AdaptiveRow(
+                    key: ValueKey('files-missing-${r.id}'),
+                    leading: Icons.warning_amber_rounded,
+                    title: r.name,
+                    subtitle:
+                        'Not on this device. Restore it from your original.',
+                    onTap: () => open(r),
+                  ),
+                if (selection != null)
+                  AdaptiveRow(
+                    key: const ValueKey('files-selection'),
+                    leading: Icons.attach_file,
+                    title: selection.name,
+                    subtitle: 'Picked, but not attached yet',
+                    onTap: () => onSelection(files!.resume),
+                  ),
+                if (leftovers.isNotEmpty)
+                  AdaptiveRow(
+                    key: const ValueKey('files-leftovers'),
+                    leading: Icons.folder_outlined,
+                    title:
+                        '${leftovers.length} leftover ${leftovers.length == 1 ? 'file' : 'files'}',
+                    subtitle: 'From files picked and never attached. Nothing was removed.',
+                  ),
               ],
             ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListGroup(
-            leading: true,
-            children: [
-              if (unreadable)
-                const AdaptiveRow(
-                  leading: Icons.error_outline,
-                  title: 'Files couldn’t be read',
-                  subtitle: 'Nothing was removed. Reopen your profile.',
-                ),
-              for (final r in failed)
-                AdaptiveRow(
-                  key: ValueKey('files-failed-${r.id}'),
-                  leading: Icons.gpp_maybe_outlined,
-                  title: r.name,
-                  subtitle: r.problem,
-                  onTap: () => open(r),
-                ),
-              for (final r in missing)
-                AdaptiveRow(
-                  key: ValueKey('files-missing-${r.id}'),
-                  leading: Icons.warning_amber_rounded,
-                  title: r.name,
-                  subtitle:
-                      'Not on this device. Restore it from your original.',
-                  onTap: () => open(r),
-                ),
-              if (selection != null)
-                AdaptiveRow(
-                  key: const ValueKey('files-selection'),
-                  leading: Icons.attach_file,
-                  title: selection.name,
-                  subtitle: 'Picked, but not attached yet',
-                  onTap: () => onSelection(files!.resume),
-                ),
-              if (leftovers.isNotEmpty)
-                AdaptiveRow(
-                  key: const ValueKey('files-leftovers'),
-                  leading: Icons.folder_outlined,
-                  title:
-                      '${leftovers.length} leftover ${leftovers.length == 1 ? 'file' : 'files'}',
-                  subtitle: 'From files picked and never attached. Nothing was removed.',
-                ),
-            ],
-          ),
-          const ListEnd(key: ValueKey('files-attention-end')),
-        ],
+            const ListEnd(key: ValueKey('files-attention-end')),
+          ],
+        ),
       ),
     );
   }
@@ -370,61 +376,76 @@ class _FilesTabState extends State<FilesTab> {
     );
     const labels = ['Attached files', 'On this device', 'Missing', 'Checked'];
     final tiles = <Widget>[
-      KpiTile(
-        key: const ValueKey('files-attached'),
-        labels: labels,
-        accent: true,
-        icon: Icons.attach_file,
-        label: 'Attached files',
-        value: words('$linked'),
-        caption: complete ? fileSize(summary.totalSize) : null,
-      ),
-      KpiTile(
-        key: const ValueKey('files-here'),
-        labels: labels,
-        icon: Icons.computer_outlined,
-        label: 'On this device',
-        value: words('${summary.onDevice} of $linked'),
-        caption: complete ? 'Files stay on this device' : null,
-      ),
-      KpiTile(
-        key: const ValueKey('files-missing'),
-        labels: labels,
-        icon: Icons.warning_amber_rounded,
-        label: 'Missing',
-        value: words('${summary.missing}'),
-        caption: complete ? 'Keep your originals' : null,
-      ),
-      KpiTile(
-        key: const ValueKey('files-checked'),
-        labels: labels,
-        icon: Icons.verified_outlined,
-        label: 'Checked',
-        value: words(
-          checking
-              ? '$checked of $linked'
-              : checks.isEmpty
-              ? 'Not checked yet'
-              : '${summary.verified} verified',
+      TourTarget(
+        id: 'files-attached',
+        child: KpiTile(
+          key: const ValueKey('files-attached'),
+          labels: labels,
+          accent: true,
+          icon: Icons.attach_file,
+          label: 'Attached files',
+          value: words('$linked'),
+          caption: complete ? fileSize(summary.totalSize) : null,
         ),
-        caption: !complete
-            ? null
-            : checking
-            ? 'Checking files'
-            : 'Check files',
-        onTap: complete && linked > 0 && !checking ? checkAll : null,
+      ),
+      TourTarget(
+        id: 'files-here',
+        child: KpiTile(
+          key: const ValueKey('files-here'),
+          labels: labels,
+          icon: Icons.computer_outlined,
+          label: 'On this device',
+          value: words('${summary.onDevice} of $linked'),
+          caption: complete ? 'Files stay on this device' : null,
+        ),
+      ),
+      TourTarget(
+        id: 'files-missing',
+        child: KpiTile(
+          key: const ValueKey('files-missing'),
+          labels: labels,
+          icon: Icons.warning_amber_rounded,
+          label: 'Missing',
+          value: words('${summary.missing}'),
+          caption: complete ? 'Keep your originals' : null,
+        ),
+      ),
+      TourTarget(
+        id: 'files-checked',
+        child: KpiTile(
+          key: const ValueKey('files-checked'),
+          labels: labels,
+          icon: Icons.verified_outlined,
+          label: 'Checked',
+          value: words(
+            checking
+                ? '$checked of $linked'
+                : checks.isEmpty
+                ? 'Not checked yet'
+                : '${summary.verified} verified',
+          ),
+          caption: !complete
+              ? null
+              : checking
+              ? 'Checking files'
+              : 'Check files',
+          onTap: complete && linked > 0 && !checking ? checkAll : null,
+        ),
       ),
     ];
     final list = yourFiles(rows);
     final needs = complete ? attention(summary) : null;
-    final backups = OverviewCard(
-      key: const ValueKey('files-backups'),
-      title: 'What’s in your backups',
-      child: Text(
-        complete
-            ? '${rows.length} ${rows.length == 1 ? 'file' : 'files'} listed, 0 files included. Keep your originals.'
-            : 'This shows once your records are complete.',
-        style: Theme.of(context).textTheme.bodyMedium,
+    final backups = TourTarget(
+      id: 'files-backups',
+      child: OverviewCard(
+        key: const ValueKey('files-backups'),
+        title: 'What’s in your backups',
+        child: Text(
+          complete
+              ? '${rows.length} ${rows.length == 1 ? 'file' : 'files'} listed, 0 files included. Keep your originals.'
+              : 'This shows once your records are complete.',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
       ),
     );
     return DashboardGrid(
