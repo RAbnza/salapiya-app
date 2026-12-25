@@ -223,7 +223,7 @@ reopen A/B selection or begin real services. D1R stops here for review.
 
 ## Complete source and file inventory
 
-[D1R_SOURCE_SNAPSHOT.md](https://github.com/RAbnza/Personal-Management-Platform/blob/294c6d0/docs/salapiya/design/D1R_SOURCE_SNAPSHOT.md) contains the complete final bodies
+[D1R_SOURCE_SNAPSHOT.md](https://github.com/RAbnza/Personal-Management-Platform/blob/72bffbe/docs/salapiya/design/D1R_SOURCE_SNAPSHOT.md) contains the complete final bodies
 of all modified/new code files, not patches or snippets. Source files remain
 authoritative. [D1R_FILES.json](../../../salapiya/design/D1R_FILES.json) lists every repository-relative
 changed path and local-byte hash; it excludes its own recursive hash. There are
