@@ -1,23 +1,36 @@
-import 'package:flutter/foundation.dart';
-
 /// While a guided tour runs nothing is saved but the tour's own seen marks
 /// (1.0, the tour kit). The tour host turns this on and off; the places that
 /// write ask it first, so a gap in one tour can't save a record, a draft or
-/// a preference. Plain Dart, so the stores can read it without widgets.
+/// a preference.
+///
+/// Never import Flutter here, not even `foundation.dart`: the local store reads
+/// the gate, and it also runs in plain Dart processes (the crash tests'
+/// workers), which can't load Flutter.
 abstract final class TourGate {
-  static final ValueNotifier<bool> _running = ValueNotifier(false);
+  static bool _running = false;
+  static final List<void Function()> _listeners = [];
 
   /// True from the moment a tour starts until it has ended.
-  static ValueListenable<bool> get listenable => _running;
-  static bool get running => _running.value;
+  static bool get running => _running;
+
+  /// Called each time a tour starts or ends.
+  static void addListener(void Function() listener) => _listeners.add(listener);
+  static void removeListener(void Function() listener) =>
+      _listeners.remove(listener);
 
   /// The tour host's switch. Not for screens.
-  static void set(bool value) => _running.value = value;
+  static void set(bool value) {
+    if (_running == value) return;
+    _running = value;
+    for (final listener in [..._listeners]) {
+      listener();
+    }
+  }
 
   /// Throws [TourRefusal] while a tour runs. [what] says what was refused,
   /// for the error and the logs.
   static void check(String what) {
-    if (_running.value) throw TourRefusal(what);
+    if (_running) throw TourRefusal(what);
   }
 }
 

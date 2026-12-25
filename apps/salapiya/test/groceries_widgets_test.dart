@@ -654,6 +654,27 @@ void main() {
     },
   );
 
+  testWidgets('Windows: a list with nothing priced on it shows a dash', (
+    tester,
+  ) async {
+    final session = groceries();
+    await groceriesOf(session).newList(name: 'Nothing on it yet');
+    await app(
+      tester,
+      YourListsTable(session: session, source: groceriesOf(session)),
+      platform: windows,
+      width: 1440,
+    );
+    expect(find.text('Nothing on it yet'), findsOneWidget);
+    // The sample has one of its own too.
+    final unpriced = groceriesOf(session).lists
+        .where((l) => !l.archived && !l.done && !l.estimate.any)
+        .length;
+    expect(find.text('—'), findsNWidgets(unpriced));
+    expect(find.text('Not available yet'), findsNothing);
+    clean(tester, 'a list with nothing priced');
+  });
+
   testWidgets('Windows: Next trip beside Usual items, then Your lists', (
     tester,
   ) async {

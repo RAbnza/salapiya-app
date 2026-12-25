@@ -331,7 +331,8 @@ class GroupPlanPage extends StatelessWidget {
       }
 
       final keeperNames = [for (final k in keepers) personLabel(g, k, me)];
-      String? money(BigInt? v) => s.hidden || v == null ? null : amount(v);
+      // With amounts hidden this reads "Amount hidden"; null is unknown.
+      String? money(BigInt? v) => v == null ? null : amount(v);
       BigInt still(String k) {
         final want = should?[k];
         if (want == null) return BigInt.zero;
@@ -467,12 +468,12 @@ class GroupPlanPage extends StatelessWidget {
                         spoken: [
                           '$who, keeper, share ${share(k)}',
                           if (should != null)
-                            'should hold ${money(should[k]) ?? 'hidden'}',
-                          'received ${money(h.received) ?? 'hidden'}',
+                            'should hold ${money(should[k]) ?? 'not available yet'}',
+                          'received ${money(h.received) ?? 'not available yet'}',
                           if (should != null)
-                            'still to come ${money(still(k)) ?? 'hidden'}',
-                          'spent ${money(h.paid) ?? 'hidden'} on the plan',
-                          'has ${money(has) ?? 'hidden'} now',
+                            'still to come ${money(still(k)) ?? 'not available yet'}',
+                          'spent ${money(h.paid) ?? 'not available yet'} on the plan',
+                          'has ${money(has) ?? 'not available yet'} now',
                           ...notes,
                         ].join(', '),
                         cells: [
@@ -521,7 +522,7 @@ class GroupPlanPage extends StatelessWidget {
                         money(together.has),
                       ],
                       spoken:
-                          'Together: received ${money(together.received) ?? 'hidden'}, spent ${money(together.paid) ?? 'hidden'}, have ${money(together.has) ?? 'hidden'} now',
+                          'Together: received ${money(together.received) ?? 'not available yet'}, spent ${money(together.paid) ?? 'not available yet'}, have ${money(together.has) ?? 'not available yet'} now',
                       cells: [
                         Text('Together', style: text.titleSmall),
                         const SizedBox.shrink(),
@@ -958,7 +959,8 @@ class _PlanTableState extends State<PlanTable> {
       final more = extras(i);
       return AppTableRow(
         id: i.id,
-        money: [counted ? est(i) : null],
+        // Already bought: no estimate, not an unknown one.
+        money: [counted ? est(i) : '—'],
         spoken: [i.title, l.name, handler(i), st, ...more].join(', '),
         cells: [
           Column(

@@ -941,7 +941,8 @@ class _ThingsCardState extends State<ThingsCard> {
         AppTableRow(
           id: 'thing-${i.id}',
           lead: ticks ? tick(i) : null,
-          money: [estimate(i)],
+          // No price yet, not an unknown one.
+          money: [estimate(i) ?? '—'],
           spoken: [
             i.title,
             handler(i),

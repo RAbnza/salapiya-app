@@ -2,12 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:salapiya/profile/profile_data.dart' show profileCaption;
 import 'package:salapiya/app.dart';
 import 'package:salapiya/app/shell.dart';
 import 'package:salapiya/app/shell_navigation.dart';
+import 'package:salapiya/app/shell_tools.dart' show SyncStatusButton;
 import 'package:salapiya/app/title_bar.dart';
 import 'package:salapiya/app/title_bar_tools.dart';
 import 'package:salapiya/design_system/kit/kit.dart';
@@ -101,6 +103,14 @@ Color? fillOf(WidgetTester tester, String label) =>
         ?.color;
 
 void main() {
+  // The app's own font: the test font is twice as wide, so the sync status
+  // wouldn't fit the bar in words.
+  setUpAll(() async {
+    await (FontLoader(
+      'Geist',
+    )..addFont(rootBundle.load('assets/fonts/geist/regular.ttf'))).load();
+  });
+
   testWidgets('Windows title bar spans the window above the sidebar', (
     tester,
   ) async {
@@ -664,6 +674,71 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  }, variant: windows);
+
+  // Releasing 1.0: at 200% the pill's words wrapped and were cut off.
+  testWidgets('The sync status is whole at 100% and only its icon at 200%, '
+      'whatever it says', (tester) async {
+    for (final label in [
+      ...['On this device only', 'Synced', 'Syncing', 'Sync paused'],
+      ...['Waiting for connection', 'Signed out', 'Needs review'],
+      'First download not finished',
+    ]) {
+      for (final scale in [1.0, 2.0]) {
+        var opened = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SalapiyaTheme.build(
+              Brightness.light,
+              platform: TargetPlatform.windows,
+            ),
+            home: MediaQuery.withClampedTextScaling(
+              minScaleFactor: scale,
+              maxScaleFactor: scale,
+              child: Center(
+                child: SyncStatusButton(
+                  status: (
+                    label: label,
+                    icon: Icons.cloud_outlined,
+                    tone: PillTone.neutral,
+                  ),
+                  onTap: () => opened++,
+                ),
+              ),
+            ),
+          ),
+        );
+        final reason = '$label at $scale';
+        final box = tester.getRect(sync);
+        expect(box.height, Space.pointerTarget, reason: reason);
+        final words = find.descendant(of: sync, matching: find.text(label));
+        if (scale == 1) {
+          expect(words, findsOneWidget, reason: reason);
+          final pill = tester.getRect(
+            find.descendant(of: sync, matching: find.byType(StatusPill)),
+          );
+          expect(pill.height, lessThanOrEqualTo(box.height), reason: reason);
+          expect(
+            tester.renderObject<RenderParagraph>(words).didExceedMaxLines,
+            isFalse,
+            reason: reason,
+          );
+        } else {
+          expect(words, findsNothing, reason: reason);
+          expect(box.width, Space.pointerTarget, reason: reason);
+          expect(
+            find.descendant(of: sync, matching: find.byType(Icon)),
+            findsOneWidget,
+          );
+        }
+        // The words stay in the tooltip and for a screen reader.
+        expect(syncLabel(tester), label);
+        expect(find.bySemanticsLabel('Sync status, $label'), findsOneWidget);
+        await tester.tap(sync);
+        expect(opened, 1, reason: reason);
+        expect(tester.takeException(), isNull, reason: reason);
+      }
+    }
   }, variant: windows);
 
   testWidgets('Hide amounts lives in the bar and answers Ctrl+H', (

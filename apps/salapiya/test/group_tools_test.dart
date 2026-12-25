@@ -10,10 +10,12 @@ import 'package:salapiya/local/finance_domain.dart';
 import 'package:salapiya/prototype/scenarios.dart';
 import 'package:salapiya/shared/group_lists_tab.dart';
 import 'package:salapiya/finance/credit_data.dart' show payLaterProviders;
-import 'package:salapiya/shared/group_plan_accounts.dart' show PlanMoney;
+import 'package:salapiya/shared/group_plan_accounts.dart'
+    show PlanMoney, showAccountMonths;
 import 'package:salapiya/shared/group_plan_data.dart' show GroupPlan;
 import 'package:salapiya/shared/group_plan_money.dart'
     show PlanAccount, PlanMonth, accountBase, accountFields;
+import 'package:salapiya/shared/group_plan_pledge.dart' show PledgePage;
 import 'package:salapiya/shared/group_plan_report.dart'
     show PlanReportPage, openPlanReport;
 import 'package:salapiya/shared/group_plan_tab.dart' show GroupPlanPage;
@@ -1507,6 +1509,154 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    // Releasing 1.0: with amounts hidden these said "Not available yet".
+    for (final android in [false, true]) {
+      testWidgets('a plan’s accounts, keepers, months and pledges say '
+          'Amount hidden (${android ? 'a phone' : 'Windows'})', (tester) async {
+        final (hub, tools) = await pumpScreen(
+          tester,
+          platform: android ? TargetPlatform.android : TargetPlatform.windows,
+          width: android ? 360 : 1440,
+        );
+        tester.view.physicalSize = Size(android ? 360 : 1440, 6000);
+        final ids = await overTime(tools);
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        void open(Widget page) => navigator.push(
+          MaterialPageRoute<void>(builder: (_) => Scaffold(body: page)),
+        );
+        Future<void> check(Finder part, String name) async {
+          // An empty amount field's ₱ mark isn't an amount.
+          final peso = find.descendant(
+            of: part,
+            matching: find.byElementPredicate(
+              (e) =>
+                  e.widget is Text &&
+                  ((e.widget as Text).data ?? '').contains('₱') &&
+                  e.findAncestorWidgetOfExactType<InputDecorator>() == null,
+            ),
+          );
+          final hidden = find.descendant(
+            of: part,
+            matching: find.text('Amount hidden'),
+          );
+          final unknown = find.descendant(
+            of: part,
+            matching: find.text('Not available yet'),
+          );
+          for (final hide in [true, false, true]) {
+            hub.hide(hide);
+            await tester.pumpAndSettle();
+            expect(part, findsOneWidget, reason: name);
+            expect(unknown, findsNothing, reason: '$name, hidden $hide');
+            expect(hidden, hide ? findsWidgets : findsNothing, reason: name);
+            expect(peso, hide ? findsNothing : findsWidgets, reason: name);
+          }
+          expect(tester.takeException(), isNull, reason: name);
+        }
+
+        open(GroupPlanPage(hub: hub, group: hub.g, id: ids.plan));
+        await tester.pumpAndSettle();
+        for (final id in ['plan-accounts', 'plan-keepers']) {
+          await check(find.byKey(ValueKey(id)), id);
+        }
+        // Budgets is one Amounts hidden card. With them on, Cash has no
+        // budget here: a dash on Windows, nothing at a phone row's end.
+        final budgets = find.byKey(const ValueKey('plan-budgets'));
+        Finder inBudgets(String text) =>
+            find.descendant(of: budgets, matching: find.text(text));
+        expect(inBudgets('Amounts hidden'), findsOneWidget);
+        hub.hide(false);
+        await tester.pumpAndSettle();
+        expect(inBudgets('Not available yet'), findsNothing);
+        expect(inBudgets('Cash'), findsOneWidget);
+        open(PledgePage(hub: hub, group: hub.g, plan: ids.plan, person: a));
+        await tester.pumpAndSettle();
+        await check(find.byType(PledgePage), 'pledge');
+        // The months of one account. The sheet covers the page, so it opens
+        // once for each.
+        final doc = tools.doc(ids.plan)!;
+        for (final hide in [true, false]) {
+          hub.hide(hide);
+          await tester.pumpAndSettle();
+          final flows = GroupToolFlows(hub, hub.g);
+          final money = PlanMoney.of(
+            tools: tools,
+            group: hub.g,
+            plan: GroupPlan(doc, tools.items(doc.id)),
+            me: a,
+            today: today,
+          );
+          final account = money.account(ids.card)!;
+          final sheet = showAccountMonths(
+            navigator.context,
+            flows,
+            money,
+            account,
+          );
+          await tester.pumpAndSettle();
+          final month = find.byKey(ValueKey('plan-month-${ids.card}-2026-11'));
+          expect(
+            find.descendant(
+              of: month,
+              matching: find.text(hide ? 'Amount hidden' : '₱355.29'),
+            ),
+            findsOneWidget,
+          );
+          navigator.pop();
+          await sheet;
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('something with no price, or already bought, shows a dash on '
+        'Windows, not Not available yet', (tester) async {
+      final (hub, tools) = await pumpScreen(
+        tester,
+        platform: TargetPlatform.windows,
+        width: 1440,
+      );
+      tester.view.physicalSize = const Size(1440, 6000);
+      final ids = await overTime(tools);
+      await tools.saveItem(ids.list, thingFields({'name': 'Curtains'}));
+      await tools.saveItem(
+        ids.list,
+        thingFields({'name': 'Sink', 'price': '2998', 'status': 'bought'}),
+      );
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      Future<void> open(Widget page) async {
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => Scaffold(body: page)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open(ThingsListPage(hub: hub, group: hub.g, id: ids.list));
+      expect(
+        find.descendant(
+          of: find.byType(ThingsListPage),
+          matching: find.text('—'),
+        ),
+        findsOneWidget,
+        reason: 'Only the curtains have no price',
+      );
+      expect(find.text('Not available yet'), findsNothing);
+      await open(GroupPlanPage(hub: hub, group: hub.g, id: ids.plan));
+      final table = find.byKey(const ValueKey('plan-table'));
+      expect(
+        find.descendant(of: table, matching: find.text('no price')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: table, matching: find.text('—')),
+        findsOneWidget,
+        reason: 'The sink is bought, so it has no estimate left',
+      );
+      expect(find.text('Not available yet'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Merge (16.7): two per-term accounts that look like one are '
         'suggested; merging keeps each item\'s months and its ticked month, and '

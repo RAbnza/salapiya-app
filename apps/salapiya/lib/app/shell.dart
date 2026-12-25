@@ -136,7 +136,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     AppLock.instance.addListener(lockChanged);
     // A section's first-time tour offer (1.0) waits on all of these.
     AppLock.instance.addListener(scheduleOffer);
-    TourGate.listenable.addListener(scheduleOffer);
+    TourGate.addListener(scheduleOffer);
     navigation.addListener(scheduleOffer);
     session.addListener(scheduleOffer);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -448,7 +448,7 @@ class _SalapiyaShellState extends State<SalapiyaShell> {
     session.removeListener(maybeAskTour);
     session.removeListener(scheduleOffer);
     AppLock.instance.removeListener(scheduleOffer);
-    TourGate.listenable.removeListener(scheduleOffer);
+    TourGate.removeListener(scheduleOffer);
     final life = session.life;
     if (life is DurableLifeController) life.device?.navigate = null;
     for (final controller in scrolls) {

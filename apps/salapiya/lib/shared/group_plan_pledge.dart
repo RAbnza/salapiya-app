@@ -92,7 +92,8 @@ class PledgePage extends StatelessWidget {
       final may =
           flows.rights.pledge(person) && !p.archived && g.active(person);
       final amount = s.amount;
-      String? shown(BigInt? v) => s.hidden || v == null ? null : amount(v);
+      // With amounts hidden this reads "Amount hidden"; null is unknown.
+      String? shown(BigInt? v) => v == null ? null : amount(v);
       final placed = sumMinor(schedule.values);
       final loanTotal = sumMinor(loan.values);
       final left = share == null ? null : share - placed;
@@ -218,10 +219,10 @@ class PledgePage extends StatelessWidget {
                       spoken: [
                         x.month.label,
                         x.status.label,
-                        'planned ${shown(x.pledged) ?? 'hidden'}',
+                        'planned ${shown(x.pledged) ?? 'not available yet'}',
                         if (hasLoan)
-                          'for the loan ${shown(x.loan) ?? 'hidden'}',
-                        'logged ${shown(x.filled) ?? 'hidden'}',
+                          'for the loan ${shown(x.loan) ?? 'not available yet'}',
+                        'logged ${shown(x.filled) ?? 'not available yet'}',
                       ].join(', '),
                       onTap: may ? () => editMonth(x.month) : null,
                       cells: [

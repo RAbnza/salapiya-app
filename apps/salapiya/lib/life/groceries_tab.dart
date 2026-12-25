@@ -1003,7 +1003,8 @@ class YourListsTable extends StatelessWidget {
           ),
           Text(status),
         ],
-        money: [if (shown) estimate else null],
+        // Nothing priced on it, not an unknown estimate.
+        money: [shown ? estimate : '—'],
         narrow: AdaptiveRow(
           key: ValueKey('grocery-list-row-${l.id}'),
           title: l.name,
