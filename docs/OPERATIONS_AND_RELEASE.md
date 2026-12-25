@@ -316,8 +316,34 @@ The release follows the conventions [below](#update-signing-key-and-release-mani
 and `Salapiya-1.0.0-android-arm64.apk` (signed with the existing release key,
 versionCode `22`), `SHA256SUMS.txt`, and `salapiya-release.json` with its `.sig`,
 signed with my update key. Its What's new is
-`apps/salapiya/assets/release_notes/1.0.0.txt`. All six files are uploaded to a
-draft before the release is published.
+`apps/salapiya/assets/release_notes/1.0.0.txt`.
+
+**How the update went,** on 25 December:
+- **Before publishing:** on the emulator I installed the signed 1.0.0 APK by
+  hand over the signed 0.9.0 with a profile. Its account and balance stayed,
+  What's new showed once, and it wasn't asked about the tour or offered one.
+- **Publishing:** all six files were on a draft first. I checked GitHub's copies
+  against mine, waited for CI on `main`, then published, so 1.0.0 was never up
+  without its files. The website rebuilt by itself, and `/download` showed 1.0.0
+  with the right links and hashes a few minutes later.
+- **Android (the emulator):** 0.9.0 found 1.0.0 with Check for updates in
+  Help › About (the 104 MB universal APK). The bell was still empty, because
+  that profile had already done its check for the day. After Install and the
+  backup question came the same steps as for 0.9.0: Allow from this source,
+  Update this app?, then Play Protect, where I took Install without scanning.
+  It reopened on 1.0.0+22 with What's new once and the account and balance as
+  they were, and Check for updates said it was the latest.
+- **Windows (this PC):** I updated my own 0.9.0 in the app, the setup's first
+  run on a PC. It installed over 0.9.0 in the same folder and Salapiya was open
+  again within seconds. The installed files are the ones I packaged, Windows
+  lists 1.0.0 (build 22), and the download was cleaned up. My records and
+  balances were the same, What's new showed once with no tour question or
+  offers, and Help › About said it was the latest version.
+- **A new profile on 1.0.0** was asked "Want a quick look around?" once. Money,
+  Debts and Life each offered their tour the first time I opened them. After a
+  restart, neither the question nor Money's and Debts' offers came back.
+
+Still open after the release:
 - **Not run:** `test-windows-installer.ps1`, which needs a Windows account with
   no Salapiya on it; this PC has one account.
 - **Left for the next version:** What you owe's change counting a debt that
