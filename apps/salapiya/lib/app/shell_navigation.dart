@@ -1180,7 +1180,9 @@ class _RailButton extends StatelessWidget {
               child: Center(
                 child: Badge(
                   isLabelVisible: badge > 0,
-                  label: Text('$badge'),
+                  // At large text the count keeps its size, as the bell's
+                  // does, so it never covers the icon (1.0).
+                  label: MediaQuery.withNoTextScaling(child: Text('$badge')),
                   backgroundColor: c.primary,
                   textColor: c.onPrimary,
                   child:

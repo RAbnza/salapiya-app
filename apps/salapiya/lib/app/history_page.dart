@@ -661,7 +661,8 @@ class _HistoryTableState extends State<HistoryTable> {
             Text(w.what, style: text.bodyMedium),
             Text(w.title, style: text.bodyMedium),
           ],
-          money: [w.amount],
+          // Nothing to do with money: a dash, not "Not available yet".
+          money: [w.amount ?? '—'],
           narrow: () {
             final row = KeyedSubtree(
               key: ValueKey('history-row-${e.id}'),

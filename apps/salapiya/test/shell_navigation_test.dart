@@ -713,4 +713,34 @@ void main() {
       'Details',
     );
   });
+
+  // Releasing 1.0: at 200% the count grew over the Groups icon.
+  testWidgets('The rail’s count keeps its size at large text', (tester) async {
+    final sizes = <double, Size>{};
+    // Large text takes the window one width class down, so it needs a wider
+    // one to keep the rail.
+    for (final (scale, width) in [(1.0, 800.0), (2.0, 1200.0)]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final settings = GallerySettings()..textScale = scale;
+      addTearDown(settings.dispose);
+      // The sample has a payment to confirm, so Groups has a count.
+      await tester.pumpWidget(
+        SalapiyaApp(key: ValueKey(scale), settings: settings),
+      );
+      await tester.pumpAndSettle();
+      final count = find.descendant(
+        of: find.byKey(const ValueKey('nav-shared')),
+        matching: find.descendant(
+          of: find.byType(Badge),
+          matching: find.byType(Text),
+        ),
+      );
+      expect(count, findsOneWidget, reason: '$scale');
+      sizes[scale] = tester.getSize(count);
+    }
+    expect(sizes[2.0], sizes[1.0]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

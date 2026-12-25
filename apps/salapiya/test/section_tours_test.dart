@@ -199,8 +199,9 @@ const moneyPhone = [
   'files-here',
   'files-missing',
   'files-checked',
-  'files-list',
+  // On a phone Needs attention comes first, and the tour follows the page.
   'files-attention',
+  'files-list',
   'files-backups',
 ];
 const debtsWindows = [

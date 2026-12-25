@@ -647,18 +647,23 @@ GuidedTour moneyTour({required bool desktop, required List<String> shown}) {
         'Checked',
         'Check that each file here is still the one you attached.',
       ),
-      _step(
-        f,
-        'files-list',
-        'Your files',
-        'Every file and the record it’s on. Filter the list from its corner.',
-      ),
-      _step(
-        f,
-        'files-attention',
-        'Needs your attention',
-        'Files that couldn’t be read, or were picked and never attached.',
-      ),
+      // In the page's own order: a phone stacks Needs your attention over
+      // Your files (1.0).
+      for (final list in desktop ? const [true, false] : const [false, true])
+        if (list)
+          _step(
+            f,
+            'files-list',
+            'Your files',
+            'Every file and the record it’s on. Filter the list from its corner.',
+          )
+        else
+          _step(
+            f,
+            'files-attention',
+            'Needs your attention',
+            'Files that couldn’t be read, or were picked and never attached.',
+          ),
       _step(
         f,
         'files-backups',
