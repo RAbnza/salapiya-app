@@ -13,7 +13,7 @@ yet. D2 and P1 have not started. G0–G4 and G6 remain open.
 ## Review and run
 
 - [Screenshot and evidence index](../../../salapiya/design/review/d1/README.md).
-- [Complete authored code/configuration snapshot](https://github.com/RAbnza/Personal-Management-Platform/blob/294c6d0/docs/salapiya/design/D1_SOURCE_SNAPSHOT.md).
+- [Complete authored code/configuration snapshot](https://github.com/RAbnza/Personal-Management-Platform/blob/72bffbe/docs/salapiya/design/D1_SOURCE_SNAPSHOT.md).
 - [Exact added/modified file inventory](../../../salapiya/design/D1_FILES.json).
 - [Approved decisions and boundaries](README.md#authority-and-decision-register).
 

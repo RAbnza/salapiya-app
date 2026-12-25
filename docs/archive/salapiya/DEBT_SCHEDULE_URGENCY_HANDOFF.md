@@ -168,7 +168,7 @@ finance-rule files were run only because shared rule messages changed.
 
 - Remote: `origin` (`https://github.com/RAbnza/Personal-Management-Platform.git`)
 - Branch: `main`
-- Feature commit: `48847cf050ce985d3e3f1535f41c33e891d65bc1`, message `feat(salapiya): add debt payment scheduling`. It contains the 12 files listed in section 5 as intended changes plus `CLAUDE.md`, whose inclusion was approved. The three `windows/flutter/generated_plugin*` files were not committed.
+- Feature commit: `c21492b337d95044334b8f0117e5affbf05e468d` (it was `48847cf` until I rewrote `main` on 25 December 2026; the push below has the old hash), message `feat(salapiya): add debt payment scheduling`. It contains the 12 files listed in section 5 as intended changes plus `CLAUDE.md`, whose inclusion was approved. The three `windows/flutter/generated_plugin*` files were not committed.
 - Push result: succeeded as a normal push (`d1e6667..48847cf  main -> main`), no force, no history rewriting. Verified afterwards: local `HEAD`, `origin/main` and `git ls-remote origin refs/heads/main` all returned `48847cf050ce985d3e3f1535f41c33e891d65bc1`.
 - This section was added in a follow-up commit (documentation only) and pushed normally; its hash is the branch tip on `origin/main` after the feature commit.
 - Blockers: none.
