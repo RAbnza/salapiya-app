@@ -1020,7 +1020,7 @@ First steps, the 0.8 milestone, builds the start of it. DESIGN_SYSTEM's Onboardi
 
 #### What 1.0 builds of this
 
-1.0 is a guided tour, for people who know their way around but not what each part is for. DESIGN_SYSTEM §5 "Guided tour" has the detail.
+1.0 is a guided tour, for people who know their way around but not what each part is for. Released in 1.0.0. DESIGN_SYSTEM §5 "Guided tour" has the detail.
 
 - **The app tour** (milestone 2): nine steps over the frame: the sections, Go to or search, the bell, New and what's in it, the profile, Hide amounts, Settings and Help, and last the tour button. The screen dims, one part is lit, and a card says what it does. New and a phone's profile button open for real so the tour can point inside them; nothing in them opens, and a tour saves nothing but its own seen marks.
 - **"Want a quick look around?"** once, right after Create profile opens a new profile (after Connect to Google on a build that can connect). Restored, downloaded and reopened profiles aren't asked.

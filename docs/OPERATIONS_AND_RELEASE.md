@@ -289,6 +289,41 @@ maintenance/product decisions and do not reopen this approved full release.
 
 ## Salapiya release history
 
+### 1.0.0+22 — December 2026
+
+The 1.0 update, tagged `salapiya-v1.0.0`. It's a guided tour of the app, because
+my brothers and friends could find their way around Salapiya but didn't know
+what each part was for. Every section has a tour through its tabs and cards,
+from the compass in its header, on sample records; Help has a short tour of the
+app itself; a group plan has its own; and a new profile is asked once if it
+wants a look around. The manual check before the release (milestone 5) and the
+release itself fixed what they found on the way: Android's Back with a menu
+open, words breaking in the middle, hidden amounts on a group's plan, and large
+text on Windows. The plan, with every milestone's "As built", is archived as
+[the 1.0 update plan](archive/UPDATE_1.0_PLAN.md).
+
+**Updating from 0.9.0 is in the app,** or by installing the setup or APK over
+it. 1.0 has no hosted migrations, no PowerSync changes and no local schema
+change ([DATABASE](DATABASE.md#10-guided-tours-no-schema-change)); nothing under
+`services/`, `contracts/`, `windows/` or `android/` changed since 0.9.0, so a
+device still on 0.9.0 keeps syncing. The first open after the update shows 1.0's
+notes once. An updated profile isn't asked about the tour and gets no
+first-time offers. Going back to 0.9.0 drops only the marks of which tours were
+seen.
+
+The release follows the conventions [below](#update-signing-key-and-release-manifest-08):
+`Salapiya-1.0.0-windows-x64-setup.exe` (unsigned), `Salapiya-1.0.0-android.apk`
+and `Salapiya-1.0.0-android-arm64.apk` (signed with the existing release key,
+versionCode `22`), `SHA256SUMS.txt`, and `salapiya-release.json` with its `.sig`,
+signed with my update key. Its What's new is
+`apps/salapiya/assets/release_notes/1.0.0.txt`. All six files are uploaded to a
+draft before the release is published.
+- **Not run:** `test-windows-installer.ps1`, which needs a Windows account with
+  no Salapiya on it; this PC has one account.
+- **Left for the next version:** What you owe's change counting a debt that
+  started during the period from its start, which needs a rule decision first;
+  and iOS and Mac, which need a Mac and an iPhone.
+
 ### 0.9.0+21 — December 2026
 
 The 0.9 update, tagged `salapiya-v0.9.0`, and the first release an earlier
@@ -683,7 +718,7 @@ Within a few minutes of marking it latest, `https://salapiya.vercel.app/download
 
 In the Windows manual check (0.9, 9.7) the test builds were 0.8.90+90 and 0.8.91+91, above 0.8.0 so the setup would install over it, and 0.8.90 went on this PC's own account after my profile was off it (there's no spare account). Their build numbers are above the real ones that follow (0.9.0 is 21), which is harmless: a test build only asks its test tag, so it's never offered a real release, and the Windows setup compares the whole version, so a real release installs over it by hand. The next test builds only have to sort above the release they're installed over.
 
-**Windows builds need Developer Mode** (since 0.9): with Developer Mode off, `flutter run -d windows` stopped at "Building with plugins requires symlink support" (9.7). I turn it on for a release's Windows build and the README screenshots, then off again; `reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense` shows 0x0 when it's off.
+**A first Windows build needs Developer Mode** (since 0.9): with Developer Mode off, `flutter run -d windows` stopped at "Building with plugins requires symlink support" (9.7). It's only needed while the build makes its links to the plugins, in `windows/flutter/ephemeral/.plugin_symlinks`. Once they're there it builds with it off, as 1.0's screenshots did. I turn it on again after `flutter clean` or a change to a plugin, then off; `reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /v AllowDevelopmentWithoutDevLicense` shows 0x0 when it's off.
 
 ### Invite links: the link page and opening the app (0.8)
 
